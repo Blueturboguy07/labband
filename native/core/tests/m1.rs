@@ -258,3 +258,34 @@ fn step4_live_tuning_load() {
     }
     println!("live tuning: average {:.1}% of real time, worst 128-frame block {:.2} ms of 2.67 ms", total * 10.0, worst * 1000.0);
 }
+
+#[test]
+fn playback_stops_on_interruption_and_unplug() {
+    let p = Phone::new("pause", 480, 0.0, 1.0, silent());
+    let playing = |p: &Phone| { std::thread::sleep(std::time::Duration::from_millis(80)); serde_json::from_str::<Value>(&p.engine.poll()).unwrap()["playing"].clone() };
+    p.beat(click, 48_000 * 20, 48_000);
+    p.cmd(json!({"cmd": "transport.play", "position": 0}));
+    assert_eq!(playing(&p), true);
+    p.cmd(json!({"cmd": "record.stop"}));
+    assert_eq!(playing(&p), false, "record.stop, as the connector sends at a call");
+    p.cmd(json!({"cmd": "route.set", "name": "wired", "headphones": true}));
+    p.cmd(json!({"cmd": "transport.play"}));
+    assert_eq!(playing(&p), true);
+    p.cmd(json!({"cmd": "route.set", "name": "speaker", "headphones": false}));
+    assert_eq!(playing(&p), false, "headphones out");
+}
+
+#[test]
+fn a_measured_delay_stays_with_its_route() {
+    let mut p = Phone::new("route", 1777, 0.5, 1.0, silent());
+    p.cmd(json!({"cmd": "route.set", "name": "wired", "headphones": true}));
+    p.cmd(json!({"cmd": "latency.calibrate"}));
+    p.halt();
+    let measured = |name: &str| {
+        let e = Engine::open(&p.dir).unwrap();
+        let r: Value = serde_json::from_str(&e.command(&json!({"cmd": "route.set", "name": name, "headphones": true}).to_string())).unwrap();
+        r["state"]["latency"]["measuredMs"].clone()
+    };
+    assert!(measured("wired").is_f64());
+    assert!(measured("other").is_null());
+}
