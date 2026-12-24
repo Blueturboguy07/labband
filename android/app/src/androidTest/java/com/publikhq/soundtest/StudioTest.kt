@@ -1,0 +1,238 @@
+package com.publikhq.soundtest
+
+import android.Manifest
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.net.Uri
+import android.util.Log
+import android.webkit.WebView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class StudioTest {
+    @get:Rule val mic: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var web: WebView
+
+    private fun log(text: String) { Log.i("StudioTest", text) }
+
+    @Before fun sine() { writeWav(wav, 44_100, 4) }
+    private val wav get() = File(context.cacheDir, "tone.wav")
+
+    @Test fun decodesWavExactly() {
+        val raw = File(context.cacheDir, "tone.f32")
+        val result = BeatDecoder.decode(context, Uri.fromFile(wav), raw)
+        log("wav: $result, ${raw.length()} bytes")
+        assertEquals(44_100, result.rate)
+        assertEquals(2, result.channels)
+        assertEquals(4L * 44_100, result.frames)
+        assertEquals(result.frames * 2 * 4, raw.length())
+        val samples = ByteBuffer.wrap(raw.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+        for (i in 0 until 44_100) assertEquals(tone(i, 44_100), samples.get(i * 2), 0.0001f)
+    }
+
+    @Test fun decodesAac() {
+        val file = File(context.cacheDir, "tone.m4a")
+        writeAac(file, 44_100, 3)
+        val raw = File(context.cacheDir, "aac.f32")
+        val result = BeatDecoder.decode(context, Uri.fromFile(file), raw)
+        log("aac: $result, ${raw.length()} bytes")
+        assertEquals(44_100, result.rate)
+        assertEquals(1, result.channels)
+        assertTrue(abs(result.frames - 3 * 44_100) < 5_000)
+        val samples = ByteBuffer.wrap(raw.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+        val peak = (0 until samples.limit()).maxOf { abs(samples.get(it)) }
+        assertTrue("peak $peak", peak in 0.3f..0.7f)
+    }
+
+    @Test fun rejectsAFileThatIsNotAudio() {
+        val file = File(context.cacheDir, "text.mp3").apply { writeText("no sound here") }
+        val raw = File(context.cacheDir, "text.f32")
+        assertTrue(runCatching { BeatDecoder.decode(context, Uri.fromFile(file), raw) }.isFailure)
+    }
+
+    /** Import, record, play and export. The commands go from the web page through the Capacitor bridge. */
+    @Test fun recordsPlaysAndExports() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { web = it.bridge.webView }
+            waitFor("the bridge") { js("typeof window.Capacitor?.nativePromise") == "\"function\"" }
+            js(
+                """window.seen = {live: 0, state: 0, stream: []};
+                for (const name of ['live', 'state', 'stream']) Capacitor.nativeCallback('Studio', 'addListener', {eventName: name},
+                    (data) => { if (name === 'stream') seen.stream.push(data); else seen[name]++ }); 1"""
+            )
+            val studio = Studio.get(context)
+
+            val started = ok(call("start"))
+            val latency = started.getJSONObject("state").getJSONObject("latency").getDouble("reportedMs")
+            log("start: $started")
+            log("streams: ${studio.describe()}")
+            assertTrue("latency $latency", latency > 0 && latency < 1000)
+
+            val done = CountDownLatch(1)
+            var loaded: Result<String>? = null
+            Thread { studio.importBeat(Uri.fromFile(wav)) { loaded = it; done.countDown() } }.start()
+            assertTrue(done.await(30, TimeUnit.SECONDS))
+            val beat = ok(loaded!!.getOrThrow()).getJSONObject("state").getJSONObject("beat")
+            assertEquals("tone", beat.getString("name"))
+            assertEquals(4.0, beat.getDouble("seconds"), 0.01)
+            assertEquals("no temp file stays", 0, context.cacheDir.listFiles()!!.count { it.name.endsWith(".f32") && it.name.startsWith("beat") })
+
+            val before = JSONObject(studio.poll())
+            assertTrue(ok(command("""{"cmd":"record.start"}""")).getJSONObject("state").getBoolean("recording"))
+            Thread.sleep(2_500)
+            val during = JSONObject(studio.poll())
+            log("while recording: $during")
+            assertTrue(during.getBoolean("recording"))
+            assertTrue(during.getDouble("position") > 1.0)
+            assertTrue(during.getLong("callbacks") > before.getLong("callbacks") + 20)
+            val take = ok(command("""{"cmd":"record.stop"}""")).getJSONObject("state").getJSONObject("take")
+            log("take: $take")
+            assertTrue(take.getDouble("seconds") in 1.5..4.0)
+
+            ok(command("""{"cmd":"transport.play","position":0}"""))
+            Thread.sleep(1_000)
+            val playing = JSONObject(studio.poll())
+            log("while playing: $playing")
+            assertTrue(playing.getBoolean("playing"))
+            assertTrue(playing.getDouble("outputPeak") > 0.05)
+            assertTrue(playing.getLong("callbacks") > during.getLong("callbacks"))
+            assertTrue(!playing.getBoolean("fault"))
+
+            val export = ok(command("""{"cmd":"export.render"}""")).getJSONObject("result")
+            log("export: $export")
+            val mix = File(export.getString("path"))
+            assertTrue(export.getDouble("seconds") >= 3.9)
+            assertTrue(export.getDouble("peak") > 0.05)
+            assertEquals("RIFF", String(mix.readBytes().copyOf(4)))
+            assertTrue(mix.length() >= (3.9 * 48_000 * 2 * 3).toLong())
+
+            // A take ends cleanly when the app goes to the back, and the stream comes again at the return.
+            ok(command("""{"cmd":"record.start"}"""))
+            Thread.sleep(1_000)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            waitFor("the stop in the background") { Native.health() < 0 }
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            waitFor("the restart in front") { Native.health() > 0 }
+            val back = ok(command("""{"cmd":"state.get"}""")).getJSONObject("state")
+            log("back in front: $back")
+            assertTrue(!back.getBoolean("recording"))
+            assertTrue(back.getJSONObject("take").getDouble("seconds") > 0.4)
+
+            val seen = JSONObject(js("window.seen"))
+            log("events: $seen")
+            assertTrue(seen.getInt("live") > 30)
+            assertTrue(seen.getInt("state") > 0)
+            assertTrue(seen.getJSONArray("stream").length() >= 3)
+            assertTrue(seen.getJSONArray("stream").getJSONObject(0).getBoolean("running"))
+        }
+    }
+
+    // ---- helpers ----
+
+    private fun ok(reply: String): JSONObject = JSONObject(reply).also { assertTrue(reply, it.getBoolean("ok")) }
+    private fun command(json: String) = call("command", JSONObject().put("json", json))
+
+    private fun call(method: String, options: JSONObject = JSONObject()): String {
+        js("window.answer = null; Capacitor.nativePromise('Studio', '$method', $options)" +
+            ".then((r) => window.answer = {r}, (e) => window.answer = {e: e.code + ' ' + e.message}); 1")
+        waitFor("$method $options") { js("window.answer") != "null" }
+        val answer = JSONObject(js("window.answer"))
+        assertTrue("$method: $answer", answer.has("r"))
+        return answer.getJSONObject("r").getString("reply")
+    }
+
+    private fun js(code: String): String {
+        val done = CountDownLatch(1)
+        var value = "null"
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            web.evaluateJavascript(code) { value = it ?: "null"; done.countDown() }
+        }
+        assertTrue("no answer from the page", done.await(20, TimeUnit.SECONDS))
+        return value
+    }
+
+    private fun waitFor(what: String, test: () -> Boolean) {
+        val end = System.nanoTime() + 30_000_000_000
+        while (!test()) {
+            assertTrue("timeout: $what", System.nanoTime() < end)
+            Thread.sleep(50)
+        }
+    }
+
+    private fun tone(i: Int, rate: Int) = (sin(2 * PI * 220 * i / rate) * 16_000).toInt() / 32768f
+
+    private fun writeWav(file: File, rate: Int, seconds: Int) {
+        val frames = rate * seconds
+        val b = ByteBuffer.allocate(44 + frames * 4).order(ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()).putInt(36 + frames * 4).put("WAVEfmt ".toByteArray()).putInt(16)
+        b.putShort(1).putShort(2).putInt(rate).putInt(rate * 4).putShort(4).putShort(16)
+        b.put("data".toByteArray()).putInt(frames * 4)
+        for (i in 0 until frames) { val s = (tone(i, rate) * 32768f).toInt().toShort(); b.putShort(s); b.putShort(s) }
+        file.writeBytes(b.array())
+    }
+
+    private fun writeAac(file: File, rate: Int, seconds: Int) {
+        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, 1)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, 96_000)
+        format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+        val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format)
+        assertNotNull(name)
+        val codec = MediaCodec.createByCodecName(name)
+        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val info = MediaCodec.BufferInfo()
+        var track = -1
+        var at = 0
+        var ended = false
+        while (true) {
+            val input = if (ended) -1 else codec.dequeueInputBuffer(10_000)
+            if (input >= 0) {
+                val buffer = codec.getInputBuffer(input)!!.order(ByteOrder.nativeOrder())
+                val n = minOf(buffer.remaining() / 2, 1024, rate * seconds - at)
+                for (i in 0 until n) buffer.putShort((tone(at + i, rate) * 32768f).toInt().toShort())
+                ended = n == 0
+                codec.queueInputBuffer(input, 0, n * 2, at * 1_000_000L / rate, if (ended) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                at += n
+            }
+            val output = codec.dequeueOutputBuffer(info, 10_000)
+            if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                track = muxer.addTrack(codec.outputFormat)
+                muxer.start()
+            } else if (output >= 0) {
+                if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                    muxer.writeSampleData(track, codec.getOutputBuffer(output)!!, info)
+                }
+                codec.releaseOutputBuffer(output, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+            }
+        }
+        codec.release()
+        muxer.stop()
+        muxer.release()
+    }
+}

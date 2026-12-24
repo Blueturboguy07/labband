@@ -1,0 +1,280 @@
+package com.publikhq.soundtest
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.util.Log
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+
+/**
+ * Owns the core and the audio stream for the whole life of the process.
+ *
+ * The core is never destroyed: a new activity uses the same one, so no callback can meet a dead core.
+ * All commands and all changes of the stream run on `queue`, one after the other.
+ */
+internal class Studio private constructor(private val context: Context) {
+    interface Listener {
+        fun live(json: String)
+        fun state(reply: String)
+        fun stream(running: Boolean, reason: String)
+    }
+
+    companion object {
+        private const val TAG = "Studio"
+        @Volatile private var instance: Studio? = null
+        fun get(context: Context): Studio =
+            instance ?: synchronized(this) { instance ?: Studio(context.applicationContext).also { instance = it } }
+    }
+
+    val projectDir = File(context.filesDir, "project")
+    @Volatile var listener: Listener? = null
+
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val queue = Executors.newSingleThreadScheduledExecutor { Thread(it, "studio-commands") }
+    private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "studio-live") }
+
+    @Volatile private var core = 0L
+    @Volatile private var running = false
+
+    // Only `queue` uses these.
+    private var wanted = false      // `start` ran
+    private var front = true
+    private var interrupted = false // another app or a call has the sound
+    private var hasFocus = false
+    private var recording = false
+    private var headsets = emptySet<Int>()
+    private var reopen: ScheduledFuture<*>? = null
+    private var ticking = false
+
+    // Only `timer` uses these.
+    private var lastCallbacks = -1L
+    private var lastGrowth = 0L
+
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+        )
+        .setOnAudioFocusChangeListener({ change -> post { focusChanged(change) } }, Handler(Looper.getMainLooper()))
+        .build()
+
+    init {
+        audio.registerAudioDeviceCallback(object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(devices: Array<AudioDeviceInfo>) = devicesChanged()
+            override fun onAudioDevicesRemoved(devices: Array<AudioDeviceInfo>) = devicesChanged()
+        }, Handler(Looper.getMainLooper()))
+    }
+
+    /** Runs `work` on the queue. An error in it must not end the app or the queue. */
+    fun post(work: () -> Unit) {
+        queue.execute { guarded(work) }
+    }
+    private fun guarded(work: () -> Unit) {
+        try { work() } catch (e: Exception) { Log.e(TAG, "queue", e) }
+    }
+
+    // ---- called on the queue ----
+
+    /** Opens the core and the stream. Returns the reply of `state.get`. */
+    fun start(): String {
+        if (core == 0L) {
+            projectDir.mkdirs()
+            core = Native.create(projectDir.path.toByteArray())
+            if (core == 0L) throw IOException("the project does not open")
+        }
+        wanted = true
+        interrupted = false
+        if (running && Native.health() < 0) stopStream("disconnected")
+        if (!running) startStream("start")?.let { throw IOException(it) }
+        return command("""{"cmd":"state.get"}""")
+    }
+
+    fun command(json: String): String {
+        if (core == 0L) return """{"ok":false,"error":"no_engine"}"""
+        val reply = String(Native.command(core, json.toByteArray()))
+        val state = runCatching { JSONObject(reply).optJSONObject("state") }.getOrNull()
+        if (state != null) recording = state.optBoolean("recording")
+        return reply
+    }
+
+    /** Runs `beat.load` for a decoded file. */
+    fun loadBeat(raw: File, format: BeatDecoder.Result, name: String): String = command(
+        JSONObject().put("cmd", "beat.load").put("path", raw.path).put("rate", format.rate)
+            .put("channels", format.channels).put("name", name).toString()
+    )
+
+    /** The details of the open streams, for tests and bug reports. */
+    fun describe(): String = String(Native.describe())
+
+    // ---- called from any thread ----
+
+    fun poll(): String = if (core == 0L) "{}" else String(Native.poll(core))
+
+    fun setFront(value: Boolean) = post {
+        if (front == value) return@post
+        front = value
+        if (!wanted) return@post
+        if (value) {
+            interrupted = false
+            if (!running) startStream("foreground")
+        } else {
+            // Android takes the mic away from an app in the background, so a take cannot go on.
+            stopStream("background")
+            if (hasFocus) { audio.abandonAudioFocusRequest(focus); hasFocus = false }
+        }
+    }
+
+    /** Decodes on the thread of the caller. Returns the reply of `beat.load`. */
+    fun importBeat(uri: Uri, done: (Result<String>) -> Unit) {
+        val raw = File.createTempFile("beat", ".f32", context.cacheDir)
+        val format = try {
+            BeatDecoder.decode(context, uri, raw)
+        } catch (e: Exception) {
+            raw.delete()
+            return done(Result.failure(e))
+        }
+        post {
+            val result = runCatching { loadBeat(raw, format, displayName(uri)) }
+            raw.delete()
+            done(result)
+        }
+    }
+
+    private fun displayName(uri: Uri): String {
+        val name = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() ?: uri.lastPathSegment ?: "Beat"
+        return name.substringBeforeLast('.').ifBlank { "Beat" }
+    }
+
+    // ---- the stream, on the queue ----
+
+    /** Returns null, or the reason of a failure. */
+    private fun startStream(reason: String): String? {
+        if (!hasFocus) {
+            hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            if (!hasFocus) {
+                interrupted = true
+                return "another app has the sound"
+            }
+        }
+        headsets = Route.headsets(audio)
+        var error: String? = null
+        for (attempt in 1..3) {
+            error = Native.open(core)
+            if (error == null) break
+            Log.w(TAG, "open $attempt failed: $error")
+            Thread.sleep(200)
+        }
+        if (error != null) {
+            listener?.stream(false, "audio_failed")
+            return error
+        }
+        running = true
+        sendRoute()
+        listener?.stream(true, reason)
+        tick()
+        return null
+    }
+
+    /** Stops a take or the playback cleanly, then the stream. Playback does not go on by itself after a restart. */
+    private fun stopStream(reason: String) {
+        if (!running) return
+        if (recording) send("""{"cmd":"record.stop"}""")
+        else {
+            send("""{"cmd":"transport.stop"}""")
+            Thread.sleep(40) // the audio thread takes the message
+        }
+        running = false
+        Native.close()
+        listener?.stream(false, reason)
+    }
+
+    private fun sendRoute() {
+        val route = Route.now(audio, Native.outputDevice())
+        send(
+            JSONObject().put("cmd", "route.set").put("name", route.name).put("headphones", route.headphones)
+                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).toString()
+        )
+    }
+
+    /** A command that the connector starts itself. */
+    private fun send(json: String) {
+        val reply = command(json)
+        listener?.state(reply)
+    }
+
+    private fun focusChanged(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                interrupted = false
+                hasFocus = true
+                if (wanted && front && !running) startStream("interruption_ended")
+            }
+            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                interrupted = true
+                // After a full loss Android sends no gain. The next start or return to the app asks again.
+                if (change == AudioManager.AUDIOFOCUS_LOSS) hasFocus = false
+                stopStream("interruption")
+            }
+        }
+    }
+
+    private fun devicesChanged() = post {
+        if (wanted && front && !interrupted && Route.headsets(audio) != headsets) reopenSoon("route_change")
+    }
+
+    /** A headset change gives a few events and a dead stream. One new stream answers all of them. */
+    private fun reopenSoon(reason: String) {
+        if (reopen?.isDone == false) return
+        reopen = queue.schedule({ guarded { reopenNow(reason) } }, 250, TimeUnit.MILLISECONDS)
+    }
+
+    private fun reopenNow(reason: String) {
+        if (!wanted || !front || interrupted) return
+        // The core ends a take with its own notice when the headphones are gone, so it hears that first.
+        if (recording) {
+            if ((headsets - Route.headsets(audio)).isNotEmpty()) sendRoute()
+        }
+        stopStream(reason)
+        startStream(reason)
+    }
+
+    // ---- live values and the watchdog ----
+
+    private fun tick() {
+        if (ticking) return
+        ticking = true
+        timer.scheduleAtFixedRate({
+            try { live() } catch (e: Exception) { Log.e(TAG, "live", e) }
+        }, 0, 33_333, TimeUnit.MICROSECONDS)
+    }
+
+    private fun live() {
+        if (!running) { lastCallbacks = -1; return }
+        listener?.live(poll())
+        val callbacks = Native.health()
+        val now = System.nanoTime()
+        if (callbacks >= 0 && callbacks != lastCallbacks) {
+            lastCallbacks = callbacks
+            lastGrowth = now
+        } else if (callbacks < 0 || now - lastGrowth > 2_000_000_000) {
+            // Dead, or alive without callbacks for 2 s. Some phones do that and send no error.
+            lastCallbacks = -1
+            lastGrowth = now
+            post { if (running) reopenSoon("disconnected") }
+        }
+    }
+}
