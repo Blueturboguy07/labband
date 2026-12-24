@@ -1,0 +1,74 @@
+use crate::Engine;
+use std::ffi::{c_char, CStr, CString};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::Ordering::Relaxed;
+
+fn give(text: String) -> *mut c_char { CString::new(text).map_or(std::ptr::null_mut(), CString::into_raw) }
+
+/// # Safety
+/// `dir` is a valid C string.
+#[no_mangle]
+pub unsafe extern "C" fn sc_create(dir: *const c_char) -> *mut Engine {
+    if dir.is_null() { return std::ptr::null_mut() }
+    let Ok(dir) = CStr::from_ptr(dir).to_str() else { return std::ptr::null_mut() };
+    match catch_unwind(|| Engine::open(dir.as_ref())) {
+        Ok(Ok(engine)) => Box::into_raw(Box::new(engine)),
+        _ => std::ptr::null_mut(),
+    }
+}
+
+/// # Safety
+/// `engine` came from `sc_create`, and no other call uses it now.
+#[no_mangle]
+pub unsafe extern "C" fn sc_destroy(engine: *mut Engine) {
+    if !engine.is_null() { let _ = catch_unwind(AssertUnwindSafe(|| drop(Box::from_raw(engine)))); }
+}
+
+/// # Safety
+/// `engine` came from `sc_create`. `json` is a valid C string.
+#[no_mangle]
+pub unsafe extern "C" fn sc_command(engine: *mut Engine, json: *const c_char) -> *mut c_char {
+    if engine.is_null() || json.is_null() { return give(r#"{"ok":false,"error":"no_engine"}"#.into()) }
+    let text = CStr::from_ptr(json).to_string_lossy();
+    let reply = catch_unwind(AssertUnwindSafe(|| (*engine).command(&text)));
+    give(reply.unwrap_or_else(|_| r#"{"ok":false,"error":"internal"}"#.into()))
+}
+
+/// # Safety
+/// `engine` came from `sc_create`.
+#[no_mangle]
+pub unsafe extern "C" fn sc_poll(engine: *mut Engine) -> *mut c_char {
+    if engine.is_null() { return give("{}".into()) }
+    give(catch_unwind(AssertUnwindSafe(|| (*engine).poll())).unwrap_or_else(|_| "{}".into()))
+}
+
+/// # Safety
+/// `text` came from this library and was not freed before.
+#[no_mangle]
+pub unsafe extern "C" fn sc_string_free(text: *mut c_char) {
+    if !text.is_null() { drop(CString::from_raw(text)) }
+}
+
+/// # Safety
+/// `input` is null or holds `frames` floats. `output` holds `frames * 2` floats. One caller at a time.
+#[no_mangle]
+pub unsafe extern "C" fn sc_process(engine: *mut Engine, input: *const f32, output: *mut f32, frames: u32) {
+    if output.is_null() || frames == 0 { return }
+    let out = std::slice::from_raw_parts_mut(output, frames as usize * 2);
+    out.fill(0.0);
+    if engine.is_null() { return }
+    let input = if input.is_null() { None } else { Some(std::slice::from_raw_parts(input, frames as usize)) };
+    let engine = &*engine;
+    if engine.shared.panicked.load(Relaxed) { return }
+    if catch_unwind(AssertUnwindSafe(|| engine.process(input, out))).is_err() {
+        engine.shared.panicked.store(true, Relaxed);
+        out.fill(0.0);
+    }
+}
+
+/// # Safety
+/// `engine` came from `sc_create`.
+#[no_mangle]
+pub unsafe extern "C" fn sc_add_xruns(engine: *mut Engine, count: u32) {
+    if !engine.is_null() { let engine = &*engine; engine.shared.xruns.fetch_add(count, Relaxed); }
+}

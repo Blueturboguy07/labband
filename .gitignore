@@ -1,0 +1,12 @@
+node_modules/
+target*/
+build/
+dist/
+.gradle/
+DerivedData/
+*.xcuserstate
+Pods/
+.DS_Store
+*.ipa
+*.apk
+local.properties
