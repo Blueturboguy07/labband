@@ -118,7 +118,9 @@ class StudioTest {
             val playing = JSONObject(studio.poll())
             log("while playing: $playing")
             assertTrue(playing.getBoolean("playing"))
-            assertTrue(playing.getDouble("outputPeak") > 0.05)
+            // A read clears the meter, and the app's own live timer reads it too. So read many times and keep the highest.
+            val heard = (0 until 50).maxOf { Thread.sleep(20); JSONObject(studio.poll()).getDouble("outputPeak") }
+            assertTrue("playback is silent: $heard", heard > 0.05)
             assertTrue(playing.getLong("callbacks") > during.getLong("callbacks"))
             assertTrue(!playing.getBoolean("fault"))
 
