@@ -40,6 +40,7 @@ struct Control {
     headphones: bool, bluetooth: bool, route: String,
     reported_ms: f64,
     measured_ms: Option<f64>,
+    measured_route: String,
     offset_ms: f64,
     notice: Option<String>,
 }
@@ -60,7 +61,7 @@ impl Engine {
             beat: None, beat_audio: None, take: None, take_audio: None, writer: None,
             tune: Tune::default(), beat_db: -3.0, voice_db: 0.0, beat_muted: false, voice_muted: false,
             monitor: false, headphones: false, bluetooth: false, route: "unknown".into(),
-            reported_ms: 0.0, measured_ms: None, offset_ms: 0.0, notice: None,
+            reported_ms: 0.0, measured_ms: None, measured_route: String::new(), offset_ms: 0.0, notice: None,
         };
         control.load()?;
         let audio = Audio {
@@ -161,7 +162,7 @@ impl Control {
             "take": self.take.as_ref().map(take),
             "recording": self.writer.as_ref().map(|w| take(&w.info)),
             "tune": self.tune_json(), "mix": self.mix_json(),
-            "measuredMs": self.measured_ms, "offsetMs": self.offset_ms,
+            "measuredMs": self.measured_ms, "measuredRoute": self.measured_route, "offsetMs": self.offset_ms,
         });
         let temp = self.dir.join("project.tmp");
         fs::write(&temp, doc.to_string()).map_err(err)?;
@@ -179,6 +180,7 @@ impl Control {
         self.set_tune(&doc["tune"]);
         self.set_mix(&doc["mix"]);
         self.measured_ms = doc["measuredMs"].as_f64();
+        self.measured_route = doc["measuredRoute"].as_str().unwrap_or("").into();
         self.offset_ms = doc["offsetMs"].as_f64().unwrap_or(0.0);
         if let (Some(file), Some(name)) = (doc["beat"]["file"].as_str(), doc["beat"]["name"].as_str()) {
             if let Ok(audio) = wav::read_float(&self.dir.join(file)) {
@@ -286,7 +288,8 @@ impl Control {
                 let pos = v["position"].as_f64().map_or(0, |s| (s.max(0.0) * SR as f64) as i64);
                 self.start_recording(pos, shared)?;
             }
-            "record.stop" => self.finish_recording()?,
+            // Connectors send this at an interruption, so it stops plain playback too.
+            "record.stop" => if self.writer.is_some() { self.finish_recording()? } else { self.send(Msg::Stop) },
             "monitor.set" => {
                 let on = v["on"].as_bool().ok_or("missing_on")?;
                 if on && self.bluetooth { return Err("monitor_bluetooth".into()) }
@@ -302,13 +305,15 @@ impl Control {
                 self.bluetooth = v["bluetooth"].as_bool().unwrap_or(false);
                 let name = v["name"].as_str().unwrap_or("unknown").to_string();
                 // A measured delay belongs to one route only.
-                if name != self.route && self.route != "unknown" { self.measured_ms = None }
+                if name != self.measured_route { self.measured_ms = None }
                 self.route = name;
                 self.reported_ms = v["latencyMs"].as_f64().unwrap_or(0.0).clamp(0.0, 1000.0);
                 if self.monitor && (!self.headphones || self.bluetooth) { self.monitor = false; self.send(Msg::Monitor(false)) }
-                if had && !self.headphones && self.writer.is_some() {
-                    self.finish_recording()?;
-                    self.notice = Some("headphones_removed".into());
+                if had && !self.headphones {
+                    if self.writer.is_some() {
+                        self.finish_recording()?;
+                        self.notice = Some("headphones_removed".into());
+                    } else { self.send(Msg::Stop) }
                 }
             }
             "latency.offset" => {
@@ -331,6 +336,7 @@ impl Control {
                 let spread = ms[ms.len() - 1] - ms[0];
                 if spread > 5.0 { return Err("unsteady".into()) }
                 self.measured_ms = Some(ms[ms.len() / 2]);
+                self.measured_route = self.route.clone();
                 self.save()?;
                 return Ok(json!({"runsMs": ms, "spreadMs": spread, "medianMs": self.measured_ms}));
             }

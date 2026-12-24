@@ -1,0 +1,126 @@
+/* The audio callback is C, not Swift. A Swift @convention(c) closure can obey the real-time rules only while
+   the optimizer removes every retain, release and metadata call. A debug build does not remove them. C has no
+   runtime that can lock or allocate behind our back, so the rule holds in each build.
+
+   One RemoteIO unit does input and output. The output callback pulls the input of the same IO cycle, so the
+   distance between the two never changes while the unit runs. AVAudioEngine or two units give no such promise. */
+#include "StudioIO.h"
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* The system asks for up to 4096 frames per cycle when the screen locks. */
+enum { MAX_FRAMES = 4096, SPEAKER = 0, MIC = 1 };
+
+struct StudioIO {
+    AudioUnit unit;
+    ScEngine *engine;
+    bool input;
+    double next_time; /* the sample time that the next callback must have; audio thread only */
+    _Atomic uint64_t callbacks;
+    _Atomic int32_t input_error;
+    float mic[MAX_FRAMES];
+};
+
+/* Real-time thread: no lock, no allocation, no log. */
+static OSStatus render(void *context, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *time,
+                       UInt32 bus, UInt32 frames, AudioBufferList *out) {
+    (void)bus;
+    (void)flags;
+    StudioIO *io = context;
+    float *output = out->mBuffers[0].mData;
+    if (output == NULL) return noErr;
+    if (frames > MAX_FRAMES || out->mBuffers[0].mDataByteSize < frames * 2 * sizeof(float)) {
+        memset(output, 0, out->mBuffers[0].mDataByteSize);
+        sc_add_xruns(io->engine, 1);
+        return noErr;
+    }
+    if (time->mFlags & kAudioTimeStampSampleTimeValid) {
+        /* A jump means that the system skipped a cycle. One frame of tolerance covers rate conversion. */
+        double jump = time->mSampleTime - io->next_time;
+        if (io->next_time > 0 && (jump > 1.0 || jump < -1.0)) sc_add_xruns(io->engine, 1);
+        io->next_time = time->mSampleTime + frames;
+    }
+    const float *input = NULL;
+    if (io->input) {
+        AudioBufferList list = { .mNumberBuffers = 1 };
+        list.mBuffers[0].mNumberChannels = 1;
+        list.mBuffers[0].mDataByteSize = frames * sizeof(float);
+        list.mBuffers[0].mData = io->mic;
+        AudioUnitRenderActionFlags pull = 0;
+        OSStatus status = AudioUnitRender(io->unit, &pull, time, MIC, frames, &list);
+        atomic_store_explicit(&io->input_error, status, memory_order_relaxed);
+        /* A missing block becomes silence of the same length (NULL), so the take keeps its time. */
+        if (status == noErr) input = list.mBuffers[0].mData;
+        else sc_add_xruns(io->engine, 1);
+    }
+    sc_process(io->engine, input, output, frames);
+    atomic_fetch_add_explicit(&io->callbacks, 1, memory_order_relaxed);
+    return noErr;
+}
+
+static AudioStreamBasicDescription float_format(UInt32 channels) {
+    return (AudioStreamBasicDescription){
+        .mSampleRate = 48000,
+        .mFormatID = kAudioFormatLinearPCM,
+        .mFormatFlags = kAudioFormatFlagsNativeFloatPacked,
+        .mFramesPerPacket = 1,
+        .mChannelsPerFrame = channels,
+        .mBitsPerChannel = 32,
+        .mBytesPerFrame = channels * 4,
+        .mBytesPerPacket = channels * 4,
+    };
+}
+
+static OSStatus set(StudioIO *io, AudioUnitPropertyID property, AudioUnitScope scope, AudioUnitElement element,
+                    const void *data, UInt32 size) {
+    return AudioUnitSetProperty(io->unit, property, scope, element, data, size);
+}
+
+static OSStatus prepare(StudioIO *io) {
+    /* RemoteIO, not VoiceProcessingIO: this unit has no echo cancel, noise suppression or automatic gain. */
+    AudioComponentDescription wanted = {
+        .componentType = kAudioUnitType_Output,
+        .componentSubType = kAudioUnitSubType_RemoteIO,
+        .componentManufacturer = kAudioUnitManufacturer_Apple,
+    };
+    AudioComponent component = AudioComponentFindNext(NULL, &wanted);
+    if (component == NULL) return kAudioUnitErr_FailedInitialization;
+    UInt32 on = io->input ? 1 : 0, off = 0, most = MAX_FRAMES;
+    AudioStreamBasicDescription stereo = float_format(2), mono = float_format(1);
+    AURenderCallbackStruct callback = { render, io };
+    OSStatus e = AudioComponentInstanceNew(component, &io->unit);
+    if (!e) e = set(io, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, MIC, &on, sizeof on);
+    if (!e) e = set(io, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &most, sizeof most);
+    /* The unit converts when the phone does not run at 48000 Hz. */
+    if (!e) e = set(io, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, SPEAKER, &stereo, sizeof stereo);
+    if (!e && io->input) e = set(io, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, MIC, &mono, sizeof mono);
+    if (!e && io->input) e = set(io, kAudioUnitProperty_ShouldAllocateBuffer, kAudioUnitScope_Output, MIC, &off, sizeof off);
+    if (!e) e = set(io, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, SPEAKER, &callback, sizeof callback);
+    if (!e) e = AudioUnitInitialize(io->unit);
+    return e;
+}
+
+StudioIO *studio_io_create(ScEngine *engine, bool input, OSStatus *error) {
+    StudioIO *io = calloc(1, sizeof *io);
+    if (io == NULL) { *error = kAudio_MemFullError; return NULL; }
+    io->engine = engine;
+    io->input = input;
+    *error = prepare(io);
+    if (*error != noErr) { studio_io_destroy(io); return NULL; }
+    return io;
+}
+
+OSStatus studio_io_start(StudioIO *io) { return AudioOutputUnitStart(io->unit); }
+
+void studio_io_destroy(StudioIO *io) {
+    if (io->unit != NULL) {
+        AudioOutputUnitStop(io->unit); /* returns after the last callback */
+        AudioUnitUninitialize(io->unit);
+        AudioComponentInstanceDispose(io->unit);
+    }
+    free(io);
+}
+
+uint64_t studio_io_callbacks(const StudioIO *io) { return atomic_load_explicit(&io->callbacks, memory_order_relaxed); }
+OSStatus studio_io_input_error(const StudioIO *io) { return atomic_load_explicit(&io->input_error, memory_order_relaxed); }

@@ -5,9 +5,17 @@ import Capacitor
 struct CapacitorApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
+    @ViewBuilder private var root: some View {
+        #if DEBUG
+        if CommandLine.arguments.contains("-selftest") { SelfTestView() } else { CapacitorView() }
+        #else
+        CapacitorView()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
-            CapacitorView()
+            root
                 .ignoresSafeArea()
                 .onOpenURL { url in
                     SceneDelegateProxy.shared.handle(openURL: url)
