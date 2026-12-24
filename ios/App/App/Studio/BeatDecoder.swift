@@ -1,0 +1,39 @@
+import AVFoundation
+
+/// Decodes an audio file to raw interleaved float32 (little-endian) at the file's own rate, block by block.
+enum BeatDecoder {
+    struct Result { let url: URL; let rate: Double; let channels: Int; let frames: Int64 }
+    enum Failure: Error { case empty, noMemory }
+
+    static func decode(_ source: URL) throws -> Result {
+        let file = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: true)
+        let format = file.processingFormat
+        let channels = Int(format.channelCount)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32_768) else { throw Failure.noMemory }
+
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent("beat-\(UUID().uuidString).raw")
+        guard FileManager.default.createFile(atPath: target.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+        var frames: Int64 = 0
+        do {
+            let output = try FileHandle(forWritingTo: target)
+            defer { try? output.close() }
+            while file.framePosition < file.length {
+                try autoreleasepool {
+                    try file.read(into: buffer)
+                    let list = buffer.audioBufferList.pointee.mBuffers
+                    if buffer.frameLength > 0, let data = list.mData {
+                        let bytes = Int(buffer.frameLength) * channels * MemoryLayout<Float>.size
+                        try output.write(contentsOf: UnsafeRawBufferPointer(start: data, count: bytes))
+                    }
+                }
+                if buffer.frameLength == 0 { break }
+                frames += Int64(buffer.frameLength)
+            }
+            guard frames > 0 else { throw Failure.empty }
+        } catch {
+            try? FileManager.default.removeItem(at: target)
+            throw error
+        }
+        return Result(url: target, rate: format.sampleRate, channels: channels, frames: frames)
+    }
+}

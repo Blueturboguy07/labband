@@ -17,6 +17,11 @@
 		9575E845302683A8004C1ED7 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E844302683A6004C1ED7 /* App.swift */; };
 		9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E846302683BC004C1ED7 /* CapacitorView.swift */; };
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
+		5D0B00002F00000000000001 /* StudioIO.c in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00002F00000000000001 /* StudioIO.c */; };
+		5D0B00012F00000000000001 /* StudioAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00012F00000000000001 /* StudioAudio.swift */; };
+		5D0B00022F00000000000001 /* StudioPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00022F00000000000001 /* StudioPlugin.swift */; };
+		5D0B00032F00000000000001 /* BeatDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00032F00000000000001 /* BeatDecoder.swift */; };
+		5D0B00042F00000000000001 /* SelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00042F00000000000001 /* SelfTest.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -31,6 +36,13 @@
 		9575E844302683A6004C1ED7 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		9575E846302683BC004C1ED7 /* CapacitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapacitorView.swift; sourceTree = "<group>"; };
 		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		5D0A00002F00000000000001 /* StudioIO.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = StudioIO.c; sourceTree = "<group>"; };
+		5D0A00012F00000000000001 /* StudioAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioAudio.swift; sourceTree = "<group>"; };
+		5D0A00022F00000000000001 /* StudioPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlugin.swift; sourceTree = "<group>"; };
+		5D0A00032F00000000000001 /* BeatDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeatDecoder.swift; sourceTree = "<group>"; };
+		5D0A00042F00000000000001 /* SelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfTest.swift; sourceTree = "<group>"; };
+		5D0A00052F00000000000001 /* StudioIO.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StudioIO.h; sourceTree = "<group>"; };
+		5D0C00002F00000000000001 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -64,6 +76,8 @@
 		504EC3061FED79650016851F /* App */ = {
 			isa = PBXGroup;
 			children = (
+				5D0D00002F00000000000001 /* Studio */,
+				5D0C00002F00000000000001 /* App-Bridging-Header.h */,
 				9575E846302683BC004C1ED7 /* CapacitorView.swift */,
 				9575E844302683A6004C1ED7 /* App.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
@@ -76,6 +90,19 @@
 				50B271D01FEDC1A000F3C39B /* public */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		5D0D00002F00000000000001 /* Studio */ = {
+			isa = PBXGroup;
+			children = (
+				5D0A00002F00000000000001 /* StudioIO.c */,
+				5D0A00012F00000000000001 /* StudioAudio.swift */,
+				5D0A00022F00000000000001 /* StudioPlugin.swift */,
+				5D0A00032F00000000000001 /* BeatDecoder.swift */,
+				5D0A00042F00000000000001 /* SelfTest.swift */,
+				5D0A00052F00000000000001 /* StudioIO.h */,
+			);
+			path = Studio;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -162,6 +189,11 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
+				5D0B00002F00000000000001 /* StudioIO.c in Sources */,
+				5D0B00012F00000000000001 /* StudioAudio.swift in Sources */,
+				5D0B00022F00000000000001 /* StudioPlugin.swift in Sources */,
+				5D0B00032F00000000000001 /* BeatDecoder.swift in Sources */,
+				5D0B00042F00000000000001 /* SelfTest.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -293,19 +325,34 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = R5R3ZS54LV;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/../../native/core/include",
+				);
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/../build-core/$(PLATFORM_NAME)",
+				);
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lstudio_core",
+				);
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
 				PRODUCT_BUNDLE_IDENTIFIER = com.publikhq.soundtest;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OBJC_BRIDGING_HEADER = "App/App-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -315,18 +362,33 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = R5R3ZS54LV;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/../../native/core/include",
+				);
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/../build-core/$(PLATFORM_NAME)",
+				);
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lstudio_core",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.publikhq.soundtest;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_OBJC_BRIDGING_HEADER = "App/App-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
