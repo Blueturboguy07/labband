@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Sound Test</string>
-    <string name="title_activity_main">Sound Test</string>
+    <string name="app_name">LabBand</string>
+    <string name="title_activity_main">LabBand</string>
     <string name="package_name">com.publikhq.soundtest</string>
     <string name="custom_url_scheme">com.publikhq.soundtest</string>
 </resources>

@@ -29,7 +29,7 @@ jobs:
         working-directory: native/core
 
   apk:
-    name: Debug APK
+    name: APK
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -53,13 +53,27 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
-      - run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Release key
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          [ -n "$KEY" ] || exit 0
+          echo "$KEY" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+      - run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
         working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       - run: scripts/android-check-apk.sh android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v7
         with:
           name: sound-test-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-apk
+          path: android/app/build/outputs/apk/release/app-release*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
@@ -97,7 +111,7 @@ jobs:
           disk-size: 4096M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
-          script: scripts/android-emulator-test.sh apk/app-debug.apk apk/app-debug-androidTest.apk
+          script: scripts/android-emulator-test.sh apk/app-debug.apk apk/app-debug-androidTest.apk apk/app-release.apk
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -105,4 +119,6 @@ jobs:
           path: |
             instrument.txt
             logcat.txt
+            release.png
+            release.txt
           retention-days: 7

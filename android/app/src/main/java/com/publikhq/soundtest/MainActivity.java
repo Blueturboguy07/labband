@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(StudioPlugin.class);
+        registerPlugin(PublikPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // The page closes its own panels and screens first. On the first screen the app goes to the back.

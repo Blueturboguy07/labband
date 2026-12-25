@@ -1,6 +1,7 @@
 #!/bin/sh
 # Installs the two debug APKs on the running emulator and runs the instrumentation tests.
-# Usage: android-emulator-test.sh app-debug.apk app-debug-androidTest.apk
+# Then it opens the release APK and checks that the first screen shows.
+# Usage: android-emulator-test.sh app-debug.apk app-debug-androidTest.apk [app-release.apk]
 set -eu
 adb install -r -t "$1"
 adb install -r -t "$2"
@@ -12,3 +13,14 @@ echo "---- values from the tests"
 grep -E "StudioTest|Studio  |FATAL|F DEBUG" logcat.txt || true
 # `am instrument` ends with 0 even when a test fails.
 grep -q "^OK (" instrument.txt
+[ -f "${3:-}" ] || exit 0
+adb uninstall com.publikhq.soundtest
+adb install "$3"
+adb logcat -c
+adb shell am start -W -n com.publikhq.soundtest/.MainActivity
+sleep 15
+adb exec-out screencap -p > release.png
+adb shell uiautomator dump /sdcard/w.xml >/dev/null; adb shell cat /sdcard/w.xml > release.txt; echo
+adb logcat -d | grep -E "FATAL|AndroidRuntime|Capacitor/Console" | tail -20 || true
+adb shell pidof com.publikhq.soundtest
+grep -q "LabBand" release.txt

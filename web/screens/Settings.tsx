@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Icon, ListRow, Repeat, Slider, Toggle } from '../ui'
 import { edit, project, ui } from '../store'
 import { device, toggleMonitor } from '../device'
+import { Account } from './Account'
 
 let taps: number[] = []
 function tapTempo() {
@@ -70,5 +71,6 @@ export function Settings() {
       <ListRow title="Shortcuts" height={48} right={<span className="kbd" style={{ marginRight: 4 }}><span className="t key">Ctrl</span><span className="t">+</span><span className="t key">/</span></span>} />
       {['Getting Started', 'Welcome to Studio tutorial', 'Video Tutorials', 'Quick Tips', 'Report a Problem'].map(t => <ListRow key={t} title={t} chevron height={47.67} onClick={t.startsWith('Welcome') ? open('help') : t === 'Getting Started' || t === 'Quick Tips' ? () => ui.set({ slot: 'helpPage', panel: t }) : () => ui.set({ toast: `${t}: not available yet` })} />)}
     </div>
+    <Account />
   </div>
 }

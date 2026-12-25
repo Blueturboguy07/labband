@@ -5,6 +5,7 @@ import Capacitor
 class StudioViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(StudioPlugin())
+        bridge?.registerPluginInstance(PublikPlugin())
     }
 }
 

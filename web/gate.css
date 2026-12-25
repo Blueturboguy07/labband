@@ -1,0 +1,12 @@
+.gate { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px 28px calc(24px + env(safe-area-inset-bottom)); background: var(--bg); color: var(--text); text-align: center; }
+.gate h1 { margin: 6px 0 0; font-size: 26px; font-weight: 700; }
+.gate p { margin: 0; max-width: 320px; font-size: 16px; line-height: 23px; color: #b6c0cd; }
+.gate .note { font-size: 14px; line-height: 20px; color: var(--warn); }
+.gate button { width: 100%; max-width: 340px; height: 52px; margin-top: 14px; border-radius: 26px; background: var(--text); color: var(--ink); font-size: 16px; font-weight: 600; }
+.gate button:active { opacity: .8; }
+.gate-name { display: flex; align-items: center; gap: 5px; height: 48px; }
+.gate-name i { width: 6px; border-radius: 3px; background: var(--brand); height: 18px; }
+.gate-name i:nth-child(2), .gate-name i:nth-child(4) { height: 34px; }
+.gate-name i:nth-child(3) { height: 48px; }
+.gate-wait { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--text); animation: gate-turn .8s linear infinite; }
+@keyframes gate-turn { to { transform: rotate(1turn); } }

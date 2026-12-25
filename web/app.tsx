@@ -2,11 +2,12 @@
 import { exportMidi } from './midi'
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { SystemBars, SystemBarsStyle } from '@capacitor/core'
+import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core'
 import './theme.css'
 import './ui/ui.css'
 import './screens/screens.css'
 import { Dialog, DialogButtons, Field, Menu, TOAST_MS, Toast, TopBar, useToasts } from './ui'
+import { gate } from './gate'
 import { goBack, still } from './feel'
 import { isPhone } from './studio'
 import { duplicateTrack, editTrack, moveTrack, project, ui, type UI } from './store'
@@ -141,6 +142,7 @@ const route = () => {
   if (name) applyRef(name)
 }
 async function boot() {
+  if (Capacitor.isNativePlatform()) await gate()
   if (isPhone) useSound(phone)
   const again = still() ? false : await start().catch(() => false)
   ui.set({ screen: again ? 'studio' : 'create' })
