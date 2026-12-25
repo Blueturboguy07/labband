@@ -109,14 +109,22 @@ export function touchNote(t: Track, m: number, v: number) {
 }
 
 // Virtual instrument
-export type Keys = { inst: string; key: string; scale: string; oct: number; mode: 'keys' | 'grid' | 'smart' }
+export type Keys = { inst: string; key: string; scale: string; oct: number; mode: 'keys' | 'grid' | 'smart'; /** The four knobs of a big instrument. */ dials?: number[] }
 const KEYS: Keys = { inst: 'Studio Grand', key: 'C', scale: 'Chromatic', oct: 3, mode: 'keys' }
 export const keys = (t: Track): Keys => data(t, KEYS)
 export const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
 export const SCALES: Record<string, number[]> = { Chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], Major: [0, 2, 4, 5, 7, 9, 11], Minor: [0, 2, 3, 5, 7, 8, 10], 'Major Pentatonic': [0, 2, 4, 7, 9], 'Minor Pentatonic': [0, 3, 5, 7, 10], Blues: [0, 3, 5, 6, 7, 10] }
 export const noteName = (m: number) => `${NAMES[m % 12]}${Math.floor(m / 12) - 1}`
 export const LOW = 21, HIGH = 108
-export const keysData = (inst: string) => ({ ...KEYS, inst })
+/** The knobs of the big instruments and where they start. native/core/src/synth.rs `dialed` gives them their sound. */
+export const DIALS: Record<string, [string, number][]> = {
+  'Glass 808': [['Air', .35], ['Attack', 0], ['Release', .57], ['Glide', .43]], 'Radio Code': [['Noise', 1], ['Tone', .83], ['Release', 0], ['Glide', 0]],
+  'Suspended 5th': [['Tone', .8], ['Swell', .17], ['Mod Amount', 1], ['Mod Speed', .67]], 'Rewind Bass': [['Tone', .31], ['Dirt', 0], ['Speed', .31], ['Glide', 0]],
+}
+const OCTAVES: [RegExp, number][] = [[/808|Rewind|Sub Drop/, 1], [/Bass|Cello/, 2], [/Code|5th|Lead|Saw|Square|Violin/, 4]]
+/** A new instrument brings its knobs, and the keyboard goes to its octave. */
+export const instData = (inst: string) => ({ inst, dials: DIALS[inst]?.map(d => d[1]), oct: OCTAVES.find(([x]) => x.test(inst))?.[1] ?? 3 })
+export const keysData = (inst: string): Keys => ({ ...KEYS, ...instData(inst) })
 export const newKeys = (inst: string) => { addTrack('Instrument', 'instrument', { data: keysData(inst) }); ui.set({ screen: 'studio', slot: 'virtualInstruments', trackView: null, mixer: false }) }
 
 // Sampler

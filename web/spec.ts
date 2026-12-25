@@ -38,7 +38,7 @@ const letter = (s: string) => ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 
 const inside = (x: { range?: [number, number] }, at: number) => { const [a, b] = x.range ?? [0, 1]; return a + (b - a) * at }
 function sound(t: Track, p: Project) {
   switch (t.kind) {
-    case 'instrument': return { k: 'keys', inst: keys(t).inst }
+    case 'instrument': { const k = keys(t); return { k: 'keys', inst: k.inst, ...(k.dials ? { dials: k.dials } : {}) } }
     case 'drums': return { k: 'drums', kit: drums(t).kit }
     case 'looper': { const pack = loopPack(t), i = packInfo(pack); return { k: 'loops', pack, tempo: p.tempo, key: i.key, genre: i.genre } }
     case 'sampler': { const s = sampler(t); return { k: 'pads', kit: s.kit ?? '', key: packInfo(s.kit ?? '').key, pads: s.pads.map(x => x && { ...(x.clip ? { clip: x.clip } : { voice: x.voice ?? 0 }), from: inside(x, x.start), to: inside(x, x.end), trig: TRIG[x.trig], group: Math.max(0, GROUPS.indexOf(x.group)), knobs: x.knobs, back: !!x.reversed, loud: !!x.loud }) } }

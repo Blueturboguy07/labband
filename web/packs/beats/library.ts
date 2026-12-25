@@ -1,8 +1,11 @@
 // The library of sounds: names, tempos and keys, and the clip names that the sound core makes them from (native/core/src/loops.rs).
 import { project } from '../../store'
+import { DIALS } from './song'
 
 export const DRUMS: [string, string][] = [['606', 'Drum Pads'], ['8 Bit Arcade', 'Drum Pads'], ['808', 'Drum Pads'], ['909', 'Drum Pads'], ['Abstract Hip Hop', 'Drum Pads'], ['Afro Latin Percussion', 'Drum Kit'], ['Memphis Hip Hop', 'Drum Pads'], ['Ballad', 'Drum Kit'], ['Bedroom', 'Drum Pads'], ['Blues', 'Drum Kit'], ['Boom Bap', 'Drum Pads'], ['Brush Jazz', 'Drum Kit'], ['Chicago House', 'Drum Pads'], ['Garage', 'Drum Kit']]
-export const GROUPS: [string, string[], string][] = [['Featured', ['Glass Sim', 'Radio Code', 'Suspended 5th', 'Rewind Bass'], '808s'], ['Essential Keyboards', ['Studio Grand', 'Grand Piano', 'Dark Grand', 'Bright Piano'], 'Piano'], ['Bass Stabs', ['Acid Bass', 'Round Bass', 'Grit Bass', 'Sub Drop'], 'Synth Basses'], ['Synth Leads', ['Neon Saw', 'Soft Square', 'Night Lead', 'Glide Lead'], 'Synth Lead'], ['Strings', ['Warm Section', 'Solo Violin', 'Pizzicato', 'Cello Bed'], 'Strings'], ['Brass', ['Horn Stack', 'Muted Trumpet', 'Low Brass', 'Sax Lead'], 'Brass']]
+export const GROUPS: [string, string[], string][] = [['Featured', ['Glass 808', 'Radio Code', 'Suspended 5th', 'Rewind Bass'], '808s'], ['Essential Keyboards', ['Studio Grand', 'Grand Piano', 'Dark Grand', 'Bright Piano'], 'Piano'], ['Bass Stabs', ['Acid Bass', 'Round Bass', 'Grit Bass', 'Sub Drop'], 'Synth Basses'], ['Synth Leads', ['Neon Saw', 'Soft Square', 'Night Lead', 'Glide Lead'], 'Synth Lead'], ['Strings', ['Warm Section', 'Solo Violin', 'Pizzicato', 'Cello Bed'], 'Strings'], ['Brass', ['Horn Stack', 'Muted Trumpet', 'Low Brass', 'Sax Lead'], 'Brass']]
+/** The type of a sound under its name. */
+export const KINDS: Record<string, string> = { 'Radio Code': 'Synth Lead', 'Suspended 5th': 'Synths', 'Rewind Bass': 'Synth Basses' }
 export const PACK_LIST: [string, number, string, string, string][] = [['Concrete Looper', 110, 'G♯ Minor', 'Trap', 'Dark'], ['Hardcore & Rave Pocket', 147, 'E Minor', 'Electronic', 'Hard'], ['Real Keys: Sunline Plug Pocket', 140, 'C Minor', 'Trap', 'Bright'], ['Harbor Drill Pocket', 142, 'F Minor', 'Drill', 'Dark'], ['Velvet Soul Pocket', 90, 'A Minor', 'R&B', 'Warm'], ['Afrostep Pocket', 110, 'E Minor', 'Afro', 'Bright'], ['Night Bus Garage', 132, 'D Minor', 'House', 'Dark'], ['Paper Lofi Pocket', 82, 'F Major', 'Lofi', 'Warm']]
 export const KIT_LIST: [string, number, string, string, string, string][] = [['Gumdrop Trap', 100, 'G Major', 'Trap', 'Bright', 'Candy-coated beats.'], ['Pocket Dub', 72, 'A Minor', 'Reggae', 'Warm', 'Mini dub reggae sounds.'], ['Lowstep', 140, 'F Minor', 'Electronic', 'Hard', 'Ready for the drop.'], ['Festival', 128, 'E Minor', 'House', 'Bright', 'Big room energy.'], ['Vinyl Soul', 88, 'D Minor', 'R&B', 'Warm', 'Dusty and warm.'], ['Attic Tapes', 80, 'C Major', 'Lofi', 'Warm', 'Soft drums and old keys.'], ['Red Light Drill', 142, 'C Minor', 'Drill', 'Dark', 'Cold and heavy.']]
 export const packInfo = (name: string) => { const p = [...PACK_LIST, ...KIT_LIST].find(p => p[0] === name); return { tempo: p?.[1] ?? 110, key: p?.[2] ?? 'E Minor', genre: p?.[3] ?? '' } }
@@ -25,7 +28,7 @@ export function exampleOf(id: string): string {
   const pack = PACK_LIST.find(p => p[0] === id), kit = KIT_LIST.find(p => p[0] === id)
   if (pack || kit) { const i = packInfo(id); return `play:${pack ? 'pack' : 'kit'}|${id}|${i.tempo}|${i.key}|${i.genre}` }
   if (DRUMS.some(d => d[0] === id)) return `play:drums|${id}`
-  if (GROUPS.some(g => g[1].includes(id))) return `play:keys|${id}`
+  if (GROUPS.some(g => g[1].includes(id))) return `play:keys|${id}|||${DIALS[id]?.map(d => d[1]) ?? ''}`
   return libClip(id, barsOf(id) || (/_|\d/.test(id) ? 0 : 4))
 }
 

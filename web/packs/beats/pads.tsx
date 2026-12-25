@@ -137,33 +137,41 @@ const Seg = ({ list, value, pick, style }: { list: string[]; value: string; pick
   <div className="bx-seg" style={{ position: 'absolute', left: 16, right: 16, height: 31, ...style }}>{list.map(l => <button key={l} aria-pressed={value === l} className={value === l ? 'on' : ''} onClick={() => pick(l)}>{l}</button>)}</div>
 
 function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
+  const [ask, setAsk] = useState<null | 'slice' | number[]>(null)
   const tab = bx.use(s => s.edit), box = useRef<HTMLDivElement>(null), set = (p: Partial<Pad>) => setPad(selected(), i, p)
   const pull = (e: ReactPointer, end: 'start' | 'end') => {
     const w = box.current!.clientWidth, from = pad[end]
     drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set({ [end]: end === 'start' ? Math.max(0, Math.min(pad.end - .02, from + dx / w)) : Math.min(1, Math.max(pad.start + .02, from + dx / w)) }), end: gesture.end })
   }
-  /** AutoSlice: cuts the part between the markers at its hits. The slices go on the empty pads with the settings of this pad. */
+  /** AutoSlice: cuts the part between the markers at its hits. This pad keeps the first slice, the next ones go on the empty pads. */
   const slice = async () => {
-    const free = sampler(t).pads.map((p, k) => p ? -1 : k).filter(k => k >= 0), { start, end } = pad
-    if (!free.length) return ui.set({ toast: 'No empty pads' })
+    setAsk(null)
+    const { start, end } = pad
     let cuts = [0, 1, 2, 3, 4, 5, 6, 7].map(k => start + (end - start) * k / 8)
     if (pad.clip) try {
       const long = await engine.peaks(pad.clip).then(c => c ? c.values.length / c.rate : 0), [a, b] = pad.range ?? [0, 1], at = (x: number) => (a + (b - a) * x) * long
       const found = long ? (await engine.hits(pad.clip, at(start), at(end))).map(h => (h[0] / long - a) / (b - a)) : []
-      if (found.length > 1) cuts = found
+      if (found.length > 1) cuts = [start, ...found.filter(x => x > start + .005)]
     } catch (e) { return ui.set({ toast: say(e) }) }
-    const now = sampler(project.get().tracks.find(x => x.id === t.id) ?? t), some = cuts.slice(0, free.length)
-    setData(t.id, { edited: !!now.kit, pads: now.pads.map((p, k) => { const j = free.indexOf(k); return j < 0 || j >= some.length ? p : { ...pad, name: `${pad.name} ${j + 1}`, start: Math.max(0, some[j]), end: cuts[j + 1] ?? end } }) })
-    ui.set({ toast: `${some.length} slices added` })
+    if (cuts.length - 1 > sampler(t).pads.filter(p => !p).length) setAsk(cuts)
+    else put(cuts, false)
+  }
+  /** `over`: the slices go on pad 1, 2, 3 …, also when these have a sound. */
+  const put = (cuts: number[], over: boolean) => {
+    const now = sampler(project.get().tracks.find(x => x.id === t.id) ?? t), to = over ? now.pads.map((_, k) => k) : [i, ...now.pads.flatMap((p, k) => p ? [] : [k])]
+    setData(t.id, { edited: !!now.kit, pads: now.pads.map((p, k) => { const j = to.indexOf(k); return j < 0 || j >= cuts.length ? p : { ...pad, name: `${pad.name} ${j + 1}`, start: Math.max(0, cuts[j]), end: cuts[j + 1] ?? pad.end } }) })
+    setAsk(null)
   }
   return <>
+    {ask === 'slice' && <Ask title="AutoSlice" text="Automatically slice the sample and assign to other pads in the Sampler." onClose={() => setAsk(null)} buttons={[['Cancel', () => setAsk(null)], ['Slice Now', slice]]} />}
+    {Array.isArray(ask) && <Ask title="Overwrite Existing Pads?" text="There are more slices than empty pads in the Sampler. Would you like to fill in only empty pads or overwrite?" onClose={() => setAsk(null)} buttons={[['Fill In Pads', () => put(ask, false)], ['Overwrite', () => put(ask, true)]]} />}
     {tab === 'wave' && <>
       <Seg list={['Gate', 'One–Shot', 'Loop']} value={pad.trig} pick={v => set({ trig: v as Pad['trig'] })} style={{ top: 161 }} />
       <div ref={box} className="bx-wavebox" style={{ '--p': `var(${COLORS[pad.color]})` } as CSSProperties}><PadWave pad={pad} n={220} whole />
         <u style={{ left: 0, width: `${pad.start * 100}%` }} /><u style={{ right: 0, width: `${(1 - pad.end) * 100}%` }} />
         <i className="a" role="slider" aria-label="Sample start" aria-valuenow={Math.round(pad.start * 100)} style={{ left: `${pad.start * 100}%` }} onPointerDown={e => pull(e, 'start')} />
         <i className="z" role="slider" aria-label="Sample end" aria-valuenow={Math.round(pad.end * 100)} style={{ left: `${pad.end * 100}%` }} onPointerDown={e => pull(e, 'end')} /></div>
-      <div className="bx-tools4">{([['norm', 'Normalize', () => { set({ loud: true }); ui.set({ toast: 'Normalized' }) }], ['crop', 'Crop', () => set({ start: 0, end: 1, range: cut(pad) })], ['rev', 'Reverse', () => set({ reversed: !pad.reversed })], ['cut', 'AutoSlice', slice]] as const).map(([n, label, run]) => <button key={n} aria-label={label} onClick={run}><I n={n} s={22} /></button>)}</div>
+      <div className="bx-tools4">{([['norm', 'Normalize', () => set({ loud: true })], ['crop', 'Crop', () => set({ start: 0, end: 1, range: cut(pad) })], ['rev', 'Reverse', () => set({ reversed: !pad.reversed })], ['cut', 'AutoSlice', () => setAsk('slice')]] as const).map(([n, label, run]) => <button key={n} aria-label={label} onClick={run}><I n={n} s={22} /></button>)}</div>
     </>}
     {tab === 'knobs' && ['Volume', 'Pan', 'Pitch', 'Attack', 'Release', 'Tone'].map((l, k) => <div key={l} className="bx-padknob" style={{ left: `${(72 + (k % 3) * 129) / 4.02}%`, top: k < 3 ? 227 : 381 }}>
       <Knob label={l} size={58} ticks={11} value={pad.knobs[k]} onChange={v => set({ knobs: (sampler(selected()).pads[i]?.knobs ?? KNOBS).map((x, j) => j === k ? v : x) })} />
@@ -175,7 +183,7 @@ function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
       <p className="bx-sub" style={{ position: 'absolute', left: 16, right: 16, top: 318, fontSize: 12 }}>Organize your sampler with colors.</p>
     </>}
     <button style={at(2, 474, 48, 48)} aria-label="Delete" onClick={() => { setPad(t, i, null); bx.set({ editing: false }) }}><Icon name="trash" size={20} /></button>
-    {([['wave', 'wave', 'Sample'], ['knobs', 'dial', 'Sound'], ['color', 'roller', 'Group and color']] as const).map(([id, ic, label], k) => <button key={id} className={tab === id ? 'bx-etab on' : 'bx-etab'} style={{ position: 'absolute', left: `calc(50% - 62px + ${k * 44}px)`, top: 480, width: 36, height: 36 }} aria-label={label} aria-pressed={tab === id} onClick={() => bx.set({ edit: id })}><I n={ic} s={20} /></button>)}
+    {([['wave', 'wave', 'Sample'], ['knobs', 'dials', 'Sound'], ['color', 'roller', 'Group and color']] as const).map(([id, ic, label], k) => <button key={id} className={tab === id ? 'bx-etab on' : 'bx-etab'} style={{ position: 'absolute', left: `calc(50% - 62px + ${k * 44}px)`, top: 480, width: 36, height: 36 }} aria-label={label} aria-pressed={tab === id} onClick={() => bx.set({ edit: id })}><I n={ic} s={20} /></button>)}
     <button style={{ position: 'absolute', right: 2, top: 474, width: 48, height: 48 }} aria-label="Done" onClick={() => bx.set({ editing: false })}><Icon name="check" size={20} /></button>
   </>
 }
@@ -241,17 +249,20 @@ function XY({ t, name, color, x, y }: { t: Track; name: string; color: string; x
     go(e); window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
   }
   useEffect(() => () => engine.live(t.id, name), [t.id, name])
-  return <div className={spot ? 'bx-xy on' : 'bx-xy'} style={{ '--c': `var(${color})` } as CSSProperties}>
-    <header><span className="t">{name}</span><button aria-label={`Lock ${name}`} aria-pressed={lock} onClick={() => { if (lock) { set(null); engine.live(t.id, name) } setLock(!lock) }}><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2.400"><path d="M5 11h14v10H5z" /><path d={lock ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 8 0'} fill="none" /></svg></button></header>
+  return <div className="bx-xy" style={{ '--c': `var(${color})` } as CSSProperties}>
+    <header><span className="t">{name}</span><button aria-label={`Lock ${name}`} aria-pressed={lock} onClick={() => { if (lock) { set(null); engine.live(t.id, name) } setLock(!lock) }}><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2.400"><path d="M5 11h14v10H5z" /><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none" /></svg></button></header>
     <div ref={box} className="spot" aria-label={`${name} field`} onPointerDown={down}><span className="v">{x}</span><span className="h">{y}</span>{spot && <em style={{ left: `${spot[0] * 100}%`, top: `${spot[1] * 100}%` }} />}</div></div>
 }
 function Rates({ t }: { t: Track }) {
-  const [on, set] = useState<number | null>(null), [hold, setHold] = useState(false)
+  const [on, set] = useState<number | null>(null), [stopped, setStopped] = useState(false)
   const go = (i: number | null) => { set(i); engine.live(t.id, 'Repeat', i === null ? undefined : [1, 2, 4, 8][i], 0) }
-  useEffect(() => () => engine.live(t.id, 'Repeat'), [t.id])
+  const halt = (yes: boolean) => { setStopped(yes); engine.live(t.id, 'Stop', yes ? 1 : undefined, 0) }
+  /** Works only while the finger is down. */
+  const press = (e: ReactPointer, start: () => void, end: () => void) => { const id = e.pointerId, up = (m: PointerEvent) => { if (m.pointerId !== id) return; end(); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }; start(); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up) }
+  useEffect(() => () => { engine.live(t.id, 'Repeat'); engine.live(t.id, 'Stop') }, [t.id])
   return <div className="bx-rates">{['1/4', '1/8', '1/16', '1/32'].map((l, i) => <button key={l} aria-label={`Repeat ${l}`} aria-pressed={on === i} className={on === i ? 'on' : ''}
-    onPointerDown={() => { if (hold) return go(on === i ? null : i); go(i); const up = () => { go(null); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }; window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up) }}><span className="t">{l}</span></button>)}
-    <button className={hold ? 'hold on' : 'hold'} aria-label="Hold" aria-pressed={hold} onClick={() => { if (hold) go(null); setHold(!hold) }}><I n="hand" s={22} /></button></div>
+    onPointerDown={e => press(e, () => go(i), () => go(null))}><span className="t">{l}</span></button>)}
+    <button className={stopped ? 'hold on' : 'hold'} aria-label="Stop the loops" aria-pressed={stopped} onPointerDown={e => press(e, () => halt(true), () => halt(false))}><I n="hand" s={26} /></button></div>
 }
 
 export function Looper() {

@@ -32,10 +32,12 @@ pub struct Slot { pub fx: Box<dyn Fx>, pub on: f32, last: Vals }
 impl Slot { pub fn new(mut fx: Box<dyn Fx>, v: &Vals, on: bool) -> Self { fx.set(v); Self { fx, on: if on { 1.0 } else { 0.0 }, last: *v } } }
 
 /// Live effects of the looper.
-pub struct Live { pub filter: Option<(f32, f32)>, pub gater: Option<(f32, f32)>, pub repeat: Option<usize>, f: Svf, mix: f32, at: (f32, f32), clock: f32, gate: f32, buf: Vec<[f32; 2]>, n: usize, len: usize }
+pub struct Live { pub filter: Option<(f32, f32)>, pub gater: Option<(f32, f32)>, pub repeat: Option<usize>, f: Svf, mix: f32, at: (f32, f32), clock: f32, gate: f32, buf: Vec<[f32; 2]>, n: usize, len: usize, /** The tape that slows down: length, samples so far, place, part of the output. */ tape: Vec<[f32; 2]>, slow: Option<usize>, fed: usize, x: f32, halt: f32 }
 impl Live {
-    pub fn new() -> Self { Self { filter: None, gater: None, repeat: None, f: Svf::default(), mix: 0.0, at: (1.0, 0.0), clock: 0.0, gate: 1.0, buf: vec![[0.0; 2]; 96_000], n: 0, len: 0 } }
+    pub fn new() -> Self { Self { filter: None, gater: None, repeat: None, f: Svf::default(), mix: 0.0, at: (1.0, 0.0), clock: 0.0, gate: 1.0, buf: vec![[0.0; 2]; 96_000], n: 0, len: 0, tape: vec![[0.0; 2]; 72_000], slow: None, fed: 0, x: 0.0, halt: 0.0 } }
     pub fn again(&mut self, len: Option<usize>) { self.repeat = len.map(|l| l.clamp(480, self.buf.len())); self.n = 0; self.len = self.repeat.unwrap_or(0) }
+    /// The sound slows down to silence in `len` samples, like a tape that stops. `None` = it goes on.
+    pub fn stop(&mut self, len: Option<usize>) { self.slow = len.map(|l| l.clamp(12_000, self.tape.len())); if len.is_some() { self.fed = 0; self.x = 0.0 } }
     fn run(&mut self, l: &mut [f32], r: &mut [f32], beat: f64) {
         for (a, b) in l.iter_mut().zip(r.iter_mut()) {
             if self.repeat.is_some() {
@@ -53,6 +55,19 @@ impl Live {
             let want = if let Some((depth, rate)) = self.gater { self.clock = (self.clock + [1.0, 2.0, 4.0, 8.0, 16.0][(rate * 4.99) as usize % 5] / beat as f32).fract(); if self.clock < 0.5 { 1.0 } else { 1.0 - depth } } else { 1.0 };
             self.gate += (want - self.gate) * 0.02;
             *a *= self.gate; *b *= self.gate;
+            toward(&mut self.halt, if self.slow.is_some() { 1.0 } else { 0.0 }, RAMP);
+            if self.halt > 0.0 {
+                let mut y = [0.0f32; 2];
+                if let Some(len) = self.slow { if self.fed < len {
+                    self.tape[self.fed] = [*a, *b];
+                    let i = self.x as usize; let f = self.x - i as f32; let (p, q) = (self.tape[i.min(self.fed)], self.tape[(i + 1).min(self.fed)]);
+                    self.fed += 1;
+                    let rate = 1.0 - self.fed as f32 / len as f32;
+                    self.x += rate;
+                    y = [0, 1].map(|c| (p[c] + (q[c] - p[c]) * f) * (rate * 6.0).min(1.0));
+                } }
+                *a += (y[0] - *a) * self.halt; *b += (y[1] - *b) * self.halt;
+            }
         }
     }
 }

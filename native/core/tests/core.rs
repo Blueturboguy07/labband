@@ -264,7 +264,7 @@ fn finds_the_key() {
 
 #[test]
 fn every_instrument_drum_and_loop_sounds() {
-    for name in ["Glass Sim", "Radio Code", "Suspended 5th", "Rewind Bass", "Studio Grand", "Grand Piano", "Dark Grand", "Bright Piano", "Acid Bass", "Round Bass", "Grit Bass", "Sub Drop", "Neon Saw", "Soft Square", "Night Lead", "Glide Lead", "Warm Section", "Solo Violin", "Pizzicato", "Cello Bed", "Horn Stack", "Muted Trumpet", "Low Brass", "Sax Lead", "guitar", "pluck", "bell"] {
+    for name in ["Glass 808", "Glass Sim", "Radio Code", "Suspended 5th", "Rewind Bass", "Studio Grand", "Grand Piano", "Dark Grand", "Bright Piano", "Acid Bass", "Round Bass", "Grit Bass", "Sub Drop", "Neon Saw", "Soft Square", "Night Lead", "Glide Lead", "Warm Section", "Solo Violin", "Pizzicato", "Cello Bed", "Horn Stack", "Muted Trumpet", "Low Brass", "Sax Lead", "guitar", "pluck", "bell"] {
         for note in [33, 60, 84] {
             let x = synth::play(&synth::Sound::Keys(synth::patch(name)), &[synth::Hit { at: 0, len: 24_000, note, vel: 0.8 }], 240_000);
             let peak = x.iter().fold(0.0f32, |a, s| a.max(s.abs()));
@@ -287,6 +287,22 @@ fn every_instrument_drum_and_loop_sounds() {
     }
     assert_eq!(loops::pack("Afrostep Pocket", 110.0, key, "Afro").len(), 24);
     for i in 0..16 { assert!(rms(&loops::pad("Vinyl Soul", i, key).audio) > 0.004, "pad {i}") }
+}
+
+#[test]
+fn every_knob_of_an_instrument_works() {
+    let start = [("Glass 808", [0.35, 0.0, 0.57, 0.43]), ("Radio Code", [1.0, 0.83, 0.0, 0.0]), ("Suspended 5th", [0.8, 0.17, 1.0, 0.67]), ("Rewind Bass", [0.31, 0.0, 0.31, 0.0])];
+    // Two notes that touch, then silence: glide and release can be heard.
+    let sound = |name: &str, v: [f32; 4]| synth::play(&synth::Sound::Keys(synth::dialed(name, v)), &[synth::Hit { at: 0, len: 24_000, note: 36, vel: 0.8 }, synth::Hit { at: 23_000, len: 24_000, note: 48, vel: 0.8 }], 96_000);
+    for (name, v) in start {
+        for i in 0..4 {
+            let at = |x: f32| { let mut w = v; w[i] = x; sound(name, w) };
+            let (a, b) = (at(0.0), at(1.0));
+            for x in [&a, &b, &at(0.5)] { let peak = x.iter().fold(0.0f32, |a, s| a.max(s.abs())); assert!((0.03..0.98).contains(&peak), "{name} {i}: {peak}") }
+            let change = rms(&a.iter().zip(&b).map(|(a, b)| a - b).collect::<Vec<_>>()) / rms(&a);
+            assert!(change > 0.05, "knob {i} of {name} does nothing: {change}");
+        }
+    }
 }
 
 #[test]
@@ -314,6 +330,13 @@ fn sampler_and_looper_play_live() {
     let cut = level(&p);
     assert!(cut < on, "{cut} {on}");
     p.cmd(json!({"cmd": "live.fx", "track": "l", "name": "Gater"}));
+    // The tape stops: after one beat it is silent. Then the loop goes on.
+    p.cmd(json!({"cmd": "live.fx", "track": "l", "name": "Stop", "x": 1.0, "y": 0.0}));
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    assert!(level(&p) < 1e-4);
+    p.cmd(json!({"cmd": "live.fx", "track": "l", "name": "Stop"}));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(level(&p) > on * 0.3);
     p.cmd(json!({"cmd": "live.touch", "track": "l", "note": 36, "vel": 0}));
     assert!(level(&p) < 1e-4);
     p.cmd(json!({"cmd": "live.touch", "track": "s", "note": 38, "vel": 0.9}));
@@ -408,7 +431,7 @@ fn a_melody_becomes_notes() {
 #[test]
 fn examples_and_the_metronome_sound() {
     let phone = Phone::new("examples", 0, 0.0, 4.0, silent());
-    for name in ["play:keys|Studio Grand", "play:keys|Sub Drop", "play:drums|808", "play:pack|Afrostep Pocket|110|E Minor|Afro", "play:kit|Vinyl Soul|88|D Minor|R&B", "click:120|4|1|Clave", "click:90|3|2|Side-stick", "click:120|4|1|Silence"] {
+    for name in ["play:keys|Studio Grand", "play:keys|Sub Drop", "play:keys|Rewind Bass|||0.31,0,0.31,0", "play:drums|808", "play:pack|Afrostep Pocket|110|E Minor|Afro", "play:kit|Vinyl Soul|88|D Minor|R&B", "click:120|4|1|Clave", "click:90|3|2|Side-stick", "click:120|4|1|Silence"] {
         let r = phone.cmd(json!({"cmd": "live.preview", "clip": name}));
         assert!(r["result"]["seconds"].as_f64().unwrap() > 0.9, "{name} {r}");
         std::thread::sleep(std::time::Duration::from_millis(150));

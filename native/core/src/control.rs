@@ -4,7 +4,7 @@ use crate::bits::CHUNK;
 use crate::fx::{make, Vals, VALS};
 use crate::pitch::{algo, mask, style, Ear, Tune};
 use crate::song::{Master, Now, Piece, Plan, Slot, Strip, Track};
-use crate::synth::{drum, patch, Clip, Hit, Pad, Sound, DRUMS};
+use crate::synth::{dialed, drum, patch, Clip, Hit, Pad, Sound, DRUMS};
 use crate::split::{stems, Splitter};
 use crate::disk::Samples;
 use crate::{bring, calibrate, clip, lab, loops, wav, SR};
@@ -217,7 +217,7 @@ impl Control {
             let key = p.next().and_then(loops::Key::read).unwrap_or(loops::Key { root: 9, minor: true });
             loops::library(title, bars, tempo, key, p.next().unwrap_or(""))
         } else if let Some(rest) = name.strip_prefix("play:") {
-            // A short example: `play:keys|drums|kit|pack|NAME|tempo|key|genre`.
+            // A short example: `play:keys|drums|kit|pack|NAME|tempo|key|genre`. An instrument has its knobs in the last place.
             let p: Vec<&str> = rest.split('|').collect();
             let part = |i: usize| p.get(i).copied().unwrap_or("");
             loops::example(part(0), part(1), part(2).parse().unwrap_or(110.0f64).clamp(30.0, 300.0), loops::Key::read(part(3)).unwrap_or(loops::Key { root: 9, minor: true }), part(4))
@@ -285,7 +285,7 @@ impl Control {
         let key = v["key"].as_str().and_then(loops::Key::read).unwrap_or(loops::Key { root: 4, minor: true });
         let name = |k: &str| v[k].as_str().unwrap_or("").to_string();
         let sound = match v["k"].as_str() {
-            Some("keys") => Sound::Keys(patch(&name("inst"))),
+            Some("keys") => Sound::Keys(match v["dials"].as_array() { Some(d) => dialed(&name("inst"), [0, 1, 2, 3].map(|i| d.get(i).and_then(Value::as_f64).unwrap_or(0.5) as f32)), None => patch(&name("inst")) }),
             Some("drums") => { let kit = name("kit"); Sound::Drums((0..DRUMS).map(|i| Arc::new(drum(&kit, i))).collect()) }
             Some("loops") => Sound::Loops(loops::pack(&name("pack"), or(v, "tempo", 110.0), key, &name("genre"))),
             Some("pads") => {
@@ -408,7 +408,7 @@ impl Control {
             }
             "live.touch" => self.send(Msg::Touch { track: id(&v), note: num(&v, "note")? as i32, vel: num(&v, "vel")? as f32 }),
             "live.loop" => { let len = samples(or(&v, "seconds", 0.0)); let jam = (len > 480).then(|| Box::new(Jam { track: id(&v), len, hits: hits(&v["hits"]), pos: 0 })); self.send(Msg::Jam(jam)) }
-            "live.fx" => { let which = match text(&v, "name")? { "Filter" => 0, "Gater" => 1, _ => 2 }; let at = v["x"].as_f64().map(|x| (x as f32, or(&v, "y", 0.0) as f32)); self.send(Msg::Live { track: id(&v), which, at }) }
+            "live.fx" => { let which = match text(&v, "name")? { "Filter" => 0, "Gater" => 1, "Repeat" => 2, _ => 3 }; let at = v["x"].as_f64().map(|x| (x as f32, or(&v, "y", 0.0) as f32)); self.send(Msg::Live { track: id(&v), which, at }) }
             "live.preview" => { let c = match v["clip"].as_str() { Some(c) => Some(self.clip(c)?), None => None }; let seconds = c.as_ref().map(|c| c.frames() as f64 / SR as f64); self.send(Msg::Preview(c, v["clip"].as_str().is_some_and(|n| n.starts_with("click:")))); self.turn += 1; self.tidy_after_preview(); return Ok(json!({"seconds": seconds})) }
             "clip.import" => {
                 let (path, rate, channels) = (text(&v, "path")?, num(&v, "rate")? as u32, num(&v, "channels")? as usize);

@@ -81,7 +81,6 @@ async function normalize(r: Region) {
   const from = (r.offset ?? 0) * peaks.rate, top = Math.max(0, ...peaks.values.slice(Math.floor(from), Math.ceil(from + r.dur * (r.speed ?? 1) * peaks.rate))) / 255
   if (top < .004) return ui.set({ toast: 'This region is silent' })
   editRegion(r.id, { gain: Math.round(Math.min(24, 20 * Math.log10(.95 / top)) * 10) / 10 })
-  ui.set({ toast: 'Normalized' })
 }
 
 export function RegionTools({ close }: SlotProps) {

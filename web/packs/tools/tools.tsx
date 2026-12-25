@@ -43,7 +43,7 @@ function useEar() {
   return note
 }
 export function Tuner({ close }: SlotProps) {
-  const s = tx.use(), heard = useEar()
+  const s = tx.use()
   if (s.page === 'modes') return <div className="tx-screen">
     <Head title="Modes" back onBack={() => tx.set({ page: '' })} />
     <div style={{ position: 'absolute', left: 0, right: 0, top: 96, bottom: 24, overflowY: 'auto', padding: '0 16px' }}>
@@ -67,7 +67,10 @@ export function Tuner({ close }: SlotProps) {
     <div style={at(318, 99)}><Toggle label="Display detected frequency" checked={s.freq} onChange={freq => tx.set({ freq })} /></div>
     <div style={at(318, 166)}><Toggle label="Play sound effect when note is in tune" checked={s.chime} onChange={chime => tx.set({ chime })} /></div>
   </div>
-  const notes = notesOf(s.mode)
+  return <Needle close={close} />
+}
+function Needle({ close }: SlotProps) {
+  const s = tx.use(), heard = useEar(), notes = notesOf(s.mode)
   const [inst, ...tuning] = s.mode.split(' ')
   const order = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'], flat = (n: string) => order.indexOf(n) >= 0 ? order.indexOf(n) : (order.indexOf(n[0]) + 11) % 12
   // The heard note against the nearest string (Auto), the chosen string, or any note (Chromatic). Octaves do not matter.
@@ -76,7 +79,7 @@ export function Tuner({ close }: SlotProps) {
   const diff = heard === null ? null : hit >= 0 ? off(hit) : heard - Math.round(heard)
   const picked = s.string >= 0 ? notes[s.string] : hit >= 0 ? notes[hit] : heard === null ? null : order[(Math.round(heard) % 12 + 12) % 12]
   const good = diff !== null && Math.abs(diff) < .05, needle = Math.max(-1, Math.min(1, (diff ?? 0) / 2))
-  useEffect(() => { if (good && s.chime) { const t = setTimeout(() => navigator.vibrate?.(10), 300); return () => clearTimeout(t) } }, [good])
+  useEffect(() => { if (good && s.chime) { const t = setTimeout(() => engine.preview('play:ding|'), 300); return () => clearTimeout(t) } }, [good])
   const near = (d: number) => order[(flat(picked!) + d + 12) % 12] ?? ''
   const step = notes.length > 6 ? 44 : 48
   return <div className="tx-screen">

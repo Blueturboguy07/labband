@@ -13,7 +13,7 @@ export const initial = {
   // drum machine
   page: 0, rowSel: 0, vel: false, tip: false,
   // instrument: keyboard or note editor
-  mode: 'keys' as 'keys' | 'midi',
+  mode: 'keys' as 'keys' | 'midi', dials: true,
   // sampler and looper
   pad: 0, editing: false, edit: 'wave' as 'wave' | 'knobs' | 'color', fx: 'pads' as 'pads' | 'fx',
   // browsers
@@ -36,7 +36,8 @@ const P: Record<string, string> = {
   smart: 'M4 5h16v14H4zM8 5v14M12 5v14M16 5v14', grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', wave: 'M4 10v4M8 5v14M12 8v8M16 10v4M20 11v2',
   dotsgrid: 'M6 6v.1M12 6v.1M18 6v.1M6 12v.1M12 12v.1M18 12v.1M6 18v.1M12 18v.1M18 18v.1', pencil: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
   phones: 'M5 17v-4a7 7 0 0114 0v4M5 14h3v6H5zM16 14h3v6h-3z', trash: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5',
-  dial: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 12l4-4', roller: 'M5 4h13v6H5zM18 7h2v5h-8v3M10.5 15h3v6h-3z',
+  roller: 'M5 4h13v6H5zM18 7h2v5h-8v3M10.5 15h3v6h-3z',
+  dials: 'M12 6.200a6 6 0 100 12 6 6 0 000-12M12.300 12l4-1.900M12 2.600v.8M7 4.200l.5.7M17 4.200l-.5.7M3.800 7.800l.8.400M20.200 7.800l-.8.400M2.700 12.800h.8M20.500 12.800h.8M4 17.900l.7-.4M20 17.900l-.7-.4',
   norm: 'M6 4h12M6 20h12M12 8v8M9 10l3-3 3 3M9 14l3 3 3-3', crop: 'M7 3v14h14M3 7h14v14', rev: 'M5 9h14l-4-4M19 15H5l4 4', cut: 'M8 6l11 11M8 18L19 7M5.5 3.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5M5.5 15.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5',
   cloud: 'M7 18a4 4 0 01-.5-8 6 6 0 0111.500 1.500A3.3 3.300 0 0117 18zM9 14l2 2 4-4', sliders: 'M4 8h9M17 8h3M4 16h3M11 16h9M15 5v6M9 13v6', history: 'M5 8a8 8 0 111 9M5 4v5h5M12 8v5l3 2',
   play: 'M8 5l11 7-11 7z', pause: 'M8 5v14M16 5v14', ring: 'M12 3a9 9 0 019 9M21 12a9 9 0 01-9 9M12 21a9 9 0 01-9-9M3 12a9 9 0 019-9',

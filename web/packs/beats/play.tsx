@@ -1,12 +1,13 @@
 // Virtual instrument: keyboard, smart grid, smart keys.
-import { useEffect, useRef, type CSSProperties, type PointerEvent as ReactPointer, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointer, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, Pop } from '../../ui'
-import { project, type Track } from '../../store'
+import { drag } from '../../feel'
+import { gesture, project, type Track } from '../../store'
 import { Panel } from '../../screens/Panel'
 import { colorVar } from '../../screens/Timeline'
 import { useTrack } from '../../screens/tracks'
-import { HIGH, LOW, NAMES, SCALES, keys, noteName, setData, touchNote } from './song'
+import { DIALS, HIGH, LOW, NAMES, SCALES, instData, keys, noteName, setData, touchNote } from './song'
 import { Head, I, at, bx, pop } from './state'
 import { NoteEditor } from './notes'
 import { KitList } from './browse'
@@ -39,11 +40,36 @@ export function Fingers({ t, style, className, children }: { t: Track; style: CS
   return <div ref={box} className={className} style={{ position: 'absolute', touchAction: 'none', ...style }} onPointerDown={down}>{children}</div>
 }
 
+/** Height of the knob row. */
+const room = (t: Track) => bx.get().dials && DIALS[keys(t).inst] ? 99 : 0
+/** One knob of a big instrument: 13 dots, the value in a white box while the finger is down. A drag of 222 px goes from 0 to 100. */
+function Dial({ label, value, set }: { label: string; value: number; set: (v: number) => void }) {
+  const [held, setHeld] = useState(false), at = (deg: number, r: number) => [30 + Math.sin(deg * Math.PI / 180) * r, 30 - Math.cos(deg * Math.PI / 180) * r], [x, y] = at(value * 270 - 135, 15)
+  const down = (e: ReactPointer<SVGSVGElement>) => {
+    const from = value, up = () => { setHeld(false); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
+    setHeld(true)
+    window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
+    drag(e, { axis: 'y', start: () => gesture.start(), move: (_, dy) => set(Math.min(1, Math.max(0, from - dy / 222))), end: () => { gesture.end(); up() } })
+  }
+  return <div className="bx-dial">
+    {held && <b>{Math.round(value * 100)}</b>}
+    <svg width="60" height="60" viewBox="0 0 60 60" role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} onPointerDown={down}>
+      {Array.from({ length: 13 }, (_, i) => { const [cx, cy] = at(i * 22 - 135, 27); return <circle key={i} cx={cx} cy={cy} r="1" fill="var(--muted)" /> })}
+      <circle cx="30" cy="30" r="19.500" fill="color-mix(in srgb, var(--c) 50%, #000)" /><line x1="30" y1="30" x2={x} y2={y} stroke="var(--text)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+    <span>{label}</span>
+  </div>
+}
+function Dials({ t }: { t: Track }) {
+  const k = keys(t), list = DIALS[k.inst], now = k.dials ?? list.map(d => d[1])
+  return <div className="bx-dials">{list.map(([label], i) => <Dial key={label} label={label} value={now[i]} set={v => setData(t.id, { dials: now.map((x, j) => i === j ? v : x) })} />)}</div>
+}
+
 const WHITE = [0, 2, 4, 5, 7, 9, 11], BLACK: [number, number][] = [[1, 28], [3, 92], [6, 188], [8, 253], [10, 317]]
 const ok = (m: number) => m >= LOW && m <= HIGH
 function Keyboard({ t }: { t: Track }) {
   const k = keys(t), root = NAMES.indexOf(k.key), scale = SCALES[k.scale], dots = k.scale !== 'Chromatic'
-  return <Fingers t={t} style={{ left: 9, right: 9, top: 149, bottom: 8 }}>{[1, 0].map(up => { const c = (k.oct + up + 1) * 12
+  return <Fingers t={t} style={{ left: 9, right: 9, top: 149 + room(t), bottom: 8 }}>{[1, 0].map(up => { const c = (k.oct + up + 1) * 12
     return <div key={up} className="bx-octave" style={up ? { top: 0 } : { bottom: 0 }}>
       {WHITE.map((n, i) => <i key={n} data-m={ok(c + n) ? c + n : undefined} aria-label={noteName(c + n)} className={ok(c + n) ? 'bx-white' : 'bx-white none'} style={{ left: `${i / 7 * 100}%`, width: `calc(${100 / 7}% - 1px)` }}>
         {n === 0 && <small>{noteName(c)}</small>}{dots && scale.includes((n - root + 12) % 12) && <u />}</i>)}
@@ -54,26 +80,28 @@ function Keyboard({ t }: { t: Track }) {
 const steps = (t: Track, n: number, from = 0) => { const k = keys(t), s = SCALES[k.scale], base = (k.oct + 1) * 12 + NAMES.indexOf(k.key); return Array.from({ length: n }, (_, i) => base + Math.floor((i + from) / s.length) * 12 + s[(i + from) % s.length]) }
 function SmartGrid({ t }: { t: Track }) {
   const all = steps(t, 24), root = NAMES.indexOf(keys(t).key), dots = keys(t).scale !== 'Chromatic'
-  return <Fingers t={t} className="bx-smart" style={{ left: 10, right: 10, top: 151, bottom: 11 }}>{[5, 4, 3, 2, 1, 0].flatMap(r => [0, 1, 2, 3].map(c => { const m = all[r * 4 + c]
+  return <Fingers t={t} className="bx-smart" style={{ left: 10, right: 10, top: 151 + room(t), bottom: 11 }}>{[5, 4, 3, 2, 1, 0].flatMap(r => [0, 1, 2, 3].map(c => { const m = all[r * 4 + c]
     return <i key={m} data-m={ok(m) ? m : undefined} aria-label={noteName(m)} className={['bx-gpad', dots && m % 12 === root && 'root', !dots && NAMES[m % 12].length > 1 && 'black'].filter(Boolean).join(' ')}>{noteName(m)}</i> }))}</Fingers>
 }
 function SmartKeys({ t }: { t: Track }) {
   const n = SCALES[keys(t).scale].length
-  return <Fingers t={t} className="bx-bands" style={{ left: 12, right: 12, top: 153, bottom: 12 }}>{[2, 1, 0].map(o => { const row = steps(t, n + 1, o * n)
+  return <Fingers t={t} className="bx-bands" style={{ left: 12, right: 12, top: 153 + room(t), bottom: 12 }}>{[2, 1, 0].map(o => { const row = steps(t, n + 1, o * n)
     return <div key={o} className="bx-card">{row.map((m, i) => <i key={i} data-m={ok(m) ? m : undefined} aria-label={noteName(m)} className="bx-strip">{(i === 0 || i === n) && <small>{noteName(m)}</small>}</i>)}</div> })}</Fingers>
 }
 
 const LAYOUTS = [['keys', 'Keyboard', 'keys'], ['grid', 'Smart Grid', 'grid'], ['smart', 'Smart Keys', 'smart']] as const
 export function LayoutButton({ t }: { t: Track }) {
   const open = bx.use(s => s.pop === 'layout'), mode = keys(t).mode
+  const dials = bx.use(s => s.dials)
   return <>
+    {DIALS[keys(t).inst] && <button style={{ left: 'calc(100% - 104px)' }} aria-label="Knobs" aria-pressed={dials} onClick={() => bx.set({ dials: !dials })}><span className={dials ? 'circle on' : 'circle lit'}><I n="dials" s={24} w={1.6} /></span></button>}
     <button style={{ left: 'calc(100% - 52px)' }} aria-label="Keys Layout" onClick={() => pop('layout')}><I n={mode} s={22} /></button>
     {open && document.querySelector('.app') && createPortal(<Pop onClose={() => bx.set({ pop: '' })} origin="bottom right" className="menu bx-layouts" style={{ right: 4, bottom: 102 }}>{LAYOUTS.map(([m, label, icon]) => <button key={m} role="menuitem" className={mode === m ? 'on' : ''} onClick={() => { setData(t.id, { mode: m }, true); bx.set({ pop: '' }) }}><I n={icon} s={24} /><span className="t">{label}</span></button>)}</Pop>, document.querySelector('.app')!)}
   </>
 }
 
 export function Instruments() {
-  const t = useTrack('instrument'), s = bx.use(s => ({ pop: s.pop, mode: s.mode, view: s.view })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin')
+  const t = useTrack('instrument'), s = bx.use(s => ({ pop: s.pop, mode: s.mode, view: s.view, dials: s.dials })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin')
   if (!t) return null
   const k = keys(t), label = k.scale === 'Major' ? `${k.key} maj` : k.scale === 'Minor' ? `${k.key} min` : k.key, Play = { keys: Keyboard, grid: SmartGrid, smart: SmartKeys }[k.mode]
   const oct = (by: number) => setData(t.id, { oct: Math.max(0, Math.min(7, k.oct + by)) }, true)
@@ -85,11 +113,11 @@ export function Instruments() {
           <button className={s.pop === 'key' ? 'bx-pill on' : 'bx-pill'} style={{ padding: '0 14px 0 16px' }} aria-label={`Key ${label}`} onClick={() => pop('key')}><span className="t">{label}</span><Icon name={s.pop === 'key' ? 'up' : 'down'} size={16} /></button>
         </div>
       </Head>
-      {s.mode === 'midi' ? <NoteEditor key={t.id} t={t} low={LOW} high={HIGH} /> : <Play t={t} />}
+      {s.mode === 'midi' ? <NoteEditor key={t.id} t={t} low={LOW} high={HIGH} /> : <>{s.dials && DIALS[k.inst] && <Dials t={t} />}<Play t={t} /></>}
       {s.pop === 'key' && <Pop onClose={() => bx.set({ pop: '' })} className="bx-pop bx-keys" style={{ ...at(8, 142), right: 8, height: 104 }}>
         {[NAMES, Object.keys(SCALES)].map((list, i) => <div key={i}>{list.map(n => <button key={n} className={(i ? k.scale : k.key) === n ? 'bx-sel' : ''} style={i ? { padding: '0 12px' } : undefined} onClick={() => setData(t.id, i ? { scale: n } : { key: n })}>{n}</button>)}</div>)}
       </Pop>}
     </div></Panel>
-    {s.view === 'kits' && <KitList pick={inst => { setData(t.id, { inst }); bx.set({ view: '' }) }} close={() => bx.set({ view: '' })} />}
+    {s.view === 'kits' && <KitList pick={inst => { setData(t.id, instData(inst)); bx.set({ view: '' }) }} close={() => bx.set({ view: '' })} />}
   </>
 }

@@ -27,8 +27,8 @@ impl Clip {
 pub enum Body { /** Sine partials that fall. */ Bars, /** Plucked string. */ String, /** Saw, square or pulse through a filter. */ Waves, /** Two sines, one moves the other. */ Fm, /** Low sine with a drop. */ Boom }
 /// `a d s r` in seconds (`s` = level). `cut` = filter in octaves over the note, `sweep` = its movement.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Patch { pub body: Body, a: f32, d: f32, s: f32, r: f32, cut: f32, sweep: f32, q: f32, detune: f32, square: f32, sub: f32, noise: f32, vib: f32, ratio: f32, index: f32, bright: f32, ring: f32, drive: f32, gain: f32, pub mono: bool, glide: f32, crush: f32 }
-const BASE: Patch = Patch { body: Body::Waves, a: 0.004, d: 0.3, s: 0.7, r: 0.15, cut: 3.0, sweep: 0.0, q: 0.8, detune: 0.0, square: 0.0, sub: 0.0, noise: 0.0, vib: 0.0, ratio: 1.0, index: 0.0, bright: 0.5, ring: 1.0, drive: 0.0, gain: 1.0, mono: false, glide: 0.0, crush: 0.0 };
+pub struct Patch { pub body: Body, a: f32, d: f32, s: f32, r: f32, cut: f32, sweep: f32, q: f32, detune: f32, square: f32, sub: f32, noise: f32, vib: f32, ratio: f32, index: f32, bright: f32, ring: f32, drive: f32, gain: f32, pub mono: bool, glide: f32, crush: f32, /** Breath over the note. */ air: f32, /** Slow wave on the filter, in octaves and Hz. */ wave: f32, pace: f32 }
+const BASE: Patch = Patch { body: Body::Waves, a: 0.004, d: 0.3, s: 0.7, r: 0.15, cut: 3.0, sweep: 0.0, q: 0.8, detune: 0.0, square: 0.0, sub: 0.0, noise: 0.0, vib: 0.0, ratio: 1.0, index: 0.0, bright: 0.5, ring: 1.0, drive: 0.0, gain: 1.0, mono: false, glide: 0.0, crush: 0.0, air: 0.0, wave: 0.0, pace: 1.0 };
 pub fn patch(name: &str) -> Patch {
     use Body::*;
     let p = BASE;
@@ -38,6 +38,7 @@ pub fn patch(name: &str) -> Patch {
         "Dark Grand" => Patch { body: Bars, bright: 0.28, ring: 1.4, r: 0.2, gain: 1.15, ..p },
         "Bright Piano" => Patch { body: Bars, bright: 0.85, ring: 0.9, r: 0.1, gain: 0.9, ..p },
         "Electric Keys" => Patch { body: Fm, ratio: 1.0, index: 1.6, d: 1.6, s: 0.12, r: 0.2, bright: 0.4, ..p },
+        "Glass 808" => Patch { body: Boom, d: 2.0, ring: 1.6, drive: 0.35, mono: true, glide: 0.11, r: 0.5, air: 0.06, ..p },
         "Glass Sim" => Patch { body: Fm, ratio: 3.5, index: 2.2, d: 1.8, s: 0.05, r: 0.8, ..p },
         "Radio Code" => Patch { square: 1.0, cut: 2.0, d: 0.18, s: 0.25, r: 0.08, crush: 14.0, gain: 0.7, ..p },
         "Suspended 5th" => Patch { detune: 0.12, cut: 2.2, sweep: 1.4, a: 0.02, d: 0.9, s: 0.6, r: 0.5, ratio: 1.498, sub: 0.3, gain: 0.65, ..p },
@@ -71,6 +72,24 @@ pub fn patch(name: &str) -> Patch {
         _ if name.contains("Piano") || name.contains("Grand") => Patch { body: Bars, ..p },
         _ if name.contains("Bass") => patch("Round Bass"),
         _ => patch("Electric Keys"),
+    }
+}
+
+/// The big instruments with their four knobs (0..1), in the order of the screen.
+pub fn dialed(name: &str, v: [f32; 4]) -> Patch {
+    let p = patch(name);
+    let v = v.map(|x| x.clamp(0.0, 1.0));
+    let glide = |x: f32| x * x * 0.6;
+    match name {
+        // Air, Attack, Release, Glide
+        "Glass 808" => Patch { air: v[0] * v[0] * 0.5, a: 0.002 + v[1] * v[1] * 1.2, r: 0.04 + v[2] * v[2] * 3.0, glide: glide(v[3]), ..p },
+        // Noise, Tone, Release, Glide
+        "Radio Code" => Patch { noise: v[0] * v[0] * 0.05, crush: v[0] * 14.0, cut: 2.0 + (v[1] - 0.83) * 4.5, r: 0.05 + v[2] * v[2] * 3.0, mono: v[3] > 0.01, glide: glide(v[3]), ..p },
+        // Tone, Swell, Mod Amount, Mod Speed
+        "Suspended 5th" => Patch { cut: 0.6 + v[0] * 2.4, sweep: 0.8, a: 0.003 + v[1] * v[1] * 1.6, wave: v[2] * 1.3, pace: 0.25 * (v[3] * 5.0).exp2(), ..p },
+        // Tone, Dirt, Speed, Glide. The filter opens while the note sounds.
+        "Rewind Bass" => Patch { body: Body::Waves, square: 0.35, detune: 0.05, sub: 0.7, cut: 1.0 + v[0] * 4.0, sweep: -2.4, d: 1.6 * (-v[2] * 4.0).exp2(), s: 1.0, drive: v[1] * 2.0, r: 0.08, gain: 0.8 - v[1] * 0.25, glide: glide(v[3]), ..p },
+        _ => p,
     }
 }
 
@@ -196,11 +215,12 @@ impl Tone {
                     }
                     if p.sub > 0.0 { self.ph[3] = (self.ph[3] + hz * 0.5 / FS).fract(); let s = sine(self.ph[3]) * p.sub * 1.4; y[0] += s; y[1] += s }
                     if p.noise > 0.0 { let x = self.rng.noise() * p.noise * 4.0; y[0] += x; y[1] += x }
-                    if i % 16 == 0 || cut_hz == 1000.0 { cut_hz = (hz * (p.cut + p.sweep * (-sec / (p.d * 0.6)).exp() * (0.5 + 0.5 * self.vel) + self.vel * 0.6).exp2()).clamp(60.0, 17_000.0) }
+                    if i % 16 == 0 || cut_hz == 1000.0 { cut_hz = (hz * (p.cut + p.wave * sine((sec * p.pace).fract()) + p.sweep * (-sec / (p.d * 0.6)).exp() * (0.5 + 0.5 * self.vel) + self.vel * 0.6).exp2()).clamp(60.0, 17_000.0) }
                     [self.f.run(0, y[0], cut_hz, p.q)[0], self.f.run(1, y[1], cut_hz, p.q)[0]]
                 }
             };
             wide = out;
+            if p.air > 0.0 { let x = self.rng.noise(); self.lp += (x - self.lp) * 0.45; let y = (x - self.lp) * p.air * (-sec / 1.5).exp(); wide[0] += y; wide[1] += y }
             if p.drive > 0.0 && p.body == Body::Waves { let k = 1.0 + p.drive * 3.0; wide = wide.map(|v| (v * k).tanh() / k.sqrt()) }
             if p.crush > 0.0 { self.count += 1.0; if self.count >= p.crush { self.count = 0.0; self.held = wide[0] } wide = [self.held; 2] }
             l[i] += wide[0] * env * strength * self.place[0];

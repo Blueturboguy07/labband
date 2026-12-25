@@ -142,7 +142,7 @@ impl Audio {
             Msg::Live { track, which, at } => {
                 let beat = self.plan.beat;
                 if let Some(l) = self.plan.tracks.iter_mut().find(|t| t.id == track).and_then(|t| t.strip.as_mut()).and_then(|s| s.live.as_mut()) {
-                    match which { 0 => l.filter = at, 1 => l.gater = at, _ => l.again(at.map(|a| (beat / a.0.max(0.25) as f64) as usize)) }
+                    match which { 0 => l.filter = at, 1 => l.gater = at, 2 => l.again(at.map(|a| (beat / a.0.max(0.25) as f64) as usize)), _ => l.stop(at.map(|_| beat as usize)) }
                 }
             }
             Msg::Preview(None, _) => if let Some(e) = &mut self.preview { e.end = true },
