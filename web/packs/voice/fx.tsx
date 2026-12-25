@@ -9,7 +9,7 @@ import { Panel, closePanel, low } from '../../screens/Panel'
 import { ABOUT, FX, GROUPS } from './data'
 import { chainFor, cover, current, idOf, link, presetOf, titleOf, toggleFav, vx } from './state'
 import { B, Bar, Full, I, T, TrackHead, at } from './parts'
-import { PRESETS, PRESET_TABS, SHARED, fromWords, type Preset } from './presets'
+import { MOST, PRESETS, PRESET_TABS, SHARED, fromWords, refine, titleFrom } from './presets'
 import { Blend, Editor, Items } from './chain'
 import { Face } from './faces'
 
@@ -113,7 +113,7 @@ function Browser() {
     <Pager ids={ids} value={tab} bottom={loaded ? 163 : 55} onChange={presetTab => { setTipAt(null); set({ presetTab }) }}>{grid}</Pager>
     {loaded && <PresetBar />}
     <div className="vx-foot">
-      <B x={8} r={169} y={4} h={44} cls="vx-chip2" onClick={() => set({ page: 'gen', from: 'browser', query: '' })}><I n="spark" size={20} /><span className="vx-t">Generate</span><b className="badge">AI</b></B>
+      <B x={8} r={169} y={4} h={44} cls="vx-chip2" onClick={() => set({ page: 'gen', from: 'browser', refine: false, query: '' })}><I n="spark" size={20} /><span className="vx-t">Generate</span><b className="badge">AI</b></B>
       <B r={55} y={4} w={106} h={44} cls="vx-chip2" onClick={() => set({ page: 'editor', preset: null, chain: [] })}><Icon name="plus" size={20} /><span className="vx-t">Create</span></B>
       <B r={9} y={7} w={38} h={38} label="Search" cls="vx-round" onClick={() => set({ page: 'search', group: '', query: '' })}><I n="search" size={20} /></B>
     </div>
@@ -124,7 +124,7 @@ function Browser() {
 function PresetBar() {
   const v = vx.use(), favs = shelf.use(s => s.favs), ref = useRef<HTMLDivElement>(null), custom = !v.preset || v.dirty, id = custom ? 'Custom' : v.preset!, p = custom ? undefined : presetOf(id), shared = !!p && !p.mine && SHARED.has(p.tab)
   useMotion(ref, () => [[{ transform: 'translateY(100%)' }, { transform: 'none' }], 220, OUT], () => null)
-  const refine = () => set({ page: 'gen', from: 'browser', query: '' }), edit = () => set({ page: 'editor', tooltip: false })
+  const tweak = () => set({ page: 'gen', from: 'browser', refine: true, query: '' }), edit = () => set({ page: 'editor', tooltip: false })
   return <>
     <div className="vx-slot"><div ref={ref} className="vx-pbar">
       <i style={{ ...at({ x: 12, y: 14, w: 40, h: 40 }), background: cover(id), borderRadius: 6 }} />
@@ -133,7 +133,7 @@ function PresetBar() {
         <button className="vx-by" style={at({ x: 61, y: 33 })} onClick={() => set({ presetInfo: id })}>by @studio<Icon name="info" size={14} /></button>
         <button className="vx-save" style={{ right: 12, top: 18 }} onClick={() => toggleFav(id)}>{favs.includes(id) ? 'Saved' : 'Save'}</button>
       </> : <>
-        <B r={custom ? 132 : 102} y={10} w={48} h={48} label="Refine" onClick={refine}><I n="spark" size={22} /></B>
+        <B r={custom ? 132 : 102} y={10} w={48} h={48} label="Refine" onClick={tweak}><I n="spark" size={22} /></B>
         <B r={custom ? 84 : 54} y={10} w={48} h={48} label="Edit FX Chain" onClick={edit}><I n="adjust" size={22} /></B>
         {custom ? <button className="vx-save" style={{ right: 12, top: 18 }} onClick={() => set({ page: 'save', from: 'browser' })}>Save</button>
           : <B r={6} y={10} w={48} h={48} label="View More" onClick={() => set({ presetMenu: true, tooltip: false })}><I n="vdots" /></B>}
@@ -142,7 +142,7 @@ function PresetBar() {
     </div></div>
     {v.tooltip && !shared && <B r={5} y={low(657)} h={38} cls="vx-tip" onClick={() => set({ tooltip: false })}>Edit the preset here</B>}
     {v.presetMenu && <Items origin="85% 100%" onClose={() => set({ presetMenu: false })} style={{ right: 16, bottom: 145, width: 210 }} items={[
-      ['spark', 'Refine With Prompt', refine], ['adjust', 'Edit FX Chain', edit], ['star', favs.includes(id) ? 'Remove from Favorites' : 'Add to Favorites', () => toggleFav(id)], ['copy', 'Save as', () => set({ page: 'save', from: 'browser' })],
+      ['spark', 'Refine With Prompt', tweak], ['adjust', 'Edit FX Chain', edit], ['star', favs.includes(id) ? 'Remove from Favorites' : 'Add to Favorites', () => toggleFav(id)], ['copy', 'Save as', () => set({ page: 'save', from: 'browser' })],
       ...(p?.mine ? [['trash', 'Delete', () => { if (favs.includes(id)) toggleFav(id); shelf.set({ presets: shelf.get().presets.filter(x => x.name !== p.name) }) }, true] as [string, string, () => void, boolean]] : [])]} />}
     {v.presetInfo && <About id={v.presetInfo} />}
   </>
@@ -211,7 +211,9 @@ function Search() {
 function Picker() {
   const v = vx.use(), { recentFx, favFx } = shelf.use(s => ({ recentFx: s.recentFx, favFx: s.favFx })), q = v.query.trim().toLowerCase()
   const add = (n: string) => {
-    const now = vx.get(), i = now.chain.length ? Math.min(now.sel, now.chain.length - 1) + 1 : 0, c = [...now.chain]
+    const now = vx.get()
+    if (now.chain.length >= MOST) return ui.set({ toast: `You can add up to ${MOST} effects` })
+    const i = now.chain.length ? Math.min(now.sel, now.chain.length - 1) + 1 : 0, c = [...now.chain]
     c.splice(i, 0, link(n))
     shelf.set({ recentFx: [n, ...recentFx.filter(x => x !== n)].slice(0, 12) })
     set({ chain: c, sel: i, page: 'editor', query: '', group: '', searching: false })
@@ -268,20 +270,34 @@ function Save() {
 }
 
 const IDEAS = ['Make my vocals sound crisp, balanced, and ready for a high–quality release', 'Deep, punchy vocal tone that cuts through a hard trap or hip hop track', 'Dreamy, wide voice with a long echo', 'Old radio voice for an intro']
+const TWEAKS = ['More spacious and atmospheric, push the depth and room around it', 'Brighter and more open, bring out the airy top end', 'Punchier and more upfront, increase perceived loudness and presence']
+/** Makes a new preset from words, or changes the loaded chain with them. */
 function Generator() {
-  const v = vx.use(), [busy, setBusy] = useState(false), close = () => set({ page: v.from === 'editor' ? 'editor' : 'browser', query: '' })
+  const v = vx.use(), [busy, setBusy] = useState(false), old = v.refine && v.chain.length > 0, close = () => set({ page: v.from === 'editor' ? 'editor' : 'browser', query: '' })
   useEffect(() => {
     if (!busy) return
-    const t = setTimeout(() => { set({ preset: null, chain: fromWords(vx.get().query).map(([n, vals]: Preset['chain'][number]) => link(n, true, vals)), sel: 0, presetTab: MINE }); close() }, 900)
+    const t = setTimeout(() => {
+      const now = vx.get(), words = now.query.trim()
+      if (old) set({ chain: refine(now.chain, words, (n, vals) => link(n, true, vals)) })
+      else {
+        const mine = shelf.get().presets, name = titleFrom(words, mine.map(p => p.name)), line = words[0].toUpperCase() + words.slice(1), text = line.length > 50 ? line.slice(0, 50).replace(/[\s,]+\S*$/, '') : line
+        const own: OwnPreset = { name, tab: MINE, text, chain: fromWords(words), mine: true, tile: 1 + [...name].reduce((n, c) => n + c.charCodeAt(0), 0) % 10 }
+        shelf.set({ presets: [own, ...mine] })
+        set({ preset: idOf(own), chain: own.chain.map(([n, vals]) => link(n, true, vals)), presetTab: MINE })
+      }
+      set({ sel: 0 }); close()
+    }, 900)
     return () => clearTimeout(t)
   }, [busy])
-  return <Sheet top={150} onClose={close}>
+  const word = old ? 'Refine' : 'Generate'
+  return <Sheet top={502} onClose={close}>
     <B x={4} y={12} w={48} h={48} label="Close" onClick={close}><I n="x" /></B>
     <T x={60} r={60} y={24} h={23} cls="vx-h">FX Preset Generator</T>
-    <B r={8} y={13} w={72} h={48} cls="vx-mute" onClick={() => set({ query: '' })} style={v.query ? { color: 'var(--text)' } : undefined}>Clear</B>
-    <textarea autoFocus={!still()} className="vx-prompt" aria-label="Prompt" maxLength={260} placeholder="Describe the sound you want to get" style={at({ x: 16, r: 16, y: 84, h: 116 })} value={v.query} onChange={e => set({ query: e.target.value })} />
+    {v.query && <B r={8} y={13} w={72} h={48} onClick={() => set({ query: '' })}>Clear</B>}
+    <textarea autoFocus={!still()} className="vx-prompt" aria-label="Prompt" maxLength={260} placeholder={old ? 'Describe the changes you want to make' : 'Describe the sound you want to get'} style={at({ x: 16, r: 16, y: 84, h: 116 })} value={v.query} onChange={e => set({ query: e.target.value })} />
+    {old && <div className="vx-used" style={at({ x: 16, r: 80, y: 202, h: 19 })}><i style={{ background: cover(v.preset ?? 'Custom') }} /><b>{v.preset ? titleOf(v.preset) : 'Custom'}</b> <span>used as reference</span></div>}
     <T r={16} y={204} h={15} cls="vx-help">{v.query.length}/260</T>
-    <div className="vx-scroll-x vx-ideas">{IDEAS.map(s => <button key={s} className="vx-sugg" onClick={() => set({ query: s })}><span>{s}</span></button>)}</div>
-    <B x={16} r={16} y={308} h={48} cls={`vx-wide ${v.query.trim() ? 'go' : 'vx-mute'}`} off={!v.query.trim() || busy} onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); setBusy(true) }}>{busy ? <i className="vx-spin" style={{ width: 20, height: 20 }} /> : 'Generate'}</B>
+    <div className="vx-scroll-x vx-ideas">{(old ? TWEAKS : IDEAS).map(s => <button key={s} className="vx-sugg" onClick={() => set({ query: s })}><span>{s}</span></button>)}</div>
+    <B x={16} r={16} y={308} h={48} cls={`vx-wide ${v.query.trim() && !busy ? 'go' : 'vx-mute'}`} off={!v.query.trim() || busy} onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); setBusy(true) }}>{busy ? <i className="vx-spin" style={{ width: 20, height: 20 }} /> : <><I n="spark" size={20} /><span style={{ marginLeft: 8 }}>{word}</span></>}</B>
   </Sheet>
 }

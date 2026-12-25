@@ -10,7 +10,7 @@ type Screen = {
   page: 'browser' | 'editor' | 'picker' | 'save' | 'search' | 'gen'; from: 'browser' | 'editor'
   presetTab: string; presetMenu: boolean; tooltip: boolean
   sel: number; fxInfo: boolean; menu: boolean; drop: string | null; number: string | null
-  group: string; searching: boolean; query: string; presetInfo: string | null
+  group: string; searching: boolean; query: string; refine: boolean; presetInfo: string | null
   saveName: string; saveDesc: string; saveTile: number
 }
 type Sound = Pitch & { preset: string | null; chain: Link[]; blend: number }
@@ -22,9 +22,11 @@ const screen0: Screen = {
   keyMenu: false, detect: false, adv: false, info: false,
   page: 'browser', from: 'browser', presetTab: 'New', presetMenu: false, tooltip: false,
   sel: 0, fxInfo: false, menu: false, drop: null, number: null,
-  group: '', searching: false, query: '', presetInfo: null, saveName: '', saveDesc: '', saveTile: 1,
+  group: '', searching: false, query: '', refine: false, presetInfo: null, saveName: '', saveDesc: '', saveTile: 1,
 }
-export const pitch0: Pitch = { tab: 0, effect: 'Classic', on: false, knob: 1, keyRoot: 'C', scale: 'Chromatic', harmony: 1, algo: 'Original' }
+/** Every note of the custom scale is free. */
+export const ALL = '111111111111'
+export const pitch0: Pitch = { tab: 0, effect: 'Classic', on: false, knob: 1, keyRoot: 'C', scale: 'Chromatic', harmony: 1, algo: 'Original', notes: ALL }
 const sound0: Sound = { ...pitch0, preset: null, chain: [], blend: 1 }
 const PITCH = Object.keys(pitch0) as (keyof Pitch)[]
 const store = makeStore<Screen>(screen0)

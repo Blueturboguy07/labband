@@ -3,10 +3,11 @@ import { Ask, Badge, Icon, Knob, Menu, Solid, Toggle, type IconName } from '../.
 import type { SlotProps } from '../../routes'
 import { drag, still } from '../../feel'
 import { clock, play, project, seek, songEnd, stop, ui, useClock } from '../../store'
+import { engine } from '../../engine'
 import { Range, T, at } from './common'
+import { Reference, TINT, tint } from './reference'
 
-const PRESETS: [string, IconName, string][] = [['Universal', 'note', '--track-3'], ['Fire', 'flame', '--brand'], ['Clarity', 'gem', '--track-2'], ['Tape', 'tape', '--track-7'],
-  ['Natural', 'lotus', '--track-4'], ['Spatial', 'spiral', '--track-6'], ['Cinematic', 'reel', '--track-5'], ['Punch', 'burst', '--pink']]
+const PRESETS: [string, IconName][] = [['Universal', 'note'], ['Fire', 'flame'], ['Clarity', 'gem'], ['Tape', 'tape'], ['Natural', 'lotus'], ['Spatial', 'spiral'], ['Cinematic', 'reel'], ['Punch', 'burst']]
 
 /** Eleven steps from light to heavy. */
 const Level = ({ value, onChange }: { value: number; onChange: (v: number) => void }) => <div className="ed-level" role="slider" aria-label="Intensity" aria-valuenow={Math.round(value * 100)} onPointerDown={e => {
@@ -20,7 +21,7 @@ export function Mastering({ close }: SlotProps) {
   const ready = !!panel && ['eq', 'light', 'menu', 'discard'].includes(panel), was = useRef({ mastering: project.get().mastering, masterMix: project.get().masterMix, savedTracks: project.get().savedTracks }), old = was.current
   const [on, setOn] = useState(ready || !!old.mastering), [preset, setPreset] = useState(ready ? 1 : Math.max(0, PRESETS.findIndex(x => x[0] === old.mastering))), [eqOn, setEq] = useState(ready || !!old.masterMix?.eq)
   const [eq, setBands] = useState<number[]>(old.masterMix?.eq ?? [.5, .5, .5]), [level, setLevel] = useState(panel === 'light' || panel === 'menu' ? 0 : old.masterMix?.level ?? .5)
-  const [open, setOpen] = useState(true), [menu, setMenu] = useState(panel === 'menu'), [ask, setAsk] = useState(panel === 'discard')
+  const [open, setOpen] = useState(true), [menu, setMenu] = useState(panel === 'menu'), [ask, setAsk] = useState(panel === 'discard'), [tight, setTight] = useState(false)
   const playing = project.use(p => p.transport === 'playing'), end = project.use(songEnd), pos = useClock(t => Math.min(1, Math.round(t / Math.max(.01, end) * 400) / 400)), sec = useClock(Math.floor), [changed, setChanged] = useState(ready)
   const touch = () => { setChanged(true); setOn(true) }
   const reset = () => { setPreset(0); setBands([.5, .5, .5]); setLevel(.5); setChanged(false); setOn(false) }
@@ -34,7 +35,7 @@ export function Mastering({ close }: SlotProps) {
   const apply = () => { kept.current = true; project.set({ ...look, savedTracks: undefined }); close() }
   const time = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`
   const tall = on && eqOn, tuned = level !== .5 || eq.some(x => x !== .5)
-  return <div className="page ed-page">
+  return <div className="page ed-page" style={{ ...tint(PRESETS[preset][0]), ...(on ? {} : { '--lc': 'var(--text)' }) } as React.CSSProperties}>
     <button aria-label="Close" style={at(4, 4, { width: 48, height: 48 })} onClick={() => changed ? setAsk(true) : close()}><Icon name="close" /></button>
     <T x={52} y={16} size={18} line={24} weight={500}>Mastering</T>
     <button aria-label="Bypass" style={{ position: 'absolute', right: 52, top: 4, width: 48, height: 48 }} onClick={() => { setOn(!on); setChanged(true) }}><Icon name="speaker" /></button>
@@ -42,26 +43,23 @@ export function Mastering({ close }: SlotProps) {
 
     {/* The preset card takes the height that is free. */}
     <div className="ed-mid">
-      <div className="ed-card" style={{ position: 'relative', flex: 'none', height: 65 }}>
-        <T x={12} y={14} weight={500}><span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>Reference Matching<Badge kind="BETA" /></span></T>
-        <T x={12} y={35} color="var(--muted)" style={{ letterSpacing: 0 }}>Import and analyze any song to match its sound</T>
-        <button aria-label="Import reference" style={{ position: 'absolute', right: 12, top: 12, width: 40, height: 40, borderRadius: 20, background: 'var(--surface-3)' }} onClick={() => ui.set({ toast: 'Reference Matching is not available yet' })}><Icon name="plus" /></button>
-      </div>
+      <Reference own={() => engine.mix(true)} now={{ preset: PRESETS[preset][0], eq: eq as [number, number, number], level }} playing={playing} quiet={() => { if (project.get().transport === 'playing') void stop() }}
+        use={m => { setPreset(PRESETS.findIndex(x => x[0] === m.preset)); setBands(m.eq); setLevel(m.level); setEq(true); setOpen(true); touch() }} onOpen={setTight} />
       <div className="ed-card" style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <div style={at(8, 8)}><Toggle small label="Mastering on" checked={on} onChange={v => { setOn(v); setChanged(true) }} /></div>
         <T x={66} y={21} size={16} line={22} weight={500}>Mastering</T>
         <button disabled={!on || !tuned} style={{ position: 'absolute', right: 107, top: 23, color: on && tuned ? undefined : 'var(--faint)', fontWeight: 500 }} onClick={reset}><span className="t">Reset</span></button>
-        <button aria-pressed={eqOn} disabled={!on} style={{ position: 'absolute', right: 8, top: 17, width: 70, height: 31, borderRadius: 16, gap: 6, background: on && eqOn ? 'color-mix(in srgb, var(--brand) 25%, var(--bg))' : 'var(--surface-2)', color: !on ? 'var(--faint)' : eqOn ? 'var(--brand)' : undefined, fontWeight: 500 }} onClick={() => { setEq(!eqOn); setChanged(true) }}><Icon name="dial" size={18} /><span className="t">EQ</span></button>
-        <div className={tall ? 'ed-presets tall' : 'ed-presets'} style={{ opacity: on ? 1 : .35 }}>
-          {PRESETS.map(([name, icon, color], k) => <button key={name} className="ed-preset" aria-pressed={preset === k} data-off={!on || undefined} onClick={() => { setPreset(k); touch() }}>
-            <span style={{ color: on ? `var(${color})` : 'var(--muted)', display: 'flex', marginBottom: tall ? 8 : 6 }}><Icon name={icon} size={tall ? 28 : 44} stroke={tall ? 1.6 : 1.2} /></span><span className="t" style={{ fontWeight: 500 }}>{name}</span>
-            {preset === k && on && tuned && <i style={{ position: 'absolute', right: 7, top: 7, width: 4, height: 4, borderRadius: 2, background: 'var(--brand)' }} />}</button>)}
+        <button aria-pressed={eqOn} disabled={!on} style={{ position: 'absolute', right: 8, top: 17, width: 70, height: 31, borderRadius: 16, gap: 6, background: on && eqOn ? 'color-mix(in srgb, var(--pc) 25%, var(--bg))' : 'var(--surface-2)', color: !on ? 'var(--faint)' : eqOn ? 'var(--pc)' : undefined, fontWeight: 500 }} onClick={() => { setEq(!eqOn); setChanged(true) }}><Icon name="dial" size={18} /><span className="t">EQ</span></button>
+        <div className={['ed-presets', tall && 'tall', tall && tight && 'tight'].filter(Boolean).join(' ')} style={{ opacity: on ? 1 : .35 }}>
+          {PRESETS.map(([name, icon], k) => <button key={name} className="ed-preset" aria-pressed={preset === k} data-off={!on || undefined} onClick={() => { setPreset(k); touch() }}>
+            <span style={{ color: on ? `var(${TINT[name]})` : 'var(--muted)', display: 'flex', marginBottom: tall ? tight ? 2 : 8 : 6 }}><Icon name={icon} size={tall ? 28 : 44} stroke={tall ? 1.6 : 1.2} /></span><span className="t" style={{ fontWeight: 500 }}>{name}</span>
+            {preset === k && on && tuned && <i style={{ position: 'absolute', right: 7, top: 7, width: 4, height: 4, borderRadius: 2, background: 'var(--pc)' }} />}</button>)}
         </div>
         {tall && <div className="ed-card" style={{ left: 16, right: 16, bottom: 16, height: 132, background: 'var(--surface-2)' }}>
           <T x={12} y={14} weight={500}><span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>EQ<Badge kind="BETA" /></span></T>
           <div style={{ position: 'absolute', right: 6, top: -1 }}><Toggle small label="EQ on" checked={eqOn} onChange={v => { setEq(v); setChanged(true) }} /></div>
           {['Low', 'Mid', 'High'].map((l, k) => <div key={l}>
-            <span style={{ position: 'absolute', left: `calc(50% + ${(k - 1) * 80 - 16}px)`, top: 62 }}><Knob label={l} size={32} value={eq[k]} onChange={v => { setBands(eq.map((x, j) => j === k ? v : x)); setChanged(true) }} /></span>
+            <span style={{ position: 'absolute', left: `calc(50% + ${(k - 1) * 80 - 24}px)`, top: 54 }}><Knob label={l} size={48} arc="var(--pc)" value={eq[k]} onChange={v => { setBands(eq.map((x, j) => j === k ? v : x)); setChanged(true) }} /></span>
             <span style={{ position: 'absolute', left: `calc(50% + ${(k - 1) * 80 - 20}px)`, width: 40, textAlign: 'center', top: 102, color: 'var(--muted)' }}>{l}</span></div>)}
         </div>}
       </div>

@@ -30,10 +30,21 @@ function Over({ children }: { children: ReactNode }) {
 }
 
 const DOWN: Keyframe[] = [{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }]
-/** Bottom sheet. `top` is the sheet's distance from the screen top at 874 px height; the sheet keeps its height on other phones.
+/** How much of the page the phone's keyboard covers, in px. */
+function useKeyboard() {
+  const [size, setSize] = useState(0)
+  useEffect(() => {
+    const v = window.visualViewport, read = () => { const n = Math.round(window.innerHeight - v!.height - v!.offsetTop); setSize(n > 80 ? n : 0) }
+    if (!v) return
+    read(); v.addEventListener('resize', read); v.addEventListener('scroll', read)
+    return () => { v.removeEventListener('resize', read); v.removeEventListener('scroll', read) }
+  }, [])
+  return size
+}
+/** Bottom sheet. It stands on the keyboard when one is open. `top` is the sheet's distance from the screen top at 874 px height; the sheet keeps its height on other phones.
  *  It follows a finger that pulls it down. A tap outside closes it. */
 export function Sheet({ top, onClose, children }: { top: number; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
+  const ref = useRef<HTMLDivElement>(null), keys = useKeyboard()
   useMotion(ref, () => [[...DOWN].reverse(), 300, OUT], () => [DOWN, 200, IN])
   useBack(onClose)
   const pull = (e: PointerEvent<HTMLElement>) => {
@@ -53,7 +64,7 @@ export function Sheet({ top, onClose, children }: { top: number; onClose: () => 
   return <Over>
     <div className="scrim" />
     <button className="abs out" aria-label="Close sheet" onClick={onClose} />
-    <div ref={ref} className="sheet" role="dialog" style={{ height: `calc(${874 - top}px + var(--sb))` }} onPointerDown={pull}>
+    <div ref={ref} className="sheet" role="dialog" style={keys ? { height: 874 - top, bottom: `calc(${keys}px - var(--sb))`, maxHeight: `calc(100% + 2 * var(--sb) - ${keys + 8}px)` } : { height: `calc(${874 - top}px + var(--sb))` }} onPointerDown={pull}>
       <button className="grip" aria-label="Close sheet" onClick={onClose} />
       {children}
     </div>
@@ -101,7 +112,8 @@ export function Slider({ label, value, onChange, style, tip, showTip, className 
 }
 
 /** value is 0..1. Drag up or down: 100 px is the full way. A double tap goes back to the middle. `ticks` draws a ring of marks around the dial. */
-export function Knob({ label, value, size = 24, ticks = 0, tip, showTip, onChange }: { label: string; value: number; size?: number; ticks?: number; tip?: string; showTip?: boolean; onChange: (v: number) => void }) {
+/** `arc`: a line of this color goes from the middle to the value. */
+export function Knob({ label, value, size = 24, ticks = 0, arc, tip, showTip, onChange }: { label: string; value: number; size?: number; ticks?: number; arc?: string; tip?: string; showTip?: boolean; onChange: (v: number) => void }) {
   const [held, setHeld] = useState(false), last = useRef(0)
   const down = (e: PointerEvent<SVGSVGElement>) => {
     e.stopPropagation()
@@ -114,13 +126,14 @@ export function Knob({ label, value, size = 24, ticks = 0, tip, showTip, onChang
       end: () => { gesture.end(); setHeld(false) },
     })
   }
-  const r = ticks ? 36 : 50
+  const r = ticks ? 36 : arc ? 34 : 50
   const at = (v: number, d: number) => { const a = (v * 270 - 135) * Math.PI / 180; return [50 + Math.sin(a) * d, 50 - Math.cos(a) * d] }
   const [x, y] = at(value, r - 6)
   return <span className="knobbox">
     {tip && (held || showTip) && <span className="tip light">{tip}</span>}
     <svg className="knob" role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} width={size} height={size} viewBox="0 0 100 100" onPointerDown={down}>
       {Array.from({ length: ticks }, (_, i) => { const v = i / (ticks - 1); const [a, b] = at(v, 43); const [c, d] = at(v, 50); return <line key={i} x1={a} y1={b} x2={c} y2={d} strokeWidth="2" stroke={v <= value ? 'var(--text)' : 'var(--tick)'} /> })}
+      {arc && Math.abs(value - .5) > .004 && <path d={`M50 4A46 46 0 0 ${value > .5 ? 1 : 0} ${at(value, 46).join(' ')}`} fill="none" stroke={arc} strokeWidth="5" strokeLinecap="round" />}
       <circle cx="50" cy="50" r={r} fill="var(--text)" /><line x1="50" y1="50" x2={x} y2={y} stroke="var(--ink)" strokeWidth="9" strokeLinecap="round" />
     </svg>
   </span>

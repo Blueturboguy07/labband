@@ -1,5 +1,5 @@
 // The sound of the phone: gives the song to the Rust core and brings back position, levels, takes and notices.
-import { engine, levels, source, type Clip, type Sound, type Take } from './engine'
+import { engine, levels, source, type Clip, type Look, type Print, type Sound, type Take } from './engine'
 import { clock, freshId, lastTake, placeRegion, project, ui, type Transport } from './store'
 import { patternHits } from './midi'
 import { specOf } from './spec'
@@ -143,6 +143,28 @@ class Phone implements Sound {
   }
   async preview(clip: string | null) { return (await run<{ seconds: number | null }>('live.preview', { clip })).result.seconds ?? undefined }
   async notes(track: string) { await this.push(); return (await run<[number, number, number, number][]>('clip.notes', { track })).result ?? [] }
+  async midi(track: string) { await this.push(); return (await run<{ kind: 'drums' | 'voice'; notes: [number, number, number, number][] }>('clip.midi', { track })).result }
+  /** The core tells its progress with the live reports. */
+  private async slow<T>(work: Promise<{ result: T }>, progress?: (part: number) => void): Promise<T> {
+    levels.done = 0
+    const timer = progress && window.setInterval(() => progress(levels.done / 100), 60)
+    try { return (await work).result } finally { clearInterval(timer) }
+  }
+  print(clip: string, how: Print, progress?: (part: number) => void) { return this.slow(run<{ clip: string; seconds: number }>('clip.print', { clip, ...how }), progress) }
+  async split(clip: string, how: { from: number; to: number; quiet?: boolean }, names: string[], progress: (part: number) => void, alive: () => boolean) {
+    await run('split.start', { clip, ...how, stems: names })
+    for (;;) {
+      if (!alive()) { await run('split.stop'); throw new Error('stopped') }
+      const now = (await run<{ part: number; clips?: string[]; seconds?: number }>('split.step')).result
+      progress(now.part)
+      if (now.clips) return { clips: now.clips, seconds: now.seconds! }
+    }
+  }
+  async measure(clip: string) { return (await run<Look>('clip.measure', { clip })).result }
+  mix(whole: true): Promise<Look>
+  mix(whole?: false): Promise<(Look & { track: string })[]>
+  async mix(whole?: boolean): Promise<never> { await this.push(); return (await run('mix.measure', { whole: !!whole })).result as never }
+  async hits(clip: string, from: number, to: number) { return (await run<[number, number][]>('clip.hits', { clip, from, to })).result }
   async share(name: string, m4a: boolean, track?: string) {
     await this.push()
     const { result } = await run<{ path: string }>('export.render', { name: name.replace(/[/\\:]/g, '-').replace(/^\.+/, '').trim() || 'Untitled', track })
@@ -159,7 +181,7 @@ class Phone implements Sound {
   // ---- reports ----
   heard(l: Live) {
     const now = performance.now()
-    levels.input = l.input; levels.left = l.left; levels.right = l.right
+    levels.input = l.input; levels.left = l.left; levels.right = l.right; levels.done = l.progress
     Object.assign(ear, l.tuner)
     if (!this.moving) return
     if (now < this.trust && !(l.playing && Math.abs(l.position - this.now()) < .3)) return

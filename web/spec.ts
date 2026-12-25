@@ -34,12 +34,14 @@ const chain = (list: Pick<Link, 'name' | 'on' | 'vals'>[] | undefined, tempo: nu
 
 const TRIG = { Gate: 0, 'One–Shot': 1, Loop: 2 }, GROUPS = ['None', '1', '2', '3', '4']
 const letter = (s: string) => ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'].indexOf(s.split('/')[0])
+/** A cropped pad uses a part of its file. */
+const inside = (x: { range?: [number, number] }, at: number) => { const [a, b] = x.range ?? [0, 1]; return a + (b - a) * at }
 function sound(t: Track, p: Project) {
   switch (t.kind) {
     case 'instrument': return { k: 'keys', inst: keys(t).inst }
     case 'drums': return { k: 'drums', kit: drums(t).kit }
     case 'looper': { const pack = loopPack(t), i = packInfo(pack); return { k: 'loops', pack, tempo: p.tempo, key: i.key, genre: i.genre } }
-    case 'sampler': { const s = sampler(t); return { k: 'pads', kit: s.kit ?? '', key: packInfo(s.kit ?? '').key, pads: s.pads.map(x => x && { ...(x.clip ? { clip: x.clip } : { voice: x.voice ?? 0 }), from: x.start, to: x.end, trig: TRIG[x.trig], group: Math.max(0, GROUPS.indexOf(x.group)), knobs: x.knobs, back: !!x.reversed, loud: !!x.loud }) } }
+    case 'sampler': { const s = sampler(t); return { k: 'pads', kit: s.kit ?? '', key: packInfo(s.kit ?? '').key, pads: s.pads.map(x => x && { ...(x.clip ? { clip: x.clip } : { voice: x.voice ?? 0 }), from: inside(x, x.start), to: inside(x, x.end), trig: TRIG[x.trig], group: Math.max(0, GROUPS.indexOf(x.group)), knobs: x.knobs, back: !!x.reversed, loud: !!x.loud }) } }
     default: return null
   }
 }
@@ -65,7 +67,8 @@ function pieces(p: Project, r: Region) {
     if (r.dur < .01) break
     if (a + b >= dur * speed - .01) continue
     const one = { clip: r.clip, at: r.start + at + (r.shift ?? 0) / 1000 + (r.reversed ? b : a) / speed, dur: dur - (a + b) / speed, from: low + a, speed, semis: r.transpose ?? 0, gain: r.gain ?? 0, rise: r.fadeIn ?? 0, fall: dur < r.dur ? 0 : r.fadeOut ?? 0, back: !!r.reversed, quiet: !!r.denoised }
-    out.push(...r.tunes?.length ? tuned(one, r.tunes) : [one])
+    const tunes = r.tunes?.filter(t => t[2])
+    out.push(...tunes?.length ? tuned(one, tunes) : [one])
   }
   return out
 }
@@ -77,7 +80,7 @@ const body = (p: Project, t: Track, end: number) => {
   const x = t.pitch, v = {
     id: t.id, vol: t.vol, pan: t.pan, volume: t.auto?.volume ?? [], pans: t.auto?.pan ?? [], sound: sound(t, p),
     audio: t.regions.flatMap(r => pieces(p, r)), hits: hitsOf(t, true).map(h => [h.at, h.dur, h.m, h.v]),
-    pitch: x?.on && x.knob > 0 ? { key: Math.max(0, letter(x.keyRoot)), scale: x.scale, amount: x.knob, effect: x.effect, harmony: x.harmony, algo: x.algo } : null,
+    pitch: x?.on && x.knob > 0 ? { key: x.scale === 'Custom' ? 0 : Math.max(0, letter(x.keyRoot)), scale: x.scale === 'Custom' ? `Custom:${x.notes ?? '1'.repeat(12)}` : x.scale, amount: x.knob, effect: x.effect, harmony: x.harmony, algo: x.algo } : null,
     fx: chain(t.chain, p.tempo), blend: t.blend ?? 1,
   }
   kept.set(t, { p: sign, v })

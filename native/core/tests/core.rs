@@ -417,3 +417,27 @@ fn examples_and_the_metronome_sound() {
         assert_eq!(heard > 0.003, !name.contains("Silence"), "{name} {heard}");
     }
 }
+#[test]
+fn prints_measures_and_reads_drums() {
+    let phone = Phone::new("print", 0, 0.0, 8.0, silent());
+    let clip = phone.file(sine(330.0), 144_000, 48_000);
+    let r = phone.cmd(json!({"cmd": "clip.print", "clip": clip, "from": 0.5, "to": 2.5, "clean": {"noise": true, "echo": true, "tone": true}}))["result"].clone();
+    assert!((r["seconds"].as_f64().unwrap() - 2.0).abs() < 0.001);
+    let sung = phone.cmd(json!({"cmd": "clip.print", "clip": clip, "voice": {"semis": 7, "throat": 2}}))["result"]["clip"].as_str().unwrap().to_string();
+    assert!((pitch(&phone.clip(&sung)[20_000..120_000]) - 330.0 * 1.498).abs() < 8.0, "{}", pitch(&phone.clip(&sung)[20_000..120_000]));
+    // The faders do not change the measure of a track. A quiet file does.
+    let a = |g: f64, vol: f64| json!({"audio": [{"clip": clip, "at": 0.0, "dur": 3.0, "from": 0.0, "gain": g}], "vol": vol});
+    phone.song(song_of(vec![track("a", a(0.0, 0.2)), track("b", a(-12.0, V0))], json!({})));
+    let l = phone.cmd(json!({"cmd": "mix.measure"}))["result"].clone();
+    println!("{l}");
+    assert_eq!(l[0]["track"], "a");
+    assert!((l[0]["loud"].as_f64().unwrap() - l[1]["loud"].as_f64().unwrap() - 12.0).abs() < 0.3);
+    assert!(phone.cmd(json!({"cmd": "mix.measure", "whole": true}))["result"]["loud"].as_f64().unwrap() > -40.0);
+    // A drum loop becomes drums, a tone does not.
+    phone.song(song_of(vec![track("a", a(0.0, V0)), track("d", json!({"sound": {"k": "drums", "kit": "909"}, "hits": [[0.0, 0.1, 0, 1.0], [0.5, 0.1, 2, 1.0], [1.0, 0.1, 0, 1.0], [1.5, 0.1, 2, 1.0], [2.0, 0.1, 0, 1.0]]}))], json!({})));
+    assert_eq!(phone.cmd(json!({"cmd": "clip.midi", "track": "a"}))["result"]["kind"], "voice");
+    let d = phone.cmd(json!({"cmd": "clip.midi", "track": "d"}))["result"].clone();
+    println!("{d}");
+    assert_eq!(d["kind"], "drums");
+    assert_eq!(phone.cmd(json!({"cmd": "clip.hits", "clip": clip}))["ok"], true);
+}

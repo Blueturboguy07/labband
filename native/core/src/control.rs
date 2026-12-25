@@ -2,10 +2,11 @@
 use crate::audio::{Audio, Jam, Msg, RecFlags, Recording, Shared, Trash};
 use crate::bits::CHUNK;
 use crate::fx::{make, Vals, VALS};
-use crate::pitch::{mask, style, Ear, Tune};
+use crate::pitch::{algo, mask, style, Ear, Tune};
 use crate::song::{Master, Now, Piece, Plan, Slot, Strip, Track};
 use crate::synth::{drum, patch, Clip, Hit, Pad, Sound, DRUMS};
-use crate::{calibrate, clip, loops, resample, wav, SR};
+use crate::split::{stems, Splitter};
+use crate::{calibrate, clip, lab, loops, resample, wav, SR};
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde_json::{json, Value};
 use std::cell::UnsafeCell;
@@ -26,7 +27,10 @@ const KEEP: usize = 160 << 20;
 struct Writer { thread: JoinHandle<Result<(), String>>, flags: Arc<RecFlags>, clip: String }
 struct Cached { clip: Arc<Clip>, used: u64 }
 
+/// A song that is taken apart: the worker, one file for each stem and the length in s.
+type Split = (Splitter, Vec<(String, wav::Pcm16Writer)>, f64);
 struct Control {
+    split: Option<Box<Split>>,
     dir: PathBuf,
     outbox: Producer<Msg>,
     returns: Consumer<Trash>,
@@ -63,7 +67,7 @@ impl Engine {
         let (trash, returns) = RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
         let mut control = Control {
-            dir: dir.into(), outbox, returns, calibration: None, stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), sounds: HashMap::new(), turn: 0, writer: None,
+            dir: dir.into(), outbox, returns, calibration: None, split: None, stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), sounds: HashMap::new(), turn: 0, writer: None,
             monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, measured_ms: None, measured_route: String::new(), offset_ms: 0.0, notice: None, recovered: None, serial: 0,
         };
         control.load();
@@ -215,6 +219,25 @@ impl Control {
         self.clips.insert(key, Cached { clip: c.clone(), used: self.turn });
         Ok(c)
     }
+    /// Another pitch for a short part of a long sound: only that part is made (Retune cuts a take into many of them).
+    /// Gives the sound and the sample in it where the part begins.
+    fn part(&mut self, name: &str, speed: f64, semis: f64, quiet: bool, from: f64, dur: f64) -> Res<(Arc<Clip>, i64)> {
+        let start = samples(from / speed);
+        if semis.abs() < 0.005 { return Ok((self.worked(name, speed, semis, quiet)?, start)) }
+        const STEP: i64 = SR / 2;
+        let whole = self.clip(name)?.frames() as i64;
+        let (a, b) = ((samples(from) - SR / 10).max(0) / STEP * STEP, ((samples(from + dur * speed) + SR / 10 + STEP - 1) / STEP * STEP).min(whole));
+        if b <= a || (b - a) * 2 > whole { return Ok((self.worked(name, speed, semis, quiet)?, start)) }
+        let first = start - (a as f64 / speed).round() as i64;
+        let key = format!("{name}\n{speed:.5}\n{semis:.3}\n{quiet}\n{a}\n{b}");
+        if let Some(c) = self.clips.get_mut(&key) { c.used = self.turn; return Ok((c.clip.clone(), first)) }
+        let c = self.worked(name, 1.0, 0.0, quiet)?;
+        let ch = if c.stereo { 2 } else { 1 };
+        let cut = Clip { audio: c.audio[a as usize * ch..b as usize * ch].to_vec(), stereo: c.stereo };
+        let c = Arc::new(clip::stretch(&cut, speed.clamp(0.1, 10.0), semis.clamp(-24.0, 24.0)));
+        self.clips.insert(key, Cached { clip: c.clone(), used: self.turn });
+        Ok((c, first))
+    }
     fn tidy(&mut self) {
         let size = |c: &Cached| c.clip.audio.len() * 4;
         let mut idle: Vec<(u64, String, usize)> = self.clips.iter().filter(|(_, c)| c.used < self.turn).map(|(k, c)| (c.used, k.clone(), size(c))).collect();
@@ -268,12 +291,12 @@ impl Control {
                 let name = a["clip"].as_str().unwrap_or("");
                 let (speed, semis) = (or(a, "speed", 1.0), or(a, "semis", 0.0));
                 // A missing file must not stop the other tracks.
-                let Ok(c) = self.worked(name, speed, semis, a["quiet"] == true) else { continue };
-                let (at, len, from) = (samples(or(a, "at", 0.0)), samples(or(a, "dur", 0.0)), samples(or(a, "from", 0.0) / speed));
+                let Ok((c, from)) = self.part(name, speed, semis, a["quiet"] == true, or(a, "from", 0.0), or(a, "dur", 0.0)) else { continue };
+                let (at, len) = (samples(or(a, "at", 0.0)), samples(or(a, "dur", 0.0)));
                 let back = a["back"] == true;
-                let mut p = Piece { clip: c, at, len, from, gain: 10f32.powf(or(a, "gain", 0.0) as f32 / 20.0), rise: samples(or(a, "rise", 0.0)), fall: samples(or(a, "fall", 0.0)), back };
+                let mut p = Piece { clip: c.clone(), at, len, from, gain: 10f32.powf(or(a, "gain", 0.0) as f32 / 20.0), rise: samples(or(a, "rise", 0.0)), fall: samples(or(a, "fall", 0.0)), back };
                 // A cut in the middle of a sound gets a very short fade, but not where the next part goes on.
-                let id = format!("{name}\n{speed}\n{semis}\n{back}");
+                let id = format!("{name}\n{speed}\n{semis}\n{back}\n{:p}", Arc::as_ptr(&c));
                 let joined = ends.iter().rposition(|(e, f, k)| (e - at).abs() <= 2 && (f - from).abs() <= 4 && *k == id && !back);
                 if let Some(j) = joined { if pieces[j].fall == 96 { pieces[j].fall = 0 } } else if from > 0 || back { p.rise = p.rise.max(96) }
                 p.fall = p.fall.max(96).min(len);
@@ -281,11 +304,11 @@ impl Control {
                 pieces.push(p);
             }
             let pitch = &t["pitch"];
-            let tune = (!pitch.is_null()).then(|| Tune { key: or(pitch, "key", 0.0) as i32, mask: mask(pitch["scale"].as_str().unwrap_or("")), amount: or(pitch, "amount", 1.0) as f32, style: style(pitch["effect"].as_str().unwrap_or("")), harmony: or(pitch, "harmony", 1.0) as f32, algo: match pitch["algo"].as_str() { Some("Modern") => 1, Some("Classic") => 2, _ => 0 } });
+            let tune = (!pitch.is_null()).then(|| Tune { key: or(pitch, "key", 0.0) as i32, mask: mask(pitch["scale"].as_str().unwrap_or("")), amount: or(pitch, "amount", 1.0) as f32, style: style(pitch["effect"].as_str().unwrap_or("")), harmony: or(pitch, "harmony", 1.0) as f32, algo: algo(pitch["algo"].as_str().unwrap_or("")) });
             let (fx, slots, names) = chain(&t["fx"]);
             let kind = match &*sound { Sound::None => 0, Sound::Keys(_) => 1, Sound::Drums(_) => 2, Sound::Pads(_) => 3, Sound::Loops(_) => 4 };
             let id = hash(t["id"].as_str().unwrap_or(""));
-            let shape = hash((kind, tune.map(|t| t.style), &names));
+            let shape = hash((kind, tune.map(|t| (t.style, t.algo == 1)), &names));
             let new = all || self.shapes.get(&id) != Some(&shape);
             shapes.insert(id, shape);
             let points = |k: &str| -> Vec<(i64, f32)> { list(&t[k]).iter().filter_map(|p| Some((samples(p[0].as_f64()?), p[1].as_f64()? as f32))).collect() };
@@ -355,16 +378,104 @@ impl Control {
                 if raw.len() < channels * 64 { return Err("empty_file".into()) }
                 let audio = resample::to_stereo_48k(&raw, channels, rate);
                 drop(raw);
-                let name = self.fresh("file");
-                let mut w = wav::FloatWriter::create(&self.dir.join("clips").join(format!("{name}.wav")), 2).map_err(err)?;
-                for part in audio.chunks(1 << 16) { w.write(part).map_err(err)?; }
-                w.commit().map_err(err)?;
-                let seconds = audio.len() as f64 / 2.0 / SR as f64;
-                self.clips.insert(name.clone(), Cached { clip: Arc::new(Clip { audio, stereo: true }), used: self.turn });
+                let (name, seconds) = self.keep(Clip { audio, stereo: true })?;
                 return Ok(json!({"clip": name, "name": v["name"].as_str().unwrap_or("Audio"), "seconds": seconds}));
             }
+            // A part of a sound with work on it, as a new file: cleaner, other voice.
+            "clip.print" => {
+                let c = self.worked(text(&v, "clip")?, 1.0, 0.0, v["quiet"] == true)?;
+                let (from, to) = (samples(or(&v, "from", 0.0)).clamp(0, c.frames() as i64), samples(or(&v, "to", 1e6)).clamp(0, c.frames() as i64));
+                if to - from < 480 { return Err("nothing_to_export".into()) }
+                let ch = if c.stereo { 2 } else { 1 };
+                let mut part = Clip { audio: c.audio[from as usize * ch..to as usize * ch].to_vec(), stereo: c.stereo };
+                shared.progress.store(0, Relaxed);
+                let tell = |x: f32| shared.progress.store((x * 100.0) as u32, Relaxed);
+                if let Some(k) = v["clean"].as_object() { let on = |n: &str| k.get(n).is_some_and(|x| *x == true); part = lab::clean(&part, lab::Clean { noise: on("noise"), echo: on("echo"), tone: on("tone") }, &tell) }
+                if v["voice"].is_object() { let g = |n: &str| or(&v["voice"], n, 0.0) as f32; part = lab::voice(&part, lab::Voice { semis: g("semis").clamp(-24.0, 24.0), throat: g("throat").clamp(-12.0, 12.0), air: g("air").clamp(0.0, 2.0), grit: g("grit").clamp(0.0, 1.0), bright: g("bright").clamp(-12.0, 12.0), double: g("double").clamp(0.0, 1.0) }, &tell) }
+                let (name, seconds) = self.keep(part)?;
+                shared.progress.store(100, Relaxed);
+                return Ok(json!({"clip": name, "seconds": seconds}));
+            }
+            // The Splitter works in steps of 16 s, so the X can stop it between two steps.
+            "split.start" => {
+                let c = self.worked(text(&v, "clip")?, 1.0, 0.0, v["quiet"] == true)?;
+                let (from, to) = (samples(or(&v, "from", 0.0)).clamp(0, c.frames() as i64), samples(or(&v, "to", 1e6)).clamp(0, c.frames() as i64));
+                let names: Vec<&str> = list(&v["stems"]).iter().filter_map(|n| n.as_str()).collect();
+                if to - from < 480 || names.len() < 2 { return Err("nothing_to_export".into()) }
+                self.drop_split();
+                let ch = if c.stereo { 2 } else { 1 };
+                let part = Clip { audio: c.audio[from as usize * ch..to as usize * ch].to_vec(), stereo: c.stereo };
+                let mut files = vec![];
+                for _ in &names { let name = self.fresh("file"); let w = wav::Pcm16Writer::create(&self.dir.join("clips").join(format!("{name}.wav")), ch as u16).map_err(err)?; files.push((name, w)) }
+                self.split = Some(Box::new((Splitter::new(part, stems(&names)), files, (to - from) as f64 / SR as f64)));
+                return Ok(json!({"part": 0.0}));
+            }
+            "split.step" => {
+                let Some(job) = self.split.as_mut() else { return Err("no_split".into()) };
+                for (new, (_, w)) in job.0.step().iter().zip(&mut job.1) { w.write(new).map_err(err)? }
+                if !job.0.done() { return Ok(json!({"part": job.0.part()})) }
+                let mut job = self.split.take().unwrap();
+                for (_, w) in &mut job.1 { w.commit().map_err(err)? }
+                return Ok(json!({"part": 1.0, "seconds": job.2, "clips": job.1.iter().map(|f| f.0.clone()).collect::<Vec<_>>()}));
+            }
+            "split.stop" => self.drop_split(),
+            "clip.measure" => { let c = self.clip(text(&v, "clip")?)?; return Ok(look(&lab::measure(&c))) }
+            // The hits in a part of a sound, in seconds of the sound file.
+            "clip.hits" => {
+                let c = self.clip(text(&v, "clip")?)?;
+                let (from, to) = (samples(or(&v, "from", 0.0)).clamp(0, c.frames() as i64) as usize, samples(or(&v, "to", 1e6)).clamp(0, c.frames() as i64) as usize);
+                let ch = if c.stereo { 2 } else { 1 };
+                let part = Clip { audio: c.audio[from * ch..to.max(from) * ch].to_vec(), stereo: c.stereo };
+                return Ok(json!(lab::hits(&part).iter().map(|h| ((h.0 + from) as f64 / SR as f64, h.1)).collect::<Vec<_>>()));
+            }
+            // Loudness and color of every track by itself, and of all tracks together without the master effects.
+            "mix.measure" => {
+                let mut song = std::mem::take(&mut self.song);
+                let master = song["masterFx"].take();
+                let (mut plan, _) = self.plan(&song, true);
+                song["masterFx"] = master;
+                self.song = song;
+                let names: HashMap<u64, String> = list(&self.song["tracks"]).iter().filter_map(|t| t["id"].as_str()).map(|t| (hash(t), t.to_string())).collect();
+                let whole = v["whole"] == true;
+                let end = plan.tracks.iter().flat_map(|t| t.pieces.iter().map(|p| p.at + p.len).chain(t.hits.iter().map(|h| h.at + h.len))).max().unwrap_or(0);
+                const PART: i64 = SR * 4;
+                let mut looks = vec![];
+                let all = plan.tracks.len().max(1);
+                for (n, t) in plan.tracks.iter_mut().enumerate() {
+                    if whole { break }
+                    shared.progress.store((n * 100 / all) as u32, Relaxed);
+                    (t.vol, t.pan, t.silent) = (0.708, 0.5, false); t.volume.clear(); t.pans.clear();
+                    // At most 32 s, spread over the parts where the track plays.
+                    let busy: Vec<i64> = (0..end / PART + 1).map(|i| i * PART).filter(|a| t.pieces.iter().map(|p| (p.at, p.at + p.len)).chain(t.hits.iter().map(|h| (h.at, h.at + h.len))).any(|(x, y)| x < a + PART && y > *a)).collect();
+                    let mut audio = vec![];
+                    for i in 0..busy.len().min(8) {
+                        let from = busy[i * busy.len() / busy.len().min(8)];
+                        t.warm(from);
+                        let mut pos = from;
+                        while pos < from + PART { let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); t.render(Now { pos, play: true, cycle: None, free: 0 }, false, None, 24_000.0, &mut l, &mut r); for i in 0..CHUNK { audio.push(l[i]); audio.push(r[i]) } pos += CHUNK as i64 }
+                    }
+                    let mut o = look(&lab::measure(&Clip { audio, stereo: true }));
+                    o["track"] = json!(names.get(&t.id));
+                    looks.push(o);
+                }
+                if whole {
+                    let mut audio = vec![];
+                    let parts = (end / PART + 1).min(12);
+                    for i in 0..parts {
+                        let from = (end / PART + 1) * i / parts * PART;
+                        for t in &mut plan.tracks { t.warm(from) }
+                        let mut pos = from;
+                        while pos < (from + PART).min(end) { let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); plan.mix(Now { pos, play: true, cycle: None, free: 0 }, &mut l, &mut r); for i in 0..CHUNK { audio.push(l[i]); audio.push(r[i]) } pos += CHUNK as i64 }
+                        shared.progress.store((i * 100 / parts) as u32, Relaxed);
+                    }
+                    shared.progress.store(100, Relaxed);
+                    return Ok(look(&lab::measure(&Clip { audio, stereo: true })));
+                }
+                shared.progress.store(100, Relaxed);
+                return Ok(Value::Array(looks));
+            }
             "clip.peaks" => { let rate = or(&v, "rate", 50.0).clamp(5.0, 400.0) as usize; let c = self.clip(text(&v, "clip")?)?; return Ok(json!({"rate": rate, "base64": base64(&clip::peaks(&c, rate))})) }
-            "clip.key" | "clip.notes" => {
+            "clip.key" | "clip.notes" | "clip.midi" => {
                 // All sound of the track, put together: files as they are, notes as they play.
                 let song = std::mem::take(&mut self.song);
                 let (mut plan, _) = self.plan(&song, true);
@@ -378,6 +489,16 @@ impl Control {
                 let mut pos = 0;
                 while pos < end { let n = CHUNK.min((end - pos) as usize); let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); t.render(Now { pos, play: true, cycle: None, free: 0 }, false, None, 24_000.0, &mut l[..n], &mut r[..n]); for i in 0..n { mono.push((l[i] + r[i]) * 0.5) } pos += n as i64 }
                 if cmd == "clip.notes" { return Ok(json!(clip::notes(&mono))) }
+                if cmd == "clip.midi" {
+                    // Drums have hits but almost no steady tones.
+                    let notes = clip::notes(&mono);
+                    let c = Clip { audio: mono, stereo: false };
+                    let drums = lab::drums(&c);
+                    let sung: f64 = notes.iter().map(|n| n.1).sum();
+                    let loud = c.audio.chunks(4800).filter(|p| p.iter().any(|s| s.abs() > 0.02)).count() as f64 * 0.1;
+                    let beat = drums.len() >= 3 && sung < 0.3 * loud;
+                    return Ok(json!({"kind": if beat { "drums" } else { "voice" }, "notes": if beat { drums } else { notes }}));
+                }
                 return Ok(clip::key(&mono).map_or(Value::Null, |(root, minor)| json!({"root": root, "minor": minor})));
             }
             // Sound files that no project uses any more.
@@ -437,6 +558,18 @@ impl Control {
         }
         Ok(Value::Null)
     }
+    /// Writes a sound as a new file and keeps it in memory.
+    fn keep(&mut self, c: Clip) -> Res<(String, f64)> {
+        let name = self.fresh("file");
+        let mut w = wav::FloatWriter::create(&self.dir.join("clips").join(format!("{name}.wav")), if c.stereo { 2 } else { 1 }).map_err(err)?;
+        for part in c.audio.chunks(1 << 16) { w.write(part).map_err(err)?; }
+        w.commit().map_err(err)?;
+        let seconds = c.frames() as f64 / SR as f64;
+        self.clips.insert(name.clone(), Cached { clip: Arc::new(c), used: self.turn });
+        Ok((name, seconds))
+    }
+    /// Forgets a stopped split and its half files.
+    fn drop_split(&mut self) { if let Some(job) = self.split.take() { for (name, w) in job.1 { drop(w); let _ = fs::remove_file(self.dir.join("clips").join(format!("{name}.wav"))); } } }
     fn tidy_after_preview(&mut self) {
         // The song keeps its sounds: they count as used.
         let turn = self.turn;
@@ -543,6 +676,7 @@ impl Control {
         Ok(json!({"path": path.to_string_lossy(), "seconds": (pos - from) as f64 / SR as f64, "peak": peak, "rate": 10, "base64": base64(&curve)}))
     }
 }
+fn look(l: &lab::Look) -> Value { json!({"loud": l.loud, "low": l.low, "mid": l.mid, "high": l.high, "punch": l.punch, "wide": l.wide}) }
 /// Effects of a chain: the settings, the working parts and the names. Unknown names are left out.
 fn chain(v: &Value) -> (Vec<(Vals, bool)>, Vec<Slot>, Vec<String>) {
     let (mut fx, mut slots, mut names) = (vec![], vec![], vec![]);

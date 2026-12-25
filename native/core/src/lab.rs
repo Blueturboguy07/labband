@@ -1,0 +1,377 @@
+//! Slow work on a whole sound, away from the audio thread: voice cleaner, other voices, measures for the mix and the master, and the hits in a sound.
+use crate::bits::*;
+use crate::clip::stretch;
+use crate::synth::Clip;
+use std::f32::consts::TAU;
+
+pub(crate) const N: usize = 2048;
+pub(crate) const HOP: usize = N / 4;
+pub(crate) const HALF: usize = N / 2;
+pub(crate) const BIN: f32 = FS / N as f32;
+
+/// Works on the sound in windows of 43 ms. The left channel is the real part and the right channel the imaginary part.
+pub(crate) struct Lab { turn: Vec<[f32; 2]>, order: Vec<usize>, pub(crate) fade: Vec<f32> }
+impl Lab {
+    pub(crate) fn new() -> Self {
+        let bits = N.trailing_zeros();
+        Self { turn: (0..HALF).map(|i| { let a = -TAU * i as f32 / N as f32; [a.cos(), a.sin()] }).collect(), order: (0..N).map(|i| i.reverse_bits() >> (usize::BITS - bits)).collect(), fade: (0..N).map(|i| window((i as f32 + 0.5) / N as f32).sqrt()).collect() }
+    }
+    fn fft(&self, re: &mut [f32], im: &mut [f32]) {
+        for i in 0..N { let j = self.order[i]; if i < j { re.swap(i, j); im.swap(i, j) } }
+        let mut size = 1;
+        while size < N {
+            let skip = HALF / size;
+            for start in (0..N).step_by(size * 2) { for k in 0..size {
+                let [c, s] = self.turn[k * skip];
+                let (a, b) = (start + k, start + k + size);
+                let (x, y) = (re[b] * c - im[b] * s, re[b] * s + im[b] * c);
+                re[b] = re[a] - x; im[b] = im[a] - y; re[a] += x; im[a] += y;
+            } }
+            size *= 2;
+        }
+    }
+    pub(crate) fn back(&self, re: &mut [f32], im: &mut [f32]) { self.fft(im, re) }
+    pub(crate) fn count(c: &Clip) -> usize { (c.frames() + N - HOP).div_ceil(HOP) }
+    pub(crate) fn load(&self, c: &Clip, i: usize, re: &mut [f32], im: &mut [f32]) {
+        let from = i as i64 * HOP as i64 - (N - HOP) as i64;
+        for k in 0..N { let s = c.at(from + k as i64); re[k] = s[0] * self.fade[k]; im[k] = if c.stereo { s[1] * self.fade[k] } else { 0.0 } }
+        self.fft(re, im);
+    }
+    /// Strength of every tone, both channels together.
+    pub(crate) fn power(re: &[f32], im: &[f32], p: &mut [f32]) { for k in 0..=HALF { let j = (N - k) % N; p[k] = 0.5 * (re[k] * re[k] + im[k] * im[k] + re[j] * re[j] + im[j] * im[j]) } }
+    /// `work` changes the tones of each window.
+    fn walk(&self, c: &Clip, tell: &dyn Fn(f32), mut work: impl FnMut(&mut [f32], &mut [f32])) -> Clip {
+        let (ch, frames) = (if c.stereo { 2 } else { 1 }, c.frames());
+        let mut out = vec![0.0f32; frames * ch];
+        let (mut re, mut im) = (vec![0.0f32; N], vec![0.0f32; N]);
+        let count = Self::count(c);
+        for i in 0..count {
+            self.load(c, i, &mut re, &mut im);
+            work(&mut re, &mut im);
+            self.back(&mut re, &mut im);
+            let from = i as i64 * HOP as i64 - (N - HOP) as i64;
+            for k in 0..N {
+                let at = from + k as i64;
+                if at < 0 || at as usize >= frames { continue }
+                let g = self.fade[k] / (2 * N) as f32;
+                out[at as usize * ch] += re[k] * g;
+                if ch == 2 { out[at as usize * 2 + 1] += im[k] * g }
+            }
+            if i % 32 == 0 { tell(i as f32 / count as f32) }
+        }
+        Clip { audio: out, stereo: c.stereo }
+    }
+}
+/// The same factor for a tone and its mirror, so the result stays a sound.
+pub(crate) fn scale(re: &mut [f32], im: &mut [f32], g: &[f32]) { for k in 0..=HALF { re[k] *= g[k]; im[k] *= g[k]; if k > 0 && k < HALF { re[N - k] *= g[k]; im[N - k] *= g[k] } } }
+
+// ---- voice cleaner ----
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Clean { pub noise: bool, pub echo: bool, pub tone: bool }
+/// Strength of a well mixed voice in thirds of an octave from 80 Hz to 12.5 kHz, in dB.
+const VOICE: [f32; 23] = [-14.0, -11.0, -7.0, -3.5, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, -2.5, -4.0, -5.5, -6.5, -7.5, -8.0, -8.5, -9.5, -10.5, -11.5, -12.5, -14.5, -17.5];
+const THIRD: f32 = 1.259_921;
+fn third(k: usize) -> f32 { 80.0 * THIRD.powi(k as i32) }
+
+/// Noise Remover, DeReverb and AutoEQ in one pass.
+pub fn clean(c: &Clip, what: Clean, tell: &dyn Fn(f32)) -> Clip {
+    let lab = Lab::new();
+    let count = Lab::count(c);
+    let (mut re, mut im, mut p) = (vec![0.0f32; N], vec![0.0f32; N], vec![0.0f32; HALF + 1]);
+    // First listen: the quiet level of every tone, how fast the room falls silent and the color of the voice.
+    let every = (count / 1200).max(1);
+    let mut rows: Vec<Vec<f32>> = vec![];
+    let mut color = vec![0.0f64; HALF + 1];
+    let mut falls: [Vec<f32>; 5] = Default::default();
+    const EDGES: [f32; 6] = [180.0, 400.0, 900.0, 2000.0, 4500.0, 9000.0];
+    for i in 0..count {
+        lab.load(c, i, &mut re, &mut im);
+        Lab::power(&re, &im, &mut p);
+        let all: f32 = p.iter().sum();
+        for (b, list) in falls.iter_mut().enumerate() { list.push(10.0 * (p[(EDGES[b] / BIN) as usize..(EDGES[b + 1] / BIN) as usize].iter().sum::<f32>() + 1e-9).log10()) }
+        if all < 1e-7 { continue }
+        for (s, x) in color.iter_mut().zip(&p) { *s += *x as f64 }
+        if i % every == 0 { rows.push(p.clone()) }
+        if i % 32 == 0 { tell(0.35 * i as f32 / count as f32) }
+    }
+    if rows.is_empty() { return Clip { audio: c.audio.clone(), stereo: c.stereo } }
+    // Noise falls under a sixth of its middle strength in 15 of 100 windows.
+    let mut floor = vec![0.0f32; HALF + 1];
+    if what.noise && rows.len() >= 24 {
+        let mut one = vec![0.0f32; rows.len()];
+        for k in 0..=HALF { for (o, r) in one.iter_mut().zip(&rows) { *o = r[k] } let at = one.len() * 15 / 100; floor[k] = *one.select_nth_unstable_by(at, f32::total_cmp).1 / 0.1625 }
+        let raw = floor.clone();
+        for k in 0..=HALF { let (a, b) = (k.saturating_sub(4), (k + 4).min(HALF)); floor[k] = raw[a..=b].iter().sum::<f32>() / (b - a + 1) as f32 }
+    }
+    drop(rows);
+    // The room is a store: it fills from the voice of 32 ms ago and empties at its own speed. A long tone fills it to 0.6 of its strength.
+    const LATE: usize = 3;
+    let slow: Vec<f32> = falls.iter().map(|l| 10f32.powf(-6.0 * HOP as f32 / FS / room(l))).collect();
+    let slow: Vec<f32> = (0..=HALF).map(|k| { let hz = k as f32 * BIN; slow[EDGES[1..5].iter().filter(|e| hz >= **e).count()] }).collect();
+    let mut store = vec![0.0f32; HALF + 1];
+    let tone = if what.tone { balance(&color) } else { vec![1.0; HALF + 1] };
+    let mut g = vec![1.0f32; HALF + 1];
+    let mut held = vec![1.0f32; HALF + 1];
+    let mut sure = vec![1.0f32; HALF + 1];
+    let mut past = vec![vec![0.0f32; HALF + 1]; LATE];
+    let mut turn = 0;
+    let mut q = vec![0.0f32; HALF + 1];
+    let out = lab.walk(c, &|x| tell(0.35 + 0.65 * x), |re, im| {
+        Lab::power(re, im, &mut p);
+        // The room blurs the tones, so its share is read from neighbours together.
+        for k in 0..=HALF { let (a, z) = (k.saturating_sub(2), (k + 2).min(HALF)); q[k] = p[a..=z].iter().sum::<f32>() / (z - a + 1) as f32 }
+        for k in 0..=HALF {
+            let mut want = 1.0f32;
+            if floor[k] > 0.0 {
+                let over = p[k] / (floor[k] * 1.6).max(1e-12);
+                let real = 0.94 * sure[k] + 0.06 * (over - 1.0).max(0.0);
+                let gain = real / (1.0 + real);
+                sure[k] = (gain * gain * over).min(1e4);
+                want *= gain.max(0.05);
+            }
+            if what.echo {
+                store[k] = slow[k] * store[k] + (1.0 - slow[k]) * 0.6 * past[turn][k];
+                want *= (1.0 - store[k] / q[k].max(1e-12)).max(0.003).powf(0.75);
+            }
+            g[k] = want;
+        }
+        // Neighbours move together: single tones that blink sound like water.
+        let mut sum = g[0] + g[1];
+        let mut n = 2.0;
+        for k in 0..=HALF {
+            if k + 2 <= HALF { sum += g[k + 2]; n += 1.0 }
+            if k > 2 { sum -= g[k - 3]; n -= 1.0 }
+            let mid = sum / n;
+            held[k] = if mid > held[k] { mid } else { held[k] * 0.4 + mid * 0.6 };
+        }
+        for k in 0..=HALF { past[turn][k] = q[k]; }
+        turn = (turn + 1) % LATE;
+        for k in 0..=HALF { g[k] = held[k] * tone[k] }
+        scale(re, im, &g);
+    });
+    // The voice stays as loud as it was. The noise and the room are quieter.
+    let (was, is) = (loudness(c), loudness(&out));
+    if was < -70.0 || is < -70.0 { return out }
+    let up = db((was - is).clamp(-6.0, 6.0));
+    let top = out.audio.iter().fold(0.0f32, |a, s| a.max(s.abs()));
+    let up = up.min(if top > 0.0 { 0.98 / top } else { 1.0 });
+    Clip { audio: out.audio.iter().map(|s| s * up).collect(), stereo: out.stereo }
+}
+/// Seconds in which the sound of the room falls by 60 dB, from the parts where a band gets quieter without a stop.
+fn room(level: &[f32]) -> f32 {
+    let top = level.iter().copied().fold(f32::MIN, f32::max);
+    let mut times: Vec<f32> = vec![];
+    let mut i = 0;
+    while i + 1 < level.len() {
+        let mut j = i;
+        while j + 1 < level.len() && level[j + 1] < level[j] + 0.4 && level[j + 1] > top - 45.0 { j += 1 }
+        let drop = level[i] - level[j];
+        if j - i >= 8 && drop > 10.0 { times.push((60.0 * (j - i) as f32 * HOP as f32 / FS / drop).clamp(0.12, 1.4)) }
+        i = j + 1;
+    }
+    if times.len() < 3 { return 0.3 }
+    times.sort_by(f32::total_cmp);
+    times[times.len() * 7 / 10].min(1.0)
+}
+/// The curve that brings the color of a voice nearer to a well mixed one: at most 6 dB, and no rumble.
+fn balance(color: &[f64]) -> Vec<f32> {
+    let is: Vec<f32> = (0..VOICE.len()).map(|b| {
+        let (lo, hi) = (third(b) / THIRD.sqrt(), third(b) * THIRD.sqrt());
+        let (a, z) = ((lo / BIN) as usize, ((hi / BIN) as usize).max((lo / BIN) as usize + 1).min(HALF));
+        10.0 * ((color[a..=z].iter().sum::<f64>() / (z - a + 1) as f64 * ((hi - lo) / BIN) as f64) as f32 + 1e-9).log10()
+    }).collect();
+    let off = (3..18).map(|b| is[b] - VOICE[b]).sum::<f32>() / 15.0;
+    let top = is.iter().copied().fold(f32::MIN, f32::max);
+    // A band with nothing in it (an old phone recording) stays as it is.
+    let raw: Vec<f32> = is.iter().zip(VOICE).map(|(x, v)| if *x < top - 55.0 { 0.0 } else { ((v - (x - off)) * 0.65).clamp(-6.0, 5.0) }).collect();
+    let fix: Vec<f32> = (0..raw.len()).map(|b| { let (a, z) = (b.saturating_sub(1), (b + 1).min(raw.len() - 1)); 0.5 * raw[b] + 0.25 * (raw[a] + raw[z]) }).collect();
+    (0..=HALF).map(|k| {
+        let hz = (k as f32 * BIN).max(1.0);
+        let x = ((hz / 80.0).ln() / THIRD.ln()).clamp(0.0, (fix.len() - 1) as f32);
+        let i = (x as usize).min(fix.len() - 2);
+        let rumble = (hz / 75.0).powi(4).min(1.0);
+        db(fix[i] + (fix[i + 1] - fix[i]) * (x - i as f32)) * rumble
+    }).collect()
+}
+
+// ---- other voices ----
+/// `semis` moves the melody, `throat` the size of the singer (semitones, over 0 = smaller), `air` adds breath, `grit` roughness, `bright` dB of light, `double` a second singer.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Voice { pub semis: f32, pub throat: f32, pub air: f32, pub grit: f32, pub bright: f32, pub double: f32 }
+/// Sings the same part with another voice. The result has one channel.
+pub fn voice(c: &Clip, v: Voice, tell: &dyn Fn(f32)) -> Clip {
+    let mono = Clip { audio: (0..c.frames()).map(|i| { let s = c.at(i as i64); if c.stereo { (s[0] + s[1]) * 0.5 } else { s[0] } }).collect(), stereo: false };
+    let was = loudness(&mono);
+    let moved = if v.semis.abs() < 0.005 { mono } else { stretch(&mono, 1.0, v.semis as f64) };
+    tell(0.3);
+    let lab = Lab::new();
+    // The new pitch also moved the shape of the mouth. Read the shape at another place to put it where this singer has it.
+    let ratio = ((v.semis - v.throat) / 12.0).exp2();
+    let (mut a, mut b) = (vec![0.0f32; N], vec![0.0f32; N]);
+    let mut rng = Rng::named("breath");
+    let lit: Vec<f32> = (0..=HALF).map(|k| { let x = ((k as f32 * BIN / 1200.0).max(0.05).log2() / 2.5).clamp(-1.0, 1.0); db(v.bright * x) }).collect();
+    let mut out = lab.walk(&moved, &|x| tell(0.3 + 0.7 * x), |re, im| {
+        for k in 0..=HALF { let m = 0.5 * (re[k] * re[k] + im[k] * im[k] + 1e-9).ln(); a[k] = m; if k > 0 && k < HALF { a[N - k] = m } }
+        let flat: f32 = a[..=HALF].iter().sum::<f32>() / (HALF + 1) as f32;
+        if flat < -8.5 { return }
+        // Three rounds pull the curve up to the tops of the tones, so the holes between them do not count.
+        let tones = a[..=HALF].to_vec();
+        for _ in 0..3 {
+            b.fill(0.0);
+            lab.fft(&mut a, &mut b);
+            const KEEP: usize = 84;
+            for q in 0..N { let d = q.min(N - q); let w = if d < KEEP { 0.5 + 0.5 * (std::f32::consts::PI * d as f32 / KEEP as f32).cos() } else { 0.0 }; a[q] *= w / N as f32; b[q] *= w / N as f32 }
+            lab.back(&mut a, &mut b);
+            for k in 0..=HALF { a[k] = a[k].max(tones[k] - 0.35); if k > 0 && k < HALF { a[N - k] = a[k] } }
+        }
+        let shape = |x: f32| -> f32 { let x = x.min((HALF - 1) as f32); let i = x as usize; a[i] + (a[i + 1] - a[i]) * (x - i as f32) };
+        for k in 0..=HALF {
+            let want = shape(k as f32 * ratio);
+            let g = (want - a[k]).clamp(-3.2, 2.6).exp() * lit[k];
+            re[k] *= g; im[k] *= g;
+            if v.air > 0.0 {
+                let hz = k as f32 * BIN;
+                let m = want.min(6.0).exp() * v.air * 0.5 * (hz / 2500.0).clamp(0.0, 1.2) * lit[k];
+                re[k] += rng.noise() * m; im[k] += rng.noise() * m;
+            }
+            if k == 0 || k == HALF { im[k] = 0.0 } else { re[N - k] = re[k]; im[N - k] = -im[k] }
+        }
+    });
+    if v.grit > 0.0 {
+        let top = db(was + 9.0).max(1e-4);
+        let push = 1.0 + 7.0 * v.grit;
+        let mut low = Bq::new(Shape::High, 60.0, 0.7, 0.0);
+        for s in &mut out.audio { let x = *s / top; *s = low.run(0, (x * push + 0.12 * v.grit).tanh() / push.powf(0.6)) * top }
+    }
+    if v.double > 0.0 {
+        let one = out.audio.clone();
+        let read = |x: f64| { let i = x.floor(); let f = (x - i) as f32; let at = |i: i64| if i < 0 { 0.0 } else { one.get(i as usize).copied().unwrap_or(0.0) }; at(i as i64) * (1.0 - f) + at(i as i64 + 1) * f };
+        for (i, s) in out.audio.iter_mut().enumerate() { let t = i as f32 / FS; *s = (*s + v.double * (read(i as f64 - 900.0 - 110.0 * (TAU * 0.31 * t).sin() as f64) + read(i as f64 - 1450.0 - 130.0 * (TAU * 0.23 * t + 1.7).sin() as f64))) / (1.0 + v.double) }
+    }
+    let is = loudness(&out);
+    let top = out.audio.iter().fold(0.0f32, |a, s| a.max(s.abs()));
+    if was > -70.0 && is > -70.0 && top > 0.0 { let up = db((was - is).clamp(-18.0, 18.0)).min(0.98 / top); for s in &mut out.audio { *s *= up } }
+    out
+}
+
+// ---- measures ----
+/// Loudness in dB like an ear hears it: quiet parts do not count.
+pub fn loudness(c: &Clip) -> f32 {
+    let mut shelf = Bq::new(Shape::HighShelf, 1500.0, 0.7, 4.0);
+    let mut high = Bq::new(Shape::High, 40.0, 0.5, 0.0);
+    let ch = if c.stereo { 2 } else { 1 };
+    let blocks: Vec<f32> = c.audio.chunks(9600 * ch).map(|b| { let mut sum = 0.0f32; for f in b.chunks(ch) { for (k, s) in f.iter().enumerate() { let y = high.run(k, shelf.run(k, *s)); sum += y * y } } sum / b.len() as f32 }).collect();
+    let mean = |over: f32| { let (mut s, mut n) = (0.0f32, 0); for b in blocks.iter().filter(|b| **b > over) { s += b; n += 1 } if n == 0 { 0.0 } else { s / n as f32 } };
+    let first = mean(1e-7);
+    if first <= 0.0 { return -99.0 }
+    10.0 * mean(first * 0.1).max(1e-10).log10()
+}
+/// Loudness, the strength of low, middle and high tones, the distance from the middle to the peaks (all dB) and the width 0..1.
+#[derive(Clone, Copy, Debug)]
+pub struct Look { pub loud: f32, pub low: f32, pub mid: f32, pub high: f32, pub punch: f32, pub wide: f32 }
+pub fn measure(c: &Clip) -> Look {
+    let ch = if c.stereo { 2 } else { 1 };
+    let (mut lo, mut hi) = ([Bq::new(Shape::Low, 220.0, 0.6, 0.0); 2], [Bq::new(Shape::High, 4200.0, 0.6, 0.0); 2]);
+    let mut e = [0.0f64; 5];
+    let mut peaks = vec![];
+    for b in c.audio.chunks(2400 * ch) {
+        let mut top = 0.0f32;
+        for f in b.chunks(ch) {
+            let (l, r) = (f[0], f[ch - 1]);
+            let m = (l + r) * 0.5; let s = (l - r) * 0.5;
+            top = top.max(l.abs()).max(r.abs());
+            let (a, z) = (lo[0].run(0, m), hi[0].run(0, m)); let (a, z) = (lo[1].run(0, a), hi[1].run(0, z));
+            e[0] += (a * a) as f64; e[2] += (z * z) as f64; let w = m - a - z; e[1] += (w * w) as f64; e[3] += (s * s) as f64; e[4] += (m * m) as f64;
+        }
+        peaks.push(top);
+    }
+    let n = c.frames().max(1) as f64;
+    let d = |x: f64| 10.0 * ((x / n).max(1e-10) as f32).log10();
+    peaks.retain(|p| *p > 0.002);
+    peaks.sort_by(f32::total_cmp);
+    let loud = loudness(c);
+    let top = peaks.get(peaks.len() * 95 / 100).copied().unwrap_or(0.001);
+    Look { loud, low: d(e[0]), mid: d(e[1]), high: d(e[2]), punch: 20.0 * top.log10() - loud, wide: (e[3] / (e[3] + e[4]).max(1e-12)) as f32 }
+}
+
+// ---- hits ----
+/// The moments (samples) where something new starts, and how strong each one is.
+pub fn hits(c: &Clip) -> Vec<(usize, f32)> {
+    let lab = Lab::new();
+    let count = Lab::count(c);
+    let (mut re, mut im, mut p) = (vec![0.0f32; N], vec![0.0f32; N], vec![0.0f32; HALF + 1]);
+    const BANDS: usize = 40;
+    let edge = |b: usize| ((40.0 * (400.0f32).powf(b as f32 / BANDS as f32) / BIN) as usize).clamp(1, HALF);
+    let (mut last, mut flux) = ([0.0f32; BANDS], Vec::with_capacity(count));
+    for i in 0..count {
+        lab.load(c, i, &mut re, &mut im);
+        Lab::power(&re, &im, &mut p);
+        let mut up = 0.0;
+        for (b, was) in last.iter_mut().enumerate() { let (a, z) = (edge(b), edge(b + 1).max(edge(b) + 1).min(HALF + 1)); let e = (1.0 + 3.0 * (p[a..z].iter().sum::<f32>()).sqrt()).ln(); up += (e - *was).max(0.0); *was = e }
+        flux.push(up);
+    }
+    let top = flux.iter().copied().fold(0.0f32, f32::max);
+    let mut out: Vec<(usize, f32)> = vec![];
+    for i in 0..count {
+        let (a, z) = (i.saturating_sub(3), (i + 3).min(count - 1));
+        if flux[a..=z].iter().any(|x| *x > flux[i]) { continue }
+        let near = &flux[i.saturating_sub(12)..(i + 12).min(count)];
+        let mean = near.iter().sum::<f32>() / near.len() as f32;
+        if flux[i] < 0.05 * top || flux[i] < 0.6 || flux[i] < 1.7 * mean { continue }
+        // The window hears the hit first at its end. Then look for the exact place: the largest jump of the level.
+        let guess = (i * HOP + HOP) as i64 - HOP as i64 * 2;
+        let level = |at: i64| (0..96).map(|k| { let s = c.at(at + k); s[0].abs().max(s[1].abs()) }).fold(0.0f32, f32::max);
+        let (mut best, mut at) = (0.0f32, guess.max(0));
+        let mut before = level(guess - 1536 - 96);
+        for x in (guess - 1536..guess + 1536).step_by(48) { let l = level(x); let jump = l - before * 1.05; if jump > best { best = jump; at = x } before = before * 0.7 + l * 0.3 }
+        let at = at.max(0) as usize;
+        match out.last_mut() { Some(o) if at < o.0 + 3360 => if flux[i] > o.1 { *o = (at, flux[i]) }, _ => out.push((at, flux[i])) }
+    }
+    for o in &mut out { o.1 /= top.max(1e-6) }
+    out
+}
+/// A drum recording as notes of our kits: start, length (s), drum 0..11, force.
+pub fn drums(c: &Clip) -> Vec<(f64, f64, i32, f32)> {
+    let list = hits(c);
+    let mut out = vec![];
+    for (n, (at, force)) in list.iter().enumerate() {
+        let next = list.get(n + 1).map_or(c.frames(), |h| h.0);
+        let len = (next - at).min(9600);
+        let mut top = Bq::new(Shape::High, 5500.0, 0.7, 0.0);
+        let part: Vec<f32> = (0..len as i64).map(|i| { let s = c.at(*at as i64 + i); top.run(0, (s[0] + s[1]) * 0.5) }).collect();
+        // 25 ms before and 75 ms after the hit. The end of an old kick is not a new kick.
+        let (mut lo, mut hi) = ([Bq::new(Shape::Low, 130.0, 0.7, 0.0); 2], [Bq::new(Shape::High, 5500.0, 0.7, 0.0); 2]);
+        let mut e = [[1e-9f32; 3]; 2];
+        for i in -3600..len.min(3600) as i64 {
+            let s = c.at(*at as i64 + i); let s = (s[0] + s[1]) * 0.5;
+            let (a, z) = (lo[0].run(0, s), hi[0].run(0, s)); let (a, z) = (lo[1].run(0, a), hi[1].run(0, z));
+            if (-1200..-48).contains(&i) { e[0][0] += a * a; e[0][1] += z * z; e[0][2] += s * s } else if i >= 0 { e[1][0] += a * a; e[1][1] += z * z; e[1][2] += s * s }
+        }
+        let share = len.min(3600) as f32 / 1152.0;
+        let old = e[1][0] < 1.6 * share * e[0][0];
+        let sum = if old { (e[1][2] - e[1][0]).max(1e-9) } else { e[1][2] };
+        let (low, high) = (if old { 0.0 } else { e[1][0] / sum }, e[1][1] / sum);
+        // How much still sounds after 90 ms: an open hat rings, a closed one does not.
+        let rest = |a: usize, b: usize| part.get(a..b.min(len)).map_or(0.0, |p| p.iter().map(|s| s * s).sum::<f32>() / p.len().max(1) as f32);
+        let rings = rest(4320, 7200) > 0.04 * rest(0, 1440);
+        let vel = (0.35 + 0.65 * force).min(1.0);
+        let start = *at as f64 / FS as f64;
+        let mut put = |d: i32| out.push((start, 0.1, d, vel));
+        if low > 0.3 { put(0); if high > 0.12 { put(6) } } else if high > 0.5 { put(if rings { 8 } else { 6 }) } else { put(2) }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn tone(hz: f32, n: usize) -> Clip { Clip { audio: (0..n).map(|i| (TAU * hz * i as f32 / FS).sin() * 0.3).collect(), stereo: false } }
+    #[test]
+    fn a_walk_without_work_gives_the_same_sound() {
+        let mut c = tone(440.0, 20_000);
+        c.audio = c.audio.iter().flat_map(|s| [*s, -0.5 * *s]).collect(); c.stereo = true;
+        let d = Lab::new().walk(&c, &|_| {}, |_, _| {});
+        let worst = c.audio.iter().zip(&d.audio).fold(0.0f32, |a, (x, y)| a.max((x - y).abs()));
+        assert!(worst < 1e-4, "{worst}");
+    }
+}

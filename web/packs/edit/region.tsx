@@ -3,8 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon, Pop, Sheet, Solid, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { still, useBack } from '../../feel'
-import { barSeconds, clock, loopSeconds, editRegion, editRegions, edit, freshId, carve, placeRegion, play, project, removeRegion, splitRegion, stop, ui, useClock, type Region, type Track } from '../../store'
-import { laneHeight } from '../../screens/Arrange'
+import { dropTakes, barSeconds, clock, loopSeconds, editRegion, editRegions, edit, freshId, carve, placeRegion, play, project, removeRegion, splitRegion, stop, ui, useClock, type Region, type Track } from '../../store'
+import { laneHeight, rowSize } from '../../screens/Arrange'
 import { moving, picked, usePps } from '../../screens/Timeline'
 import { LETTERS, newPad, openPattern, sampler, setPad } from '../beats/song'
 import { bx } from '../beats/state'
@@ -124,7 +124,7 @@ export function RegionTools({ close }: SlotProps) {
     ...(!pattern && !many && samplers.length ? [['Add to Sampler', 'addsample', () => ui.set({ slot: 'toSampler', panel: null })]] as Tool[] : [])] : []
   const letter = icons.findIndex(i => i[0] === 'Choose Pattern'), xOf = (k: number) => 8 + k * 40 + (letter >= 0 && k > letter ? 13 : 0)
   const bar = icons.length * 40 + 8 + (letter >= 0 ? 13 : 0), all = bar + 55
-  const row = p.tracks.slice(0, Math.max(0, i)).reduce((h, x) => h + laneHeight(x), 0)
+  const row = p.tracks.slice(0, Math.max(0, i)).reduce((h, x) => h + rowSize(x), 0)
   const place = useBeside(r, row, t ? laneHeight(t) : 84, all)
   if (gone || busy || dragged) return null
   if (paste) {
@@ -141,8 +141,10 @@ export function RegionTools({ close }: SlotProps) {
   const open = panel === 'menu' || panel === 'ai'
   type Item = [string, IconName, () => void, boolean?]
   const items: Item[] = panel === 'ai'
-    ? [['Voice Cleaner', 'cleaner', () => ui.set({ slot: 'voiceCleaner' }), true], ['Voice Changer', 'changer', () => ui.set({ slot: 'voiceChanger' }), true], ['Harmonizer', 'mic', () => ui.set({ slot: 'harmonizer' }), true], ['Splitter', 'splitter', () => ui.set({ slot: 'splitter' }), true], ['Audio-to-MIDI', 'retune', () => { close(); toNotes(t.id) }], ['Similar Sounds', 'wave', () => ui.set({ slot: 'sounds' }), true]]
+    ? [['Voice Cleaner', 'cleaner', () => ui.set({ slot: 'voiceCleaner' }), true], ['Voice Changer', 'changer', () => ui.set({ slot: 'voiceChanger' }), true], ['Harmonizer', 'mic', () => ui.set({ slot: 'harmonizer' }), true], ['Splitter', 'splitter', () => ui.set({ slot: 'splitRegion' }), true], ['Audio-to-MIDI', 'retune', () => { close(); toNotes(t.id) }], ['Similar Sounds', 'wave', () => { bx.set({ like: { label: t.name, clip: r.clip, seconds: r.dur }, mine: '' }); ui.set({ slot: 'sounds' }) }, true]]
     : [['Gain', 'speaker', () => set('gain'), true], ['Normalize', 'normalize', () => { close(); normalize(r) }], ['Transpose', 'transpose', () => set('transpose'), true], ['Timestretch', 'stretch', () => set('timestretch'), true], ['Shift', 'split', () => set('shift'), true], ['Fade', 'fade', () => set('fade'), true], ['Denoise', 'wand', () => set('denoise')], ['Reverse', 'reverse', () => { editRegion(r.id, { reversed: !r.reversed }); close() }]]
+  const takes = panel === 'menu' && !!r.takes && !many
+  if (takes) items.splice(6, 0, ['Remove Takes', 'trash', () => { close(); dropTakes(r.id) }])
   if (panel === 'menu' && (many || pattern || midi)) items.splice(0, items.length, ['Shift', 'split', () => set('shift'), true])
   return <div className="ed">
     {open && <><OnBack run={() => set(null)} /><div className="cover" onClick={() => set(null)} /></>}
@@ -152,7 +154,7 @@ export function RegionTools({ close }: SlotProps) {
       </div>}
       <div className="ed-bar" style={{ right: 0, top: 0, width: 40 }}><button aria-label={open ? 'Less' : 'View More'} onClick={() => set(open ? null : 'menu')}><Icon name={open ? 'up' : 'dots'} size={20} /></button></div>
       {open && <div className="ed-pop" role="menu" style={{ right: 0, top: 48, width: 235 }}>
-        {items.map(([label, icon, run, more], k) => <button key={label} role="menuitem" className={panel === 'menu' && k === 6 ? 'sep' : ''} onClick={run}>
+        {items.map(([label, icon, run, more], k) => <button key={label} role="menuitem" className={panel === 'menu' && (k === 6 || takes && k === 7) ? 'sep' : ''} onClick={run}>
           <Icon name={icon} size={24} /><span className="t">{label}</span>{more && <Icon name="chevron" size={16} />}</button>)}
       </div>}
     </div>

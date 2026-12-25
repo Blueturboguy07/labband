@@ -1,15 +1,16 @@
 // The arrangement: lanes with regions, track names, and the mixer layer that comes in from the left.
-import { memo, useEffect, useLayoutEffect, useRef } from 'react'
-import { Crown, Icon } from '../ui'
+import { Fragment, memo, useEffect, useLayoutEffect, useRef } from 'react'
+import { Icon } from '../ui'
 import { OUT, drag, hold, muteClick, still } from '../feel'
 import { LETTERS } from '../packs/beats/song'
 import { edit, loopSeconds, project, ui, useClock, type Region, type Track } from '../store'
 import { LiveTake, MoveMark, Waveform, colorVar, dragRegion, regionLabel, timeline, usePps, useSong, useWidth, useWindow } from './Timeline'
-import { openEditor } from './tracks'
-import { takesView } from './Takes'
-import { Card, MixTools, trackPress } from './Mixer'
+import { TAKE, TakeLane, TakeNumbers, TakesBar, showTakes, takeLanes, takeRows } from './Takes'
+import { Card, MIX_ROW, MixTools, mixMenu, trackPress } from './Mixer'
 
 export const laneHeight = (t: Track) => t.collapsed ? 32 : 84
+/** The lane and the takes under it. */
+export const rowSize = (t: Track) => laneHeight(t) + takeRows(t) * TAKE
 const SIDE = 56
 
 /** The loop copies near the screen. */
@@ -20,7 +21,7 @@ function Copies({ r, px, n }: { r: Region; px: number; n: number }) {
 
 /** The letter of a pattern, once in every copy. */
 const Letter = ({ n, w, left = 0 }: { n: number; w: number; left?: number }) => <span className="pat" style={{ left, width: w }}>{w > 52 && <Icon name="drum" size={18} />}{w > 14 && LETTERS[n]}</span>
-const RegionBox = memo(function RegionBox({ r, t, px, sel, more, rowAt }: { r: Region; t: Track; px: number; sel: boolean; more: boolean; rowAt: (y: number) => string | undefined }) {
+const RegionBox = memo(function RegionBox({ r, t, px, sel, more, shown, rowAt }: { r: Region; t: Track; px: number; sel: boolean; more: boolean; shown: boolean; rowAt: (y: number) => string | undefined }) {
   const p = project.get(), w = r.dur * px, left = r.start * px, h = laneHeight(t)
   const loopW = r.loop ? (loopSeconds(p, r) - r.dur) * px : 0, pattern = r.pattern !== undefined, looped = pattern || !!r.loop, lit = sel || more, panel = ui.use(u => sel && u.slot === 'regionToolbar' ? u.panel : null)
   const tap = (e: React.MouseEvent) => {
@@ -48,14 +49,15 @@ const RegionBox = memo(function RegionBox({ r, t, px, sel, more, rowAt }: { r: R
     </button>
     {sel && h > 40 && looped && <span className="loopgrip" role="button" aria-label={`Loop handle, ${regionLabel(p, t, r)}`} style={{ left: left + w + loopW, height: h - 2 }} onPointerDown={e => dragRegion(e, r.id, 'loop')} onClick={e => e.stopPropagation()}><i><Icon name="loop" size={13} stroke={2.4} /></i></span>}
     {sel && panel === 'timestretch' && !looped && <span className="loopgrip" role="button" aria-label="Speed handle" style={{ left: left + w, height: h - 2 }} onPointerDown={e => dragRegion(e, r.id, 'stretch')} onClick={e => e.stopPropagation()}><i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6" /></svg></i></span>}
-    {sel && r.take && w > 46 && h > 40 && <button className="takes" style={{ left: left + w / 2 }} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); openEditor(t); takesView.set({ on: true }) }}><Crown /><span className="t">Takes</span></button>}
+    {r.take && w > 74 && h > 40 && !shown && <button className="takes" style={{ left: left + w - 5 }} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); project.set({ selectedTrack: t.id, selectedRegion: r.id }); showTakes(t.id, true) }}><Icon name="lines" size={12} /><span className="t">Takes</span></button>}
     {sel && h > 40 && !looped && panel !== 'timestretch' && (['start', 'end'] as const).map(end => <span key={end} className="handle" role="button" aria-label={`${end === 'start' ? 'Start' : 'End'} handle, ${regionLabel(p, t, r)}`} style={{ left: end === 'start' ? left : left + w, top: 22 }} onPointerDown={e => dragRegion(e, r.id, end)} />)}
   </>
 })
-const Lane = memo(function Lane({ t, top, px, sel, also, rowAt }: { t: Track; top: number; px: number; sel: string | null; also: string; rowAt: (y: number) => string | undefined }) {
+const Lane = memo(function Lane({ t, top, rows, px, sel, also, rowAt }: { t: Track; top: number; rows: number; px: number; sel: string | null; also: string; rowAt: (y: number) => string | undefined }) {
   const [a, b] = useWindow(px)
   return <div className="abs row0" style={{ ...colorVar(t), top }}>
-    {t.regions.filter(r => (r.start + (r.loop ? 1e4 : r.dur)) * px > a && r.start * px < b).map(r => <RegionBox key={r.id} r={r} t={t} px={px} sel={r.id === sel} more={also.includes(r.id)} rowAt={rowAt} />)}
+    {t.regions.filter(r => (r.start + (r.loop ? 1e4 : r.dur)) * px > a && r.start * px < b).map(r => <RegionBox key={r.id} r={r} t={t} px={px} sel={r.id === sel} more={also.includes(r.id)} shown={rows > 0} rowAt={rowAt} />)}
+    {rows > 0 && <TakeLane t={t} px={px} top={laneHeight(t)} />}
     <LiveTake track={t.id} style={{ height: laneHeight(t) - 2 }} />
   </div>
 })
@@ -64,19 +66,20 @@ export function Arrange() {
   const p = project.use(s => ({ tracks: s.tracks, selectedTrack: s.selectedTrack, selectedRegion: s.selectedRegion, sounds: s.settings.sounds }))
   const also = ui.use(u => u.also.join(' '))
   const { mixer, tip, slot, panel } = ui.use(u => ({ mixer: u.mixer, tip: u.tip, slot: u.slot, panel: u.panel }))
+  takeLanes.use()
   const box = useRef<HTMLDivElement>(null), song = useRef<HTMLDivElement>(null), layer = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
-  const width = useWidth(box), px = usePps(), away = -(width - SIDE)
+  const width = useWidth(box), px = usePps(), away = -(width - SIDE), foot = 160 + (mixMenu.use(s => s.open) ? MIX_ROW : 0)
   // The names belong to the start of the song and move away with it. Then a small FX mark shows under the icon.
   const far = useClock(t => t * px > 63)
   useSong(song, px)
   const tops: number[] = []
   let rows = 0
-  for (const t of p.tracks) { tops.push(rows); rows += laneHeight(t) }
+  for (const t of p.tracks) { tops.push(rows); rows += rowSize(t) }
   const chips = p.tracks.length > 0, solo = p.tracks.some(t => t.solo)
   const rowAt = useRef((y: number) => {
     const e = list.current!, at = y - e.getBoundingClientRect().top + e.scrollTop
     let sum = 0
-    return project.get().tracks.find(t => at < (sum += laneHeight(t)))?.id
+    return project.get().tracks.find(t => at < (sum += rowSize(t)))?.id
   }).current
 
   // The mixer layer
@@ -118,8 +121,8 @@ export function Arrange() {
   return <div className="arr" ref={box}>
     <div className="playhead" style={{ top: 21, bottom: chips ? 111 : 59 }} />
     <div ref={list} className="lanes" style={{ bottom: chips ? 108 : 56 }}>
-      <div className="content" style={{ minHeight: '100%', height: rows + 160 }} {...(mixer ? {} : timeline)} onClick={laneTap}>
-        {p.tracks.map((t, i) => <div key={t.id} className={t.id === p.selectedTrack ? 'lane sel' : 'lane'} style={{ ...colorVar(t), top: tops[i], height: laneHeight(t) }} />)}
+      <div className="content" style={{ minHeight: '100%', height: rows + foot }} {...(mixer ? {} : timeline)} onClick={laneTap}>
+        {p.tracks.map((t, i) => <div key={t.id} className={t.id === p.selectedTrack ? 'lane sel' : 'lane'} style={{ ...colorVar(t), top: tops[i], height: rowSize(t) }} />)}
         <div className="clip"><div ref={song} className="song">
           <div className="names">
             {p.tracks.map((t, i) => <div key={t.id} style={{ ...colorVar(t), top: tops[i], height: laneHeight(t) }} className={t.collapsed ? 'low' : ''} onPointerDown={pull}>
@@ -127,11 +130,12 @@ export function Arrange() {
               {!t.collapsed && <button className={t.fx ? 'fx custom' : 'fx'} onClick={e => { e.stopPropagation(); project.set({ selectedTrack: t.id }); ui.set({ slot: 'fx' }) }}>{t.fx ? `FX ${t.fx}` : '+FX'}</button>}
             </div>)}
           </div>
-          {p.tracks.map((t, i) => <Lane key={t.id} t={t} top={tops[i]} px={px} sel={p.selectedRegion} also={also} rowAt={rowAt} />)}
+          {p.tracks.map((t, i) => <Lane key={t.id} t={t} top={tops[i]} rows={takeRows(t)} px={px} sel={p.selectedRegion} also={also} rowAt={rowAt} />)}
         </div></div>
-        <div ref={layer} className={['mixlayer', mixer && 'open', far && 'far'].filter(Boolean).join(' ')} style={{ height: rows + 160, transform: `translateX(${mixer ? 0 : away}px)` }} onPointerDown={pull} onClick={e => { if (mixer) e.stopPropagation() }}>
-          {p.tracks.map((t, i) => <Card key={t.id} t={t} n={i + 1} sel={t.id === p.selectedTrack} off={t.muted || solo && !t.solo} tip={i ? null : tip} />)}
-          <div style={{ position: 'relative', height: 160 }}>
+        {!mixer && p.tracks.map((t, i) => takeRows(t) > 0 && <TakesBar key={t.id} id={t.id} top={tops[i] + rowSize(t) + 3} />)}
+        <div ref={layer} className={['mixlayer', mixer && 'open', far && 'far'].filter(Boolean).join(' ')} style={{ height: rows + foot, transform: `translateX(${mixer ? 0 : away}px)` }} onPointerDown={pull} onClick={e => { if (mixer) e.stopPropagation() }}>
+          {p.tracks.map((t, i) => <Fragment key={t.id}><Card t={t} n={i + 1} sel={t.id === p.selectedTrack} off={t.muted || solo && !t.solo} tip={i ? null : tip} />{takeRows(t) > 0 && <div style={colorVar(t)} className={t.id === p.selectedTrack ? 'tk-side sel' : 'tk-side'}><TakeNumbers n={takeRows(t)} /></div>}</Fragment>)}
+          <div style={{ position: 'relative', height: foot }}>
             {chips && <MixTools />}
             <button className="addtrack" aria-label="Create Track" style={{ top: 2 }} onClick={e => { e.stopPropagation(); ui.set({ sheet: 'new' }) }}><Icon name="plus" /></button>
           </div>

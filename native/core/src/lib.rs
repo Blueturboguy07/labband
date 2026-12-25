@@ -6,10 +6,12 @@ pub mod clip;
 mod control;
 mod ffi;
 pub mod fx;
+pub mod lab;
 pub mod loops;
 pub mod pitch;
 mod resample;
 pub mod song;
+pub mod split;
 pub mod synth;
 pub mod wav;
 

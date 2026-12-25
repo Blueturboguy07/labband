@@ -3,7 +3,8 @@ import { memo, useEffect, useRef } from 'react'
 import { Badge, Icon, Knob, Slider, type IconName } from '../ui'
 import { hold } from '../feel'
 import { levels } from '../engine'
-import { dbFader, dbText, edit, editTrack, faderDb, project, ui, type Track } from '../store'
+import { dbFader, dbText, editTrack, faderDb, makeStore, project, ui, type Track } from '../store'
+import { GENRES, autoMix } from '../packs/edit/automix'
 import { colorVar } from './Timeline'
 import { openEditor } from './tracks'
 
@@ -59,20 +60,26 @@ function Meter() {
   return <div className="meter"><i /><i /><b ref={l} /><b ref={r} /></div>
 }
 
+/** The genres of AutoMix show under its name. The strips below move down. */
+export const mixMenu = makeStore({ open: false })
+export const MIX_ROW = 26
 export function MixTools() {
-  const p = project.use(s => ({ master: s.master, mastering: s.mastering }))
+  const p = project.use(s => ({ master: s.master, mastering: s.mastering })), open = mixMenu.use(s => s.open), more = open ? MIX_ROW : 0
   return <>
-    <button className="strip" style={{ top: 2, height: 52 }} onClick={() => { const q = project.get(); edit({ tracks: q.tracks.map((t, i) => ({ ...t, vol: i ? dbFader(-4) : dbFader(-1) })) }); ui.set({ toast: 'AutoMix applied' }) }}>
-      <span className="abs" style={{ left: 12, top: 16 }}><Icon name="automix" size={20} /></span>
-      <span className="t" style={{ left: 44, top: 17, fontWeight: 500 }}>AutoMix</span><span className="abs" style={{ left: 112, top: 18 }}><Badge kind="AI" /></span>
-      <span className="abs" style={{ right: 12, top: 18 }}><Icon name="chevron" size={16} /></span>
-    </button>
-    <button className="strip" style={{ top: 58, height: 48 }} onClick={() => ui.set({ slot: 'studioMastering' })}>
+    <div className="strip automix" style={{ top: 2, height: 52 + more }}>
+      <button aria-expanded={open} aria-label="AutoMix" onClick={() => mixMenu.set({ open: !open })}>
+        <span className="abs" style={{ left: 12, top: 16 }}><Icon name="automix" size={20} /></span>
+        <span className="t" style={{ left: 44, top: 17, fontWeight: 500 }}>AutoMix</span><span className="abs" style={{ left: 112, top: 18 }}><Badge kind="AI" /></span>
+        <span className="abs" style={{ right: 12, top: 18 }}><Icon name={open ? 'up' : 'down'} size={16} /></span>
+      </button>
+      {open && <div className="genres" onPointerDown={e => e.stopPropagation()}>{GENRES.map(g => <button key={g.name} onClick={() => autoMix(g)}><Icon name={g.icon} size={14} /><span className="t">{g.name}</span></button>)}</div>}
+    </div>
+    <button className="strip" style={{ top: 58 + more, height: 48 }} onClick={() => ui.set({ slot: 'studioMastering' })}>
       <span className="abs" style={{ left: 12, top: 12, color: 'var(--muted)' }}><Icon name="sliders" /></span>
       <span className="t" style={{ left: 46, top: 7, fontWeight: 500 }}>Mastering</span>
       <span className="t" style={{ left: 46, top: 26, fontSize: 12, lineHeight: '16px', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 2 }}>{p.mastering ?? 'Select preset'}{!p.mastering && <Icon name="chevron" size={12} />}</span>
     </button>
-    <div className="strip" style={{ top: 110, height: 48, background: 'var(--surface-1)' }}>
+    <div className="strip" style={{ top: 110 + more, height: 48, background: 'var(--surface-1)' }}>
       <span className="abs" style={{ left: 12, top: 14, color: 'var(--muted)' }}><Icon name="speaker" size={20} /></span>
       <Meter />
       <Slider label="Master volume" className="ring" value={p.master} onChange={master => project.set({ master })} tip={dbText(faderDb(p.master), false)} style={{ position: 'absolute', left: 54, right: 87, top: 12 }} />

@@ -7,6 +7,8 @@
 //   node scripts/drive.mjs NAME 'actions' ...      does the actions, prints vibrations and errors
 //   node scripts/drive.mjs stop NAME
 //
+//                                                  SIZE=375,667,20,0 = another screen: width, height, notch, home bar
+//
 // Actions, separated by ";" (units: CSS px = dp, screen 402 x 874):
 //   T(x,y) or T(text)  tap            H(x,y,ms) or H(text,ms)  hold        S(x1,y1,x2,y2,ms)  swipe
 //   D(x,y) M(x,y) U(x,y)              finger down, move, up                P(x,y,from,to,ms)  pinch: finger distance from..to
@@ -108,9 +110,10 @@ async function serve(name, flat, sound) {
   const send = (method, params = {}) => new Promise((res, rej) => { waiting.set(++id, m => m.error ? rej(new Error(`${method}: ${m.error.message}`)) : res(m.result)); socket.send(JSON.stringify({ id, method, params })) })
   const evaluate = async expression => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); return r.exceptionDetails ? `ERROR ${r.exceptionDetails.exception?.description}` : r.result.value }
   await send('Runtime.enable'); await send('Page.enable')
-  await send('Emulation.setDeviceMetricsOverride', { width: 402, height: 874, deviceScaleFactor: 2, mobile: true })
+  const [width, height, top, bottom] = (process.env.SIZE ?? '402,874,62,34').split(',').map(Number)
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true })
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
-  if (!flat) await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 62, topMax: 62, bottom: 34, bottomMax: 34, left: 0, right: 0 } })
+  if (!flat) await send('Emulation.setSafeAreaInsetsOverride', { insets: { top, topMax: top, bottom, bottomMax: bottom, left: 0, right: 0 } })
   const ready = async () => { for (let i = 0; i < 100; i++) { if (await evaluate(`!!document.querySelector('.app')`) === true) return; await sleep(30) } }
   const load = async url => { await send('Page.navigate', { url }); await sleep(150); await ready(); await sleep(250) }
   await load(base)

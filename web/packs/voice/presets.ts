@@ -128,24 +128,59 @@ const RULES: [RegExp, number, string][] = [
   [/phone|radio|small|thin|lo-?fi|old/, 1, 'EZ EQ:High Pass=380,Frequency=1800,Gain=5,Width=2,Low Pass=4200'],
   [/bass|low end|808|boom|heavy/, 1, 'EQ3-M:Low=6,Mid=-2,Mid Sweep=400'],
   [/vocal|voice|sing|rap|balanced|sibil|harsh/, 2, 'DeEsser:Threshold=-24'],
+  [/presence|upfront|enhanc|sparkl/, 2, 'Vocal Enhancer:Mix=68'],
   [/punch|loud|trap|hip ?hop|drill|rap|cut|balanced|release|mix/, 3, 'DIGI Comp:Threshold=-22,Ratio=5'],
   [/close|intimate|whisper|even|level/, 3, 'TecLab BA-2A:Gain=66,Squeeze=78'],
-  [/octave|monster|demon|deep voice/, 4, 'Pitch Shifter:Shift=-12,Mix=40'],
-  [/high|angel|chipmunk|choir|harmon/, 4, 'Pitch Shifter:Shift=12,Mix=30'],
+  [/(?<!high )octave|monster|demon|deep voice/, 4, 'Pitch Shifter:Shift=-12,Mix=40'],
+  [/high (?:voice|pitch|octave)|higher|angel|chipmunk|choir|harmon/, 4, 'Pitch Shifter:Shift=12,Mix=30'],
   [/robot|digital|8 ?bit|game|crush/, 5, 'Bitcrusher:Bits=6,Intensity=60,Mix=70'],
   [/tape|vintage|retro|analog|lo-?fi|worn/, 5, 'Tape Simulator:Drive=52,Flutter=18,Volume=0'],
-  [/distort|dirty|rage|grit|crunch|aggress|hard/, 5, 'BL Driver:Drive=4,Volume=4.6,Tone=5000'],
+  [/distort|dirty|rage|grit|crunch|aggress/, 5, 'BL Driver:Drive=4,Volume=4.6,Tone=5000'],
   [/guitar|amp|rock/, 5, 'Guitar Amp:Drive=5'],
   [/wide|stereo|double|big/, 6, 'Vocal Doubler:Depth=36,Spread=100'],
   [/chorus|dream|80s|swirl/, 6, 'ST Chorus:Speed=28,Depth=55'],
   [/phas|psyche|spin/, 6, 'Phase 72:Speed=2.4'],
   [/echo|delay|repeat|bounce/, 7, 'Ping Pong Delay:Mix=34,Feedback=42'],
-  [/space|ambient|wet|hall|church|cathedral|dream|huge|atmos|ether/, 8, 'Studio Reverb:Mix=44,Size=80'],
+  [/space|spacious|ambient|wet|hall|church|cathedral|dream|huge|atmos|ether/, 8, 'Studio Reverb:Mix=44,Size=80'],
   [/room|natural|real|live|release|balanced/, 8, 'Studio Reverb:Mix=14,Size=25'],
   [/loud|master|release/, 9, 'Clean Limiter:Input=3,Threshold=-1'],
 ]
+/** The effects that the words ask for, in the order of a good chain. */
+const wanted = (words: string) => { const seen = new Set<string>(); return RULES.filter(([r]) => r.test(words)).sort((a, b) => a[1] - b[1]).map(r => ({ at: r[1], fx: chainOf(r[2])[0] })).filter(({ fx: [n] }) => !seen.has(n) && seen.add(n)) }
 export function fromWords(prompt: string): Preset['chain'] {
-  const p = prompt.toLowerCase(), seen = new Set<string>()
-  const hits = RULES.filter(([r]) => r.test(p)).sort((a, b) => a[1] - b[1]).map(r => chainOf(r[2])[0]).filter(([n]) => !seen.has(n) && seen.add(n))
+  const hits = wanted(prompt.toLowerCase()).map(x => x.fx)
   return hits.length ? hits.slice(0, 6) : chainOf('EQ3-M:Low=-3,High=3; FBK Compressor:Threshold=4,Ratio=4; Studio Reverb:Mix=18')
+}
+const WET = ['Reverb', 'Delay'], GONE = /\b(?:no|without|remove|drop|delete|kill)\s+(?:the\s+|any\s+|all\s+)?([\w-]+)/g, LESS = /\b(?:less|reduce|lower|softer|fewer|not so|not too)\s+(?:of\s+)?(?:the\s+)?([\w-]+)/g
+type Part = { name: string; vals: Record<string, number | string>; on: boolean }
+/** 60 % of the way to the goal. A value that is already past the goal goes a little further. */
+const toward = (name: string, key: string, at: number, goal: number) => {
+  const p = FX[name]?.params.find(q => q.n === key), min = p?.min ?? 0, max = p?.max ?? 100, way = key === 'Mix' ? 1 : Math.sign(goal - Number(p?.d ?? 0)) || 1
+  return Number(Math.min(max, Math.max(min, (at - goal) * way >= 0 ? at + way * (max - min) * .12 : at + (goal - at) * .6)).toFixed(p?.dec ?? 0))
+}
+/** Changes a chain with words: "less" and "no" come first, then each wanted effect moves nearer to its goal or comes in new. */
+export function refine<L extends Part>(chain: L[], prompt: string, make: (name: string, vals: Part['vals']) => L): L[] {
+  const p = prompt.toLowerCase(), names = (r: RegExp) => [...p.matchAll(r)].map(m => m[1].replace(/s$/, '')), gone = names(GONE), less = names(LESS), dry = /\bdry|\bdrier|upfront|up front|closer/.test(p)
+  const is = (l: L, words: string[]) => words.some(w => w.length > 1 && (l.name.toLowerCase().includes(w) || (FX[l.name]?.cat ?? '').toLowerCase().includes(w) || wanted(w).some(x => x.fx[0] === l.name)))
+  const now = (l: L, k: string) => Number(l.vals[k] ?? FX[l.name]?.params.find(q => q.n === k)?.d ?? 0), wet = (l: L) => WET.some(w => (FX[l.name]?.cat ?? '').includes(w))
+  let out = chain.filter(l => !is(l, gone)).map(l => (is(l, less) || dry && wet(l)) && FX[l.name]?.params.some(q => q.n === 'Mix') ? { ...l, vals: { ...l.vals, Mix: Math.round(now(l, 'Mix') / 2) } } : l)
+  const goals = wanted(p.replace(GONE, ' ').replace(LESS, ' ')), all = goals.length || gone.length || less.length || dry ? goals : wanted('bright punch')
+  for (const { at, fx: [name, vals] } of all) {
+    if (dry && WET.some(w => FX[name].cat.includes(w))) continue
+    const i = out.findIndex(l => l.name === name)
+    if (i >= 0) out = out.map((l, k) => k !== i ? l : { ...l, on: true, vals: { ...l.vals, ...Object.fromEntries(Object.entries(vals).map(([key, v]) => [key, typeof v === 'number' ? toward(name, key, now(l, key), v) : v])) } })
+    else if (out.length < MOST) { const end = at < 7 ? out.findIndex(wet) : -1; out.splice(end < 0 ? out.length : end, 0, make(name, vals as Part['vals'])) }
+  }
+  return out
+}
+/** The longest chain. */
+export const MOST = 20
+const SKIP = new Set('a an the and or for of to in on with that this my me i it is be as at by so very more most make give want get sound sounds sounding like ready through cuts cut bring out up get tone feel quality high track'.split(' ')), NOUN = /^(vocals?|voices?|guitars?|drums?|bass|keys|piano|intro|chorus|verse|hook|echo|reverb)$/
+/** A short title from the words: "Make my vocals sound crisp, balanced" gives "Crisp Balanced Vocals". */
+export function titleFrom(prompt: string, taken: string[]) {
+  const words = [...new Set(prompt.toLowerCase().match(/[a-z][a-z'-]+/g) ?? [])].filter(w => !SKIP.has(w)), noun = words.find(w => NOUN.test(w)), kind = words.filter(w => !NOUN.test(w)).slice(0, noun ? 2 : 3)
+  const base = [...kind, noun].filter(Boolean).map(w => w![0].toUpperCase() + w!.slice(1)).join(' ').slice(0, 40) || 'New Preset'
+  let name = base
+  for (let n = 2; taken.includes(name); n++) name = `${base} (${n})`
+  return name
 }

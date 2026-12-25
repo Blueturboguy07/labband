@@ -2,7 +2,7 @@
 export type MasterMix = { eq: [low: number, mid: number, high: number] | null; level: number }
 type Fx = { name: string; on: boolean; vals: Record<string, number | string> }
 /** low, mid, high in dB (EQ3-M), punch 0..1 (Multi-Band Comp), push dB into the limiter, more effects. */
-const LOOK: Record<string, { eq: [number, number, number, number]; squeeze: number; push: number; more?: Omit<Fx, 'on'>[] }> = {
+export const LOOK: Record<string, { eq: [number, number, number, number]; squeeze: number; push: number; more?: Omit<Fx, 'on'>[] }> = {
   Universal: { eq: [1, 0, 1.2, 2500], squeeze: .5, push: 5 },
   Fire: { eq: [2.2, -.5, 1.5, 700], squeeze: .9, push: 8, more: [{ name: 'BL Driver', vals: { Drive: 1.2, Volume: 5, Tone: 14000 } }] },
   Clarity: { eq: [-.8, .8, 2.6, 3200], squeeze: .4, push: 4.500 },

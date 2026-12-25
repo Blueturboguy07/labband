@@ -5,6 +5,10 @@ use crate::fx::{make, Fx, VALS};
 use dsp::{autotune::{Autotune, SCALE_MASKS}, psola::{Psola, LATENCY_FRAMES}};
 
 pub const DELAY: i64 = LATENCY_FRAMES as i64;
+/// Low-Latency hears less sound ahead: 20 ms and not 27 ms. Its deepest note is 100 Hz.
+const NEAR: i64 = 480;
+/// Algorithms: 0 = Original (fast, the voice gets smaller or bigger with the pitch), 1 = Low-Latency, 2 = Formant-Preserving.
+pub fn algo(name: &str) -> usize { match name { "Low-Latency" => 1, "Formant-Preserving (Beta)" => 2, _ => 0 } }
 /// This much sound before the start gives the detector time to find the note.
 pub const WARMUP: i64 = 4096;
 const GRID: usize = 64;
@@ -17,54 +21,59 @@ enum Step { Semis(f32), Degree(i32), Note(f32) } // Note = one fixed tone, so ma
 struct Style { name: &'static str, retune: f32, smooth: f32, lead: Step, more: &'static [(Step, f32, f32)], color: &'static [(&'static str, &'static [f32])] }
 use Step::*;
 const fn st(name: &'static str, retune: f32, smooth: f32, lead: Step, more: &'static [(Step, f32, f32)], color: &'static [(&'static str, &'static [f32])]) -> Style { Style { name, retune, smooth, lead, more, color } }
-/// More voices: (tone, level, place -1..1).
+/// More voices: (tone, level, place -1..1). The harmonies come from the help page of the reference app ("AutoPitch FAQ").
 static STYLES: [Style; 24] = [
     st("Classic", 1.0, 0.0, Semis(0.0), &[], &[]),
     st("Duet", 0.95, 0.05, Semis(0.0), &[(Degree(2), 0.6, 0.35)], &[]),
     st("Big Harmony", 0.95, 0.05, Semis(0.0), &[(Degree(2), 0.55, -0.6), (Degree(4), 0.45, 0.6), (Semis(-12.0), 0.5, 0.0)], &[]),
     st("Natural", 0.45, 0.35, Semis(0.0), &[], &[]),
-    st("Third", 0.9, 0.05, Semis(0.0), &[(Degree(2), 0.85, 0.0)], &[]),
+    st("Third", 0.9, 0.05, Semis(0.0), &[(Degree(-2), 0.8, 0.0)], &[]),
     st("Chip", 1.0, 0.0, Semis(12.0), &[], &[("Bitcrusher", &[7.0, 55.0, 70.0])]),
-    st("Modern Rap", 1.0, 0.0, Semis(0.0), &[(Semis(-12.0), 0.22, 0.0)], &[("Brighter", &[0.35])]),
-    st("Stone", 0.9, 0.1, Semis(-5.0), &[(Semis(-12.0), 0.5, 0.0)], &[]),
-    st("Yummy", 1.0, 0.0, Semis(0.0), &[(Semis(12.0), 0.28, 0.0)], &[("ST Chorus", &[20.0, 35.0])]),
-    st("Play Card", 1.0, 0.0, Semis(0.0), &[], &[("Vocal Doubler", &[45.0, 100.0]), ("BL Driver", &[1.6, 5.0, 9000.0])]),
-    st("Ocean", 0.8, 0.2, Semis(0.0), &[(Degree(4), 0.25, 0.5)], &[("ST Chorus", &[15.0, 90.0]), ("Studio Reverb", &[22.0, 55.0, 60.0])]),
+    st("Modern Rap", 1.0, 0.0, Semis(0.0), &[(Semis(-12.0), 0.5, 0.0)], &[("Brighter", &[0.35])]),
+    st("Stone", 0.95, 0.05, Semis(0.0), &[(Semis(5.0), 0.65, 0.0)], &[("Brighter", &[0.2])]),
+    st("Yummy", 1.0, 0.0, Semis(0.0), &[(Semis(-7.0), 0.55, 0.0)], &[("ST Chorus", &[20.0, 35.0])]),
+    st("Play Card", 1.0, 0.0, Semis(0.0), &[(Semis(12.0), 0.3, 0.35), (Semis(-5.0), 0.5, -0.35)], &[("Leveller", &[0.9])]),
+    st("Ocean", 0.8, 0.2, Semis(0.0), &[(Degree(-2), 0.4, 0.3)], &[("ST Chorus", &[15.0, 90.0]), ("Studio Reverb", &[22.0, 55.0, 60.0])]),
     st("Telephone", 1.0, 0.0, Semis(0.0), &[], &[("EZ EQ", &[450.0, 1600.0, 6.0, 2.0, 3400.0]), ("Distortion++", &[1.6, 5.0])]),
-    st("Simulacrum", 1.0, 0.0, Semis(0.0), &[(Semis(12.0), 0.7, -0.4), (Semis(7.0), 0.4, 0.4)], &[]),
-    st("Ultrashift", 1.0, 0.0, Semis(7.0), &[], &[]),
-    st("Hyper", 1.0, 0.0, Semis(12.0), &[(Semis(0.0), 0.35, 0.0)], &[("Brighter", &[0.4])]),
-    st("Bitz", 1.0, 0.0, Semis(0.0), &[(Semis(12.0), 0.4, 0.0)], &[("Bitcrusher", &[6.0, 45.0, 65.0])]),
-    st("Amped", 1.0, 0.0, Semis(0.0), &[(Semis(-12.0), 0.3, 0.0)], &[("Distortion++", &[3.2, 5.5])]),
-    st("AppleX", 1.0, 0.0, Semis(5.0), &[(Semis(12.0), 0.45, 0.0)], &[("Vocal Doubler", &[30.0, 100.0])]),
+    st("Simulacrum", 1.0, 0.0, Semis(0.0), &[(Degree(2), 0.45, 0.6), (Degree(4), 0.5, -0.6), (Semis(12.0), 0.35, 0.0)], &[]),
+    st("Ultrashift", 1.0, 0.0, Semis(0.0), &[(Semis(7.0), 0.65, 0.4), (Semis(-5.0), 0.6, -0.4)], &[("Brighter", &[0.3])]),
+    st("Hyper", 1.0, 0.0, Semis(0.0), &[(Degree(2), 0.6, 0.35)], &[("Distortion++", &[2.2, 6.0]), ("Brighter", &[0.4])]),
+    st("Bitz", 1.0, 0.0, Semis(0.0), &[], &[("Bitcrusher", &[6.0, 45.0, 65.0])]),
+    st("Amped", 1.0, 0.0, Semis(0.0), &[], &[("Distortion++", &[2.4, 6.0]), ("ST Chorus", &[25.0, 35.0])]),
+    st("AppleX", 1.0, 0.0, Semis(0.0), &[(Degree(-2), 0.35, 0.0)], &[("EQ3-M", &[3.0, 1.0, 1.0, 900.0]), ("Vocal Doubler", &[45.0, 100.0])]),
     st("Robot", 1.0, 0.0, Note(0.0), &[], &[]),
-    st("Futurescape", 1.0, 0.0, Note(0.0), &[(Note(7.0), 0.6, -0.6), (Note(12.0), 0.5, 0.6)], &[("Phase 72", &[2.5])]),
-    st("Krafty", 1.0, 0.0, Note(0.0), &[(Note(3.0), 0.7, 0.5), (Note(7.0), 0.6, -0.5)], &[("EQ3-M", &[-3.0, 2.0, 4.0, 2400.0])]),
+    st("Futurescape", 1.0, 0.0, Semis(0.0), &[(Degree(2), 0.55, -0.6), (Degree(4), 0.5, 0.6)], &[("ST Chorus", &[30.0, 100.0]), ("Phase 72", &[2.5])]),
+    st("Krafty", 1.0, 0.0, Note(0.0), &[(Note(7.0), 0.5, 0.0)], &[("Auto Filter", &[900.0, 3.0, 2.0, 0.5]), ("Auto Wah", &[45.0, 50.0, 0.0, 400.0])]),
     st("Gorgon", 0.9, 0.0, Semis(-12.0), &[(Semis(-7.0), 0.4, 0.0)], &[("BL Driver", &[2.6, 5.0, 4000.0])]),
-    st("Halo", 0.8, 0.2, Semis(0.0), &[(Semis(12.0), 0.5, -0.5), (Degree(4), 0.45, 0.5)], &[("Shimmer", &[30.0, 40.0, 50.0, 70.0])]),
+    st("Halo", 0.8, 0.2, Semis(0.0), &[(Note(0.0), 0.4, -0.5), (Note(7.0), 0.4, 0.5), (Note(12.0), 0.35, 0.0)], &[("Shimmer", &[30.0, 40.0, 50.0, 70.0])]),
     st("Drone", 1.0, 0.3, Semis(0.0), &[(Note(0.0), 0.7, -0.3), (Note(-12.0), 0.6, 0.3)], &[]),
 ];
 pub fn style(name: &str) -> usize { STYLES.iter().position(|s| s.name == name).unwrap_or(0) }
-pub fn mask(scale: &str) -> u32 { SCALE_MASKS[match scale { "Major" => 1, "Minor" => 2, "Major Pentatonic" => 3, "Minor Pentatonic" => 4, _ => 0 }] }
+/// `Custom:101011010101` = the notes from C to B that are free to use.
+pub fn mask(scale: &str) -> u32 {
+    if let Some(own) = scale.strip_prefix("Custom:") { let m = own.bytes().take(12).enumerate().filter(|(_, b)| *b == b'1').fold(0, |m, (i, _)| m | 1 << i); return if m == 0 { SCALE_MASKS[0] } else { m } }
+    SCALE_MASKS[match scale { "Major" => 1, "Minor" => 2, "Major Pentatonic" => 3, "Minor Pentatonic" => 4, _ => 0 }]
+}
 
 pub struct Voicer { core: Autotune, sh: [Psola; 4], phase: usize, set: Tune, wet: f32 }
 /// The colors need their own memory, so they stay outside of the zeroed block.
 pub struct Pitch { v: Box<Voicer>, color: Vec<Box<dyn Fx>>, dry: Line }
 
+/// So many steps of the scale up or down, in semitones.
 fn degree(target: f32, key: i32, mask: u32, steps: i32) -> f32 {
     // Scales with other than 7 notes get a plain third or fifth.
-    if mask.count_ones() != 7 { return if steps > 2 { 7.0 } else { 4.0 } }
-    let (mut n, mut left) = (0, steps);
+    if mask.count_ones() != 7 { return match steps { 3.. => 7.0, 0..=2 => 4.0, -2..=-1 => -3.0, _ => -7.0 } }
+    let (mut n, mut left) = (0, steps.abs());
     let base = (target.round() as i32 - key).rem_euclid(12);
-    while left > 0 && n < 24 { n += 1; if mask >> ((base + n) % 12) & 1 == 1 { left -= 1 } }
-    n as f32
+    while left > 0 && n < 24 { n += 1; if mask >> (base + n * steps.signum()).rem_euclid(12) & 1 == 1 { left -= 1 } }
+    (n * steps.signum()) as f32
 }
 impl Pitch {
     pub fn new(set: &Tune) -> Self {
         // SAFETY: the block holds only numbers, bools and arrays of them. Zero is valid. `prepare` sets the rest.
         let mut v: Box<Voicer> = unsafe { Box::<Voicer>::new_zeroed().assume_init() };
         v.core.prepare(FS);
-        for s in &mut v.sh { s.prepare(FS) }
+        for s in &mut v.sh { s.prepare(FS); if set.algo == 1 { s.set_reach(NEAR as u32) } }
         let color = STYLES[set.style].color.iter().filter_map(|(n, p)| { let mut f = make(n)?; let mut w = [0.0; VALS]; w[..p.len()].copy_from_slice(p); f.set(&w); Some(f) }).collect();
         let mut p = Self { v, color, dry: Line::new(0.2) };
         p.set(set);
@@ -77,12 +86,12 @@ impl Pitch {
         v.wet = t.amount.min(0.2) * 5.0;
         v.core.set_key(t.key); v.core.set_mask(t.mask);
         v.core.set_amount(0.35 + 0.65 * t.amount);
-        let calm = [1.0, 0.8, 0.95][t.algo.min(2)];
-        v.core.set_retune(s.retune * calm * (0.45 + 0.55 * t.amount));
-        v.core.set_smooth((s.smooth + [0.0, 0.2, 0.05][t.algo.min(2)] + 0.25 * (1.0 - t.amount)).min(1.0));
+        v.core.set_retune(s.retune * [1.0, 1.0, 0.85][t.algo.min(2)] * (0.45 + 0.55 * t.amount));
+        v.core.set_smooth((s.smooth * [1.0, 0.5, 1.0][t.algo.min(2)] + [0.0, 0.0, 0.12][t.algo.min(2)] + 0.25 * (1.0 - t.amount)).min(1.0));
         v.core.set_shift(0.0);
     }
-    /// `x` is one voice. The result is `DELAY` samples late.
+    pub fn delay(&self) -> i64 { if self.v.set.algo == 1 { 2 * NEAR } else { DELAY } }
+    /// `x` is one voice. The result is `delay()` samples late.
     pub fn run(&mut self, x: &[f32], l: &mut [f32], r: &mut [f32]) {
         let n = x.len();
         let v = &mut *self.v;
@@ -107,7 +116,11 @@ impl Pitch {
                         Note(n) => { let want = 48.0 + v.set.key as f32 + n; let d = want - sung; if sung > 10.0 { d - 12.0 * (d / 12.0).round() } else { 0.0 } }
                     };
                     v.sh[k].set_period(period);
-                    v.sh[k].set_ratio_semitones(semis.clamp(-12.0, 12.0));
+                    let semis = semis.clamp(-12.0, 12.0);
+                    v.sh[k].set_ratio_semitones(semis);
+                    // How far the formants go with the pitch. A child voice or a monster voice needs all of it.
+                    let far = if v.set.algo == 2 { 0.0 } else if s.name == "Chip" || s.name == "Gorgon" { 1.0 } else { 0.45 };
+                    v.sh[k].set_bend((semis as f64 * far / 12.0).exp2());
                 }
             }
             from = to;
@@ -122,9 +135,10 @@ impl Pitch {
             l[i] = a * g; r[i] = b * g;
         }
         for c in &mut self.color { c.run(&mut l[..n], &mut r[..n]) }
+        let late = if v.set.algo == 1 { 2 * NEAR } else { DELAY } as f32;
         for i in 0..n {
             self.dry.push(x[i]);
-            if v.wet < 1.0 { let d = self.dry.read(DELAY as f32) * (1.0 - v.wet); l[i] = l[i] * v.wet + d; r[i] = r[i] * v.wet + d }
+            if v.wet < 1.0 { let d = self.dry.read(late) * (1.0 - v.wet); l[i] = l[i] * v.wet + d; r[i] = r[i] * v.wet + d }
         }
     }
     /// (sung note, target note, voiced). Notes are MIDI numbers.

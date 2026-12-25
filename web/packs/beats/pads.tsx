@@ -1,7 +1,7 @@
 // Sampler (16 pads, pad editor) and looper (24 loops, live effects).
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointer } from 'react'
-import { Ask, Crown, Dialog, DialogButtons, Field, Icon, Knob, Menu, Sheet } from '../../ui'
-import { drag, haptic } from '../../feel'
+import { Ask, Dialog, DialogButtons, Field, Icon, Knob, Menu, Sheet } from '../../ui'
+import { drag, haptic, hold, muteClick } from '../../feel'
 import { edit, gesture, makeStore, project, shelf, stop, ui, type Track } from '../../store'
 import { engine } from '../../engine'
 import { say } from '../../device'
@@ -26,10 +26,11 @@ const SHAPES = [[1, 1.6], [1, 9], [1, 5], [.9, 6], [.7, .6], [.7, .7], [.7, .9],
 /** Short sounds have few values: the line between them is straight. */
 const between = (v: Uint8Array, x: number) => { const p = x * (v.length - 1), i = Math.floor(p), a = v[i] ?? 0; return a + ((v[i + 1] ?? a) - a) * (p - i) }
 /** The loudness shape of a pad: from its sound file, or from the fall time of its built-in voice. */
-function PadWave({ pad, n = 60 }: { pad: Pad; n?: number }) {
-  const curve = useCurve(pad.clip), [top, fall] = SHAPES[pad.voice ?? 0]
+/** `whole`: the editor shows all of the sound. A pad shows only the part that it plays. */
+function PadWave({ pad, n = 60, whole }: { pad: Pad; n?: number; whole?: boolean }) {
+  const curve = useCurve(pad.clip), [top, fall] = SHAPES[pad.voice ?? 0], [r0, r1] = pad.range ?? [0, 1], [a, b] = whole ? [r0, r1] : [r0 + (r1 - r0) * pad.start, r0 + (r1 - r0) * pad.end]
   const v = Array.from({ length: n }, (_, i) => {
-    const x = pad.reversed ? 1 - i / n : i / n
+    const x = a + (b - a) * (pad.reversed ? 1 - i / n : i / n)
     if (curve) return Math.max(.01, between(curve.values, x) / 255 * (pad.loud ? 1.3 : 1))
     return Math.max(.01, top * Math.exp(-x * fall) * (.85 + .15 * Math.cos(i * 2.7)))
   })
@@ -86,8 +87,26 @@ function ArmedPad({ t, i }: { t: Track; i: number }) {
     <button className="mic" aria-label={`Hold to record on pad ${i + 1}`} style={on ? { opacity: 0, pointerEvents: 'none' } : undefined} onPointerDown={down}><Icon name="mic" size={24} /></button>
   </div>
 }
+/** The pad that lies on the finger and the pad below it. */
+const carry = makeStore<{ from: number; to: number }>({ from: -1, to: -1 })
 function PadButton({ t, i, pad, small, sel }: { t: Track; i: number; pad: Pad | null; small?: boolean; sel: boolean }) {
-  const ref = useRef<HTMLButtonElement>(null), armed = bx.use(s => !pad && (s.pop === 'add' || s.pop === 'arm') && s.pad === i), taped = taping.use().pad, dim = taped >= 0 && taped !== i
+  const ref = useRef<HTMLButtonElement>(null), armed = bx.use(s => !pad && (s.pop === 'add' || s.pop === 'arm') && s.pad === i), taped = taping.use().pad, dim = taped >= 0 && taped !== i, lifted = carry.use(c => c.from === i ? 1 : c.to === i ? 2 : 0)
+  /** In the editor: hold a pad, then pull it to another pad. That pad gets a copy. */
+  const lift = (e: ReactPointer) => {
+    const node = ref.current!, id = e.pointerId, { clientX: x, clientY: y } = e, over = (m: PointerEvent) => { const el = document.elementsFromPoint(m.clientX, m.clientY).find(n => n !== node && n instanceof HTMLElement && n.dataset.pad) as HTMLElement | undefined; return el ? Number(el.dataset.pad) : -1 }
+    hold(e, () => {
+      muteClick(); touchNote(t, NOTE + i, 0); node.classList.remove('lit'); carry.set({ from: i, to: -1 })
+      const move = (m: PointerEvent) => { if (m.pointerId !== id) return; node.style.transform = `translate(${m.clientX - x}px, ${m.clientY - y}px) scale(1.06)`; const to = over(m); if (to !== carry.get().to) { carry.set({ to }); if (to >= 0) haptic('switch') } }
+      const up = (m: PointerEvent) => {
+        if (m.pointerId !== id) return
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
+        const { to } = carry.get(), now = sampler(selected()).pads[i]
+        node.style.transform = ''; carry.set({ from: -1, to: -1 })
+        if (m.type === 'pointerup' && to >= 0 && now) { setPad(selected(), to, { ...now }); bx.set({ pad: to }) }
+      }
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
+    })
+  }
   const down = (e: ReactPointer) => {
     if (e.button || !pad || dim) return
     const id = e.pointerId
@@ -95,9 +114,10 @@ function PadButton({ t, i, pad, small, sel }: { t: Track; i: number; pad: Pad | 
     touchNote(t, NOTE + i, .8)
     const up = (m: PointerEvent) => { if (m.pointerId !== id) return; touchNote(t, NOTE + i, 0); setTimeout(() => ref.current?.classList.remove('lit'), pad.trig === 'Gate' ? 0 : 350); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
     window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
+    if (small) lift(e)
   }
   if (armed) return <ArmedPad t={t} i={i} />
-  return <button ref={ref} className={['bx-pad', pad && 'full', sel && 'sel', (small && !sel || dim) && 'dim'].filter(Boolean).join(' ')} style={pad ? { '--p': `var(${COLORS[pad.color]})` } as CSSProperties : undefined} aria-label={`Pad ${i + 1}${pad ? `, ${pad.name}` : ''}`} aria-pressed={sel}
+  return <button ref={ref} data-pad={i} className={['bx-pad', pad && 'full', sel && 'sel', (small && !sel || dim) && !lifted && 'dim', lifted && (lifted === 1 ? 'up' : 'aim')].filter(Boolean).join(' ')} style={pad ? { '--p': `var(${COLORS[pad.color]})` } as CSSProperties : undefined} aria-label={`Pad ${i + 1}${pad ? `, ${pad.name}` : ''}`} aria-pressed={sel}
     onPointerDown={down} onClick={() => { if (!dim) bx.set({ pad: i, pop: pad ? '' : 'arm' }) }}>
     <b>{i + 1}</b>{pad && <PadWave pad={pad} />}</button>
 }
@@ -122,21 +142,28 @@ function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
     const w = box.current!.clientWidth, from = pad[end]
     drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set({ [end]: end === 'start' ? Math.max(0, Math.min(pad.end - .02, from + dx / w)) : Math.min(1, Math.max(pad.start + .02, from + dx / w)) }), end: gesture.end })
   }
-  /** Cuts the sample into parts and puts them on the free pads. */
-  const slice = () => {
-    const s = sampler(t), free = s.pads.map((p, k) => p ? -1 : k).filter(k => k >= 0), n = Math.min(8, free.length + 1), step = (pad.end - pad.start) / n
-    if (n < 2) return ui.set({ toast: 'No free pads' })
-    const place = [i, ...free.slice(0, n - 1)]
-    setData(t.id, { edited: !!s.kit, pads: s.pads.map((p, k) => { const j = place.indexOf(k); return j < 0 ? p : { ...pad, name: `${pad.name} ${j + 1}`, start: pad.start + j * step, end: pad.start + (j + 1) * step } }) })
+  /** AutoSlice: cuts the part between the markers at its hits. The slices go on the empty pads with the settings of this pad. */
+  const slice = async () => {
+    const free = sampler(t).pads.map((p, k) => p ? -1 : k).filter(k => k >= 0), { start, end } = pad
+    if (!free.length) return ui.set({ toast: 'No empty pads' })
+    let cuts = [0, 1, 2, 3, 4, 5, 6, 7].map(k => start + (end - start) * k / 8)
+    if (pad.clip) try {
+      const long = await engine.peaks(pad.clip).then(c => c ? c.values.length / c.rate : 0), [a, b] = pad.range ?? [0, 1], at = (x: number) => (a + (b - a) * x) * long
+      const found = long ? (await engine.hits(pad.clip, at(start), at(end))).map(h => (h[0] / long - a) / (b - a)) : []
+      if (found.length > 1) cuts = found
+    } catch (e) { return ui.set({ toast: say(e) }) }
+    const now = sampler(project.get().tracks.find(x => x.id === t.id) ?? t), some = cuts.slice(0, free.length)
+    setData(t.id, { edited: !!now.kit, pads: now.pads.map((p, k) => { const j = free.indexOf(k); return j < 0 || j >= some.length ? p : { ...pad, name: `${pad.name} ${j + 1}`, start: Math.max(0, some[j]), end: cuts[j + 1] ?? end } }) })
+    ui.set({ toast: `${some.length} slices added` })
   }
   return <>
     {tab === 'wave' && <>
       <Seg list={['Gate', 'One–Shot', 'Loop']} value={pad.trig} pick={v => set({ trig: v as Pad['trig'] })} style={{ top: 161 }} />
-      <div ref={box} className="bx-wavebox" style={{ '--p': `var(${COLORS[pad.color]})` } as CSSProperties}><PadWave pad={pad} n={220} />
+      <div ref={box} className="bx-wavebox" style={{ '--p': `var(${COLORS[pad.color]})` } as CSSProperties}><PadWave pad={pad} n={220} whole />
         <u style={{ left: 0, width: `${pad.start * 100}%` }} /><u style={{ right: 0, width: `${(1 - pad.end) * 100}%` }} />
         <i className="a" role="slider" aria-label="Sample start" aria-valuenow={Math.round(pad.start * 100)} style={{ left: `${pad.start * 100}%` }} onPointerDown={e => pull(e, 'start')} />
         <i className="z" role="slider" aria-label="Sample end" aria-valuenow={Math.round(pad.end * 100)} style={{ left: `${pad.end * 100}%` }} onPointerDown={e => pull(e, 'end')} /></div>
-      <div className="bx-tools4">{([['norm', 'Normalize', () => { set({ loud: true }); ui.set({ toast: 'Normalized' }) }], ['crop', 'Crop', () => set({ start: 0, end: 1, range: cut(pad) })], ['rev', 'Reverse', () => set({ reversed: !pad.reversed })], ['cut', 'Slice', slice]] as const).map(([n, label, run]) => <button key={n} aria-label={label} onClick={run}><I n={n} s={22} />{n === 'cut' && <em><Crown /></em>}</button>)}</div>
+      <div className="bx-tools4">{([['norm', 'Normalize', () => { set({ loud: true }); ui.set({ toast: 'Normalized' }) }], ['crop', 'Crop', () => set({ start: 0, end: 1, range: cut(pad) })], ['rev', 'Reverse', () => set({ reversed: !pad.reversed })], ['cut', 'AutoSlice', slice]] as const).map(([n, label, run]) => <button key={n} aria-label={label} onClick={run}><I n={n} s={22} /></button>)}</div>
     </>}
     {tab === 'knobs' && ['Volume', 'Pan', 'Pitch', 'Attack', 'Release', 'Tone'].map((l, k) => <div key={l} className="bx-padknob" style={{ left: `${(72 + (k % 3) * 129) / 4.02}%`, top: k < 3 ? 227 : 381 }}>
       <Knob label={l} size={58} ticks={11} value={pad.knobs[k]} onChange={v => set({ knobs: (sampler(selected()).pads[i]?.knobs ?? KNOBS).map((x, j) => j === k ? v : x) })} />

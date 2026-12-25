@@ -2,7 +2,7 @@
 //! Live sound and export use this same code, so they match.
 use crate::bits::*;
 use crate::fx::{Fx, Svf, Vals};
-use crate::pitch::{Pitch, Tune, DELAY, WARMUP};
+use crate::pitch::{Pitch, Tune, WARMUP};
 use crate::synth::{Clip, Hit, Sound, Voices};
 use dsp::simple_limiter::SimpleLimiter;
 use std::sync::Arc;
@@ -65,7 +65,7 @@ impl Strip {
     pub fn new(keys: bool, pitch: Option<Tune>, slots: Vec<Slot>, live: bool) -> Self {
         Self { voices: Voices::new(keys), pitch: pitch.map(|t| Box::new(Pitch::new(&t))), slots, live: live.then(|| Box::new(Live::new())), tune: pitch, g: [0.0; 2], blend: 1.0, idle: 0, fresh: true }
     }
-    pub fn delay(&self) -> i64 { if self.pitch.is_some() { DELAY } else { 0 } }
+    pub fn delay(&self) -> i64 { self.pitch.as_ref().map_or(0, |p| p.delay()) }
     /// Takes over the settings of the plan.
     pub fn follow(&mut self, t: &Track) {
         if let (Some(p), Some(set)) = (&mut self.pitch, &t.tune) { if self.tune != t.tune { p.set(set); self.tune = t.tune } }
@@ -92,7 +92,7 @@ impl Track {
     pub fn warm(&mut self, pos: i64) {
         let Some(mut strip) = self.strip.take() else { return };
         if let Some(p) = &mut strip.pitch {
-            let end = pos + DELAY;
+            let end = pos + p.delay();
             if self.pieces.iter().any(|q| q.at < end && q.at + q.len > end - WARMUP) {
                 let mut at = end - WARMUP;
                 while at < end {

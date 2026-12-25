@@ -49,12 +49,41 @@ impl FloatWriter {
     }
 }
 
-/// Reads the raw floats after the 44-byte header, and the number of channels. Ignores the header sizes, so an interrupted take loads too.
+/// 16-bit PCM in half the room of floats, for the stems of a song.
+pub struct Pcm16Writer { file: BufWriter<File>, channels: u16, bytes: u64 }
+impl Pcm16Writer {
+    pub fn create(path: &Path, channels: u16) -> io::Result<Self> {
+        let mut file = BufWriter::new(File::create(path)?);
+        file.write_all(&header(1, channels, 16, 0))?;
+        Ok(Self { file, channels, bytes: 0 })
+    }
+    pub fn write(&mut self, samples: &[f32]) -> io::Result<()> {
+        for s in samples { self.file.write_all(&((s.clamp(-1.0, 1.0) * 32_767.0).round() as i16).to_le_bytes())? }
+        self.bytes += samples.len() as u64 * 2;
+        Ok(())
+    }
+    pub fn commit(&mut self) -> io::Result<()> {
+        self.file.flush()?;
+        let file = self.file.get_mut();
+        file.seek(SeekFrom::Start(0))?;
+        file.write_all(&header(1, self.channels, 16, self.bytes as u32))?;
+        file.seek(SeekFrom::End(0))?;
+        Ok(())
+    }
+}
+
+/// Reads the raw floats (or 16-bit numbers) after the 44-byte header, and the number of channels. Ignores the header sizes, so an interrupted take loads too.
 pub fn read_float(path: &Path) -> io::Result<(Vec<f32>, u16)> {
     let mut file = File::open(path)?;
     let mut head = [0u8; HEADER as usize];
     file.read_exact(&mut head)?;
-    Ok((read_raw(&mut file)?, u16::from_le_bytes([head[22], head[23]])))
+    let channels = u16::from_le_bytes([head[22], head[23]]);
+    if u16::from_le_bytes([head[34], head[35]]) == 16 {
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        return Ok((bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32_767.0).collect(), channels));
+    }
+    Ok((read_raw(&mut file)?, channels))
 }
 
 pub fn read_raw(file: &mut File) -> io::Result<Vec<f32>> {

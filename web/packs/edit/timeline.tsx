@@ -4,7 +4,7 @@ import { Icon } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { drag, useBack } from '../../feel'
 import { barSeconds, clock, editTrack, gesture, project, ui, type Point, type Track } from '../../store'
-import { laneHeight } from '../../screens/Arrange'
+import { laneHeight, rowSize } from '../../screens/Arrange'
 import { colorVar, timeline, usePps, useSong } from '../../screens/Timeline'
 import { at, T } from './common'
 
@@ -40,7 +40,7 @@ export function Automation({ close }: SlotProps) {
       save(t, points.map((q, i) => i === k ? [Math.min(hi, Math.max(lo, s)), v] : q))
     }, end: gesture.end })
   }
-  const tops = p.tracks.map((_, i) => p.tracks.slice(0, i).reduce((h, x) => h + laneHeight(x), 0)), chipTop = tops[sel] + laneHeight(p.tracks[sel])
+  const tops = p.tracks.map((_, i) => p.tracks.slice(0, i).reduce((h, x) => h + rowSize(x), 0)), chipTop = tops[sel] + rowSize(p.tracks[sel])
   return <div className="ed ed-auto" style={{ top: 80, bottom: 108 }}>
     <div ref={inner} style={{ position: 'absolute', inset: 0 }}>
       {p.tracks.map((t, i) => <div key={t.id} className="ed-lane" aria-label={`Automation lane, ${t.name}`} style={{ top: tops[i], height: laneHeight(t) }} {...timeline}

@@ -4,7 +4,8 @@ import { useEffect } from 'react'
 import { tx } from './parts'
 import { enter, leave } from './deck'
 import { Metronome, Tuner } from './tools'
-import { Mastering, Splitter } from './produce'
+import { Mastering } from './produce'
+import { SplitRegion, Splitter } from './split'
 import { SongStarter, Stretch, VideoMix, VoiceTrainer, Welcome, HelpPage } from './more'
 import { Library } from './library'
 
@@ -16,5 +17,5 @@ const tool = (Screen: ComponentType<SlotProps>) => function Tool({ close }: Slot
 
 export const slots = {
   tuner: tool(Tuner), metronomeTool: tool(Metronome), mastering: tool(Mastering), splitter: tool(Splitter), audioStretch: tool(Stretch),
-  songStarter: tool(SongStarter), voiceTrainer: tool(VoiceTrainer), videoMix: tool(VideoMix), library: Library, help: Welcome, helpPage: HelpPage,
+  songStarter: tool(SongStarter), voiceTrainer: tool(VoiceTrainer), videoMix: tool(VideoMix), splitRegion: SplitRegion, library: Library, help: Welcome, helpPage: HelpPage,
 }

@@ -10,13 +10,14 @@ import { Dialog, DialogButtons, Field, Menu, TOAST_MS, Toast, TopBar, useToasts 
 import { gate } from './gate'
 import { goBack, still } from './feel'
 import { isPhone } from './studio'
-import { duplicateTrack, editTrack, moveTrack, project, ui, type UI } from './store'
+import { hasTakes, showTakes, takeRows } from './screens/Takes'
+import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, ui, type UI } from './store'
 import { changed, leaveStudio, start, tidy, wipe } from './keep'
 import { useSound } from './engine'
 import { open, phone, rescue } from './native'
 import { applyRef } from './refs'
 import { SlotHost } from './routes'
-import { Arrange, laneHeight, removeTrack } from './screens/Arrange'
+import { Arrange, removeTrack, rowSize } from './screens/Arrange'
 import { Ruler } from './screens/Timeline'
 import { TrackView } from './screens/TrackView'
 import { ChipsBar, Transport } from './screens/Bottom'
@@ -24,6 +25,7 @@ import { Settings } from './screens/Settings'
 import { Create } from './screens/Create'
 import { Sheets } from './screens/Sheets'
 import { openPanel } from './screens/Panel'
+import { JobBar } from './packs/voice/job'
 
 const TABS = [{ id: 'studio', label: 'Studio', icon: 'wave' }, { id: 'lyrics', label: 'Lyrics', icon: 'pen' }, { id: 'settings', label: 'Settings', icon: 'gear' }] as const
 
@@ -32,13 +34,15 @@ function TrackMenu({ id }: { id: string }) {
   const i = p.tracks.findIndex(t => t.id === id), t = p.tracks[i]
   if (!t) return null
   const list = document.querySelector('.lanes')
-  const top = 80 - (list?.scrollTop ?? 0) + p.tracks.slice(0, i).reduce((h, x) => h + laneHeight(x), 0) + (t.collapsed ? 28 : 30)
+  const top = 80 - (list?.scrollTop ?? 0) + p.tracks.slice(0, i).reduce((h, x) => h + rowSize(x), 0) + (t.collapsed ? 28 : 30)
   const items = [
     !t.frozen && { label: 'Effects', run: () => { project.set({ selectedTrack: id }); ui.set({ slot: 'fx' }) } },
     { label: 'Duplicate', run: () => duplicateTrack(id) },
     i > 0 && { label: 'Move Up', run: () => moveTrack(id, -1) },
     i < p.tracks.length - 1 && { label: 'Move Down', run: () => moveTrack(id, 1) },
     { label: t.collapsed ? 'Expand' : 'Collapse', run: () => editTrack(id, { collapsed: !t.collapsed }) },
+    hasTakes(t) && { label: takeRows(t) ? 'Hide Takes' : 'Show Takes', run: () => { if (t.collapsed) editTrack(id, { collapsed: false }); showTakes(id, !takeRows(t)) } },
+    hasTakes(t) && { label: 'Remove all Takes', run: () => dropAllTakes(id) },
     { label: t.frozen ? 'Unfreeze' : 'Freeze', run: () => editTrack(id, { frozen: !t.frozen }) },
     { label: 'Rename', run: () => ui.set({ rename: id }) },
     { label: 'Change Color', run: () => ui.set({ sheet: 'color', target: id }) },
@@ -103,6 +107,7 @@ function App() {
     {u.slot && u.slot !== 'lyrics' && <SlotHost key={u.slot} id={u.slot} close={() => ui.set({ slot: null, panel: null })} />}
     {u.menu && <TrackMenu key={u.menu} id={u.menu} />}
     {u.rename && <Rename id={u.rename} />}
+    <JobBar />
     <Toasts />
   </div>
 }

@@ -4,6 +4,10 @@ import type { Project, Transport } from './store'
 
 export type Take = { clip?: string; seconds: number }
 export type Clip = { clip: string; name: string; seconds: number }
+/** Work on a part of a sound file (s). "clean": the switches of the Voice Cleaner. "voice": another singer (native/core/src/lab.rs). */
+export type Print = { from: number; to: number; quiet?: boolean; clean?: { noise: boolean; echo: boolean; tone: boolean }; voice?: Partial<Record<'semis' | 'throat' | 'air' | 'grit' | 'bright' | 'double', number>> }
+/** Loudness, low, middle and high tones, distance to the peaks (dB) and width 0..1. */
+export type Look = { loud: number; low: number; mid: number; high: number; punch: number; wide: number }
 export type Listener = {
   time: (t: number) => void
   /** The count-in is over. */
@@ -38,6 +42,19 @@ export interface Sound {
   monitor(on: boolean): Promise<void>
   /** Notes of a track with sound: start (s), length (s), MIDI number, 0..1. */
   notes(track: string): Promise<[number, number, number, number][]>
+  /** The notes of a voice, or the hits of a drum recording as drum numbers of our kits. */
+  midi(track: string): Promise<{ kind: 'drums' | 'voice'; notes: [number, number, number, number][] }>
+  /** Makes a new sound file from a part of another one. `progress` 0..1. */
+  print(clip: string, how: Print, progress?: (part: number) => void): Promise<{ clip: string; seconds: number }>
+  /** How a sound file sounds. */
+  /** Takes a part of a sound apart. One new sound for each name; together they are the part again. `alive` false stops the work. */
+  split(clip: string, how: { from: number; to: number; quiet?: boolean }, names: string[], progress: (part: number) => void, alive: () => boolean): Promise<{ clips: string[]; seconds: number }>
+  measure(clip: string): Promise<Look>
+  /** How each track sounds by itself, or how all tracks sound together without the mastering. */
+  mix(whole: true): Promise<Look>
+  mix(whole?: false): Promise<(Look & { track: string })[]>
+  /** The places (s) in a part of a sound file where something new starts, with their force 0..1. */
+  hits(clip: string, from: number, to: number): Promise<[number, number][]>
   /** Mixes the song, or one track, into a file and opens the share sheet. */
   share(name: string, m4a: boolean, track?: string): Promise<void>
   /** Plays beeps and measures the delay between loudspeaker and microphone in ms. */
@@ -53,7 +70,9 @@ export const source = () => scene ?? song()
 export function stage(p: Project | null) { scene = p; sound.sync(source()) }
 let to: Listener = { time() {}, recording() {}, stopped() {} }
 /** Newest levels, 0..1. Screens read them in an animation frame. `round`: where the newest cycle round starts in `take`. */
-export const levels = { input: 0, left: 0, right: 0, take: [] as number[], round: 0 }
+export const levels = { input: 0, left: 0, right: 0, take: [] as number[], round: 0,
+  /** Part of slow work that is done, 0..100. */
+  done: 0 }
 
 class Silent implements Sound {
   private shapes = new Map<string, { rate: number; values: Uint8Array }>()
@@ -95,6 +114,14 @@ class Silent implements Sound {
   }
   async sample(on: boolean) { if (on) { this.last = performance.now(); return null } return { clip: 'beat', seconds: (performance.now() - this.last) / 1000 } }
   async notes() { return [[0, .4, 57, .8], [.5, .4, 60, .8], [1, .4, 64, .8], [1.5, .4, 62, .8]] as [number, number, number, number][] }
+  async midi() { return { kind: 'voice' as const, notes: await this.notes() } }
+  async print(clip: string, how: Print, progress?: (part: number) => void) { for (let i = 1; i <= 10; i++) { await new Promise(r => setTimeout(r, 90)); progress?.(i / 10) } return { clip, seconds: how.to - how.from } }
+  async split(clip: string, how: { from: number; to: number }, names: string[], progress: (part: number) => void, alive: () => boolean) { for (let i = 1; i <= 20; i++) { await new Promise(r => setTimeout(r, 90)); if (!alive()) throw new Error('stopped'); progress(i / 20) } return { clips: names.map(() => clip), seconds: how.to - how.from } }
+  async measure() { return { loud: -14, low: -20, mid: -18, high: -30, punch: 10, wide: .1 } }
+  mix(whole: true): Promise<Look>
+  mix(whole?: false): Promise<(Look & { track: string })[]>
+  async mix(whole?: boolean): Promise<never> { const one = await this.measure(); await new Promise(r => setTimeout(r, 900)); return (whole ? one : source().tracks.map(t => ({ ...one, track: t.id }))) as never }
+  async hits(_: string, from: number, to: number) { return Array.from({ length: 8 }, (_, i) => [from + (to - from) * i / 8, 1] as [number, number]) }
   async share() { throw new Error('only_phone') }
   async delay() { await new Promise(r => setTimeout(r, 2500)); return 38 }
   async monitor() { throw new Error('monitor_needs_headphones') }
@@ -108,6 +135,6 @@ export const useSound = (s: Sound) => { sound = s }
 export const engine: Sound & { on: (l: Listener) => void; tell: () => Listener } = {
   on: l => { to = l }, tell: () => to,
   sync: p => sound.sync(p), play: at => sound.play(at), seek: at => sound.seek(at), record: (t, at, lead) => sound.record(t, at, lead), stop: was => sound.stop(was),
-  sample: on => sound.sample(on), pick: f => sound.pick(f), peaks: c => sound.peaks(c), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), share: (n, m, t) => sound.share(n, m, t), delay: () => sound.delay(),
+  sample: on => sound.sample(on), pick: f => sound.pick(f), peaks: c => sound.peaks(c), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t) => sound.share(n, m, t), delay: () => sound.delay(),
   touch: (t, n, v) => sound.touch(t, n, v), loop: (t, n) => sound.loop(t, n), preview: n => sound.preview(n), live: (t, e, x, y) => sound.live(t, e, x, y),
 }

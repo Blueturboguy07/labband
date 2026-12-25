@@ -15,6 +15,7 @@ import { kindIcon } from './Mixer'
 import { device, toggleMonitor } from '../device'
 import { closePanel, openPanel } from './Panel'
 import { editorSlot, openEditor, selected } from './tracks'
+import { SoloButton } from '../packs/voice/retune'
 
 type ChipDef = { id: string; label: string; w: number; body: ReactNode; run: () => void }
 export function ChipsBar() {
@@ -54,7 +55,7 @@ export function ChipsBar() {
 function CountIn() {
   const p = project.use(s => ({ tempo: s.tempo, beats: s.beats, note: s.note, countInBars: s.countInBars }))
   const beat = useClock(t => Math.max(0, Math.floor((t - lastTake.start) / beatSeconds(p) + p.countInBars * p.beats + 1e-6)) % p.beats + 1)
-  return <i style={{ background: `conic-gradient(color-mix(in srgb, var(--brand) 70%, #fff) ${beat / p.beats}turn, var(--brand) 0)` }}>{beat}</i>
+  return <i style={{ background: `conic-gradient(color-mix(in srgb, var(--rec) 70%, #fff) ${beat / p.beats}turn, var(--rec) 0)` }}>{beat}</i>
 }
 
 export function Transport() {
@@ -76,12 +77,12 @@ export function Transport() {
   }
   return <div className="bar transport">
     {!counting && <>
-      <button style={{ left: 4 }} aria-label="Mixer" aria-pressed={inside ? mini : mixer} disabled={away} onClick={mix}><span className={(inside ? mini : mixer) && !away ? 'circle on' : 'circle'}><Icon name="mixer" size={28} stroke={1.8} /></span></button>
+      {slot === 'retune' ? <SoloButton /> : <button style={{ left: 4 }} aria-label="Mixer" aria-pressed={inside ? mini : mixer} disabled={away} onClick={mix}><span className={(inside ? mini : mixer) && !away ? 'circle on' : 'circle'}><Icon name="mixer" size={28} stroke={1.8} /></span></button>}
       <button style={{ left: 'calc(50% - 138px)' }} aria-label="Undo" disabled={!p.past || recording} onClick={undo}><Icon name="undo" size={28} stroke={1.8} /></button>
       <button style={{ left: 'calc(50% - 76px)', top: 4, width: 40, height: 40 }} aria-label="Rewind" disabled={recording} onClick={rewind}><Solid name="rewind" /></button>
       <button style={{ left: 'calc(50% + 32px)' }} aria-label={playing ? 'Pause' : 'Play'} disabled={recording} onClick={() => playing ? stop() : play()}><Solid name={playing ? 'pause' : 'play'} /></button>
       <button style={{ left: 'calc(100% - 110px)' }} aria-label="Redo" disabled={!p.future || recording} onClick={redo}><Icon name="redo" size={28} stroke={1.8} /></button>
-      <button style={{ left: 'calc(100% - 52px)' }} aria-label="Metronome" aria-pressed={p.metronome} onClick={() => { project.set({ metronome: !p.metronome }); ui.set({ toast: p.metronome ? 'Metronome disabled' : 'Metronome enabled' }) }}><span className="circle"><Icon name="metronome" size={28} stroke={1.8} />{!p.metronome && <i className="slash" />}</span></button>
+      <button style={{ left: 'calc(100% - 52px)' }} aria-label="Metronome" aria-pressed={p.metronome} disabled={slot === 'retune'} onClick={() => { project.set({ metronome: !p.metronome }); ui.set({ toast: p.metronome ? 'Metronome disabled' : 'Metronome enabled' }) }}><span className="circle"><Icon name="metronome" size={28} stroke={1.8} />{!p.metronome && <i className="slash" />}</span></button>
     </>}
     <button className={recording ? 'rec stop' : 'rec'} style={{ left: 'calc(50% - 24px)' }} aria-label={recording ? 'Stop' : 'Record'} disabled={still && (!p.tracks || away || slot === 'automation') || playing && drums} onClick={press}>
       {counting ? <CountIn /> : <i>{drums && still && <Icon name="plus" size={28} />}</i>}

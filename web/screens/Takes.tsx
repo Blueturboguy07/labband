@@ -1,25 +1,34 @@
-// Takes: all recordings of the same part. Rows under the region (editor of a voice track) and the four help pages.
+// Takes: all recordings of the same part. Rows under the lane in the arrangement, and the four help pages.
 import { useRef, useState } from 'react'
-import { Pop, Sheet } from '../ui'
+import { Icon, Pop, Sheet } from '../ui'
 import { hold, muteClick } from '../feel'
-import { dropTake, makeStore, pickTake, takesOf, type Region } from '../store'
+import { dropTake, makeStore, pickTake, project, takesOf, ui, type Track } from '../store'
 import { Waveform } from './Timeline'
 
-export const takesView = makeStore({ on: false })
-/** Half as high as the region. Many takes make the rows thinner. */
-export const rowHeight = (n: number) => Math.min(20, 58 / n)
+/** The tracks that show their takes under their lane in the arrangement. */
+export const takeLanes = makeStore<{ open: string[] }>({ open: [] })
+export const TAKE = 34
+const most = (t: Track) => Math.max(0, ...t.regions.map(r => r.takes?.length ?? 0))
+/** How many rows of takes show under a track. */
+export const takeRows = (t: Track) => !t.collapsed && takeLanes.get().open.includes(t.id) ? most(t) : 0
+export const hasTakes = (t: Track) => most(t) > 0
+export const showTakes = (id: string, on: boolean) => takeLanes.set({ open: [...takeLanes.get().open.filter(x => x !== id), ...(on ? [id] : [])] })
 
-export function TakeRows({ r, px, idle }: { r: Region; px: number; idle: boolean }) {
-  const list = takesOf(r), h = rowHeight(list.length), [ask, setAsk] = useState<{ i: number; x: number; y: number } | null>(null)
-  if (!r.takes) return null
+/** The takes of one track: tap = use it, hold = the bin comes. */
+export function TakeLane({ t, px, top }: { t: Track; px: number; top: number }) {
+  const [ask, setAsk] = useState<{ r: string; i: number; x: number } | null>(null), idle = project.use(p => p.transport !== 'recording' && p.transport !== 'countin')
   return <>
-    {list.map((t, i) => <button key={i} className={i === r.used ? 'region take used' : 'region take'} aria-label={`Take ${i + 1}`} aria-pressed={i === r.used} style={{ left: r.start * px, width: r.dur * px, top: `calc(${38 + i * h}% + 2px)`, height: `calc(${h}% - 4px)` }}
-      onPointerDown={e => { const { clientX, clientY } = e, box = e.currentTarget.offsetParent!.getBoundingClientRect(); if (idle) hold(e, () => { muteClick(); setAsk({ i, x: clientX - box.left, y: clientY - box.top }) }) }}
-      onClick={e => { e.stopPropagation(); if (idle) pickTake(r.id, i) }}>
-      <span className="wave"><Waveform r={{ ...r, ...t, notes: undefined }} px={px} /></span><b>{i + 1}</b></button>)}
-    {ask && <Pop onClose={() => setAsk(null)} className="menu" origin="top left" style={{ left: ask.x, top: ask.y, width: 160 }}><button role="menuitem" className="danger" onClick={e => { e.stopPropagation(); setAsk(null); dropTake(r.id, ask.i) }}><span className="t">Remove Take</span></button></Pop>}
+    {t.regions.flatMap(r => !r.takes ? [] : takesOf(r).map((l, i) => <button key={r.id + i} className={['tk', i === r.used && 'used', ask?.r === r.id && ask.i === i && 'held'].filter(Boolean).join(' ')} aria-label={`Take ${i + 1}`} aria-pressed={i === r.used} style={{ left: r.start * px, width: r.dur * px + 1, top: top + i * TAKE }}
+      onPointerDown={e => { const x = e.clientX - e.currentTarget.offsetParent!.getBoundingClientRect().left; if (idle) hold(e, () => { muteClick(); setAsk({ r: r.id, i, x }) }) }}
+      onClick={e => { e.stopPropagation(); if (idle) pickTake(r.id, i) }}><span className="wave"><Waveform r={{ ...r, ...l, notes: undefined }} px={px} /></span></button>))}
+    {ask && <Pop onClose={() => setAsk(null)} className="tk-bin" origin="bottom" style={{ left: ask.x - 26, top: top + ask.i * TAKE - 39 }}><button aria-label="Remove Take" onClick={e => { e.stopPropagation(); setAsk(null); dropTake(ask.r, ask.i) }}><Icon name="trash" size={24} /></button></Pop>}
   </>
 }
+/** The numbers of the takes at the left edge. */
+export const TakeNumbers = ({ n }: { n: number }) => <div className="tk-nums" style={{ height: n * TAKE }}>{Array.from({ length: n }, (_, i) => <b key={i} style={{ top: i * TAKE + 8 }}>{i + 1}</b>)}</div>
+export const TakesBar = ({ id, top }: { id: string; top: number }) => <div className="tk-bar" style={{ top }}>
+  <button onClick={e => { e.stopPropagation(); ui.set({ slot: 'takes' }) }}><Icon name="lines" size={16} /><span className="t">Takes</span><Icon name="info" size={15} /></button>
+  <button aria-label="Hide Takes" onClick={e => { e.stopPropagation(); showTakes(id, false) }}><Icon name="close" size={16} /></button></div>
 
 const PAGES = [
   ['About Takes', 'Takes are multiple recordings of the same section. Edit and combine your favorite takes for the perfect recording.', 'See How It Works'],
@@ -40,14 +49,16 @@ function Drawing({ page }: { page: number }) {
     {(page === 1 || page === 3) && <circle cx="236" cy="158" r="16" fill="var(--text)" opacity=".85" />}
   </svg>
 }
-export function TakesHelp({ close }: { close: () => void }) {
+/** Help in a few pages: a drawing, a title and a text. A swipe or the button goes on. */
+export function Pages({ pages, draw, top, pill, close }: { pill?: boolean; pages: string[][]; draw: (page: number) => React.ReactNode; top: number; close: () => void }) {
   const [page, setPage] = useState(0), box = useRef<HTMLDivElement>(null)
-  const next = () => { if (page === 3) return close(); const b = box.current!; b.scrollTo({ left: (page + 1) * b.clientWidth, behavior: 'smooth' }) }
-  return <Sheet top={288} onClose={close}>
+  const next = () => { if (page === pages.length - 1) return close(); const b = box.current!; b.scrollTo({ left: (page + 1) * b.clientWidth, behavior: 'smooth' }) }
+  return <Sheet top={top} onClose={close}>
     <div ref={box} className="takes-pages" onScroll={e => setPage(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
-      {PAGES.map(([title, text], i) => <section key={title}><Drawing page={i} /><h2 className="t">{title}</h2><p>{text}</p></section>)}
+      {pages.map(([title, text], i) => <section key={title}>{draw(i)}<h2 className="t">{title}</h2><p>{text}</p></section>)}
     </div>
-    <div className="takes-dots" aria-label={`Page ${page + 1} of 4`}>{PAGES.map((_, i) => <i key={i} className={i === page ? 'on' : ''} />)}</div>
-    <button className="takes-next" onClick={next}>{PAGES[page][2]}</button>
+    <div className="takes-dots" aria-label={`Page ${page + 1} of ${pages.length}`}>{pages.map((_, i) => <i key={i} className={i === page ? 'on' : ''} />)}</div>
+    <button className={pill ? 'takes-next pill' : 'takes-next'} onClick={next}>{pages[page][2]}</button>
   </Sheet>
 }
+export const TakesHelp = ({ close }: { close: () => void }) => <Pages pages={PAGES} top={288} close={close} draw={page => <Drawing page={page} />} />

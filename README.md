@@ -8,7 +8,10 @@ LabBand is a free music studio for iPhone and Android. You record your voice, pl
 - Tune the voice to the key of the song, live or after the recording
 - Use drum machines, a drum pad, keys, bass, strings, a sampler and a looper
 - Cut, copy, loop, stretch and automate each track, and change notes in the MIDI editor
-- Add effects, mix the tracks, and choose a mastering style
+- Add effects, describe a sound in words to get a preset, and change a preset with words
+- Clean a voice, change the voice, add harmony voices, and move single notes with Retune
+- Split a song into voice, drums, bass and more, turn a sound into MIDI, and find similar sounds
+- Mix all tracks with AutoMix, choose a mastering style, or match the sound of another song
 - Export the song as WAV or M4A, and each track as MIDI
 
 ## Install
@@ -20,7 +23,9 @@ The app opens with Sign in with publik. publik gets the sign-in and the count of
 
 ## Not ready yet
 
-This is an early version. Video, the splitter, automatic mixing, reference matching, collaboration and cloud copies are not in the app. The Android version is tested on an emulator only.
+This is an early version. Video, collaboration and cloud copies are not in the app. The Android version is tested on an emulator only.
+
+All tools work on the phone with plain signal processing. There is no trained AI model in the app. The Splitter is good with a clear lead voice, drums and bass. Guitar, piano and strings are only a rough guess.
 
 ## Build
 

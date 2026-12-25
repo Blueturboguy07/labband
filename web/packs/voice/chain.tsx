@@ -88,8 +88,8 @@ export function Editor() {
   return <Full back={back} bar>
     <B x={4} y={4} w={48} h={48} label="Go Back" onClick={back}><I n="back" /></B>
     <i style={{ ...at({ x: 53, y: 16, w: 24, h: 24 }), background: cover(v.preset ?? 'Custom'), borderRadius: 4 }} />
-    <T x={81} y={16} h={23} cls="vx-title" style={{ maxWidth: 'calc(100% - 232px)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}{v.dirty ? '*' : ''}</T>
-    <B r={100} y={4} w={48} h={48} label="Refine" onClick={() => set({ page: 'gen', from: 'editor', query: '' })}><I n="spark" /></B>
+    <T x={81} y={16} h={23} cls="vx-title" style={{ maxWidth: 'calc(100% - 232px)', display: 'flex' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>{v.dirty && '*'}</T>
+    <B r={100} y={4} w={48} h={48} label="Refine" onClick={() => set({ page: 'gen', from: 'editor', refine: true, query: '' })}><I n="spark" /></B>
     <B r={52} y={4} w={48} h={48} label="Monitoring" onClick={toggleMonitor}><span style={{ display: 'flex', color: hear ? 'var(--accent)' : undefined }}><Icon name="headphones" /></span></B>
     <B r={4} y={4} w={48} h={48} label="View More" onClick={() => set({ menu: true })}><I n="vdots" /></B>
     <Blend y={70} label={36} from={83} box={53} edge={16} info={v.fxInfo} />
@@ -101,12 +101,12 @@ export function Editor() {
           <i className="vx-blob" style={at({ x: 'calc(50% - 48px)', y: 290, w: 96, h: 88 })}><I n="fx" size={38} /></i>
           <T x={16} r={16} y={392} h={23} cls="vx-h">Add your first effect</T>
           <T x={32} r={32} y={424} style={{ textAlign: 'center', whiteSpace: 'normal' }}>Reverbs, EQs, Distortion, and more to customize your sound.</T>
-          <B x="calc(50% - 124px)" y={479} w={127} h={38} cls="vx-chip2" onClick={() => set({ page: 'gen', from: 'editor', query: '' })}><I n="spark" size={18} /><span className="vx-t">Generate</span></B>
+          <B x="calc(50% - 124px)" y={479} w={127} h={38} cls="vx-chip2" onClick={() => set({ page: 'gen', from: 'editor', refine: false, query: '' })}><I n="spark" size={18} /><span className="vx-t">Generate</span></B>
           <B x="calc(50% + 11px)" y={479} w={112} h={38} cls="vx-chip2" onClick={add}><I n="search" size={18} /><span className="vx-t">Explore</span></B>
         </>}
     </div>
     {v.menu && <Items onClose={() => set({ menu: false })} style={{ right: 16, top: 52, width: 210 }} items={[
-      ['spark', 'Refine With Prompt', () => set({ page: 'gen', from: 'editor', query: '' })], ['copy', 'Save as', () => set({ page: 'save', from: 'editor' })], ['x', 'Clear All', () => change([], { sel: 0 })]]} />}
+      ['spark', 'Refine With Prompt', () => set({ page: 'gen', from: 'editor', refine: true, query: '' })], ['copy', 'Save as', () => set({ page: 'save', from: 'editor' })], ['x', 'Clear All', () => change([], { sel: 0 })]]} />}
   </Full>
 }
 

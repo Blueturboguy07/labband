@@ -32,7 +32,7 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 
 .scrim { position: absolute; inset: calc(0px - var(--st)) 0 calc(0px - var(--sb)); background: var(--scrim); z-index: 20; }
 .abs.out { inset: calc(0px - var(--st)) 0 0; z-index: 20; }
-.sheet { position: absolute; left: 0; right: 0; bottom: calc(0px - var(--sb)); max-height: calc(100% + var(--sb) - 8px); background: var(--surface-1); border-radius: 24px 24px 0 0; z-index: 21; touch-action: none; }
+.sheet { position: absolute; left: 0; right: 0; bottom: calc(0px - var(--sb)); max-height: calc(100% + var(--sb) - 8px); background: var(--surface-1); border-radius: 24px 24px 0 0; z-index: 21; touch-action: none; transition: bottom .25s cubic-bezier(.2, .8, .2, 1); }
 .sheet > .grip { position: absolute; left: calc(50% - 26px); top: -18px; width: 52px; height: 30px; }
 .sheet > .grip::after { content: ''; position: absolute; left: 2px; right: 2px; top: 19px; height: 5px; border-radius: 3px; background: var(--grip); }
 .sheet-title { position: absolute; left: 0; right: 0; display: flex; justify-content: center; font-size: 18px; line-height: 24px; font-weight: 500; }

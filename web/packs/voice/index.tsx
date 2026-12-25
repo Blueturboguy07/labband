@@ -1,6 +1,8 @@
 import './voice.css'
 import { AutoPitch } from './autopitch'
 import { Effects } from './fx'
-import { Harmonizer, Retune, VoiceChanger, VoiceCleaner } from './ai'
+import { VoiceChanger, VoiceCleaner } from './ai'
+import { Harmonizer } from './harmony'
+import { Retune, RetuneHelp } from './retune'
 
-export const slots = { autopitch: AutoPitch, fx: Effects, voiceCleaner: VoiceCleaner, voiceChanger: VoiceChanger, harmonizer: Harmonizer, retune: Retune }
+export const slots = { autopitch: AutoPitch, fx: Effects, voiceCleaner: VoiceCleaner, voiceChanger: VoiceChanger, harmonizer: Harmonizer, retune: Retune, retuneHelp: RetuneHelp }

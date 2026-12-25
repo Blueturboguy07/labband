@@ -18,7 +18,7 @@ export type Region = { id: string; start: number; dur: number; wave: Wave
 export type Point = [time: number, value: number]
 export type Link = { uid: number; name: string; on: boolean; vals: Record<string, number | string> }
 /** AutoPitch of one track. When it is off, the effect and the knob keep their place. */
-export type Pitch = { tab: number; effect: string; on: boolean; knob: number; keyRoot: string; scale: string; harmony: number; algo: string }
+export type Pitch = { tab: number; effect: string; on: boolean; knob: number; keyRoot: string; scale: string; harmony: number; algo: string; /** Custom scale: '1' = free to use, from C to B. */ notes?: string }
 export type Track = { id: string; name: string; kind: string; color: number; muted: boolean; solo: boolean; vol: number; pan: number; fx: string | null; collapsed: boolean; frozen: boolean; regions: Region[]; auto?: { volume?: Point[]; pan?: Point[] }
   /** `preset` is the loaded effect preset, `fx` the name that the track shows ("Custom" after a change). */
   pitch?: Pitch; preset?: string | null; chain?: Link[]; blend?: number
@@ -244,6 +244,10 @@ export function dropTake(id: string, i: number) {
   const left = takesOf(r).filter((_, k) => k !== i), used = i === r.used ? left.length - 1 : r.used! - (i < r.used! ? 1 : 0)
   editRegion(id, { ...(i === r.used ? layer(left[used]) : {}), ...(left.length > 1 ? { takes: left, used } : { takes: undefined, used: undefined, take: undefined }) })
 }
+/** Only the recording in use stays. */
+const alone = (r: Region): Region => r.takes ? { ...r, takes: undefined, used: undefined, take: undefined } : r
+export const dropTakes = (id: string) => editRegion(id, { takes: undefined, used: undefined, take: undefined })
+export const dropAllTakes = (track: string) => edit({ tracks: project.get().tracks.map(t => t.id === track ? { ...t, regions: t.regions.map(alone) } : t) })
 /** The part of a region between two song times. The sound stays where it is. */
 export function part(r: Region, from: number, to: number): Region {
   const a = Math.max(0, from - r.start), b = Math.max(0, r.start + r.dur - to), k = r.speed ?? 1

@@ -30,7 +30,10 @@ const TEXT: Record<string, string> = {
   only_phone: 'This works in the app on a phone',
   busy: 'Another window is open',
   encode_failed: 'The file could not be made',
+  no_notes: 'No notes found in this sound',
+  no_sound: 'There is no sound to mix yet',
   clip_missing: 'The sound file is missing',
+  too_long: 'This song is too long for so many tracks. Choose fewer tracks',
 }
 export const say = (e: unknown) => { const x = e as { code?: string; message?: string }, k = x?.code ?? x?.message ?? String(e); return TEXT[k] ?? `Something went wrong (${k})` }
 /** The headphones buttons and the switch in the settings. */

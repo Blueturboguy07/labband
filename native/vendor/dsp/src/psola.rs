@@ -33,6 +33,10 @@ pub struct Psola {
     next_synth: f64,
     period: f64,
     ratio: f64,
+    // LabBand: `bend` reads each grain faster (> 1) or slower, so the formants move too. `reach` is the longest
+    // period of this voice; the output lags the input by 2 * reach.
+    bend: f64,
+    reach: i64,
 }
 
 impl Psola {
@@ -41,17 +45,23 @@ impl Psola {
     pub fn prepare(&mut self, sample_rate: f32) {
         self.period = sample_rate as f64 / 220.0;
         self.ratio = 1.0;
+        self.bend = 1.0;
+        self.reach = MAX_PERIOD;
         self.reset();
     }
 
     /// The input's fundamental period in samples (from the detector). Analysis grains are spaced by it.
     pub fn set_period(&mut self, period_samples: f32) {
-        self.period = math::clamp(period_samples as f64, MIN_PERIOD, MAX_PERIOD as f64);
+        self.period = math::clamp(period_samples as f64, MIN_PERIOD, self.reach as f64);
     }
 
     pub fn set_ratio_semitones(&mut self, semitones: f32) {
         self.ratio = math::clamp(libm::exp2(semitones as f64 / 12.0), MIN_RATIO, MAX_RATIO);
     }
+
+    pub fn set_bend(&mut self, bend: f64) { self.bend = math::clamp(bend, MIN_RATIO, MAX_RATIO) }
+    /// Call it before the first sound. `period` is the longest period, at most the default one.
+    pub fn set_reach(&mut self, period: u32) { self.reach = (period as i64).clamp(160, MAX_PERIOD); self.reset() }
 
     pub fn reset(&mut self) {
         for channel in self.input.iter_mut() {channel.fill(0.0);}
@@ -62,8 +72,8 @@ impl Psola {
         self.mark_head = 0;
         self.mark_count = 0;
         self.write_pos = 0;
-        self.next_analysis = MAX_PERIOD as f64;
-        self.next_synth = MAX_PERIOD as f64;
+        self.next_analysis = self.reach as f64;
+        self.next_synth = self.reach as f64;
     }
 
     pub fn process(&mut self,
@@ -97,14 +107,14 @@ impl Psola {
             }
             // Place synthesis grains up to where their full extent is available.
             let synth_period = self.period / self.ratio;
-            while self.next_synth <= (self.write_pos - MAX_PERIOD) as f64 {
+            while self.next_synth <= (self.write_pos - self.reach) as f64 {
                 let center = libm::round(self.next_synth) as i64;
                 let analysis = self.nearest_mark(center);
                 self.overlap_add(analysis, center);
                 self.next_synth += synth_period;
             }
             // Read (and clear) the finalised output `LATENCY` samples behind the input.
-            let read_pos = self.write_pos - LATENCY;
+            let read_pos = self.write_pos - 2 * self.reach;
             if read_pos >= 0 {
                 let read_slot = (read_pos & RING_MASK) as usize;
                 let sum = self.window_sum[read_slot];
@@ -153,6 +163,8 @@ impl Psola {
         let mut best_distance = i64::MAX;
         for index in 0..self.mark_count {
             let mark = self.marks[index];
+            // A grain that is read faster needs more sound after its mark.
+            if self.bend > 1.0 && mark as f64 + self.period * self.bend + 2.0 > self.write_pos as f64 {continue;}
             let distance = (mark - center).abs();
             if distance < best_distance {
                 best_distance = distance;
@@ -172,6 +184,21 @@ impl Psola {
                 self.window_cache[(offset + half) as usize] = window as f32;
             }
             self.window_half = half;
+        }
+        if libm::fabs(self.bend - 1.0) > 0.002 {
+            for offset in -half..=half {
+                let window = self.window_cache[(offset + half) as usize];
+                let place = offset as f64 * self.bend;
+                let whole = libm::floor(place);
+                let (part, first) = ((place - whole) as f32, analysis + whole as i64);
+                let (a, b) = ((first & RING_MASK) as usize, ((first + 1) & RING_MASK) as usize);
+                let target = ((center + offset) & RING_MASK) as usize;
+                for channel in 0..2 {
+                    self.output[channel][target] += (self.input[channel][a] * (1.0 - part) + self.input[channel][b] * part) * window;
+                }
+                self.window_sum[target] += window;
+            }
+            return;
         }
         for offset in -half..=half {
             let window = self.window_cache[(offset + half) as usize];
