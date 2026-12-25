@@ -1,8 +1,8 @@
 // Effects of a track: preset browser, search, effect picker, preset details, generator. The chain editor is in chain.tsx.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { shelf, ui, type OwnPreset } from '../../store'
-import { Icon, Sheet } from '../../ui'
+import { makeStore, shelf, ui, type OwnPreset } from '../../store'
+import { Ask, Icon, Sheet } from '../../ui'
 import { OUT, drag, still, useMotion } from '../../feel'
 import type { SlotProps } from '../../routes'
 import { Panel, closePanel, low } from '../../screens/Panel'
@@ -31,7 +31,7 @@ export function Effects(_: SlotProps) {
     setReady(true)
   }, [])
   return ready && <>
-    <Browser />
+    <Browser /><Unsaved />
     {page === 'search' && <Search />}
     {(page === 'editor' || page === 'picker' || (page === 'gen' || page === 'save') && vx.get().from === 'editor') && <Editor />}
     {page === 'picker' && <Picker />}
@@ -113,25 +113,43 @@ function Browser() {
     <Pager ids={ids} value={tab} bottom={loaded ? 163 : 55} onChange={presetTab => { setTipAt(null); set({ presetTab }) }}>{grid}</Pager>
     {loaded && <PresetBar />}
     <div className="vx-foot">
-      <B x={8} r={169} y={4} h={44} cls="vx-chip2" onClick={() => set({ page: 'gen', from: 'browser', refine: false, query: '' })}><I n="spark" size={20} /><span className="vx-t">Generate</span><b className="badge">AI</b></B>
+      <B x={8} r={169} y={4} h={44} cls="vx-chip2" onClick={() => guard(() => set({ page: 'gen', from: 'browser', refine: false, query: '' }))}><I n="spark" size={20} /><span className="vx-t">Generate</span><b className="badge">AI</b></B>
       <B r={55} y={4} w={106} h={44} cls="vx-chip2" onClick={() => set({ page: 'editor', preset: null, chain: [] })}><Icon name="plus" size={20} /><span className="vx-t">Create</span></B>
       <B r={9} y={7} w={38} h={38} label="Search" cls="vx-round" onClick={() => set({ page: 'search', group: '', query: '' })}><I n="search" size={20} /></B>
     </div>
   </Panel>
 }
 
+/** Generated presets that are not saved yet, with the number of the version. They live until another preset comes. */
+const drafts = makeStore<Record<string, number>>({})
+/** A generated or changed chain that nobody saved would be lost: ask first. */
+const ask = makeStore<{ next: (() => void) | null }>({ next: null })
+const unsaved = () => { const v = vx.get(); return v.chain.length > 0 && (!v.preset || v.dirty || !!drafts.get()[v.preset]) }
+/** Forgets a generated preset. */
+const dropDraft = () => { const id = vx.get().preset; if (id && drafts.get()[id]) { drafts.set({ [id]: 0 }); shelf.set({ presets: shelf.get().presets.filter(p => idOf(p) !== id) }) } }
+const guard = (next: () => void) => unsaved() ? ask.set({ next }) : next()
+function Unsaved() {
+  const { next } = ask.use(), shut = () => ask.set({ next: null })
+  if (!next) return null
+  return <Ask title="Unsaved Preset" text="Would you like to save it before continuing?" onClose={shut} buttons={[['Discard', () => { shut(); dropDraft(); load(null); next() }], ['Save', () => { shut(); set({ page: 'save', from: 'browser' }) }]]} />
+}
+
 /** The loaded preset with its actions. It comes up from the buttons below. */
 function PresetBar() {
-  const v = vx.use(), favs = shelf.use(s => s.favs), ref = useRef<HTMLDivElement>(null), custom = !v.preset || v.dirty, id = custom ? 'Custom' : v.preset!, p = custom ? undefined : presetOf(id), shared = !!p && !p.mine && SHARED.has(p.tab)
+  const v = vx.use(), favs = shelf.use(s => s.favs), ref = useRef<HTMLDivElement>(null), draft = drafts.use()[v.preset ?? ''], custom = (!v.preset || v.dirty) && !draft, id = custom ? 'Custom' : v.preset!, p = custom ? undefined : presetOf(id), shared = !!p && !p.mine && SHARED.has(p.tab)
   useMotion(ref, () => [[{ transform: 'translateY(100%)' }, { transform: 'none' }], 220, OUT], () => null)
   const tweak = () => set({ page: 'gen', from: 'browser', refine: true, query: '' }), edit = () => set({ page: 'editor', tooltip: false })
   return <>
     <div className="vx-slot"><div ref={ref} className="vx-pbar">
       <i style={{ ...at({ x: 12, y: 14, w: 40, h: 40 }), background: cover(id), borderRadius: 6 }} />
-      <T x={61} y={shared ? 16 : 25} h={19} cls="vx-m" style={{ maxWidth: `calc(100% - ${custom ? 215 : 215}px)`, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 16 }}>{titleOf(id)}</T>
+      <T x={61} y={shared || draft ? 16 : 25} h={19} cls="vx-m" style={{ maxWidth: `calc(100% - ${draft ? 226 : 215}px)`, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 16 }}>{titleOf(id)}</T>
       {shared ? <>
         <button className="vx-by" style={at({ x: 61, y: 33 })} onClick={() => set({ presetInfo: id })}>by @studio<Icon name="info" size={14} /></button>
         <button className="vx-save" style={{ right: 12, top: 18 }} onClick={() => toggleFav(id)}>{favs.includes(id) ? 'Saved' : 'Save'}</button>
+      </> : draft ? <>
+        <T x={61} y={36} h={16} cls="vx-help">{`Version ${draft}`}</T>
+        <button className="vx-save ref" style={{ right: 84, top: 18 }} onClick={() => { shelf.set({ extra: { ...shelf.get().extra, refined: true } }); tweak() }}><I n="spark" size={18} />Refine{!shelf.get().extra.refined && <i className="newdot" style={{ right: 8, top: 5 }} />}</button>
+        <button className="vx-save gen" style={{ right: 12, top: 18 }} onClick={() => set({ page: 'save', from: 'browser' })}>Save</button>
       </> : <>
         <B r={custom ? 132 : 102} y={10} w={48} h={48} label="Refine" onClick={tweak}><I n="spark" size={22} /></B>
         <B r={custom ? 84 : 54} y={10} w={48} h={48} label="Edit FX Chain" onClick={edit}><I n="adjust" size={22} /></B>
@@ -240,7 +258,9 @@ function Save() {
   const back = () => set({ page: v.from === 'editor' ? 'editor' : 'browser' }), ok = !!name.trim() && v.chain.length > 0
   const done = () => {
     const own: OwnPreset = { name: name.trim(), tab: MINE, text, chain: vx.get().chain.map(l => [l.name, l.vals]), mine: true, tile, photo }
-    shelf.set({ presets: [own, ...shelf.get().presets.filter(p => p.name !== own.name)] })
+    const was = v.preset && drafts.get()[v.preset] ? titleOf(v.preset) : null
+    shelf.set({ presets: [own, ...shelf.get().presets.filter(p => p.name !== own.name && p.name !== was)] })
+    if (v.preset) drafts.set({ [v.preset]: 0 })
     set({ preset: idOf(own), page: 'browser', presetTab: MINE })
     ui.set({ toast: 'Preset saved' })
   }
@@ -278,11 +298,17 @@ function Generator() {
     if (!busy) return
     const t = setTimeout(() => {
       const now = vx.get(), words = now.query.trim()
-      if (old) set({ chain: refine(now.chain, words, (n, vals) => link(n, true, vals)) })
+      if (old) {
+        const chain = refine(now.chain, words, (n, vals) => link(n, true, vals)), id = now.preset, n = drafts.get()[id ?? '']
+        // The next version takes the place of the old one in My Presets.
+        if (id && n) { shelf.set({ presets: shelf.get().presets.map(p => idOf(p) === id ? { ...p, chain: chain.map(l => [l.name, l.vals]) } : p) }); drafts.set({ [id]: n + 1 }) }
+        set({ chain })
+      }
       else {
         const mine = shelf.get().presets, name = titleFrom(words, mine.map(p => p.name)), line = words[0].toUpperCase() + words.slice(1), text = line.length > 50 ? line.slice(0, 50).replace(/[\s,]+\S*$/, '') : line
         const own: OwnPreset = { name, tab: MINE, text, chain: fromWords(words), mine: true, tile: 1 + [...name].reduce((n, c) => n + c.charCodeAt(0), 0) % 10 }
         shelf.set({ presets: [own, ...mine] })
+        drafts.set({ [idOf(own)]: 1 })
         set({ preset: idOf(own), chain: own.chain.map(([n, vals]) => link(n, true, vals)), presetTab: MINE })
       }
       set({ sel: 0 }); close()

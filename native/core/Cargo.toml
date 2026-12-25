@@ -12,6 +12,7 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 dsp = { path = "../vendor/dsp" }
 rtrb = "0.4"
+miniz_oxide = "0.8"
 serde_json = "1"
 
 [profile.release]

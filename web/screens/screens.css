@@ -50,7 +50,7 @@
 .automark { position: absolute; right: 4px; bottom: 5px; display: flex; }
 .tcard.off .body { background: var(--card-off); }
 .tcard.off .side { color: var(--faint); }
-.tcard .chip { line-height: 16px; }
+.tcard .chip { line-height: 16px; } .tcard .chip > .t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .tcard .chip > i { flex: none; }
 .handle { position: absolute; width: 20px; height: 40px; }
 .handle.end { width: 16px; height: 32px; }
 .handle.end::after { left: 0; top: 8px; width: 16px; height: 16px; }
@@ -62,7 +62,7 @@
 .names > div { position: absolute; left: max(-145px, 56px - 50vw); width: min(142px, 50vw - 59px); color: var(--c); touch-action: pan-y; }
 .names .name { position: absolute; left: 8px; top: 21px; font-size: 16px; line-height: 22px; color: var(--c); font-weight: 500; justify-content: flex-start; max-width: calc(100% - 8px); overflow: hidden; } .names .name .t { width: auto; overflow: hidden; text-overflow: ellipsis; }
 .names .low .name { top: 5px; }
-.names .fx { position: absolute; left: 8px; top: 45px; color: var(--text); height: 20px; padding: 0 8px; border-radius: 10px; background: var(--surface-2); font-size: 11px; font-style: italic; font-weight: 500; }
+.names .fx { position: absolute; left: 8px; top: 45px; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); height: 20px; padding: 0 8px; border-radius: 10px; background: var(--surface-2); font-size: 11px; font-style: italic; font-weight: 500; line-height: 20px; display: block; text-align: left; }
 .names .fx.custom { background: color-mix(in srgb, var(--c) 55%, #000); }
 .addtrack { position: absolute; right: 4px; width: 48px; height: 48px; border-radius: 8px; background: var(--surface-2); }
 .fab { position: absolute; left: calc(100% - 64px); width: 48px; height: 48px; border-radius: 24px; background: var(--surface-2); z-index: 3; transition: opacity .15s; }
@@ -81,6 +81,7 @@
 .tcard .num { position: absolute; left: 0; top: 0; width: 22px; height: 26px; font-size: 12px; }
 .tcard .name { position: absolute; left: 26px; top: 7px; font-weight: 500; justify-content: flex-start; max-width: 148px; overflow: hidden; }
 .tcard .chip { position: absolute; top: 8px; height: 20px; gap: 0; border-radius: 10px; background: rgba(255,255,255,.2); font-size: 11px; font-weight: 500; }
+.tcard button.chip { padding: 0 6px; overflow: hidden; }
 .tcard .ms { position: absolute; top: 0; height: 26px; font-size: 12px; font-weight: 500; padding-top: 8px; align-items: flex-start; z-index: 1; }
 .tcard .chip b { flex: 1; align-self: stretch; } .tcard .chip b:first-child { border-radius: 10px 0 0 10px; } .tcard .chip b:last-child { border-radius: 0 10px 10px 0; } .tcard .chip b.on { background: var(--text); }
 .tcard .ms[aria-pressed=true] { color: var(--ink); }
@@ -88,10 +89,7 @@
 .tcard .lr { position: absolute; top: 60px; font-size: 9px; line-height: 13px; }
 .strip { position: absolute; left: 0; width: calc(100% - 56px); border-radius: 8px; background: var(--surface-2); }
 .strip span.t { position: absolute; }
-.automix > button { position: absolute; inset: 0 0 auto; height: 52px; }
-.genres { position: absolute; left: 0; right: 0; bottom: 6px; display: flex; gap: 6px; padding: 0 10px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
-.genres button { flex: none; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px; border-radius: 6px; background: var(--surface-3); color: var(--muted); }
-.genres button .t { position: static; width: auto; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text); }
+.newdot { position: absolute; width: 5px; height: 5px; border-radius: 3px; background: var(--link); }
 .meter { position: absolute; left: 54px; right: 69px; top: 20px; height: 8px; }
 .meter i, .meter b { position: absolute; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, var(--surface-3) calc(100% - 18px), color-mix(in srgb, var(--danger) 45%, #000) 0); }
 .meter i:nth-child(2), .meter b:nth-child(4) { top: 5px; }
@@ -108,7 +106,7 @@
 .tv .grab { position: absolute; left: calc(50% - 16px); top: 4px; width: 32px; height: 4px; border-radius: 2px; background: var(--grip); }
 .tv header { position: relative; height: 68px; flex: none; }
 .tv .area { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
-.tk { position: absolute; height: 32px; border-radius: 4px; overflow: hidden; display: block; background: color-mix(in srgb, var(--c) 28%, #000); }
+.tk { position: absolute; height: 34px; border-radius: 4px; overflow: hidden; display: block; background: color-mix(in srgb, var(--c) 28%, #000); }
 .tk .wave { opacity: .55; } .tk.used { background: color-mix(in srgb, var(--c) 50%, #000); } .tk.used .wave { opacity: 1; } .tk.held { box-shadow: inset 0 0 0 2px var(--text); }
 .tk-bin { position: absolute; z-index: 6; } .tk-bin button { width: 52px; height: 37px; border-radius: 19px; background: rgba(16, 18, 20, .92); }
 .tk-side.sel { background: color-mix(in srgb, var(--c) 20%, #000); } .tk-nums { position: relative; }

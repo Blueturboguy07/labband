@@ -2,6 +2,14 @@ import Capacitor
 import UIKit
 import UniformTypeIdentifiers
 
+/// Files that another app opens with LabBand. They can come before the plugin is there.
+enum Incoming {
+    private static var waiting: [URL] = []
+    /// Main thread only.
+    static var open: (([URL]) -> Void)? { didSet { if let open, !waiting.isEmpty { open(waiting); waiting = [] } } }
+    static func take(_ url: URL) { if let open { open([url]) } else { waiting.append(url) } }
+}
+
 /// The `Studio` plugin. The contract is contracts/CONNECTOR.md.
 @objc(StudioPlugin)
 final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
@@ -11,12 +19,15 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         CAPPluginMethod(#selector(start(_:))),
         CAPPluginMethod(#selector(command(_:))),
         CAPPluginMethod(#selector(pickAudio(_:))),
+        CAPPluginMethod(#selector(pickFiles(_:))),
+        CAPPluginMethod(#selector(decode(_:))),
         CAPPluginMethod(#selector(share(_:))),
         CAPPluginMethod(#selector(haptic(_:))),
     ]
 
     let audio: StudioAudio
     private var pick: CAPPluginCall? // main thread only
+    private var pickMany = false
     private let listenerLock = NSRecursiveLock()
 
     init(audio: StudioAudio = StudioAudio()) {
@@ -26,6 +37,17 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         // Kept for a late listener: a reply can hold a notice, and the core gives each notice only once.
         audio.onState = { [weak self] in self?.emit("state", ["reply": $0], keep: true) }
         audio.onStream = { [weak self] in self?.emit("stream", ["running": $0, "reason": $1], keep: true) }
+    }
+
+    override func load() {
+        // Files that another app sends to LabBand. The web side can listen late, so the event waits for it.
+        Incoming.open = { [weak self] urls in
+            guard let self else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let files = urls.compactMap { try? self.takeIn($0) }
+                if !files.isEmpty { self.emit("incoming", ["files": files], keep: true) }
+            }
+        }
     }
 
     // MARK: - Methods
@@ -44,24 +66,60 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         audio.command(json) { call.resolve(["reply": $0]) }
     }
 
-    @objc func pickAudio(_ call: CAPPluginCall) {
+    @objc func pickAudio(_ call: CAPPluginCall) { openPicker(call, [.audio, .mpeg4Movie, .quickTimeMovie], many: false) }
+
+    /// Many files at once: sound, MIDI and ZIP. They come into the folder `import` of the project.
+    @objc func pickFiles(_ call: CAPPluginCall) { openPicker(call, [.audio, .midi, .zip, .mpeg4Movie, .quickTimeMovie], many: true) }
+
+    private func openPicker(_ call: CAPPluginCall, _ types: [UTType], many: Bool) {
         DispatchQueue.main.async {
             guard self.pick == nil, let host = self.freeHost() else { return call.reject("busy", "busy") }
             self.pick = call
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio, .mpeg4Movie, .quickTimeMovie], asCopy: true)
+            self.pickMany = many
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+            picker.allowsMultipleSelection = many
             picker.delegate = self
             host.present(picker, animated: true)
             picker.presentationController?.delegate = self
         }
     }
 
+    /// Turns a file of the folder `import` into raw floats next to it, and deletes the file.
+    @objc func decode(_ call: CAPPluginCall) {
+        guard let source = projectFile(call.getString("file"), in: "import") else { return call.reject("not_found", "not_found") }
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { try? FileManager.default.removeItem(at: source) }
+            let target = source.deletingPathExtension().appendingPathExtension("f32")
+            do {
+                let raw = try BeatDecoder.decode(source, to: target)
+                call.resolve(["file": "import/\(target.lastPathComponent)", "rate": raw.rate, "channels": raw.channels])
+            } catch { call.reject("decode_failed", "decode_failed", error) }
+        }
+    }
+
+    /// Moves a file into the folder `import`. Returns what the web side needs to know about it.
+    private func takeIn(_ url: URL) throws -> [String: Any] {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let folder = audio.projectURL.appendingPathComponent("import", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let end = url.pathExtension.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(5)
+        let name = "\(UUID().uuidString).\(end.isEmpty ? "bin" : String(end))"
+        try FileManager.default.moveItem(at: url, to: folder.appendingPathComponent(name))
+        return ["file": "import/\(name)", "name": url.lastPathComponent]
+    }
+
+    /// A file inside of the project folder, or nil.
+    private func projectFile(_ path: String?, in part: String = "") -> URL? {
+        guard let path else { return nil }
+        let folder = audio.projectURL.appendingPathComponent(part).resolvingSymlinksInPath().path + "/"
+        let file = URL(fileURLWithPath: path, relativeTo: audio.projectURL).resolvingSymlinksInPath()
+        return file.path.hasPrefix(folder) && FileManager.default.fileExists(atPath: file.path) ? file : nil
+    }
+
     @objc func share(_ call: CAPPluginCall) {
         guard let path = call.getString("path") else { return call.reject("missing_path", "missing_path") }
-        let folder = audio.projectURL.resolvingSymlinksInPath().path + "/"
-        let file = URL(fileURLWithPath: path, relativeTo: audio.projectURL).resolvingSymlinksInPath()
-        guard file.path.hasPrefix(folder), FileManager.default.fileExists(atPath: file.path) else {
-            return call.reject("not_found", "not_found")
-        }
+        guard let file = projectFile(path) else { return call.reject("not_found", "not_found") }
         let m4a = call.getBool("m4a") ?? false
         DispatchQueue.global(qos: .userInitiated).async {
             guard let item = m4a ? try? AudioFiles.m4a(file) : file else { return call.reject("encode_failed", "encode_failed") }
@@ -131,6 +189,12 @@ extension StudioPlugin: UIDocumentPickerDelegate, UIAdaptivePresentationControll
         guard let file = urls.first else { return cancelPick() }
         pick = nil
         emit("picked", [:])
+        if pickMany {
+            DispatchQueue.global(qos: .userInitiated).async {
+                do { call.resolve(["files": try urls.map { try self.takeIn($0) }]) } catch { call.reject("disk_error", "disk_error", error) }
+            }
+            return
+        }
         audio.importAudio(file, name: file.deletingPathExtension().lastPathComponent) { result in
             try? FileManager.default.removeItem(at: file) // our own copy
             switch result {

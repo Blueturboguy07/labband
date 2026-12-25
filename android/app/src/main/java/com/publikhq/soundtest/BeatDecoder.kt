@@ -18,8 +18,8 @@ import java.nio.channels.FileChannel
 internal object BeatDecoder {
     data class Result(val rate: Int, val channels: Int, val frames: Long)
 
-    /** The core keeps the whole beat in memory, about 23 MB per minute, and twice that during the import. */
-    private const val MAX_SECONDS = 15 * 60
+    /** The floats need about 23 MB of the disk per minute. */
+    private const val MAX_SECONDS = 60 * 60
     private const val STALL_MS = 10_000L
 
     fun decode(context: Context, uri: Uri, target: File): Result {

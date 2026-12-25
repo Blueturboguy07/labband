@@ -27,8 +27,8 @@ function OwnScale() {
   const notes = vx.use().notes ?? ALL
   const tap = (n: number) => { const next = [...notes].map((c, i) => i === n ? c === '1' ? '0' : '1' : c).join(''); if (next.includes('1')) vx.set({ notes: next }) }
   return <>
-    <T x={0} r={0} y={114} h={17} style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>Tap to customize the scale</T>
-    {KEYS.flatMap((row, k) => row.map(([name, n, x]) => <button key={n} className="vx-note" aria-label={name.replace(' ', '/')} aria-pressed={notes[n] === '1'} style={{ left: `calc(50% + ${x * 45 - 19}px)`, top: 142 + k * 46 }} onClick={() => tap(n)}>{name.split(' ').map((w, i) => <span key={w} className="t" style={name.length > 1 ? i ? { right: 5, bottom: 4 } : { left: 5, top: 4 } : { position: 'static' }}>{w}</span>)}</button>))}
+    <T x={0} r={0} y={114} h={17} style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>Customize the scale:</T>
+    {KEYS.flatMap((row, k) => row.map(([name, n, x]) => <button key={n} className="vx-note" aria-label={name.replace(' ', '/')} aria-pressed={notes[n] === '1'} style={{ left: `calc(50% + ${x * 48 - 20}px)`, top: 142 + k * 46 }} onClick={() => tap(n)}>{name.split(' ').map((w, i) => <span key={w} className="t" style={name.length > 1 ? i ? { right: 5, bottom: 4 } : { left: 5, top: 4 } : { position: 'static' }}>{w}</span>)}</button>))}
   </>
 }
 

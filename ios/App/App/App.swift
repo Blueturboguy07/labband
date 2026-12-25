@@ -18,6 +18,7 @@ struct CapacitorApp: App {
             root
                 .ignoresSafeArea()
                 .onOpenURL { url in
+                    if url.isFileURL { return Incoming.take(url) } // a track or a ZIP from another app
                     SceneDelegateProxy.shared.handle(openURL: url)
                 }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in

@@ -12,11 +12,15 @@ class Host extends WebPlugin {
       this.notifyListeners('stream', { running: true, reason: 'start' })
       // The test pulls or plugs the cable.
       ;(window as { __route?: (reply: string) => void }).__route = reply => this.notifyListeners('state', { reply })
+      // Another app sends files.
+      ;(window as { __send?: () => void }).__send = async () => this.notifyListeners('incoming', { files: JSON.parse(await ask('FILES')) })
     }
     return { reply: await ask('{"cmd":"state.get"}'), mic: o.mic }
   }
   async command({ json }: { json: string }) { return { reply: await ask(json) } }
   async pickAudio() { this.notifyListeners('picked', {}); return { reply: await ask('PICK') } }
+  async pickFiles() { const files = JSON.parse(await ask('FILES')); this.notifyListeners('picked', {}); return files.length ? { files } : { cancelled: true } }
+  async decode({ file }: { file: string }) { const r = JSON.parse(await ask('DECODE ' + file)); if (r.error) throw new Error(r.error); return r }
   async share({ path, m4a }: { path: string; m4a?: boolean }) { ((window as { __shared?: string[] }).__shared ??= []).push(path + (m4a ? ' as m4a' : '')) }
   async haptic() {}
 }

@@ -59,7 +59,7 @@ impl Lab {
             }
             if i % 32 == 0 { tell(i as f32 / count as f32) }
         }
-        Clip { audio: out, stereo: c.stereo }
+        Clip { audio: out.into(), stereo: c.stereo }
     }
 }
 /// The same factor for a tone and its mirror, so the result stays a sound.
@@ -94,7 +94,7 @@ pub fn clean(c: &Clip, what: Clean, tell: &dyn Fn(f32)) -> Clip {
         if i % every == 0 { rows.push(p.clone()) }
         if i % 32 == 0 { tell(0.35 * i as f32 / count as f32) }
     }
-    if rows.is_empty() { return Clip { audio: c.audio.clone(), stereo: c.stereo } }
+    if rows.is_empty() { return Clip { audio: c.audio.to_vec().into(), stereo: c.stereo } }
     // Noise falls under a sixth of its middle strength in 15 of 100 windows.
     let mut floor = vec![0.0f32; HALF + 1];
     if what.noise && rows.len() >= 24 {
@@ -155,7 +155,7 @@ pub fn clean(c: &Clip, what: Clean, tell: &dyn Fn(f32)) -> Clip {
     let up = db((was - is).clamp(-6.0, 6.0));
     let top = out.audio.iter().fold(0.0f32, |a, s| a.max(s.abs()));
     let up = up.min(if top > 0.0 { 0.98 / top } else { 1.0 });
-    Clip { audio: out.audio.iter().map(|s| s * up).collect(), stereo: out.stereo }
+    Clip { audio: out.audio.iter().map(|s| s * up).collect::<Vec<_>>().into(), stereo: out.stereo }
 }
 /// Seconds in which the sound of the room falls by 60 dB, from the parts where a band gets quieter without a stop.
 fn room(level: &[f32]) -> f32 {
@@ -200,7 +200,7 @@ fn balance(color: &[f64]) -> Vec<f32> {
 pub struct Voice { pub semis: f32, pub throat: f32, pub air: f32, pub grit: f32, pub bright: f32, pub double: f32 }
 /// Sings the same part with another voice. The result has one channel.
 pub fn voice(c: &Clip, v: Voice, tell: &dyn Fn(f32)) -> Clip {
-    let mono = Clip { audio: (0..c.frames()).map(|i| { let s = c.at(i as i64); if c.stereo { (s[0] + s[1]) * 0.5 } else { s[0] } }).collect(), stereo: false };
+    let mono = Clip { audio: ((0..c.frames()).map(|i| { let s = c.at(i as i64); if c.stereo { (s[0] + s[1]) * 0.5 } else { s[0] } }).collect::<Vec<_>>()).into(), stereo: false };
     let was = loudness(&mono);
     let moved = if v.semis.abs() < 0.005 { mono } else { stretch(&mono, 1.0, v.semis as f64) };
     tell(0.3);
@@ -241,16 +241,16 @@ pub fn voice(c: &Clip, v: Voice, tell: &dyn Fn(f32)) -> Clip {
         let top = db(was + 9.0).max(1e-4);
         let push = 1.0 + 7.0 * v.grit;
         let mut low = Bq::new(Shape::High, 60.0, 0.7, 0.0);
-        for s in &mut out.audio { let x = *s / top; *s = low.run(0, (x * push + 0.12 * v.grit).tanh() / push.powf(0.6)) * top }
+        for s in out.audio.edit() { let x = *s / top; *s = low.run(0, (x * push + 0.12 * v.grit).tanh() / push.powf(0.6)) * top }
     }
     if v.double > 0.0 {
-        let one = out.audio.clone();
+        let one = out.audio.to_vec();
         let read = |x: f64| { let i = x.floor(); let f = (x - i) as f32; let at = |i: i64| if i < 0 { 0.0 } else { one.get(i as usize).copied().unwrap_or(0.0) }; at(i as i64) * (1.0 - f) + at(i as i64 + 1) * f };
-        for (i, s) in out.audio.iter_mut().enumerate() { let t = i as f32 / FS; *s = (*s + v.double * (read(i as f64 - 900.0 - 110.0 * (TAU * 0.31 * t).sin() as f64) + read(i as f64 - 1450.0 - 130.0 * (TAU * 0.23 * t + 1.7).sin() as f64))) / (1.0 + v.double) }
+        for (i, s) in out.audio.edit().iter_mut().enumerate() { let t = i as f32 / FS; *s = (*s + v.double * (read(i as f64 - 900.0 - 110.0 * (TAU * 0.31 * t).sin() as f64) + read(i as f64 - 1450.0 - 130.0 * (TAU * 0.23 * t + 1.7).sin() as f64))) / (1.0 + v.double) }
     }
     let is = loudness(&out);
     let top = out.audio.iter().fold(0.0f32, |a, s| a.max(s.abs()));
-    if was > -70.0 && is > -70.0 && top > 0.0 { let up = db((was - is).clamp(-18.0, 18.0)).min(0.98 / top); for s in &mut out.audio { *s *= up } }
+    if was > -70.0 && is > -70.0 && top > 0.0 { let up = db((was - is).clamp(-18.0, 18.0)).min(0.98 / top); for s in out.audio.edit() { *s *= up } }
     out
 }
 
@@ -365,13 +365,13 @@ pub fn drums(c: &Clip) -> Vec<(f64, f64, i32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn tone(hz: f32, n: usize) -> Clip { Clip { audio: (0..n).map(|i| (TAU * hz * i as f32 / FS).sin() * 0.3).collect(), stereo: false } }
+    fn tone(hz: f32, n: usize) -> Clip { Clip { audio: ((0..n).map(|i| (TAU * hz * i as f32 / FS).sin() * 0.3).collect::<Vec<_>>()).into(), stereo: false } }
     #[test]
     fn a_walk_without_work_gives_the_same_sound() {
         let mut c = tone(440.0, 20_000);
-        c.audio = c.audio.iter().flat_map(|s| [*s, -0.5 * *s]).collect(); c.stereo = true;
+        c.audio = c.audio.iter().flat_map(|s| [*s, -0.5 * *s]).collect::<Vec<_>>().into(); c.stereo = true;
         let d = Lab::new().walk(&c, &|_| {}, |_, _| {});
-        let worst = c.audio.iter().zip(&d.audio).fold(0.0f32, |a, (x, y)| a.max((x - y).abs()));
+        let worst = c.audio.iter().zip(d.audio.iter()).fold(0.0f32, |a, (x, y)| a.max((x - y).abs()));
         assert!(worst < 1e-4, "{worst}");
     }
 }

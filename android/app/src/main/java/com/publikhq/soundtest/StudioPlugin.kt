@@ -4,11 +4,14 @@ import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.activity.result.ActivityResult
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
@@ -19,6 +22,8 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
 import java.io.File
+import java.io.IOException
+import java.util.UUID
 import kotlin.concurrent.thread
 
 /** The plugin of contracts/CONNECTOR.md. The work is in [Studio]. */
@@ -29,6 +34,39 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     override fun load() {
         studio.listener = this
         studio.setFront(true)
+        shared(activity.intent)
+    }
+
+    override fun handleOnNewIntent(intent: Intent) = shared(intent)
+
+    /** Files that another app sends to LabBand. The web side can listen late, so the event waits for it. */
+    private fun shared(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
+        }
+        activity.intent = Intent(Intent.ACTION_MAIN) // a restart of the page must not bring the files again
+        thread(name = "studio-shared") {
+            val files = JSArray()
+            for (uri in uris) runCatching { files.put(takeIn(uri)) }
+            if (files.length() > 0) notifyListeners("incoming", JSObject().put("files", files), true)
+        }
+    }
+
+    /** Copies a file into the folder `import`. Returns what the web side needs to know about it. */
+    private fun takeIn(uri: Uri): JSObject {
+        val name = studio.fileName(uri)
+        val end = name.substringAfterLast('.', "").lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.take(5).ifEmpty { "bin" }
+        val target = File(File(studio.projectDir, "import").apply { mkdirs() }, "${UUID.randomUUID()}.$end")
+        try {
+            (context.contentResolver.openInputStream(uri) ?: throw IOException("no file")).use { from -> target.outputStream().use { from.copyTo(it, 1 shl 17) } }
+        } catch (e: Exception) {
+            target.delete()
+            throw e
+        }
+        return JSObject().put("file", "import/${target.name}").put("name", name)
     }
 
     override fun live(json: String) = notifyListeners("live", JSObject().put("json", json))
@@ -83,6 +121,53 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
                     { call.resolve(reply(it)) },
                     { call.reject("The file does not decode: ${it.message}", "decode_failed") },
                 )
+            }
+        }
+    }
+
+    /** Many files at once: sound, MIDI and ZIP. They come into the folder `import` of the project. */
+    @PluginMethod
+    fun pickFiles(call: PluginCall) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            // Some file apps know no type for a ZIP or a MIDI file and call it octet-stream.
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/ogg", "video/mp4", "video/quicktime", "application/zip", "application/x-zip-compressed", "application/x-midi", "application/octet-stream"))
+        startActivityForResult(call, intent, "filesPicked")
+    }
+
+    @ActivityCallback
+    private fun filesPicked(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val list = result.data?.clipData
+        val uris = if (list != null) (0 until list.itemCount).mapNotNull { list.getItemAt(it).uri } else listOfNotNull(result.data?.data)
+        if (result.resultCode != Activity.RESULT_OK || uris.isEmpty()) return call.resolve(JSObject().put("cancelled", true))
+        notifyListeners("picked", JSObject())
+        thread(name = "studio-files") {
+            try {
+                val files = JSArray()
+                for (uri in uris) files.put(takeIn(uri))
+                call.resolve(JSObject().put("files", files))
+            } catch (e: Exception) {
+                call.reject(e.message ?: "The files do not copy", "disk_error", e)
+            }
+        }
+    }
+
+    /** Turns a file of the folder `import` into raw floats next to it, and deletes the file. */
+    @PluginMethod
+    fun decode(call: PluginCall) {
+        val source = File(studio.projectDir, call.getString("file") ?: return call.reject("file is missing")).canonicalFile
+        if (source.parentFile != File(studio.projectDir, "import").canonicalFile || !source.isFile) return call.reject("The file is not here", "not_found")
+        thread(name = "studio-decode") {
+            val target = File(source.parentFile, "${source.nameWithoutExtension}.f32")
+            try {
+                val raw = BeatDecoder.decode(context, Uri.fromFile(source), target)
+                call.resolve(JSObject().put("file", "import/${target.name}").put("rate", raw.rate).put("channels", raw.channels))
+            } catch (e: Exception) {
+                target.delete()
+                call.reject("The file does not decode: ${e.message}", "decode_failed", e)
+            } finally {
+                source.delete()
             }
         }
     }

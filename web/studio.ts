@@ -16,6 +16,8 @@ export type Live = {
   xruns: number; callbacks: number; bufferFrames: number; fault: boolean; progress: number
 }
 type Reply<T> = { ok: true; result: T; state: State } | { ok: false; error: string }
+/** `file`: its place for the core. `name`: what the user sees. */
+export type Incoming = { file: string; name: string }
 export type Haptic = 'hold' | 'switch'
 
 export interface StudioPlugin {
@@ -23,11 +25,17 @@ export interface StudioPlugin {
   start(options: { mic: boolean }): Promise<{ reply: string; mic?: boolean }>
   command(options: { json: string }): Promise<{ reply: string }>
   pickAudio(): Promise<{ reply?: string; cancelled?: boolean }>
+  /** Many files at once (sound, MIDI, ZIP). They are now in the folder `import` of the core. */
+  pickFiles(): Promise<{ files?: Incoming[]; cancelled?: boolean }>
+  /** A file of the folder `import` that the core does not read: raw floats next to it. */
+  decode(options: { file: string }): Promise<{ file: string; rate: number; channels: number }>
   share(options: { path: string; m4a?: boolean }): Promise<void>
   haptic(options: { kind: Haptic }): Promise<void>
   addListener(event: 'live', cb: (data: { json: string }) => void): Promise<PluginListenerHandle>
   addListener(event: 'state', cb: (data: { reply: string }) => void): Promise<PluginListenerHandle>
   addListener(event: 'stream', cb: (data: { running: boolean; reason: string }) => void): Promise<PluginListenerHandle>
+  /** Another app sent files to LabBand. */
+  addListener(event: 'incoming', cb: (data: { files: Incoming[] }) => void): Promise<PluginListenerHandle>
   /** The file is chosen, its import starts. */
   addListener(event: 'picked', cb: () => void): Promise<PluginListenerHandle>
 }

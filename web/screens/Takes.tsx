@@ -7,7 +7,7 @@ import { Waveform } from './Timeline'
 
 /** The tracks that show their takes under their lane in the arrangement. */
 export const takeLanes = makeStore<{ open: string[] }>({ open: [] })
-export const TAKE = 34
+export const TAKE = 36
 const most = (t: Track) => Math.max(0, ...t.regions.map(r => r.takes?.length ?? 0))
 /** How many rows of takes show under a track. */
 export const takeRows = (t: Track) => !t.collapsed && takeLanes.get().open.includes(t.id) ? most(t) : 0

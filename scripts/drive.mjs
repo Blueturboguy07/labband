@@ -23,9 +23,10 @@
 //   with --sound:  hear(s)            level and pitch of the last s seconds of the loudspeaker    hear(s,FILE.wav)  keeps them
 //                  mic(sing|off|loop|FILE.wav)   what the microphone hears      cable(in|out)   wired headphones
 //                  file(PATH.wav)     the file that the next file picker gives      core(json)   one command to the sound core
+//                  files(PATH|PATH)   the files that the next "Choose Files" gives  send(PATH|PATH)   another app sends these files
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer, request } from 'node:http'
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -63,7 +64,20 @@ function startCore(name) {
   child.stdout.on('data', d => { const lines = (rest + d).split('\n'); rest = lines.pop(); for (const l of lines) { const i = l.indexOf(' '); waiting.get(l.slice(0, i))?.(l.slice(i + 1)); waiting.delete(l.slice(0, i)) } })
   child.on('error', e => console.error(e))
   const say = text => new Promise(ok => { waiting.set(String(++id), ok); child.stdin.write(`${id} ${text}\n`) })
-  const core = { say, dir, kill: () => child.kill(), choose: f => { next = f },
+  let many = []
+  const core = { say, dir, kill: () => child.kill(), choose: f => { next = f }, chooseMany: l => { many = l },
+    // The connector copies the chosen files into the folder "import".
+    files() {
+      mkdirSync(join(dir, 'import'), { recursive: true })
+      const list = many.map((f, i) => { const file = `import/${Date.now()}-${i}${extname(f).toLowerCase()}`; copyFileSync(f, join(dir, file)); return { file, name: f.split('/').pop() } })
+      many = []
+      return JSON.stringify(list)
+    },
+    decode(file) {
+      const to = file.replace(/\.\w+$/, '.f32'), r = spawnSync('/opt/homebrew/bin/ffmpeg', ['-loglevel', 'error', '-y', '-i', join(dir, file), '-f', 'f32le', '-ar', '44100', '-ac', '2', join(dir, to)])
+      rmSync(join(dir, file), { force: true })
+      return JSON.stringify(r.status ? { error: 'decode_failed' } : { file: to, rate: 44100, channels: 2 })
+    },
     // The phone decodes a chosen file to raw numbers first. Here: WAV with 16 bits.
     async pick() {
       if (!next) return '{"ok":false,"error":"decode_failed"}'
@@ -83,7 +97,7 @@ async function serve(name, flat, sound) {
   const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.wav': 'audio/wav' }
   const core = sound ? startCore(name) : null
   const files = createServer((q, s) => {
-    if (q.url === '/core' && core) { let b = ''; q.on('data', d => b += d).on('end', async () => s.end(b === 'PICK' ? await core.pick() : await core.say(b))); return }
+    if (q.url === '/core' && core) { let b = ''; q.on('data', d => b += d).on('end', async () => s.end(b === 'PICK' ? await core.pick() : b === 'FILES' ? core.files() : b.startsWith('DECODE ') ? core.decode(b.slice(7)) : await core.say(b))); return }
     const path = join(dist, new URL(q.url, 'http://x').pathname.replace(/\/$/, '/index.html'))
     if (!path.startsWith(dist) || !existsSync(path)) return s.writeHead(404).end()
     s.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(core && path.endsWith('index.html') ? readFileSync(path, 'utf8').replace('<head>', '<head><script>window.__core = true</script>') : readFileSync(path))
@@ -181,6 +195,8 @@ async function serve(name, flat, sound) {
       case 'hear': { const r = JSON.parse(await core.say(`HEAR ${a[0] || 1}${a[1] ? ' ' + a[1].trim() : ''}`)); return `heard ${r.seconds} s: ${r.rmsDb} dB, peak ${r.peak}` }
       case 'mic': return void await core.say(`MIC ${inner}`)
       case 'file': return void core.choose(inner)
+      case 'files': return void core.chooseMany(inner.split('|'))
+      case 'send': core.chooseMany(inner.split('|')); return void await evaluate('window.__send()')
       case 'cable': return void await evaluate(`window.__route(${JSON.stringify(await core.say(JSON.stringify({ cmd: 'route.set', name: inner === 'in' ? 'Headphones' : 'Speaker', headphones: inner === 'in', bluetooth: false, latencyMs: 0 })))})`)
       case 'core': return `= ${(await core.say(inner)).slice(0, 1500)}`
       case 'fresh': if (core) for (const f of ['session.json', 'library.json', 'prefs.json', 'shelf.json']) await core.say(JSON.stringify({ cmd: 'file.write', name: f, text: null })); await evaluate('window.studioWipe?.()'); await send('Storage.clearDataForOrigin', { origin: base.slice(0, -1), storageTypes: 'all' }); return load(base + '?' + Date.now())

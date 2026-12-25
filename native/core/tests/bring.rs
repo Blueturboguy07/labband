@@ -1,0 +1,292 @@
+//! Songs from another app come back as they were: the sum of the imported tracks is the sum of the files.
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::*};
+use studio_core::{bring, resample, Engine};
+
+const V0: f64 = 0.707_945_784; // 0 dB on the fader
+static TURN: AtomicUsize = AtomicUsize::new(0);
+struct Desk { engine: Engine, dir: PathBuf }
+impl Desk {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("studio-bring-{}-{}", std::process::id(), TURN.fetch_add(1, Relaxed)));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("import")).unwrap();
+        Self { engine: Engine::open(&dir).unwrap(), dir }
+    }
+    fn raw(&self, v: Value) -> Value { serde_json::from_str(&self.engine.command(&v.to_string())).unwrap() }
+    fn cmd(&self, v: Value) -> Value { let r = self.raw(v.clone()); assert_eq!(r["ok"], true, "{v} -> {r}"); r["result"].clone() }
+    fn no(&self, v: Value) -> String { let r = self.raw(v.clone()); assert_eq!(r["ok"], false, "{v} -> {r}"); r["error"].as_str().unwrap_or_default().to_string() }
+    fn put(&self, name: &str, bytes: &[u8]) -> String { let f = format!("import/{name}"); std::fs::create_dir_all(self.dir.join("import")).unwrap(); std::fs::write(self.dir.join(&f), bytes).unwrap(); f }
+    fn sound(&self, name: &str, bytes: &[u8]) -> Value { let f = self.put(name, bytes); self.cmd(json!({"cmd": "bring.sound", "file": f})) }
+    /// The song as LabBand makes it from the files, exported: left and right.
+    fn play(&self, tracks: &[&Value], set: &dyn Fn(usize) -> (f64, f64), end: f64) -> Vec<[f32; 2]> {
+        let tracks: Vec<Value> = tracks.iter().enumerate().map(|(i, t)| { let (vol, pan) = set(i); json!({"id": format!("t{i}"), "vol": vol, "pan": pan, "sound": null,
+            "audio": t["parts"].as_array().unwrap().iter().map(|p| json!({"clip": p["clip"], "at": p["at"], "dur": p["seconds"]})).collect::<Vec<_>>()}) }).collect();
+        self.cmd(json!({"cmd": "session.set", "song": {"tracks": tracks, "beat": 0.5, "beats": 4, "master": V0, "end": end}}));
+        let r = self.cmd(json!({"cmd": "export.render", "name": "Test"}));
+        let b = std::fs::read(r["path"].as_str().unwrap()).unwrap();
+        b[44..].chunks_exact(6).map(|f| { let v = |i: usize| (i32::from_le_bytes([0, f[i], f[i + 1], f[i + 2]]) >> 8) as f32 / 8_388_607.0; [v(0), v(3)] }).collect()
+    }
+}
+impl Drop for Desk { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.dir); } }
+
+type Sound = Vec<[f32; 2]>;
+fn wav16(x: &Sound, rate: u32) -> Vec<u8> { wav(x, rate, 1, 16, |s| ((s * 32_768.0).round().clamp(-32_768.0, 32_767.0) as i16).to_le_bytes().to_vec()) }
+fn wav(x: &Sound, rate: u32, tag: u16, bits: u16, put: impl Fn(f32) -> Vec<u8>) -> Vec<u8> {
+    let data: Vec<u8> = x.iter().flat_map(|f| [put(f[0]), put(f[1])]).flatten().collect();
+    let mut b = b"RIFF".to_vec();
+    b.extend(((data.len() + 36) as u32).to_le_bytes()); b.extend(b"WAVEfmt "); b.extend(16u32.to_le_bytes()); b.extend(tag.to_le_bytes()); b.extend(2u16.to_le_bytes());
+    b.extend(rate.to_le_bytes()); b.extend((rate * 2 * bits as u32 / 8).to_le_bytes()); b.extend((bits / 4).to_le_bytes()); b.extend(bits.to_le_bytes());
+    b.extend(b"data"); b.extend((data.len() as u32).to_le_bytes()); b.extend(data);
+    b
+}
+/// The numbers that a 16-bit file really holds.
+fn step16(x: &Sound) -> Sound { x.iter().map(|f| f.map(|s| (s * 32_768.0).round().clamp(-32_768.0, 32_767.0) / 32_768.0)).collect() }
+struct Dice(u32);
+impl Dice { fn next(&mut self) -> f32 { self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (self.0 >> 8) as f32 / 8_388_608.0 - 1.0 } }
+/// Six different tracks: voice phrases with pauses, stereo pad, drums from sample 0, bass, a late track, a hot lead.
+fn band(rate: u32, seconds: f64) -> Vec<Sound> {
+    let n = (rate as f64 * seconds) as usize;
+    let tau = std::f64::consts::TAU;
+    let t = |i: usize| i as f64 / rate as f64;
+    let mut dice = Dice(7);
+    vec![
+        (0..n).map(|i| { let on = matches!(t(i), x if (2.0..3.0).contains(&x) || (7.5..9.0).contains(&x)); let s = if on { ((t(i) * 220.0 * tau).sin() * 0.2 + (t(i) * 3_300.0 * tau).sin() * 0.05) as f32 } else { 0.0 }; [s, s] }).collect(),
+        (0..n).map(|i| [((t(i) * 330.0 * tau).sin() * 0.08) as f32, ((t(i) * 495.0 * tau).cos() * 0.08) as f32]).collect(),
+        (0..n).map(|i| { let p = t(i) % 0.5; let s = (dice.next() as f64 * 0.3 * (-p * 40.0).exp()) as f32; [s, s * 0.8] }).collect(),
+        (0..n).map(|i| { let s = ((t(i) * 55.0 * tau).sin() * 0.2) as f32; [s, s] }).collect(),
+        (0..n).map(|i| { let s = if t(i) > 10.0 { ((t(i) * 7_000.0 * tau).sin() * 0.04) as f32 } else { 0.0 }; [s * 0.3, s] }).collect(),
+        (0..n).map(|i| { let s = ((t(i) * 880.0 * tau).sin() * 0.1 * (t(i) * tau / 4.0).sin().max(0.0)) as f32; [s, -s] }).collect(),
+    ]
+}
+fn sum(all: &[Sound], gain: &dyn Fn(usize) -> [f32; 2]) -> Sound { (0..all[0].len()).map(|i| { let mut o = [0.0f32; 2]; for (k, t) in all.iter().enumerate() { let g = gain(k); o[0] += t[i][0] * g[0]; o[1] += t[i][1] * g[1] } o }).collect() }
+/// Difference in dB of the reference, and the largest one of all.
+fn off(a: &Sound, b: &Sound) -> (f32, f32) {
+    let n = a.len().min(b.len());
+    let (mut d, mut w, mut top) = (0.0f64, 0.0f64, 0.0f32);
+    for (x, y) in a[..n].iter().zip(&b[..n]) { for c in 0..2 { let e = x[c] - y[c]; d += (e * e) as f64; w += (x[c] * x[c]) as f64; top = top.max(e.abs()) } }
+    let at: Vec<usize> = (0..n).filter(|i| (0..2).any(|c| (a[*i][c] - b[*i][c]).abs() > 1e-4)).collect();
+    if let (Some(x), Some(y)) = (at.first(), at.last()) { println!("  {} places differ, from sample {x} to {y} of {n}", at.len()) }
+    ((10.0 * (d / w).max(1e-20).log10()) as f32, top)
+}
+
+#[test]
+fn tracks_at_48k_add_up_to_the_same_song() {
+    let d = Desk::new();
+    let band = band(48_000, 12.0);
+    let files: Vec<Value> = band.iter().enumerate().map(|(i, t)| d.sound(&format!("{i}.wav"), &wav16(t, 48_000))).collect();
+    // The voice has two phrases, so it becomes two regions. The late track starts late. Nothing is lost at the ends.
+    let parts = |i: usize| files[i]["parts"].as_array().unwrap().iter().map(|p| (p["at"].as_f64().unwrap(), p["seconds"].as_f64().unwrap())).collect::<Vec<_>>();
+    assert_eq!(parts(0).len(), 2, "{:?}", parts(0));
+    assert!((1.7..=2.0).contains(&parts(0)[0].0) && (7.2..=7.5).contains(&parts(0)[1].0));
+    assert!((9.7..=10.0).contains(&parts(4)[0].0));
+    assert_eq!(parts(1), vec![(0.0, 12.0)]);
+    assert_eq!((files[0]["stereo"].as_bool(), files[1]["stereo"].as_bool(), files[3]["stereo"].as_bool()), (Some(false), Some(true), Some(false)));
+    let want = sum(&band.iter().map(step16).collect::<Vec<_>>(), &|_| [1.0; 2]);
+    let got = d.play(&files.iter().collect::<Vec<_>>(), &|_| (V0, 0.5), 12.0);
+    let (db, top) = off(&want, &got);
+    println!("48 kHz: {db:.1} dB, largest {top:.7}");
+    assert!(db < -90.0 && top < 1e-4, "{db} dB, {top}");
+}
+
+#[test]
+fn tracks_at_44k_add_up_to_the_same_song() {
+    // The same tones, once written at 44.1 kHz and once at 48 kHz.
+    let d = Desk::new();
+    let tones = |rate: u32| -> Vec<Sound> { band(rate, 12.0).into_iter().enumerate().filter(|(i, _)| *i != 2 && *i != 0 && *i != 4).map(|x| x.1).collect() };
+    let float = |s: f32| s.to_le_bytes().to_vec();
+    let files: Vec<Value> = tones(44_100).iter().enumerate().map(|(i, t)| d.sound(&format!("{i}.wav"), &wav(t, 44_100, 3, 32, float))).collect();
+    let want = sum(&tones(48_000), &|_| [1.0; 2]);
+    let got = d.play(&files.iter().collect::<Vec<_>>(), &|_| (V0, 0.5), 12.0);
+    assert_eq!(files[0]["seconds"], 12.0);
+    // The first and last few ms hear the edge of the file.
+    let (a, b) = (want[480..want.len() - 480].to_vec(), got[480..want.len() - 480].to_vec());
+    let (db, top) = off(&a, &b);
+    println!("44.1 kHz: {db:.1} dB, largest {top:.7}");
+    assert!(db < -90.0 && top < 1e-4, "{db} dB, {top}");
+}
+
+#[test]
+fn other_kinds_of_wav_files() {
+    let d = Desk::new();
+    let x: Sound = (0..48_000).map(|i| { let s = (i as f32 * 0.05).sin() * 0.5; [s, s * 0.5] }).collect();
+    let all: [(&str, Vec<u8>, f32); 5] = [
+        ("8", wav(&x, 48_000, 1, 8, |s| vec![(s * 128.0 + 128.0).round() as u8]), 0.005),
+        ("24", wav(&x, 48_000, 1, 24, |s| (((s * 8_388_608.0) as i32) << 8).to_le_bytes()[1..].to_vec()), 1e-6),
+        ("32", wav(&x, 48_000, 1, 32, |s| ((s as f64 * 2_147_483_647.0) as i32).to_le_bytes().to_vec()), 1e-6),
+        ("f32", wav(&x, 48_000, 3, 32, |s| s.to_le_bytes().to_vec()), 0.0),
+        ("f64", wav(&x, 48_000, 3, 64, |s| (s as f64).to_le_bytes().to_vec()), 0.0),
+    ];
+    for (name, bytes, slack) in all {
+        let r = d.sound(name, &bytes);
+        assert_eq!((r["stereo"].as_bool(), r["parts"].as_array().unwrap().len()), (Some(true), 1));
+        let got = bring::floats(&d.dir.join(format!("clips/{}.wav", r["parts"][0]["clip"].as_str().unwrap())));
+        assert_eq!(got.len(), 96_000);
+        let worst = got.chunks_exact(2).zip(&x).map(|(a, b)| (a[0] - b[0]).abs().max((a[1] - b[1]).abs())).fold(0.0, f32::max);
+        assert!(worst <= slack, "{name}: {worst}");
+    }
+    // A file that ends too early, a file that is no sound, and a name that points outside.
+    let cut = wav16(&x, 48_000); let r = d.sound("cut", &cut[..cut.len() / 2]); assert!((r["seconds"].as_f64().unwrap() - 0.5).abs() < 0.01);
+    d.put("song.m4a", b"\0\0\0\x20ftypM4A ................");
+    assert_eq!(d.no(json!({"cmd": "bring.sound", "file": "import/song.m4a"})), "not_wav");
+    for bad in ["import/../project.json", "../x", "clips/x.wav", "/etc/passwd"] { d.no(json!({"cmd": "bring.sound", "file": bad})); }
+    // A silent track gives no region but keeps its length.
+    let r = d.sound("still", &wav16(&vec![[0.0; 2]; 96_000], 48_000));
+    assert_eq!((r["parts"].as_array().unwrap().len(), r["seconds"].as_f64()), (0, Some(2.0)));
+}
+
+#[test]
+fn finds_the_mix_and_the_level_of_each_track() {
+    let d = Desk::new();
+    let band = band(44_100, 12.0);
+    let gain = |k: usize| [[0.5f32, 0.25], [1.0, 1.0], [0.7, 0.7], [0.9, 0.3], [2.0, 2.0], [0.6, 0.8]][k];
+    let mix = sum(&band, &gain);
+    let mut files = vec![];
+    for (i, t) in band.iter().enumerate() { if i == 3 { files.push(d.sound("mix.wav", &wav16(&mix, 44_100))) } files.push(d.sound(&format!("{i}.wav"), &wav16(t, 44_100))) }
+    let m = d.cmd(json!({"cmd": "bring.match"}));
+    assert_eq!(m["mix"], 3);
+    println!("mix found, {} dB stay", m["rest"]);
+    assert!(m["rest"].as_f64().unwrap() < -50.0);
+    let order = [0usize, 1, 2, 9, 3, 4, 5];
+    for (n, k) in order.iter().enumerate().filter(|x| *x.1 != 9) { for c in 0..2 { let g = m["gains"][n][c].as_f64().unwrap() as f32; assert!((g - gain(*k)[c]).abs() < 0.01, "{k}: {g}") } }
+    // The same levels on the fader and the pan knob give the mix again. This is the formula of web/bring.ts.
+    let on: Vec<usize> = order.iter().enumerate().filter(|x| *x.1 != 9).map(|x| x.0).collect();
+    let picked: Vec<&Value> = on.iter().map(|n| &files[*n]).collect();
+    let set = |i: usize| { let g = |c: usize| m["gains"][on[i]][c].as_f64().unwrap().max(0.0); let top = g(0).max(g(1)); ((top / 1.995_262_3).sqrt(), if g(0) >= g(1) { g(1) / top / 2.0 } else { 1.0 - g(0) / top / 2.0 }) };
+    let got = d.play(&picked, &set, 12.0);
+    let there: Vec<Value> = files.iter().cloned().collect();
+    let whole = d.play(&[&there[3]], &|_| (V0, 0.5), 12.0);
+    let (db, _) = off(&whole, &got);
+    println!("tracks against the imported mix: {db:.1} dB");
+    assert!(db < -70.0, "{db}");
+    // Without a mix there is nothing to find.
+    assert_eq!(d.cmd(json!({"cmd": "bring.match", "of": [0, 1, 2, 4, 5, 6]})), Value::Null);
+    // Two equal tracks do not disturb it.
+    d.cmd(json!({"cmd": "bring.end"}));
+    let twice = vec![band[0].clone(), band[1].clone(), band[1].clone(), band[2].clone(), band[3].clone()];
+    let mix = sum(&twice, &|_| [0.8; 2]);
+    d.sound("m", &wav16(&mix, 44_100));
+    for (i, t) in twice.iter().enumerate() { d.sound(&format!("{i}"), &wav16(t, 44_100)); }
+    assert_eq!(d.cmd(json!({"cmd": "bring.match"}))["mix"], 0);
+}
+
+/// A ZIP archive. `big`: with the long numbers of ZIP64. `pack`: with deflate.
+fn zip(files: &[(&str, &[u8])], pack: bool, big: bool) -> Vec<u8> {
+    let crc = |b: &[u8]| { let mut c = !0u32; for x in b { c ^= *x as u32; for _ in 0..8 { c = if c & 1 != 0 { 0xedb8_8320 ^ c >> 1 } else { c >> 1 } } } !c };
+    let (mut out, mut table) = (vec![], vec![]);
+    for (name, body) in files {
+        let data = if pack { miniz_oxide::deflate::compress_to_vec(body, 6) } else { body.to_vec() };
+        let at = out.len() as u64;
+        let (method, sum) = (if pack { 8u16 } else { 0 }, crc(body));
+        let short = |n: u64| if big { u32::MAX } else { n as u32 };
+        out.extend(b"PK\x03\x04"); out.extend(45u16.to_le_bytes()); out.extend(0x0800u16.to_le_bytes()); out.extend(method.to_le_bytes()); out.extend([0; 4]); out.extend(sum.to_le_bytes());
+        out.extend(short(data.len() as u64).to_le_bytes()); out.extend(short(body.len() as u64).to_le_bytes()); out.extend((name.len() as u16).to_le_bytes()); out.extend(3u16.to_le_bytes()); out.extend(name.as_bytes()); out.extend([9, 9, 9]); out.extend(&data);
+        table.extend(b"PK\x01\x02"); table.extend([45, 0, 45, 0]); table.extend(0x0800u16.to_le_bytes()); table.extend(method.to_le_bytes()); table.extend([0; 4]); table.extend(sum.to_le_bytes());
+        table.extend(short(data.len() as u64).to_le_bytes()); table.extend(short(body.len() as u64).to_le_bytes()); table.extend((name.len() as u16).to_le_bytes()); table.extend((if big { 28u16 } else { 0 }).to_le_bytes()); table.extend([0; 10]); table.extend(short(at).to_le_bytes()); table.extend(name.as_bytes());
+        if big { table.extend(1u16.to_le_bytes()); table.extend(24u16.to_le_bytes()); table.extend((body.len() as u64).to_le_bytes()); table.extend((data.len() as u64).to_le_bytes()); table.extend(at.to_le_bytes()) }
+    }
+    let at = out.len() as u64; let n = files.len();
+    out.extend(&table);
+    if big {
+        let end = out.len() as u64;
+        out.extend(b"PK\x06\x06"); out.extend(44u64.to_le_bytes()); out.extend([45, 0, 45, 0]); out.extend([0; 8]); out.extend((n as u64).to_le_bytes()); out.extend((n as u64).to_le_bytes()); out.extend((table.len() as u64).to_le_bytes()); out.extend(at.to_le_bytes());
+        out.extend(b"PK\x06\x07"); out.extend([0; 4]); out.extend(end.to_le_bytes()); out.extend(1u32.to_le_bytes());
+    }
+    out.extend(b"PK\x05\x06"); out.extend([0; 4]); for _ in 0..2 { out.extend((if big { u16::MAX } else { n as u16 }).to_le_bytes()) }
+    out.extend((if big { u32::MAX } else { table.len() as u32 }).to_le_bytes()); out.extend((if big { u32::MAX } else { at as u32 }).to_le_bytes()); out.extend(4u16.to_le_bytes()); out.extend(b"note");
+    out
+}
+
+#[test]
+fn opens_zip_archives() {
+    let d = Desk::new();
+    let song = wav16(&band(44_100, 3.0)[1], 44_100);
+    let noise: Vec<u8> = { let mut x = Dice(3); (0..700_000).map(|_| (x.next() * 127.0) as i8 as u8).collect() };
+    let zero = vec![0u8; 3_000_000];
+    let files: [(&str, &[u8]); 7] = [("My Song/", b""), ("My Song/01 Vocals é.wav", &song), ("My Song/noise.bin", &noise), ("__MACOSX/My Song/._01 Vocals.wav", b"x"), ("My Song/.DS_Store", b"x"), ("My Song/zero.WAV", &zero), ("My Song/empty.txt", b"")];
+    for (pack, big) in [(false, false), (true, false), (true, true), (false, true)] {
+        let bytes = zip(&files, pack, big);
+        let f = d.put("a.zip", &bytes);
+        let list = d.cmd(json!({"cmd": "bring.list", "file": f}));
+        assert_eq!(list["zip"], true);
+        let names: Vec<&str> = list["files"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["My Song/01 Vocals é.wav", "My Song/noise.bin", "My Song/zero.WAV", "My Song/empty.txt"]);
+        for (i, body) in [&song, &noise, &zero].into_iter().enumerate() {
+            let got = d.cmd(json!({"cmd": "bring.take", "file": f, "i": i}));
+            let path = d.dir.join(got["file"].as_str().unwrap());
+            assert_eq!(&std::fs::read(&path).unwrap(), body);
+            assert!(path.extension().unwrap() == ["wav", "bin", "wav"][i]);
+        }
+        // One wrong byte in the sound: the core says it and leaves no half file.
+        let mut bad = bytes.clone(); bad[5_000] ^= 0x55;
+        d.put("b.zip", &bad);
+        let before = std::fs::read_dir(d.dir.join("import")).unwrap().count();
+        assert_eq!(d.no(json!({"cmd": "bring.take", "file": "import/b.zip", "i": 0})), "zip_damaged");
+        assert_eq!(std::fs::read_dir(d.dir.join("import")).unwrap().count(), before);
+        // Half an archive (a stopped download).
+        d.put("c.zip", &bytes[..bytes.len() / 2]);
+        assert_eq!(d.no(json!({"cmd": "bring.list", "file": "import/c.zip"})), "zip_damaged");
+    }
+    // Every cut and many wrong bytes: an error or a result, never a crash.
+    let small = zip(&[("a.wav", &song[..2000]), ("b.mid", b"MThd")], true, true);
+    let mut dice = Dice(11);
+    for k in 0..600 { let mut b = small.clone(); if k < 300 { b.truncate(b.len() * k / 300) } else { for _ in 0..4 { let i = ((dice.next() + 1.0) * 0.5 * (b.len() - 1) as f32) as usize; b[i] = (dice.next() * 127.0) as i8 as u8 } } let p = d.dir.join("import/f.zip"); std::fs::write(&p, &b).unwrap(); if let Ok(l) = bring::zip_list(&p) { for e in &l { let _ = bring::zip_take(&p, e, &d.dir.join("import/out")); } } }
+    d.cmd(json!({"cmd": "bring.end"}));
+    assert!(!d.dir.join("import").exists());
+}
+
+#[test]
+fn reads_midi_files() {
+    let d = Desk::new();
+    // Format 1: tempo 128 and 3/4 in the first track, a named part with notes that use the short form.
+    let mut b = b"MThd\0\0\0\x06\0\x01\0\x03\x01\xe0".to_vec();
+    let mut add = |x: &[u8]| { b.extend(b"MTrk"); b.extend((x.len() as u32).to_be_bytes()); b.extend(x) };
+    add(b"\0\xff\x51\x03\x07\x27\x0e\0\xff\x58\x04\x03\x02\x18\x08\0\xff\x2f\0");
+    add(b"\0\xff\x03\x05Lead \0\xc2\x51\0\x92\x3c\x64\x83\x60\x3c\0\0\x40\x50\x87\x40\x40\0\0\xf0\x03\x01\x02\xf7\0\xb2\x40\x7f\0\xff\x2f\0");
+    add(b"\x87\x40\x99\x24\x7f\x81\x70\x89\x24\0\0\xff\x2f\0");
+    let f = d.put("x.mid", &b);
+    let m = d.cmd(json!({"cmd": "bring.notes", "file": f}));
+    assert!((m["tempo"].as_f64().unwrap() - 128.0).abs() < 0.01, "{m}");
+    assert_eq!((m["beats"].as_u64(), m["note"].as_u64()), (Some(3), Some(4)));
+    let t = m["tracks"].as_array().unwrap();
+    assert_eq!(t.len(), 2);
+    assert_eq!((t[0]["name"].as_str(), t[0]["channel"].as_u64(), t[0]["program"].as_u64()), (Some("Lead"), Some(2), Some(81)));
+    assert_eq!(t[0]["notes"], json!([[0.0, 1.0, 60, 100], [1.0, 2.0, 64, 80]]));
+    assert_eq!((t[1]["channel"].as_u64(), &t[1]["notes"]), (Some(9), &json!([[2.0, 0.5, 36, 127]])));
+    d.put("no.mid", b"hello");
+    assert_eq!(d.no(json!({"cmd": "bring.notes", "file": "import/no.mid"})), "not_midi");
+    let mut dice = Dice(5);
+    for k in 0..2000 { let mut x = b.clone(); if k % 2 == 0 { x.truncate(b.len() * k / 2000) } for _ in 0..5 { if x.len() > 16 { let i = 14 + ((dice.next() + 1.0) * 0.5 * (x.len() - 15) as f32) as usize; x[i] = (dice.next() * 127.0) as i8 as u8 } } let _ = bring::midi(&x); }
+}
+
+#[test]
+fn resampler_keeps_the_sound() {
+    for rate in [44_100u32, 32_000, 22_050, 88_200, 96_000] {
+        for hz in [50.0f64, 1_000.0, 9_000.0, 14_000.0] {
+            if hz > rate as f64 * 0.45 { continue }
+            let x: Vec<f32> = (0..rate).map(|i| ((i as f64 * hz * std::f64::consts::TAU / rate as f64).sin() * 0.5) as f32).collect();
+            let y = resample::to_stereo_48k(&x, 1, rate);
+            assert_eq!(y.len(), 96_000);
+            let worst = (2_000..46_000).map(|i| (y[i * 2] as f64 - (i as f64 * hz * std::f64::consts::TAU / 48_000.0).sin() * 0.5).abs()).fold(0.0, f64::max);
+            assert!(worst < 5e-6, "{rate} Hz, tone {hz}: {worst}");
+        }
+    }
+}
+
+#[test]
+fn a_sound_on_the_disk_plays_like_one_in_memory() {
+    let d = Desk::new();
+    let x = band(48_000, 4.0).remove(2);
+    let r = d.sound("x", &wav(&x, 48_000, 3, 32, |s| s.to_le_bytes().to_vec()));
+    let got = d.play(&[&r], &|_| (V0, 0.5), 4.0);
+    assert!(off(&x, &got).0 < -100.0);
+    // Dropped sounds leave the phone. Other names stay.
+    let clip = r["parts"][0]["clip"].as_str().unwrap().to_string();
+    let file = d.dir.join(format!("clips/{clip}.wav"));
+    assert!(file.exists());
+    d.cmd(json!({"cmd": "session.set", "song": {"tracks": [], "beat": 0.5, "beats": 4, "master": V0, "end": 1.0}}));
+    d.cmd(json!({"cmd": "bring.end", "drop": [clip, "take-1"]}));
+    assert!(!file.exists());
+    let _: &Path = &file;
+}

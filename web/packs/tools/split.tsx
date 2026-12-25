@@ -1,7 +1,7 @@
 // Splitter: takes a song apart into voice and instruments. The work runs in the core (native/core/src/split.rs), nothing leaves the phone.
 import { useEffect, useRef, useState, type PointerEvent as Press } from 'react'
 import { Ask, Icon, Sheet } from '../../ui'
-import { useBack } from '../../feel'
+import { hold, useBack } from '../../feel'
 import type { SlotProps } from '../../routes'
 import { say } from '../../device'
 import { engine } from '../../engine'
@@ -12,10 +12,10 @@ import { clockText, deck, fileSong, load as pickFile, pause, put, seek, toggle }
 import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
 import { corners, ImportCard } from './produce'
 
-export const SPLITS: [string, string, boolean?][] = [['2 tracks', 'Vocals, Others'], ['4 tracks', 'Vocals, Drums, Bass, Others'], ['3 tracks', 'Lead Vocals, Backing Vocals, Others', true], ['5 tracks – with Guitar', 'Vocals, Drums, Bass, Guitar, Others'], ['5 tracks – with Piano', 'Vocals, Drums, Bass, Piano, Others'], ['5 tracks – with Strings', 'Vocals, Drums, Bass, Strings, Others'], ['6 tracks – Individual Drums', 'Kick, Snare, Cymbals, Toms, Other Drums, Others'], ['6 tracks', 'Vocals, Drums, Bass, Guitar, Piano, Others'], ['7 tracks', 'Vocals, Drums, Bass, Guitar, Piano, Strings, Others']]
+export const SPLITS: [string, string][] = [['2 tracks', 'Vocals, Others'], ['4 tracks', 'Vocals, Drums, Bass, Others'], ['3 tracks', 'Lead Vocals, Backing Vocals, Others'], ['5 tracks – with Guitar', 'Vocals, Drums, Bass, Guitar, Others'], ['5 tracks – with Piano', 'Vocals, Drums, Bass, Piano, Others'], ['5 tracks — with Strings', 'Vocals, Drums, Bass, Strings, Others'], ['6 tracks – Individual Drums', 'Kick, Snare, Cymbals, Toms, Other Drums, Others'], ['6 tracks', 'Vocals, Drums, Bass, Guitar, Piano, Others'], ['7 tracks', 'Vocals, Drums, Bass, Guitar, Piano, Strings, Others']]
 const names = (split: number) => SPLITS[split][1].split(', ')
 /** Color and kind of the track, and the sign of the column. */
-const META: Record<string, [color: number, kind: string, sign: P]> = { Vocals: [4, 'voice', 'fork'], 'Lead Vocals': [4, 'voice', 'fork'], 'Backing Vocals': [6, 'voice', 'fork'], Drums: [7, 'voice', 'snare'], Kick: [7, 'voice', 'snare'], Snare: [5, 'voice', 'snare'], Cymbals: [6, 'voice', 'hat'], Toms: [1, 'voice', 'snare'], 'Other Drums': [3, 'voice', 'clave'], Bass: [3, 'bass', 'music'], Guitar: [5, 'guitar', 'music'], Piano: [6, 'voice', 'music'], Strings: [1, 'voice', 'music'], Others: [2, 'voice', 'music'] }
+const META: Record<string, [color: number, kind: string, sign: P]> = { Vocals: [4, 'voice', 'mic'], 'Lead Vocals': [4, 'voice', 'mic'], 'Backing Vocals': [6, 'voice', 'mic'], Drums: [7, 'voice', 'kit'], Kick: [7, 'voice', 'snare'], Snare: [5, 'voice', 'snare'], Cymbals: [6, 'voice', 'hat'], Toms: [1, 'voice', 'snare'], 'Other Drums': [3, 'voice', 'clave'], Bass: [3, 'bass', 'neck'], Guitar: [5, 'guitar', 'neck'], Piano: [6, 'voice', 'music'], Strings: [1, 'voice', 'music'], Others: [2, 'voice', 'music'] }
 /** The sounds stay in the memory while they play: 30 minutes together at the most. */
 const ROOM = 30 * 60
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -54,10 +54,10 @@ export function SplitRegion({ close }: SlotProps) {
   }
   if (ask) return <Ask text="Split complete. Delete the original region?" onClose={close} buttons={[['Yes, delete original region', () => { removeRegion(r.id); close() }], ['No, keep original region', close]]} />
   if (work) return <Working {...work} stop={close} />
-  return <Sheet top={297} onClose={close}>
-    <button aria-label="Close" className="tx-x" onClick={close}><Icon name="close" size={20} /></button>
-    <span className="sheet-title" style={{ top: 14 }}>Splitter</span><p className="tx-p" style={{ left: 0, right: 0, top: 51 }}>Select the number of tracks to split</p>
-    <div className="tx-splits">{SPLITS.map(([title, parts, fresh], i) => <button key={title} aria-pressed={split === i} onClick={() => setSplit(i)}><span className="t">{title}{fresh && <b className="badge">New</b>}</span><em>{parts}</em></button>)}</div>
+  return <Sheet top={62} onClose={close}>
+    <button aria-label="Close" className="tx-x" style={{ top: 17 }} onClick={close}><Icon name="close" size={26} /></button>
+    <span className="sheet-title" style={{ top: 28 }}>Splitter</span><p className="tx-p" style={{ left: 0, right: 0, top: 70 }}>Select the number of tracks to split</p>
+    <div className="tx-splits plain in">{SPLITS.map(([title, parts], i) => <button key={title} aria-pressed={split === i} onClick={() => setSplit(i)}><span className="t">{title}</span><em>{parts}</em></button>)}</div>
     <button className="tx-go" onClick={() => { void go() }}>Split</button>
   </Sheet>
 }
@@ -101,7 +101,7 @@ export function Splitter({ close }: SlotProps) {
     if (s.loop && m.loop && (here < m.loop[0] || here > m.loop[1])) seek(m.loop[0] / s.speed)
   }, [song, result, m.vols, m.loop, s.mutes, s.speed, s.pitch, s.loop])
   const show = (next: Song) => {
-    pause(); mixer.set({ song: next, vols: names(next.split).map(() => .708), loop: null }); tx.set({ page: 'result', mutes: [], speed: 1, pitch: 0, loop: false, menu: null, split: next.split }); seek(0)
+    pause(); mixer.set({ song: next, vols: names(next.split).map(() => .708), loop: [0, next.seconds] }); tx.set({ page: 'result', mutes: [], speed: 1, pitch: 0, loop: true, menu: null, split: next.split }); seek(0)
     deck.set({ peaks: null }); engine.peaks(next.source).then(peaks => deck.set({ peaks }), () => {})
   }
   const load = () => { pickFile().then(ok => { if (!ok) return; if ((deck.get().file?.seconds ?? 0) > 15 * 60) return ui.set({ toast: 'The longest song is 15 minutes' }); mixer.set({ song: null }); tx.set({ page: 'options' }) }) }
@@ -145,31 +145,33 @@ export function Splitter({ close }: SlotProps) {
     const move = (q: PointerEvent) => { if (q.pointerId === id) go(q.clientX) }, up = (q: PointerEvent) => { if (q.pointerId !== id) return; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
   }
-  const bw = Math.min(80, (370 - (n - 1) * 8) / n), side = 201 - (n * bw + (n - 1) * 8) / 2, [la, lb] = m.loop ?? [0, seconds], X = (t: number) => 18 + t / seconds * 366, bpm = song ? song.bpm : 120, [root, mode] = song?.key.split(' ') ?? [], key = root ? `${NOTES[(NOTES.indexOf(root) + s.pitch + 24) % 12]} ${mode}` : ''
+  const bw = n < 4 ? 80 : (370 - (n - 1) * 8) / n, side = 201 - (n * bw + (n - 1) * 8) / 2, [la, lb] = m.loop ?? [0, seconds], X = (t: number) => 18 + t / seconds * 366, bpm = song ? song.bpm : 120, [root, mode] = song?.key.split(' ') ?? [], key = root ? `${NOTES[(NOTES.indexOf(root) + s.pitch + 24) % 12]} ${mode}` : ''
   const pill = (x: number, label: string, icon: P, run: () => void, on?: boolean) => <B x={x} y={674} w={118} h={40} on={on} run={run} style={{ borderRadius: 20, gap: 8, fontSize: 16, background: on ? c('warn', 22) : c('surface-2'), color: on ? c('warn') : undefined }}><Ic n={icon} s={20} />{label}</B>
   const what = { label: 'What is Splitter?', icon: 'help' as const, run: () => ui.set({ toast: 'Splitter takes a song apart into voice and instruments' }) }
   return <div className="tx-screen">
     <Head title="Splitter" onBack={() => { if (s.page === 'processing') cancel(); else if (options && song) tx.set({ page: 'result' }); else close() }} />
-    {(result || s.page === '') && recent.length > 0 && <B x={302} y={28} label="Recent Songs" run={() => tx.set({ sheet: 'recent' })}><Ic n="reset" /></B>}
+    {result && <B x={302} y={28} style={recent.length < 2 ? { opacity: .35, pointerEvents: 'none' } : undefined} label="Recent Songs" run={() => tx.set({ sheet: 'recent' })}><Ic n="recent" /></B>}
     {!options && <B x={350} y={28} label="View More" run={() => tx.set({ menu: 'more' })}><svg width="24" height="24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg></B>}
     {s.page === '' && <>
       <Para y={88} s={16} h={23} color={c('muted')}>{'Split any song into high–quality stems. Adjust\nspeed and pitch, loop and more.'}</Para>
-      <ImportCard y={166} h={565} color={c('link')} accent={c('track-6')} title="Import a Song" sub="" cy={413} r={52} run={load} />
-      <T center y={483} h={27} s={20} w={600} style={{ pointerEvents: 'none' }}>Import a Song</T>
-      <T center y={517} h={19} s={14} color={c('text', 55)} style={{ pointerEvents: 'none' }}>Select any media file up to 15 minutes</T>
+      <ImportCard y={166} h={recent.length ? 501 : 565} color={c('link')} accent={c('track-6')} title="Import a Song" sub="" cy={recent.length ? 382 : 413} r={52} run={load} />
+      <T center y={recent.length ? 451 : 483} h={27} s={20} w={600} style={{ pointerEvents: 'none' }}>Import a Song</T>
+      <T center y={recent.length ? 486 : 517} h={19} s={14} color={c('text', 55)} style={{ pointerEvents: 'none' }}>Select any media file up to 15 minutes</T>
+      {recent.length > 0 && <div className="tx-again"><h3>Recently Imported</h3>{recent.map(x => <button key={x.id} aria-label={`${x.name}, ${SPLITS[x.split][0]}`} onPointerDown={e => hold(e, () => tx.set({ sheet: 'recent' }))} onClick={() => show(x)}>{x.name}</button>)}</div>}
     </>}
     {s.page === 'processing' && <>
       <T center y={88} h={24}>{title}</T><T center y={115} color={c('muted')}>{SPLITS[s.split][1]}</T>
-      <div className="tx-low"><Box x={24} y={342} w={354} h={389} style={{ top: 'max(342px, var(--short) + 150px)', height: 'min(389px, 581px - var(--short))', background: c('link'), borderRadius: 8, overflow: 'hidden' }}>{corners(c('track-6'))}</Box>
-      <svg width="108" height="108" viewBox="-54 -54 108 108" style={{ position: 'absolute', left: 'calc(50% - 54px)', top: 422 }}><circle r="50" fill="none" stroke={c('text', 20)} strokeWidth="4" /><circle r="50" fill="none" stroke={c('text')} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${work.part * 314} 314`} transform="rotate(-90)" style={{ transition: 'stroke-dasharray .3s linear' }} /></svg>
-      <T center y={463} h={27} s={24} w={600}>{Math.round(work.part * 100)}%</T>
-      <T center y={545} h={19} s={14} color={c('text', 55)}>{work.step}/3</T><T center y={568} h={27} s={20} w={600}>{work.word}...</T>
-      <button aria-label="Cancel" onClick={cancel} style={{ position: 'absolute', left: 'calc(50% - 42px)', top: 610, width: 84, height: 39, borderRadius: 20, background: c('text'), color: c('ink'), fontSize: 16 }}>Cancel</button></div>
+      {!s.extra && <div className="tx-free"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={c('track-6')} strokeWidth="2"><path d="M12 12c-2-3-4-4-6-4a4 4 0 0 0 0 8c2 0 4-1 6-4s4-4 6-4a4 4 0 0 1 0 8c-2 0-4-1-6-4z" /></svg><b>{'Splits have no limit and no price.\nYour song stays on this phone!'}</b><button aria-label="Close" onClick={() => tx.set({ extra: true })}><Icon name="close" size={18} /></button></div>}
+      <div className="tx-low"><Box x={24} y={263} w={354} h={506} className="tx-card" style={{ background: c('link'), borderRadius: 8, overflow: 'hidden' }}>{corners(c('track-6'))}</Box>
+      <div className="tx-mid"><svg width="108" height="108" viewBox="-54 -54 108 108" style={{ position: 'absolute', left: 'calc(50% - 54px)', top: 378 }}><circle r="50" fill="none" stroke={c('text', 20)} strokeWidth="4" /><circle r="50" fill="none" stroke={c('text')} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${work.part * 314} 314`} transform="rotate(-90)" style={{ transition: 'stroke-dasharray .3s linear' }} /></svg>
+      <T center y={418} h={27} s={24} w={600}>{Math.round(work.part * 100)}%</T>
+      <T center y={498} h={19} s={14} color={c('text', 55)}>{work.step}/3</T><T center y={522} h={27} s={20} w={600}>{work.word}...</T>
+      <button aria-label="Cancel" onClick={cancel} style={{ position: 'absolute', left: 'calc(50% - 42px)', top: 565, width: 84, height: 39, borderRadius: 20, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Cancel</button><T center y={636} h={19} s={14} color={c('text', 55)}>{work.left}</T></div></div>
       {s.tip && <button className="tx-tip down" onClick={() => tx.set({ tip: null })} style={{ position: 'absolute', left: 'calc(50% - 125px)', top: 325, width: 250, textAlign: 'left', ['--ax' as string]: '120px' }}>{s.tip}</button>}
     </>}
     {options && <>
       <T center y={84} h={24} s={18}>{title}</T><T center y={112} color={c('muted')}>Select the number of tracks to split</T>
-      <div className="tx-splits plain" style={{ ...at(16, 158, 370), bottom: 166 }}>{SPLITS.map(([t, sub, fresh], i) => <button key={t} aria-pressed={s.split === i} onClick={() => tx.set({ split: i })}><span className="t">{t}{fresh && <b className="badge">New</b>}</span><em>{sub}</em></button>)}</div>
+      <div className="tx-splits plain" style={{ ...at(16, 158, 370), bottom: 166 }}>{SPLITS.map(([t, sub], i) => <button key={t} aria-pressed={s.split === i} onClick={() => tx.set({ split: i })}><span className="t">{t}</span><em>{sub}</em></button>)}</div>
       <div className="tx-low"><B x={28} y={720} w={346} h={46} run={() => { void go() }} style={{ borderRadius: 23, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Split</B></div>
     </>}
     {result && <>
@@ -183,9 +185,9 @@ export function Splitter({ close }: SlotProps) {
         </div>
       })}
       <div className="tx-low">
-      {song ? <Peaks x={18} y={590} w={366} h={53} values={d.peaks?.values ?? null} color={s.loop ? c('warn', 70, 'white') : c('tick-bar')} bg={s.loop ? c('warn', 45, '--bg') : c('surface-1')} /> : <Wave x={18} y={590} w={366} h={53} color={s.loop ? c('warn', 70, 'white') : c('tick-bar')} bg={s.loop ? c('warn', 45, '--bg') : c('surface-1')} />}
+      {song ? <Peaks x={18} y={590} w={366} h={53} values={d.peaks?.values ?? null} color={s.loop ? '#be9d57' : c('tick-bar')} bg={s.loop ? c('warn', 50, 'black') : c('surface-1')} /> : <Wave x={18} y={590} w={366} h={53} color={s.loop ? '#be9d57' : c('tick-bar')} bg={s.loop ? c('warn', 50, 'black') : c('surface-1')} />}
       {s.loop && la > 0 && <Box x={18} y={590} w={X(la) - 18} h={53} style={{ background: c('bg', 70) }} />}{s.loop && lb < seconds && <Box x={X(lb)} y={590} w={384 - X(lb)} h={53} style={{ background: c('bg', 70) }} />}
-      {(s.loop ? [X(la) - 2, X(lb)] : [16, 384]).map((x, i) => <Box key={i} x={x} y={588} w={s.loop ? 4 : 2} h={57} style={{ borderRadius: 2, background: s.loop ? c('warn') : c('tick') }} />)}
+      {(s.loop ? [X(la) - 2, X(lb)] : [16, 384]).map((x, i) => <Box key={i} x={x} y={588} w={s.loop ? 3 : 2} h={57} style={{ background: s.loop ? c('warn') : c('tick') }}>{s.loop && <><i className="tx-dot" style={{ top: -1 }} /><i className="tx-dot" style={{ bottom: -1 }} /></>}</Box>)}
       {song && <Box x={X(Math.min(seconds, here)) - 1} y={588} w={2} h={57} style={{ background: c('text') }} />}
       <div role="slider" aria-label="Song position" aria-valuenow={Math.round(here)} onPointerDown={wave} style={{ ...at(16, 584, 370, 65), touchAction: 'none' }} />
       <T x={16} y={650} h={16} s={12} color={c('muted')}>{clockText(d.at)}</T><T x={353} y={650} h={16} s={12} color={c('muted')}>{song ? clockText(d.end) : '00:20'}</T>
@@ -202,7 +204,7 @@ export function Splitter({ close }: SlotProps) {
     </>}
     {s.menu === 'stems' && <div className="tx-low" style={{ zIndex: 6, height: 'auto', bottom: 0 }}><Pop x={196} y={766 - 48 * (n + 1) - 12} w={190} items={[...stems.map((label, i) => ({ label, run: () => { void share(i) } })), { label: 'Whole mix', run: () => { void share(-1) } }]} /></div>}
     {s.menu === 'more' && (result
-      ? <Pop x={156} y={76} w={230} right items={[{ label: 'Reset all tracks', icon: 'refresh', run: () => { mixer.set({ vols: stems.map(() => .708), loop: null }); tx.set({ mutes: [], speed: 1, pitch: 0, loop: false }) } }, { label: 'Import new song', icon: 'plus', run: load }, what, { label: 'Change instruments', icon: 'music', dot: true, run: () => { pause(); tx.set({ page: 'options' }) } }]} />
+      ? <Pop x={156} y={76} w={230} right items={[{ label: 'Reset all tracks', icon: 'refresh', run: () => { mixer.set({ vols: stems.map(() => .708), loop: [0, seconds] }); tx.set({ mutes: [], speed: 1, pitch: 0, loop: true }) } }, { label: 'Import new song', icon: 'plus', run: load }, { label: 'Share', icon: 'share', run: () => { void share(-1) } }, what, { label: 'Change instruments', icon: 'music', dot: true, run: () => { pause(); tx.set({ page: 'options' }) } }]} />
       : <Pop x={143} y={76} w={243} right items={[what]} />)}
     {s.sheet === 'recent' && <Sheet top={874 - 100 - Math.max(1, recent.length) * 64} onClose={() => tx.set({ sheet: null })}><span className="sheet-title" style={{ top: 14 }}>Recent Songs</span>
       <div className="tx-recent">{recent.map(x => <div key={x.id} role="button" aria-label={x.name} onClick={() => { tx.set({ sheet: null }); show(x) }}><span className="t">{x.name}<small>{`${SPLITS[x.split][0]} • ${clockText(x.seconds)}`}</small></span><button aria-label={`Delete ${x.name}`} onClick={e => { e.stopPropagation(); keep(recent.filter(y => y.id !== x.id)); if (recent.length === 1) tx.set({ sheet: null }) }}><Icon name="trash" size={20} /></button></div>)}</div></Sheet>}

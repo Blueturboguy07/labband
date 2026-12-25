@@ -1,9 +1,10 @@
 //! Instruments and drums. All sounds are made here, there are no samples.
 use crate::bits::*;
 use crate::fx::Svf;
+use crate::disk::Samples;
 use std::sync::Arc;
 
-pub struct Clip { pub audio: Vec<f32>, pub stereo: bool }
+pub struct Clip { pub audio: Samples, pub stereo: bool }
 impl Clip {
     pub fn frames(&self) -> usize { self.audio.len() / if self.stereo { 2 } else { 1 } }
     #[inline]
@@ -276,7 +277,7 @@ pub fn drum(name: &str, which: usize) -> Clip {
     let top = out.iter().fold(0.0f32, |a, s| a.max(s.abs())).max(0.01);
     let level = [0.95, 0.5, 0.8, 0.7, 0.7, 0.75, 0.4, 0.7, 0.42, 0.45, 0.45, 0.4][which] / top;
     for s in &mut out { *s *= level }
-    Clip { audio: out, stereo: false }
+    Clip { audio: out.into(), stereo: false }
 }
 
 // ---- what a track plays ----

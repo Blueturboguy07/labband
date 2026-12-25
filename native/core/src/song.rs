@@ -18,7 +18,7 @@ pub struct Track {
 }
 pub struct Plan { pub tracks: Vec<Track>, pub master: Track, pub beat: f64, pub beats: i64, pub click: bool, pub click_gain: f32, pub cycle: Option<(i64, i64)>, pub end: i64 }
 
-pub fn fader(t: f32) -> f32 { if t <= 0.0005 { 0.0 } else { 1.995 * t * t } }
+pub fn fader(t: f32) -> f32 { if t <= 0.0005 { 0.0 } else { 1.995_262_3 * t * t } }
 fn along(points: &[(i64, f32)], pos: i64, else_: f32) -> f32 {
     if points.is_empty() { return else_ }
     let i = points.partition_point(|p| p.0 <= pos);
@@ -198,7 +198,7 @@ impl Plan {
     }
 }
 impl Track {
-    pub fn bus() -> Self { Self { id: 1, shape: 0, sound: Arc::new(Sound::None), pieces: vec![], hits: vec![], tune: None, fx: vec![], blend: 1.0, vol: 0.708, pan: 0.5, silent: false, volume: vec![], pans: vec![], strip: Some(Box::new(Strip::new(false, None, vec![], false))) } }
+    pub fn bus() -> Self { Self { id: 1, shape: 0, sound: Arc::new(Sound::None), pieces: vec![], hits: vec![], tune: None, fx: vec![], blend: 1.0, vol: 0.707_945_8, pan: 0.5, silent: false, volume: vec![], pans: vec![], strip: Some(Box::new(Strip::new(false, None, vec![], false))) } }
     fn through(&mut self, _: Now, l: &[f32], r: &[f32], out: &mut [[f32; CHUNK]; 2], n: usize) {
         let Some(s) = &mut self.strip else { out[0][..n].copy_from_slice(l); out[1][..n].copy_from_slice(r); return };
         let [a, b] = out;

@@ -1,15 +1,17 @@
 //! Studio core: many tracks of sound, notes and drums with effects, recording, live playing and export. Shared by the iPhone and the Android app.
 pub mod audio;
 pub mod bits;
+pub mod bring;
 mod calibrate;
 pub mod clip;
 mod control;
+pub mod disk;
 mod ffi;
 pub mod fx;
 pub mod lab;
 pub mod loops;
 pub mod pitch;
-mod resample;
+pub mod resample;
 pub mod song;
 pub mod split;
 pub mod synth;

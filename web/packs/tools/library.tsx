@@ -63,7 +63,8 @@ function List({ open }: { open: (o: Opened) => void }) {
             <span className="t" style={{ fontSize: 14, lineHeight: '19px', color: c('muted') }}>You<span style={{ padding: '0 9px' }}>•</span>{ago(p.date)}</span></span></button>
         <button className="abs" aria-label="View More" style={at(350, 12, 48, 48)} onClick={e => open({ kind: 'project', at: box(e), id: p.id })}><Dots /></button>
       </div>)}
-      {projects && !list.length && <T center y={ly + 68} s={14} h={19} color={c('muted')}>{all.length ? 'No projects in this filter' : 'Your saved projects show here'}</T>}
+      {projects && !list.length && <T center y={ly + (all.length ? 68 : 55)} s={14} h={19} color={c('muted')}>{all.length ? 'No projects in this filter' : 'Your saved projects show here'}</T>}
+      {projects && !all.length && <button className="abs" style={{ ...at(81, ly + 78, 240, 40), color: c('link'), fontSize: 14, fontWeight: 600 }} onClick={() => ui.set({ slot: 'move', panel: null })}><span className="t">Bring songs from BandLab</span></button>}
       {EMPTY[tab] && (() => { const [title, sub, icon] = EMPTY[tab], y = tab === 'Communities' ? 329 : 393; return <>
         {art0(y - 108, icon)}<T center y={y} h={24} s={18} w={600}>{title}</T><Para y={y + (tab === 'Communities' ? 31 : 32)} h={20}>{sub}</Para></> })()}
       {tab === 'Bands' && <>

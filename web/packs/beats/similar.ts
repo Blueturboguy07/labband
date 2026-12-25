@@ -4,7 +4,7 @@ import { barsOf, libClip } from './library'
 import { SAMPLES, type Sample } from './samples'
 
 /** What the search starts from: a sample of the library, or a sound of the user with its clip. */
-export type Like = { label: string; sample?: string; clip?: string; seconds?: number }
+export type Like = { label: string; sample?: string; clip?: string; seconds?: number; region?: boolean }
 const looks = new Map<string, Look>()
 const look = async (clip: string) => { const old = looks.get(clip); if (old) return old; const l = await engine.measure(clip); looks.set(clip, l); return l }
 /** The loudness does not count: only the balance of the tones, the hits and the width. */

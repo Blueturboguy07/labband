@@ -148,7 +148,7 @@ fn level(mut audio: Vec<f32>, top: f32) -> Clip {
     let peak = audio.iter().fold(0.0f32, |a, s| a.max(s.abs())).max(0.001);
     let k = top / peak;
     for s in &mut audio { *s *= k }
-    Clip { audio, stereo: true }
+    Clip { audio: audio.into(), stereo: true }
 }
 
 /// A sound by its name. `bars` 0 = a single sound.
@@ -265,7 +265,7 @@ pub fn click(tempo: f64, beats: usize, parts: usize, sound: &str) -> Clip {
     let part = 60.0 / tempo / parts as f64 * FS as f64;
     let n = (part * (beats * parts) as f64).round() as usize;
     let mut out = vec![0.0f32; n * 2];
-    if sound == "Silence" { return Clip { audio: out, stereo: true } }
+    if sound == "Silence" { return Clip { audio: out.into(), stereo: true } }
     let mut rng = Rng::named(sound);
     for k in 0..beats * parts {
         let (at, first, main) = ((k as f64 * part).round() as usize, k == 0, k % parts == 0);
@@ -282,5 +282,5 @@ pub fn click(tempo: f64, beats: usize, parts: usize, sound: &str) -> Clip {
             out[(at + i) * 2] += y; out[(at + i) * 2 + 1] += y;
         }
     }
-    Clip { audio: out, stereo: true }
+    Clip { audio: out.into(), stereo: true }
 }

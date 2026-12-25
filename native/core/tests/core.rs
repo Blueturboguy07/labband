@@ -239,7 +239,7 @@ fn effects_do_what_they_say() {
 
 #[test]
 fn stretch_keeps_the_pitch_and_shift_keeps_the_time() {
-    let c = synth::Clip { audio: (0..96_000).map(sine(330.0)).collect(), stereo: false };
+    let c = synth::Clip { audio: ((0..96_000).map(sine(330.0)).collect::<Vec<f32>>()).into(), stereo: false };
     let fast = clip::stretch(&c, 1.4, 0.0);
     assert!((fast.frames() as f64 - 96_000.0 / 1.4).abs() < 4.0);
     assert!((pitch(&fast.audio[8000..60_000]) - 330.0).abs() < 3.0, "{}", pitch(&fast.audio[8000..60_000]));
@@ -247,7 +247,7 @@ fn stretch_keeps_the_pitch_and_shift_keeps_the_time() {
     assert!((up.frames() as i64 - 96_000).abs() < 8);
     assert!((pitch(&up.audio[8000..88_000]) - 660.0).abs() < 6.0, "{}", pitch(&up.audio[8000..88_000]));
     // Drum hits stay where they belong.
-    let hits = synth::Clip { audio: (0..96_000).map(|i| if i % 24_000 < 200 { 0.8 } else { 0.0 }).collect(), stereo: false };
+    let hits = synth::Clip { audio: ((0..96_000).map(|i| if i % 24_000 < 200 { 0.8 } else { 0.0 }).collect::<Vec<f32>>()).into(), stereo: false };
     let slow = clip::stretch(&hits, 0.5, 0.0);
     assert!(first(&slow.audio[30_000..], 0.3) + 30_000 > 46_500 && first(&slow.audio[30_000..], 0.3) + 30_000 < 49_500);
 }

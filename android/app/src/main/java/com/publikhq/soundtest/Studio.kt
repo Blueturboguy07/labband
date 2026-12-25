@@ -160,13 +160,13 @@ internal class Studio private constructor(private val context: Context) {
         }
     }
 
-    private fun displayName(uri: Uri): String {
-        val name = runCatching {
+    private fun displayName(uri: Uri): String = fileName(uri).substringBeforeLast('.').ifBlank { "Audio" }
+
+    /** The name of a chosen file, with its ending. */
+    fun fileName(uri: Uri): String = runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull() ?: uri.lastPathSegment ?: "Audio"
-        return name.substringBeforeLast('.').ifBlank { "Audio" }
-    }
 
     // ---- the stream, on the queue ----
 

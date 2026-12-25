@@ -173,7 +173,7 @@ export function Toast({ text: message, bottom, ms, dark, onClose }: { text: Mess
   const close = useRef(onClose)
   close.current = onClose
   useEffect(() => { if (!ms) return; const t = setTimeout(() => close.current(), ms); return () => clearTimeout(t) }, [ms])
-  return <div ref={ref} className={dark ? 'toast dark' : 'toast'} role="status" style={{ bottom }} onClick={onClose}><span className="t">{text}</span>{typeof message === 'object' && <button onClick={message.run}>{message.label}</button>}</div>
+  return <div ref={ref} className={['toast', dark && 'dark', typeof message === 'object' && text.length > 40 && 'two'].filter(Boolean).join(' ')} role="status" style={{ bottom }} onClick={onClose}><span className="t">{text}</span>{typeof message === 'object' && <button onClick={message.run}>{message.label}</button>}</div>
 }
 
 const FADE: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }]
@@ -241,6 +241,6 @@ export function useToasts(take: (push: (text: Message) => void) => () => void) {
 export const TOAST_MS = 3000
 export const quiet = still
 
-export const Badge = ({ kind }: { kind: 'AI' | 'NEW' | 'BETA' | 'MIDI' }) => <span className={kind === 'MIDI' ? 'badge midi' : 'badge'}>{kind}</span>
+export const Badge = ({ kind, word }: { kind: 'AI' | 'NEW' | 'BETA' | 'MIDI'; word?: string }) => <span className={word ? 'badge word' : kind === 'MIDI' ? 'badge midi' : 'badge'}>{word ?? kind}</span>
 /** For a feature mark only. The app sells nothing, so no screen uses a paid crown. */
 export const Crown = () => <span style={{ color: 'var(--warn)', display: 'inline-flex' }}><Icon name="crown" size={14} /></span>

@@ -79,7 +79,7 @@ export function Reference({ own, now, use, playing, quiet, style, onOpen }: Prop
   const drop = () => { turn.current++; off(); setRef(null); setLast(null) }
   return <>
     {!ref ? <div className="ed-card ed-ref" style={{ height: 65, ...style }}>
-      <span className="t h" style={{ top: 14 }}>Reference Matching<Badge kind="BETA" /></span>
+      <span className="t h" style={{ top: 14 }}>Reference Matching<Badge kind="BETA" word="Beta" /></span>
       <span className="t sub">Import and analyze any song to match its sound</span>
       <button className="add" aria-label="Import reference" onClick={load}><Icon name="plus" /></button>
     </div> : <div className="ed-card ed-ref" style={{ height: 116, ...style }}>

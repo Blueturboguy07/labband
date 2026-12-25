@@ -1,0 +1,240 @@
+// Brings songs from BandLab (or another app): ZIP files, stems and MIDI files become projects that sound the same.
+// The heavy work is in native/core/src/bring.rs. This file reads the names, puts each track in its place and checks the levels.
+import { beatSeconds, freshId, makeStore, nextColor, project, shelf, stop, track, ui, VOL0, type Note, type Region, type Track } from '../../store'
+import { changed, load, saveProject } from '../../keep'
+import { engine, levels } from '../../engine'
+import { isPhone, plugin, run, type Incoming } from '../../studio'
+import { say } from '../../device'
+import { keysData, kitPads } from '../beats/song'
+import { tempoOf } from '../tools/split'
+import { bare, DRUMS, last, level, plain, shortNames, songName, tempoIn } from './names'
+
+type Part = { clip: string; at: number; seconds: number }
+type Line = { name: string; channel: number; program: number; notes: [at: number, len: number, m: number, v: number][] }
+/** One file of the user. A file with sound becomes a track, a MIDI file one track for each line. */
+export type Row = {
+  id: string; /** The name of the file, and the short name of the track. */ name: string; title: string; kind: 'sound' | 'notes'; state: 'wait' | 'work' | 'ok' | 'bad'; error?: string
+  /** Number of the sound in the core, for the check of the levels. */
+  n?: number; seconds: number; parts: Part[]; lines: Line[]; stereo?: boolean; bpm?: number; beats?: number; note?: number
+  muted: boolean; vol: number; pan: number; gain: number
+}
+export type Song = {
+  id: string; name: string; /** The user or the ZIP gave the name. */ named: boolean; zip: boolean; rows: Row[]; tempo: number; beats: number; note: number
+  /** Where the tempo comes from. */
+  from: 'notes' | 'file' | 'name' | 'guess' | 'hand' | ''
+  /** The finished song among the files, and what the check says. */
+  mix: string | null; check: 'same' | 'levels' | 'other' | null
+}
+export const move = makeStore({ songs: [] as Song[], busy: false, copying: false, part: 0 })
+/** The questions of the first start are over. */
+export const seen = () => !!shelf.get().extra.moved
+export const markSeen = () => { if (!seen()) shelf.set({ extra: { ...shelf.get().extra, moved: Date.now() } }) }
+
+const SOUND = /\.(wav|wave|bwf|aif|aiff|aifc|caf|flac|m4a|mp4|mov|aac|mp3|ogg|oga|opus|wma)$/i, NOTES = /\.(mid|midi|kar)$/i
+const MIX = /\b(mix ?down|final ?mix|full ?(mix|song)|master(ed)?|stereo ?(mix|out))\b/i
+
+const patch = (song: string, f: (s: Song) => Song) => move.set({ songs: move.get().songs.map(s => s.id === song ? f(s) : s) })
+const patchRow = (song: string, row: string, p: Partial<Row>) => patch(song, s => ({ ...s, rows: s.rows.map(r => r.id === row ? { ...r, ...p } : r) }))
+const find = (id: string) => move.get().songs.find(s => s.id === id)
+const newSong = (name: string, zip: boolean): Song => ({ id: freshId(), name, named: !!name, zip, rows: [], tempo: 0, beats: 4, note: 4, from: '', mix: null, check: null })
+const newRow = (name: string): Row => ({ id: freshId(), name, title: bare(name), kind: NOTES.test(name) ? 'notes' : 'sound', state: 'wait', seconds: 0, parts: [], lines: [], muted: false, vol: VOL0, pan: .5, gain: 0 })
+
+type Job = { song: string; row: string; get: () => Promise<string> }
+let queue: Promise<void> = Promise.resolve(), stopped = 0
+/** Takes the files that the user chose, or that another app sent. The rows show at once, then the work goes from file to file. */
+export function add(files: Incoming[]) {
+  const mine = stopped
+  move.set({ busy: true })
+  return queue = queue.then(() => take(files, () => mine !== stopped)).catch(e => { if (mine === stopped) ui.set({ toast: say(e) }) }).then(() => { if (mine === stopped) move.set({ busy: false, part: 0 }) })
+}
+async function take(files: Incoming[], off: () => boolean) {
+  const jobs: Job[] = [], touched = new Set<string>()
+  const put = (song: string, name: string, get: Job['get']) => { const row = newRow(name); patch(song, s => ({ ...s, rows: [...s.rows, row] })); jobs.push({ song, row: row.id, get }); touched.add(song) }
+  for (const f of files) {
+    const { result } = await run<{ zip: boolean; files: { i: number; name: string; size: number }[] }>('bring.list', { file: f.file }).catch(e => { ui.set({ toast: `${last(f.name)}: ${say(e)}` }); return { result: null } })
+    if (off()) return
+    if (!result) continue
+    if (!result.zip) {
+      if (!SOUND.test(f.name) && !NOTES.test(f.name) && /\.\w{1,5}$/.test(f.name)) { ui.set({ toast: `${last(f.name)} is not a sound, MIDI or ZIP file` }); continue }
+      let loose = move.get().songs.find(s => !s.zip)
+      if (!loose) { loose = newSong('', false); move.set({ songs: [...move.get().songs, loose] }) }
+      put(loose.id, f.name, async () => f.file)
+      continue
+    }
+    const good = result.files.filter(e => SOUND.test(e.name) || NOTES.test(e.name))
+    if (!good.length) { ui.set({ toast: `${last(f.name)} has no tracks` }); continue }
+    // An archive with one folder for each song gives one project for each folder.
+    const folder = (n: string) => n.split(/[/\\]/).slice(0, -1).join('/'), folders = [...new Set(good.map(e => folder(e.name)))], many = folders.length > 1 && folders.every(d => good.filter(e => folder(e.name) === d).length > 1)
+    for (const d of many ? folders : ['']) {
+      const s = newSong(songName(many ? `${last(d)}.zip` : f.name) || 'Imported Song', true)
+      move.set({ songs: [...move.get().songs, s] })
+      for (const e of good) if (!many || folder(e.name) === d) put(s.id, e.name, async () => (await run<{ file: string }>('bring.take', { file: f.file, i: e.i })).result.file)
+    }
+  }
+  touched.forEach(rename)
+  let done = 0
+  for (const j of jobs) {
+    if (off()) return
+    const there = () => find(j.song)?.rows.some(r => r.id === j.row)
+    if (!there()) { done++; continue }
+    patchRow(j.song, j.row, { state: 'work' })
+    levels.done = 0
+    try {
+      const file = await j.get(), more = find(j.song)!.rows.find(r => r.id === j.row)!.kind === 'notes' ? await notes(file) : await sound(file)
+      if (off() || !there()) { trash.push(...(more.parts ?? []).map(p => p.clip)); if (off()) return } else patchRow(j.song, j.row, { ...more, state: 'ok' })
+    } catch (e) { patchRow(j.song, j.row, { state: 'bad', error: say(e) }) }
+    move.set({ part: ++done / jobs.length })
+  }
+  for (const id of touched) if (!off() && find(id)) await check(id)
+}
+async function sound(file: string, whole = false): Promise<Partial<Row>> {
+  type Made = { n: number; seconds: number; stereo: boolean; tempo: number | null; parts: Part[] }
+  const r = (await run<Made>('bring.sound', { file, whole }).catch(async e => { if (e?.message !== 'not_wav') throw e; return run<Made>('bring.sound', { ...await plugin.decode({ file }), whole }) })).result
+  return { n: r.n, seconds: r.seconds, stereo: r.stereo, parts: r.parts, bpm: r.tempo ?? undefined }
+}
+async function notes(file: string): Promise<Partial<Row>> {
+  const r = (await run<{ tempo: number; beats: number; note: number; tracks: Line[] }>('bring.notes', { file })).result
+  if (!r.tracks.length) throw new Error('no_notes')
+  const end = Math.max(...r.tracks.flatMap(t => t.notes.map(n => n[0] + n[1])))
+  return { lines: r.tracks, bpm: r.tempo || undefined, beats: r.beats, note: r.note, seconds: end * 60 / (r.tempo || 120), muted: true }
+}
+
+/** Short names for the rows, and the name of the song when no ZIP tells it. */
+function rename(id: string) {
+  patch(id, s => {
+    const long = s.rows.map(r => bare(r.name)), [head, ...tail] = long[0]?.split(' - ') ?? []
+    // One track can already tell both: "My Song - Vocals".
+    const alone = new Set(long).size === 1 && tail.length > 0
+    const short = alone ? { names: long.map(() => tail.join(' - ')), song: head } : shortNames(long, s.named ? s.name : '')
+    return { ...s, name: s.named ? s.name : short.song || (long.length === 1 ? long[0] : ''), rows: s.rows.map((r, i) => ({ ...r, title: short.names[i] })) }
+  })
+}
+
+/** Finds the finished song among the files, the level of each track in it, and the tempo. */
+async function check(id: string) {
+  const s = find(id)!, ok = s.rows.filter(r => r.state === 'ok'), sounds = ok.filter(r => r.kind === 'sound' && r.parts.length)
+  let mix: Row | undefined, state: Song['check'] = null
+  if (sounds.length > 2) {
+    const { result: m } = await run<{ mix: number; gains: [number, number][]; rest: number } | null>('bring.match', { of: sounds.map(r => r.n) })
+    if (m) {
+      mix = sounds.find(r => r.n === m.mix)
+      const others = sounds.filter(r => r !== mix), g = (r: Row) => m.gains[r.n!].map(x => Math.max(0, x)) as [number, number]
+      if (m.rest < -25) {
+        const same = others.every(r => g(r).every(x => Math.abs(x - 1) < .02))
+        state = same ? 'same' : 'levels'
+        if (!same) for (const r of others) patchRow(id, r.id, level(g(r)))
+      } else state = 'other'
+    }
+  }
+  if (!mix && sounds.length > 1) { mix = sounds.find(r => MIX.test(r.title) || s.name && plain(bare(r.name)) === plain(s.name)); if (mix) state = 'other' }
+  patch(id, s => ({ ...s, mix: mix?.id ?? null, check: state, rows: s.rows.map(r => ({ ...r, muted: r.id === mix?.id || r.kind === 'notes' && sounds.length > 0 })) }))
+  if (s.from !== 'hand') {
+    const midi = ok.find(r => r.kind === 'notes' && r.bpm), acid = ok.find(r => r.bpm), named = [s.name, ...s.rows.map(r => r.name)].map(tempoIn).find(Boolean)
+    const known = midi ?? acid, beat = midi ? { beats: midi.beats!, note: midi.note! } : {}
+    if (known) patch(id, s => ({ ...s, ...beat, tempo: Math.round(known.bpm! * 100) / 100, from: midi ? 'notes' : 'file' }))
+    else if (named) patch(id, s => ({ ...s, tempo: named, from: 'name' }))
+    else { const bpm = await guess(sounds.filter(r => r !== mix), mix); patch(id, s => ({ ...s, tempo: bpm || 120, from: bpm ? 'guess' : '' })) }
+  }
+}
+async function guess(sounds: Row[], mix?: Row) {
+  const from = sounds.find(r => DRUMS.test(r.title)) ?? mix ?? [...sounds].sort((a, b) => sum(b) - sum(a))[0], part = from && [...from.parts].sort((a, b) => b.seconds - a.seconds)[0]
+  if (!part) return 0
+  const hits = await engine.hits(part.clip, 0, Math.min(90, part.seconds)).catch(() => []), bpm = Math.round(tempoOf(hits)), all = hits.reduce((n, h) => n + Math.min(1, h[1]), 0)
+  // Hits all over the beat are no proof: then the user types the tempo.
+  const on = (m: number) => Math.hypot(...[Math.cos, Math.sin].map(f => hits.reduce((n, [t, v]) => n + Math.min(1, v) * f(Math.PI * t * bpm * m / 30), 0))) / all
+  return hits.length > 15 && Math.max(on(1), on(2), on(4)) > .4 ? bpm : 0
+}
+const sum = (r: Row) => r.parts.reduce((n, p) => n + p.seconds, 0)
+
+export const setTempo = (id: string, tempo: number) => patch(id, s => ({ ...s, tempo: Math.round(tempo * 100) / 100, from: 'hand' }))
+export const setName = (id: string, name: string) => patch(id, s => ({ ...s, name, named: true }))
+export const toggleRow = (song: string, r: Row) => patchRow(song, r.id, { muted: !r.muted })
+/** Sounds that no project gets. The core deletes them at the end. */
+let trash: string[] = []
+export function dropRow(song: string, r: Row) {
+  trash.push(...r.parts.map(p => p.clip))
+  patch(song, s => ({ ...s, rows: s.rows.filter(x => x.id !== r.id), ...s.mix === r.id ? { mix: null, check: null } : {} }))
+  move.set({ songs: move.get().songs.filter(s => s.rows.length) })
+}
+const reset = () => { stopped++; queue = Promise.resolve(); move.set({ songs: [], busy: false, copying: false, part: 0 }) }
+export function cancel() {
+  const drop = [...trash, ...move.get().songs.flatMap(s => s.rows.flatMap(r => r.parts.map(p => p.clip)))]
+  trash = []
+  reset()
+  if (isPhone) run('bring.end', { drop }).catch(() => {})
+}
+export const ready = (songs: Song[]) => songs.filter(s => s.rows.some(r => r.state === 'ok' && (r.parts.length || r.lines.length)))
+/** Bytes on the phone: floats at 48 kHz. */
+export const room = (s: Song) => s.rows.reduce((n, r) => n + sum(r) * 48_000 * 4 * (r.stereo ? 2 : 1), 0)
+export const lengthOf = (s: Song) => Math.max(0, ...s.rows.map(r => r.seconds))
+
+/** General MIDI drums on the pads of our kits. */
+const PAD: Record<number, number> = { 35: 0, 36: 0, 37: 1, 38: 2, 40: 2, 39: 3, 42: 8, 44: 8, 46: 9, 49: 10, 51: 10, 52: 10, 55: 10, 57: 10, 59: 10 }
+/** Our instrument that comes closest, by the name of the track or by the General MIDI number. */
+const INST: [RegExp, number, number, string][] = [[/bass|808/i, 32, 39, 'Round Bass'], [/violin/i, 40, 41, 'Solo Violin'], [/cello/i, 42, 43, 'Cello Bed'], [/pizz/i, 45, 46, 'Pizzicato'], [/string|pad|choir/i, 44, 55, 'Warm Section'], [/trumpet/i, 56, 56, 'Muted Trumpet'], [/sax/i, 64, 71, 'Sax Lead'], [/brass|horn/i, 57, 63, 'Horn Stack'], [/lead|synth/i, 80, 87, 'Neon Saw']]
+function tracksOf(s: Song): Track[] {
+  const time = { tempo: s.tempo || 120, beats: s.beats, note: s.note }, beat = beatSeconds(time), quarter = 60 / time.tempo, bar = beat * s.beats, out: Track[] = []
+  const name = (r: Row) => r.title.slice(0, 60)
+  const make = (r: Row, title: string, regions: Region[], extra: Partial<Track> = {}) => track(freshId(), title, nextColor(), regions, { muted: r.muted, vol: r.vol, pan: r.pan, ...extra })
+  const lines = (r: Row, near?: Track) => r.lines.map(l => {
+    const drums = l.channel === 9 || DRUMS.test(name(r)) && l.notes.every(n => n[2] >= 27 && n[2] <= 87), title = r.lines.length > 1 && l.name ? l.name : name(r)
+    const start = Math.floor(l.notes[0][0] * quarter / bar + 1e-6) * bar, end = Math.max(...l.notes.map(n => n[0] + n[1])) * quarter
+    const list: Note[] = l.notes.map(([at, len, m, v]) => ({ t: (at * quarter - start) / beat, d: len * quarter / beat, m: drums ? 36 + (PAD[m] ?? 11) : m, v: v / 127 }))
+    const region: Region = { id: freshId(), start, dur: Math.max(bar, Math.ceil((end - start) / bar - 1e-6) * bar), wave: 'silent', notes: list }
+    const t = make(r, near ? `${title} (MIDI)` : title, [region], drums ? { kind: 'sampler', data: { kit: 'Boom Bap Pocket', pads: kitPads() } } : { kind: 'instrument', data: keysData(known(title, l.program)) })
+    return near ? { ...t, color: near.color } : t
+  })
+  const good = s.rows.filter(r => r.state === 'ok'), sounds = good.filter(r => r.kind === 'sound'), left = new Set(good.filter(r => r.kind === 'notes'))
+  for (const r of [...sounds.filter(r => r.id !== s.mix), ...sounds.filter(r => r.id === s.mix)]) {
+    const t = make(r, r.id === s.mix ? 'Finished Song' : name(r), r.parts.map(p => ({ id: freshId(), start: p.at, dur: p.seconds, len: p.seconds, offset: 0, clip: p.clip, wave: 'silent' as const, ...r.gain ? { gain: r.gain } : {} })))
+    out.push(t)
+    // The notes of a track come right under its sound.
+    for (const n of left) if (plain(name(n)) === plain(name(r))) { left.delete(n); out.push(...lines(n, t)) }
+  }
+  for (const n of left) out.push(...lines(n))
+  return out
+}
+const known = (title: string, program: number) => (INST.find(([x]) => x.test(title)) ?? INST.find(([, a, b]) => program >= a && program <= b))?.[3] ?? 'Studio Grand'
+
+/** Makes the projects and saves them. One song opens in the Studio. */
+export async function finish() {
+  const songs = ready(move.get().songs), used = new Set(songs.flatMap(s => s.rows.filter(r => r.state === 'ok').flatMap(r => r.parts.map(p => p.clip))))
+  const drop = [...trash, ...move.get().songs.flatMap(s => s.rows.flatMap(r => r.parts.map(p => p.clip)))].filter(c => !used.has(c))
+  await stop()
+  // The open project of the user is safe first.
+  if (ui.get().screen !== 'create' && changed()) await saveProject(project.get().name ?? 'Untitled')
+  for (const s of songs) {
+    load({ tempo: s.tempo || 120, beats: s.beats, note: s.note, tracks: tracksOf(s) })
+    await saveProject(s.name.trim() || 'Imported Song')
+  }
+  trash = []
+  reset()
+  markSeen()
+  ui.set(songs.length > 1 ? { screen: 'create', slot: 'library', panel: null, toast: `${songs.length} projects imported` } : { screen: 'studio', slot: null, panel: null, from: null, mixer: false, trackView: null, zoom: 1 })
+  await run('bring.end', { drop }).catch(() => {})
+}
+
+/** Opens the file window of the phone. Returns false when the user chose nothing. */
+export async function choose(): Promise<boolean> {
+  const heard = await plugin.addListener('picked', () => move.set({ copying: true }))
+  try {
+    const r = await plugin.pickFiles()
+    if (r.cancelled || !r.files?.length) return false
+    void add(r.files)
+    return true
+  } catch (e) { ui.set({ toast: say(e) }); return false } finally { heard.remove(); move.set({ copying: false }) }
+}
+
+/** Import File of the Create page. One sound is a new project at once. A ZIP or many files go to the import page. */
+export async function importFile(progress: (part: number) => void): Promise<{ clip: string; name: string; seconds: number } | 'many' | null> {
+  let timer = 0
+  const heard = await plugin.addListener('picked', () => { levels.done = 0; progress(0); timer = window.setInterval(() => progress(levels.done / 100), 60) })
+  try {
+    const r = await plugin.pickFiles()
+    if (r.cancelled || !r.files?.length) return null
+    if (r.files.length > 1 || !SOUND.test(r.files[0].name)) { void add(r.files); return 'many' }
+    const made = await sound(r.files[0].file, true), part = made.parts![0]
+    await run('bring.end')
+    return { clip: part.clip, name: last(r.files[0].name), seconds: part.seconds }
+  } finally { clearInterval(timer); heard.remove() }
+}

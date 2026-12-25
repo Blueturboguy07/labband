@@ -6,7 +6,8 @@ use crate::pitch::{algo, mask, style, Ear, Tune};
 use crate::song::{Master, Now, Piece, Plan, Slot, Strip, Track};
 use crate::synth::{drum, patch, Clip, Hit, Pad, Sound, DRUMS};
 use crate::split::{stems, Splitter};
-use crate::{calibrate, clip, lab, loops, resample, wav, SR};
+use crate::disk::Samples;
+use crate::{bring, calibrate, clip, lab, loops, wav, SR};
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde_json::{json, Value};
 use std::cell::UnsafeCell;
@@ -14,7 +15,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering::*;
+use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -24,6 +25,30 @@ fn err<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 /// Sounds that nothing uses now stay in memory up to this size.
 const KEEP: usize = 160 << 20;
 
+/// Brings the sound of the next seconds from the disk into memory, so the audio thread never waits for it.
+#[derive(Default)]
+struct Warm { pieces: Mutex<Vec<(i64, i64, i64, bool, Arc<Clip>)>>, cycle: Mutex<Option<i64>>, on: AtomicBool, off: AtomicBool }
+impl Warm {
+    fn reach(&self, from: i64, len: i64) {
+        for (at, dur, first, back, c) in self.pieces.lock().unwrap_or_else(|p| p.into_inner()).iter() {
+            let (a, b) = ((from - at).max(0), (from + len - at).min(*dur));
+            if b <= a { continue }
+            let (a, b) = if *back { (first + dur - b, first + dur - a) } else { (first + a, first + b) };
+            let ch = if c.stereo { 2 } else { 1 };
+            c.audio.touch(a.max(0) as usize * ch, b.max(0) as usize * ch);
+        }
+    }
+    fn run(&self, shared: &Shared) {
+        while !self.off.load(Relaxed) {
+            if shared.playing.load(Relaxed) || shared.counting.load(Relaxed) {
+                self.reach(shared.position.load(Relaxed), SR * 3);
+                if let Some(a) = *self.cycle.lock().unwrap_or_else(|p| p.into_inner()) { self.reach(a, SR) }
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
 struct Writer { thread: JoinHandle<Result<(), String>>, flags: Arc<RecFlags>, clip: String }
 struct Cached { clip: Arc<Clip>, used: u64 }
 
@@ -31,6 +56,9 @@ struct Cached { clip: Arc<Clip>, used: u64 }
 type Split = (Splitter, Vec<(String, wav::Pcm16Writer)>, f64);
 struct Control {
     split: Option<Box<Split>>,
+    warm: Arc<Warm>, shared: Arc<Shared>,
+    /// Small copies of the files that come from another app, for the check against the mix.
+    sketches: Vec<Option<bring::Sketch>>,
     dir: PathBuf,
     outbox: Producer<Msg>,
     returns: Consumer<Trash>,
@@ -67,7 +95,7 @@ impl Engine {
         let (trash, returns) = RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
         let mut control = Control {
-            dir: dir.into(), outbox, returns, calibration: None, split: None, stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), sounds: HashMap::new(), turn: 0, writer: None,
+            dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), sounds: HashMap::new(), turn: 0, writer: None,
             monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, measured_ms: None, measured_route: String::new(), offset_ms: 0.0, notice: None, recovered: None, serial: 0,
         };
         control.load();
@@ -117,6 +145,7 @@ impl Drop for Engine {
     fn drop(&mut self) {
         let c = self.control.get_mut().unwrap_or_else(|p| p.into_inner());
         if c.writer.is_some() { let _ = c.finish_recording(); }
+        c.warm.off.store(true, Relaxed);
     }
 }
 
@@ -198,8 +227,11 @@ impl Control {
             let n = |i: usize, or: f64| p.get(i).and_then(|s| s.parse().ok()).unwrap_or(or);
             loops::click(n(0, 120.0).clamp(20.0, 400.0), n(1, 4.0).clamp(1.0, 16.0) as usize, n(2, 1.0).clamp(1.0, 8.0) as usize, p.get(3).copied().unwrap_or(""))
         } else {
-            let (audio, channels) = wav::read_float(&self.dir.join("clips").join(format!("{}.wav", safe(name)?))).map_err(|_| "clip_missing")?;
-            Clip { audio, stereo: channels == 2 }
+            let path = self.dir.join("clips").join(format!("{}.wav", safe(name)?));
+            if let Some((audio, channels)) = Samples::map(&path) { Clip { audio, stereo: channels == 2 } } else {
+                let (audio, channels) = wav::read_float(&path).map_err(|_| "clip_missing")?;
+                Clip { audio: audio.into(), stereo: channels == 2 }
+            }
         };
         let clip = Arc::new(clip);
         self.clips.insert(name.into(), Cached { clip: clip.clone(), used: self.turn });
@@ -233,13 +265,13 @@ impl Control {
         if let Some(c) = self.clips.get_mut(&key) { c.used = self.turn; return Ok((c.clip.clone(), first)) }
         let c = self.worked(name, 1.0, 0.0, quiet)?;
         let ch = if c.stereo { 2 } else { 1 };
-        let cut = Clip { audio: c.audio[a as usize * ch..b as usize * ch].to_vec(), stereo: c.stereo };
+        let cut = Clip { audio: c.audio[a as usize * ch..b as usize * ch].to_vec().into(), stereo: c.stereo };
         let c = Arc::new(clip::stretch(&cut, speed.clamp(0.1, 10.0), semis.clamp(-24.0, 24.0)));
         self.clips.insert(key, Cached { clip: c.clone(), used: self.turn });
         Ok((c, first))
     }
     fn tidy(&mut self) {
-        let size = |c: &Cached| c.clip.audio.len() * 4;
+        let size = |c: &Cached| c.clip.audio.room();
         let mut idle: Vec<(u64, String, usize)> = self.clips.iter().filter(|(_, c)| c.used < self.turn).map(|(k, c)| (c.used, k.clone(), size(c))).collect();
         let mut total: usize = idle.iter().map(|i| i.2).sum();
         idle.sort();
@@ -299,7 +331,9 @@ impl Control {
                 let id = format!("{name}\n{speed}\n{semis}\n{back}\n{:p}", Arc::as_ptr(&c));
                 let joined = ends.iter().rposition(|(e, f, k)| (e - at).abs() <= 2 && (f - from).abs() <= 4 && *k == id && !back);
                 if let Some(j) = joined { if pieces[j].fall == 96 { pieces[j].fall = 0 } } else if from > 0 || back { p.rise = p.rise.max(96) }
-                p.fall = p.fall.max(96).min(len);
+                // A file that plays to its own end stays as it is.
+                let whole = name.starts_with("file-") && !back && from + len >= c.frames() as i64;
+                p.fall = p.fall.max(if whole { 0 } else { 96 }).min(len);
                 ends.push((at + len, from + len, id));
                 pieces.push(p);
             }
@@ -312,12 +346,12 @@ impl Control {
             let new = all || self.shapes.get(&id) != Some(&shape);
             shapes.insert(id, shape);
             let points = |k: &str| -> Vec<(i64, f32)> { list(&t[k]).iter().filter_map(|p| Some((samples(p[0].as_f64()?), p[1].as_f64()? as f32))).collect() };
-            tracks.push(Track { id, shape, sound, pieces, hits: hits(&t["hits"]), tune, fx, blend: or(t, "blend", 1.0) as f32, vol: or(t, "vol", 0.708) as f32, pan: or(t, "pan", 0.5) as f32, silent: t["silent"] == true,
+            tracks.push(Track { id, shape, sound, pieces, hits: hits(&t["hits"]), tune, fx, blend: or(t, "blend", 1.0) as f32, vol: or(t, "vol", 0.707_945_8) as f32, pan: or(t, "pan", 0.5) as f32, silent: t["silent"] == true,
                 volume: points("volume"), pans: points("pans"), strip: new.then(|| Box::new(Strip::new(kind == 1, tune, slots, kind == 4))) });
         }
         let (fx, slots, names) = chain(&v["masterFx"]);
         let mut master = Track::bus();
-        master.shape = hash(("master", &names)); master.fx = fx; master.vol = or(v, "master", 0.708) as f32;
+        master.shape = hash(("master", &names)); master.fx = fx; master.vol = or(v, "master", 0.707_945_8) as f32;
         master.strip = (all || self.shapes.get(&1) != Some(&master.shape)).then(|| Box::new(Strip::new(false, None, slots, false)));
         shapes.insert(1, master.shape);
         let beat = or(v, "beat", 0.5).max(0.05) * SR as f64;
@@ -329,6 +363,11 @@ impl Control {
         let (plan, shapes) = self.plan(&v, false);
         self.shapes = shapes;
         self.song = v;
+        let near: Vec<_> = plan.tracks.iter().flat_map(|t| &t.pieces).filter(|p| p.clip.audio.on_disk()).map(|p| (p.at, p.len, p.from, p.back, p.clip.clone())).collect();
+        let any = !near.is_empty();
+        *self.warm.pieces.lock().unwrap_or_else(|p| p.into_inner()) = near;
+        *self.warm.cycle.lock().unwrap_or_else(|p| p.into_inner()) = plan.cycle.map(|c| c.0);
+        if any && !self.warm.on.swap(true, Relaxed) { let (warm, shared) = (self.warm.clone(), self.shared.clone()); std::thread::spawn(move || warm.run(&shared)); }
         let armed = hash(self.song["armed"].as_str().unwrap_or(""));
         self.send(Msg::Plan(Box::new(plan)));
         self.send(Msg::Arm(armed));
@@ -355,8 +394,8 @@ impl Control {
         match cmd.as_str() {
             "state.get" => {}
             "session.set" => self.set_song(v["song"].take())?,
-            "transport.play" => self.send(Msg::Play { pos: samples(num(&v, "at")?) }),
-            "transport.seek" => self.send(Msg::Seek { pos: samples(num(&v, "at")?) }),
+            "transport.play" => { let pos = samples(num(&v, "at")?); self.warm.reach(pos, SR); self.send(Msg::Play { pos }) }
+            "transport.seek" => { let pos = samples(num(&v, "at")?); if shared.playing.load(Relaxed) { self.warm.reach(pos, SR / 2) } self.send(Msg::Seek { pos }) }
             // Connectors send record.stop at an interruption, so it stops plain playback too.
             "transport.stop" | "record.stop" => return if busy { self.finish_recording() } else { self.send(Msg::Stop); Ok(Value::Null) },
             "record.start" => self.start_recording(&v, shared)?,
@@ -374,12 +413,54 @@ impl Control {
             "clip.import" => {
                 let (path, rate, channels) = (text(&v, "path")?, num(&v, "rate")? as u32, num(&v, "channels")? as usize);
                 if !(8_000..=192_000).contains(&rate) || !(1..=8).contains(&channels) { return Err("bad_format".into()) }
-                let raw = wav::read_raw(&mut fs::File::open(path).map_err(err)?).map_err(err)?;
-                if raw.len() < channels * 64 { return Err("empty_file".into()) }
-                let audio = resample::to_stereo_48k(&raw, channels, rate);
-                drop(raw);
-                let (name, seconds) = self.keep(Clip { audio, stereo: true })?;
-                return Ok(json!({"clip": name, "name": v["name"].as_str().unwrap_or("Audio"), "seconds": seconds}));
+                let made = self.stem(&mut bring::Pcm::raw(Path::new(path), rate, channels)?, true, shared)?;
+                return Ok(json!({"clip": made.parts[0].0, "name": v["name"].as_str().unwrap_or("Audio"), "seconds": made.parts[0].2}));
+            }
+            // ---- songs from another app. The connector puts the files into the folder `import`. ----
+            "bring.list" => {
+                let path = self.incoming(&v)?;
+                let files = if bring::is_zip(&path) { bring::zip_list(&path)?.iter().enumerate().map(|(i, e)| json!({"i": i, "name": e.name, "size": e.size})).collect() } else { vec![] };
+                return Ok(json!({"zip": bring::is_zip(&path), "size": fs::metadata(&path).map_err(err)?.len(), "files": files}));
+            }
+            "bring.take" => {
+                let path = self.incoming(&v)?;
+                let i = num(&v, "i")? as usize;
+                let list = bring::zip_list(&path)?;
+                let e = list.get(i).ok_or("not_found")?;
+                let end: String = Path::new(&e.name).extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).take(5).collect();
+                let file = format!("import/{}.{}", self.fresh("one"), if end.is_empty() { "bin" } else { &end });
+                let to = self.dir.join(&file);
+                bring::zip_take(&path, e, &to).inspect_err(|_| { let _ = fs::remove_file(&to); })?;
+                return Ok(json!({"file": file, "name": e.name}));
+            }
+            // A sound file as regions. WAV files are read here. The connector decodes other files first and gives `rate` and `channels`.
+            "bring.sound" => {
+                let path = self.incoming(&v)?;
+                let mut pcm = if v["rate"].is_number() { bring::Pcm::raw(&path, num(&v, "rate")? as u32, (num(&v, "channels")? as usize).clamp(1, 8))? } else { bring::Pcm::wav(&path)?.ok_or("not_wav")? };
+                if !(8_000..=192_000).contains(&pcm.rate) { return Err("bad_format".into()) }
+                let tempo = pcm.tempo;
+                let made = self.stem(&mut pcm, v["whole"] == true, shared)?;
+                let _ = fs::remove_file(path);
+                self.sketches.push(Some(made.sketch));
+                return Ok(json!({"n": self.sketches.len() - 1, "seconds": made.seconds, "stereo": made.stereo, "peak": made.peak, "rate": pcm.rate, "tempo": tempo,
+                    "parts": made.parts.iter().map(|(c, at, s)| json!({"clip": c, "at": at, "seconds": s})).collect::<Vec<_>>()}));
+            }
+            "bring.notes" => {
+                let path = self.incoming(&v)?;
+                let m = bring::midi(&fs::read(&path).map_err(err)?)?;
+                let _ = fs::remove_file(path);
+                return Ok(json!({"tempo": m.tempo, "beats": m.beats, "note": m.note, "tracks": m.tracks.iter().map(|t| json!({"name": t.name, "channel": t.channel, "program": t.program, "notes": t.notes})).collect::<Vec<_>>()}));
+            }
+            // Which of the files is the finished mix, and how loud the others are in it.
+            "bring.match" => {
+                let of: Vec<Option<&bring::Sketch>> = self.sketches.iter().enumerate().map(|(i, s)| s.as_ref().filter(|_| v["of"].is_null() || list(&v["of"]).iter().any(|n| n.as_u64() == Some(i as u64)))).collect();
+                return Ok(bring::matching(&of).map_or(Value::Null, |m| json!({"mix": m.mix, "gains": m.gains, "rest": m.rest})));
+            }
+            // The import is over. `drop`: sounds that the user does not want.
+            "bring.end" => {
+                self.sketches.clear();
+                for n in list(&v["drop"]).iter().filter_map(Value::as_str) { if n.starts_with("file-") { self.clips.remove(n); let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", safe(n)?))); } }
+                let _ = fs::remove_dir_all(self.dir.join("import"));
             }
             // A part of a sound with work on it, as a new file: cleaner, other voice.
             "clip.print" => {
@@ -387,7 +468,7 @@ impl Control {
                 let (from, to) = (samples(or(&v, "from", 0.0)).clamp(0, c.frames() as i64), samples(or(&v, "to", 1e6)).clamp(0, c.frames() as i64));
                 if to - from < 480 { return Err("nothing_to_export".into()) }
                 let ch = if c.stereo { 2 } else { 1 };
-                let mut part = Clip { audio: c.audio[from as usize * ch..to as usize * ch].to_vec(), stereo: c.stereo };
+                let mut part = Clip { audio: c.audio[from as usize * ch..to as usize * ch].to_vec().into(), stereo: c.stereo };
                 shared.progress.store(0, Relaxed);
                 let tell = |x: f32| shared.progress.store((x * 100.0) as u32, Relaxed);
                 if let Some(k) = v["clean"].as_object() { let on = |n: &str| k.get(n).is_some_and(|x| *x == true); part = lab::clean(&part, lab::Clean { noise: on("noise"), echo: on("echo"), tone: on("tone") }, &tell) }
@@ -404,7 +485,7 @@ impl Control {
                 if to - from < 480 || names.len() < 2 { return Err("nothing_to_export".into()) }
                 self.drop_split();
                 let ch = if c.stereo { 2 } else { 1 };
-                let part = Clip { audio: c.audio[from as usize * ch..to as usize * ch].to_vec(), stereo: c.stereo };
+                let part = Clip { audio: c.audio[from as usize * ch..to as usize * ch].to_vec().into(), stereo: c.stereo };
                 let mut files = vec![];
                 for _ in &names { let name = self.fresh("file"); let w = wav::Pcm16Writer::create(&self.dir.join("clips").join(format!("{name}.wav")), ch as u16).map_err(err)?; files.push((name, w)) }
                 self.split = Some(Box::new((Splitter::new(part, stems(&names)), files, (to - from) as f64 / SR as f64)));
@@ -425,7 +506,7 @@ impl Control {
                 let c = self.clip(text(&v, "clip")?)?;
                 let (from, to) = (samples(or(&v, "from", 0.0)).clamp(0, c.frames() as i64) as usize, samples(or(&v, "to", 1e6)).clamp(0, c.frames() as i64) as usize);
                 let ch = if c.stereo { 2 } else { 1 };
-                let part = Clip { audio: c.audio[from * ch..to.max(from) * ch].to_vec(), stereo: c.stereo };
+                let part = Clip { audio: c.audio[from * ch..to.max(from) * ch].to_vec().into(), stereo: c.stereo };
                 return Ok(json!(lab::hits(&part).iter().map(|h| ((h.0 + from) as f64 / SR as f64, h.1)).collect::<Vec<_>>()));
             }
             // Loudness and color of every track by itself, and of all tracks together without the master effects.
@@ -444,7 +525,7 @@ impl Control {
                 for (n, t) in plan.tracks.iter_mut().enumerate() {
                     if whole { break }
                     shared.progress.store((n * 100 / all) as u32, Relaxed);
-                    (t.vol, t.pan, t.silent) = (0.708, 0.5, false); t.volume.clear(); t.pans.clear();
+                    (t.vol, t.pan, t.silent) = (0.707_945_8, 0.5, false); t.volume.clear(); t.pans.clear();
                     // At most 32 s, spread over the parts where the track plays.
                     let busy: Vec<i64> = (0..end / PART + 1).map(|i| i * PART).filter(|a| t.pieces.iter().map(|p| (p.at, p.at + p.len)).chain(t.hits.iter().map(|h| (h.at, h.at + h.len))).any(|(x, y)| x < a + PART && y > *a)).collect();
                     let mut audio = vec![];
@@ -454,7 +535,7 @@ impl Control {
                         let mut pos = from;
                         while pos < from + PART { let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); t.render(Now { pos, play: true, cycle: None, free: 0 }, false, None, 24_000.0, &mut l, &mut r); for i in 0..CHUNK { audio.push(l[i]); audio.push(r[i]) } pos += CHUNK as i64 }
                     }
-                    let mut o = look(&lab::measure(&Clip { audio, stereo: true }));
+                    let mut o = look(&lab::measure(&Clip { audio: audio.into(), stereo: true }));
                     o["track"] = json!(names.get(&t.id));
                     looks.push(o);
                 }
@@ -469,7 +550,7 @@ impl Control {
                         shared.progress.store((i * 100 / parts) as u32, Relaxed);
                     }
                     shared.progress.store(100, Relaxed);
-                    return Ok(look(&lab::measure(&Clip { audio, stereo: true })));
+                    return Ok(look(&lab::measure(&Clip { audio: audio.into(), stereo: true })));
                 }
                 shared.progress.store(100, Relaxed);
                 return Ok(Value::Array(looks));
@@ -483,7 +564,7 @@ impl Control {
                 let want = id(&v);
                 let Some(t) = plan.tracks.iter_mut().find(|t| t.id == want) else { return Ok(Value::Null) };
                 let end = t.pieces.iter().map(|p| p.at + p.len).chain(t.hits.iter().map(|h| h.at + h.len)).max().unwrap_or(0).min(SR * 240);
-                t.tune = None; t.vol = 0.708; t.pan = 0.5; t.silent = false; t.volume.clear(); t.pans.clear(); t.fx.clear();
+                t.tune = None; t.vol = 0.707_945_8; t.pan = 0.5; t.silent = false; t.volume.clear(); t.pans.clear(); t.fx.clear();
                 t.strip = Some(Box::new(Strip::new(matches!(*t.sound, Sound::Keys(_)), None, vec![], false)));
                 let mut mono = Vec::with_capacity(end as usize);
                 let mut pos = 0;
@@ -492,7 +573,7 @@ impl Control {
                 if cmd == "clip.midi" {
                     // Drums have hits but almost no steady tones.
                     let notes = clip::notes(&mono);
-                    let c = Clip { audio: mono, stereo: false };
+                    let c = Clip { audio: mono.into(), stereo: false };
                     let drums = lab::drums(&c);
                     let sung: f64 = notes.iter().map(|n| n.1).sum();
                     let loud = c.audio.chunks(4800).filter(|p| p.iter().any(|s| s.abs() > 0.02)).count() as f64 * 0.1;
@@ -565,8 +646,25 @@ impl Control {
         for part in c.audio.chunks(1 << 16) { w.write(part).map_err(err)?; }
         w.commit().map_err(err)?;
         let seconds = c.frames() as f64 / SR as f64;
-        self.clips.insert(name.clone(), Cached { clip: Arc::new(c), used: self.turn });
+        // From now on the sound lives on the disk.
+        self.clip(&name)?;
         Ok((name, seconds))
+    }
+    /// A file in the folder `import`.
+    fn incoming(&self, v: &Value) -> Res<PathBuf> {
+        let name = safe(text(v, "file")?)?;
+        if !name.starts_with("import/") { return Err("bad_name".into()) }
+        Ok(self.dir.join(name))
+    }
+    fn stem(&mut self, src: &mut bring::Pcm, whole: bool, shared: &Shared) -> Res<bring::Stem> {
+        shared.progress.store(0, Relaxed);
+        let clips = self.dir.join("clips");
+        let first = self.fresh("file");
+        let mut n = 0;
+        let mut name = || { n += 1; let id = format!("{first}-{n}"); let path = clips.join(format!("{id}.wav")); (id, path) };
+        let made = bring::stem(src, whole, &mut name, &mut |x| shared.progress.store((x * 100.0) as u32, Relaxed));
+        shared.progress.store(100, Relaxed);
+        made
     }
     /// Forgets a stopped split and its half files.
     fn drop_split(&mut self) { if let Some(job) = self.split.take() { for (name, w) in job.1 { drop(w); let _ = fs::remove_file(self.dir.join("clips").join(format!("{name}.wav"))); } } }

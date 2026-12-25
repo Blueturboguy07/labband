@@ -52,8 +52,8 @@ fn songs(kind: usize, stereo: bool) -> (Clip, [Vec<f32>; 4]) {
     let v = singer(20, &a);
     let w = if stereo { [0.35, 0.2, 0.6][kind] } else { 0.0 };
     let parts = [lay(&v, 1, frames, level(&v, 0.09), 0.0), lay(&d.audio, ch(&d), frames, level(&d.audio, 0.08), 0.0), lay(&b.audio, ch(&b), frames, level(&b.audio, 0.07), 0.0), lay(&k.audio, ch(&k), frames, level(&k.audio, 0.06), w)];
-    let mix = (0..frames * 2).map(|i| parts.iter().map(|p| p[i]).sum()).collect();
-    (Clip { audio: mix, stereo: true }, parts)
+    let mix = (0..frames * 2).map(|i| parts.iter().map(|p| p[i]).sum()).collect::<Vec<f32>>();
+    (Clip { audio: mix.into(), stereo: true }, parts)
 }
 const FOUR: [&str; 4] = ["Vocals", "Drums", "Bass", "Others"];
 
@@ -62,7 +62,7 @@ const FOUR: [&str; 4] = ["Vocals", "Drums", "Bass", "Others"];
 fn stems_add_up_and_come_close_to_the_parts() {
     std::thread::scope(|s| for kind in 0..3 { for stereo in [true, false] { s.spawn(move || {
         let (mix, parts) = songs(kind, stereo);
-        let whole = mix.audio.clone();
+        let whole = mix.audio.to_vec();
         let out = split(mix, &FOUR);
         for o in &out { assert_eq!(o.len(), whole.len()) }
         let worst = (0..whole.len()).map(|i| (whole[i] - out.iter().map(|o| o[i]).sum::<f32>()).abs()).fold(0.0, f32::max);
@@ -77,8 +77,8 @@ fn a_song_without_voice_has_a_quiet_voice_stem_and_a_voice_stays_a_voice() {
     let (_, parts) = songs(0, true);
     let power = |x: &[f32]| x.iter().map(|s| s * s).sum::<f32>().max(1e-9);
     let band: Vec<f32> = (0..parts[0].len()).map(|i| parts[1][i] + parts[2][i] + parts[3][i]).collect();
-    let quiet = 10.0 * (power(&split(Clip { audio: band.clone(), stereo: true }, &["Vocals", "Others"])[0]) / power(&band)).log10();
-    let alone = sdr(&parts[0], &split(Clip { audio: parts[0].clone(), stereo: true }, &["Vocals", "Others"])[0]);
+    let quiet = 10.0 * (power(&split(Clip { audio: band.clone().into(), stereo: true }, &["Vocals", "Others"])[0]) / power(&band)).log10();
+    let alone = sdr(&parts[0], &split(Clip { audio: (parts[0].clone()).into(), stereo: true }, &["Vocals", "Others"])[0]);
     println!("voice in a band without singer: {quiet:.1} dB; a singer alone: {alone:.1} dB");
     assert!(quiet < -9.0, "{quiet}"); assert!(alone > 7.0, "{alone}");
 }
@@ -87,7 +87,7 @@ fn a_song_without_voice_has_a_quiet_voice_stem_and_a_voice_stays_a_voice() {
 fn every_choice_works() {
     for names in [&["Vocals", "Others"][..], &["Lead Vocals", "Backing Vocals", "Others"], &["Vocals", "Drums", "Bass", "Guitar", "Others"], &["Vocals", "Drums", "Bass", "Piano", "Others"], &["Vocals", "Drums", "Bass", "Strings", "Others"], &["Kick", "Snare", "Cymbals", "Toms", "Other Drums", "Others"], &["Vocals", "Drums", "Bass", "Guitar", "Piano", "Others"], &["Vocals", "Drums", "Bass", "Guitar", "Piano", "Strings", "Others"]] {
         let (mix, _) = songs(1, true);
-        for c in [Clip { audio: mix.audio[..SR * 4].to_vec(), stereo: true }, Clip { audio: mix.audio.iter().step_by(2).take(3000).copied().collect(), stereo: false }] {
+        for c in [Clip { audio: mix.audio[..SR * 4].to_vec().into(), stereo: true }, Clip { audio: mix.audio.iter().step_by(2).take(3000).copied().collect::<Vec<f32>>().into(), stereo: false }] {
             let n = c.audio.len();
             let out = split(c, names);
             assert_eq!(out.len(), names.len());
@@ -100,7 +100,7 @@ fn every_choice_works() {
 #[ignore]
 fn search() {
     let all: Vec<_> = (0..6).map(|i| songs(i % 3, i < 4)).collect();
-    let score = |t: Tune| -> f32 { std::thread::scope(|s| { let jobs: Vec<_> = all.iter().map(|(mix, parts)| s.spawn(move || { let out = split_with(Clip { audio: mix.audio.clone(), stereo: true }, &FOUR, t); FOUR.iter().enumerate().map(|(i, _)| sdr(&parts[i], &out[i]) * [1.6, 1.0, 0.8, 0.8][i]).sum::<f32>() / 4.2 })).collect(); jobs.into_iter().map(|j| j.join().unwrap()).sum::<f32>() / 6.0 }) };
+    let score = |t: Tune| -> f32 { std::thread::scope(|s| { let jobs: Vec<_> = all.iter().map(|(mix, parts)| s.spawn(move || { let out = split_with(Clip { audio: mix.audio.to_vec().into(), stereo: true }, &FOUR, t); FOUR.iter().enumerate().map(|(i, _)| sdr(&parts[i], &out[i]) * [1.6, 1.0, 0.8, 0.8][i]).sum::<f32>() / 4.2 })).collect(); jobs.into_iter().map(|j| j.join().unwrap()).sum::<f32>() / 6.0 }) };
     let mut t = Tune::default(); let mut best = score(t);
     println!("start {best:.2}");
     let end = std::time::Instant::now() + std::time::Duration::from_secs(50);

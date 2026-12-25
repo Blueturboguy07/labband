@@ -33,9 +33,16 @@ const TEXT: Record<string, string> = {
   no_notes: 'No notes found in this sound',
   no_sound: 'There is no sound to mix yet',
   clip_missing: 'The sound file is missing',
+  zip_damaged: 'This ZIP is damaged. Download it again',
+  zip_locked: 'This ZIP has a password. Unpack it first',
+  zip_method: 'LabBand cannot unpack this ZIP. Unpack it first',
+  not_midi: 'This is not a MIDI file',
+  empty_file: 'This file has no sound',
+  not_found: 'The file is gone. Choose it again',
+  phone_full: 'The phone is full. Free some space and try again',
   too_long: 'This song is too long for so many tracks. Choose fewer tracks',
 }
-export const say = (e: unknown) => { const x = e as { code?: string; message?: string }, k = x?.code ?? x?.message ?? String(e); return TEXT[k] ?? `Something went wrong (${k})` }
+export const say = (e: unknown) => { const x = e as { code?: string; message?: string }, k = /os error 28|No space/i.test(x?.message ?? '') ? 'phone_full' : x?.code ?? x?.message ?? String(e); return TEXT[k] ?? `Something went wrong (${k})` }
 /** The headphones buttons and the switch in the settings. */
 export function toggleMonitor() {
   const { headphones, bluetooth, monitor } = device.get()

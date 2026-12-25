@@ -5,13 +5,13 @@ enum BeatDecoder {
     struct Result { let url: URL; let rate: Double; let channels: Int; let frames: Int64 }
     enum Failure: Error { case empty, noMemory }
 
-    static func decode(_ source: URL) throws -> Result {
+    static func decode(_ source: URL, to place: URL? = nil) throws -> Result {
         let file = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: true)
         let format = file.processingFormat
         let channels = Int(format.channelCount)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32_768) else { throw Failure.noMemory }
 
-        let target = FileManager.default.temporaryDirectory.appendingPathComponent("beat-\(UUID().uuidString).raw")
+        let target = place ?? FileManager.default.temporaryDirectory.appendingPathComponent("beat-\(UUID().uuidString).raw")
         guard FileManager.default.createFile(atPath: target.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
         var frames: Int64 = 0
         do {

@@ -6,7 +6,7 @@ import { LETTERS } from '../packs/beats/song'
 import { edit, loopSeconds, project, ui, useClock, type Region, type Track } from '../store'
 import { LiveTake, MoveMark, Waveform, colorVar, dragRegion, regionLabel, timeline, usePps, useSong, useWidth, useWindow } from './Timeline'
 import { TAKE, TakeLane, TakeNumbers, TakesBar, showTakes, takeLanes, takeRows } from './Takes'
-import { Card, MIX_ROW, MixTools, mixMenu, trackPress } from './Mixer'
+import { Card, MixTools, trackPress } from './Mixer'
 
 export const laneHeight = (t: Track) => t.collapsed ? 32 : 84
 /** The lane and the takes under it. */
@@ -68,7 +68,7 @@ export function Arrange() {
   const { mixer, tip, slot, panel } = ui.use(u => ({ mixer: u.mixer, tip: u.tip, slot: u.slot, panel: u.panel }))
   takeLanes.use()
   const box = useRef<HTMLDivElement>(null), song = useRef<HTMLDivElement>(null), layer = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
-  const width = useWidth(box), px = usePps(), away = -(width - SIDE), foot = 160 + (mixMenu.use(s => s.open) ? MIX_ROW : 0)
+  const width = useWidth(box), px = usePps(), away = -(width - SIDE), foot = 160
   // The names belong to the start of the song and move away with it. Then a small FX mark shows under the icon.
   const far = useClock(t => t * px > 63)
   useSong(song, px)

@@ -64,7 +64,8 @@ export async function duplicateProject(id: string) {
   await write(`song-${rev}.json`, text)
   await setLibrary([{ ...from, id: freshId(), name: `${from.name} (copy)`, date, made: date, revs: [{ id: rev, date }] }, ...saved])
 }
-function load(song: Partial<Song>) {
+/** Puts a song on the desk. The page stays. */
+export function load(song: Partial<Song>) {
   const p = project.get()
   project.set({ ...emptyProject, ...prefsOf(p), ...song, selectedTrack: song.tracks?.[0]?.id ?? null })
   clock.set(0)

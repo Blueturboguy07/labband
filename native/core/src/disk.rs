@@ -1,0 +1,69 @@
+//! Sound that stays on the disk. The phone brings in the parts that play, so a song with many long tracks needs almost no memory.
+use std::fs::File;
+use std::ops::Deref;
+use std::os::fd::AsRawFd;
+use std::path::Path;
+
+use crate::wav::HEADER;
+
+mod sys {
+    use std::ffi::c_void;
+    extern "C" {
+        pub fn mmap(at: *mut c_void, len: usize, prot: i32, flags: i32, fd: i32, offset: isize) -> *mut c_void;
+        pub fn munmap(at: *mut c_void, len: usize) -> i32;
+    }
+    pub const READ: i32 = 1;
+    pub const PRIVATE: i32 = 2;
+}
+enum Owner { Memory(Vec<f32>), File { at: *mut std::ffi::c_void, bytes: usize } }
+/// Reads like a slice of numbers. The numbers are in memory or in a file of floats.
+pub struct Samples { at: *const f32, len: usize, owner: Owner }
+// SAFETY: nobody writes to the numbers after they are made, and the owner keeps them until the end.
+unsafe impl Send for Samples {}
+unsafe impl Sync for Samples {}
+
+impl From<Vec<f32>> for Samples { fn from(v: Vec<f32>) -> Self { Self { at: v.as_ptr(), len: v.len(), owner: Owner::Memory(v) } } }
+impl Deref for Samples {
+    type Target = [f32];
+    #[inline]
+    // SAFETY: `at` and `len` come from the owner that lives in the same struct.
+    fn deref(&self) -> &[f32] { unsafe { std::slice::from_raw_parts(self.at, self.len) } }
+}
+impl Drop for Samples { fn drop(&mut self) { if let Owner::File { at, bytes } = self.owner { unsafe { sys::munmap(at, bytes); } } } }
+impl Samples {
+    /// A WAV file of floats with our own 44-byte header. None = another kind of file, or the phone says no.
+    pub fn map(path: &Path) -> Option<(Self, u16)> {
+        use std::io::Read;
+        let mut file = File::open(path).ok()?;
+        let mut head = [0u8; HEADER as usize];
+        file.read_exact(&mut head).ok()?;
+        let n = |i: usize| u16::from_le_bytes([head[i], head[i + 1]]);
+        if n(20) != 3 || n(34) != 32 || !(1..=2).contains(&n(22)) { return None }
+        let bytes = usize::try_from(file.metadata().ok()?.len()).ok()?;
+        let len = (bytes - HEADER as usize) / 4;
+        if len == 0 { return None }
+        // SAFETY: a new read-only view of a whole file. The app never makes a finished sound file shorter; it only deletes it, and then the view stays good.
+        let at = unsafe { sys::mmap(std::ptr::null_mut(), bytes, sys::READ, sys::PRIVATE, file.as_raw_fd(), 0) };
+        if at as isize == -1 || at.is_null() { return None }
+        // SAFETY: the header has 44 bytes, so the floats begin at a multiple of 4 inside of the view.
+        let first = unsafe { at.cast::<u8>().add(HEADER as usize) }.cast::<f32>();
+        Some((Self { at: first, len, owner: Owner::File { at, bytes } }, n(22)))
+    }
+    /// The numbers to change them. A sound from the disk becomes a copy in memory first.
+    pub fn edit(&mut self) -> &mut [f32] {
+        if self.on_disk() { *self = self.to_vec().into() }
+        let Owner::Memory(v) = &mut self.owner else { unreachable!() };
+        self.at = v.as_mut_ptr();
+        v
+    }
+    pub fn on_disk(&self) -> bool { matches!(self.owner, Owner::File { .. }) }
+    /// Bytes of memory that this sound holds.
+    pub fn room(&self) -> usize { if self.on_disk() { 1 << 12 } else { self.len * 4 } }
+    /// Brings a part from the disk, so the audio thread does not wait for it.
+    pub fn touch(&self, from: usize, to: usize) {
+        if !self.on_disk() { return }
+        let mut x = 0.0f32;
+        for i in (from.min(self.len)..to.min(self.len)).step_by(1024) { x += self[i] }
+        std::hint::black_box(x);
+    }
+}

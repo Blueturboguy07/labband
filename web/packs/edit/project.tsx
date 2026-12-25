@@ -7,6 +7,8 @@ import { engine } from '../../engine'
 import { leaveStudio, newProject, saveProject, type Saved } from '../../keep'
 import { say } from '../../device'
 import { edit, freshId, nextColor, project, stop, track, ui } from '../../store'
+import { isPhone } from '../../studio'
+import { importFile } from '../move/bring'
 import { tx } from '../tools/parts'
 import { T, at, pc } from './common'
 
@@ -133,8 +135,11 @@ export function Import({ close }: SlotProps) {
   useEffect(() => {
     if (still()) return
     let live = true
-    engine.pick(v => { if (live) setPart(v) }).then(c => {
+    // A new project can also start from a ZIP or from many tracks.
+    const work = (v: number) => { if (live) setPart(v) }
+    ;(isPhone && !project.get().tracks.length ? importFile(work) : engine.pick(work)).then(c => {
       if (!live) return
+      if (c === 'many') { leaveStudio(); ui.set({ screen: 'create', slot: 'move', panel: null }); return }
       close()
       if (!c) return
       if (ui.get().screen === 'create') newProject()

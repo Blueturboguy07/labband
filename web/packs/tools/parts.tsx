@@ -37,12 +37,13 @@ const PATHS = {
   invite: 'M10 5a3.500 3.500 0 1 0 .01 0 M3 20c0-8 14-8 14 0 M18 6v6 M15 9h6', search: 'M11 4a7 7 0 1 0 .01 0 M16 16l5 5', history: 'M4 6h16 M4 12h8 M4 18h8 M18 13a4 4 0 1 0 .01 0 M18 15v2h2',
   sort: 'M5 7h14 M5 12h10 M5 17h6', record: 'M12 3a9 9 0 1 0 .01 0 M10 15a2 2 0 1 0 .01 0 M12 17V8c1 3 5 2 4 6', check: 'M4 13l5 5L20 7', dollar: 'M12 3a9 9 0 1 0 .01 0 M15 9c-1-2-6-2-6 1s6 1 6 4-5 3-6 1 M12 6v12',
   share: 'M14 5l7 6-7 6v-4c-6 0-9 2-11 6 0-7 4-10 11-10z', help: 'M12 3a9 9 0 1 0 .01 0 M9.500 9.500c0-3 5-3 5 0 0 2-2.500 2-2.500 4 M12 17v.2', reset: 'M5 12a7 7 0 1 0 2-5 M6 3v5h5', refresh: 'M19 12a7 7 0 1 1-2-5 M18 3v5h-5',
-  hex: 'M12 2.500 20 7v10l-8 4.500L4 17V7z M12 9a3 3 0 1 0 .01 0', loop: 'M5 11V9a3 3 0 0 1 3-3h11 M16 3l3 3-3 3 M19 13v2a3 3 0 0 1-3 3H5 M8 21l-3-3 3-3', stopwatch: 'M12 6a7.500 7.500 0 1 0 .01 0 M12 9v5 M9 2h6', updown: 'M8 4v14a2.500 2 0 1 1-2-2 M17 4v16 M14 7l3-3 3 3 M14 17l3 3 3-3',
-  tracks: 'M4 6h16 M10 12h10 M4 18h16', marker: 'M12 8a3 3 0 1 0 .01 0 M12 11v10', swap: 'M4 8c2-4 8-4 10 0 M14 4v4h-4 M20 16c-2 4-8 4-10 0 M10 20v-4h4', music: 'M9 18V5l11-2v13 M6 16a3 2.500 0 1 0 .01 0 M17 14a3 2.500 0 1 0 .01 0',
+  hex: 'M12 2.500 20 7v10l-8 4.500L4 17V7z M12 9a3 3 0 1 0 .01 0', loop: 'M5 11V9a3 3 0 0 1 3-3h11 M16 3l3 3-3 3 M19 13v2a3 3 0 0 1-3 3H5 M8 21l-3-3 3-3', stopwatch: 'M9.500 7.400a7 7 0 1 1 0 11.200 M13.500 9v4.500 M11.500 3h4 M5 8.500h4 M2.500 13h5 M5 17.500h4', updown: 'M5.500 15a2.200 2.200 0 1 0 .01 0 M7.700 17V7 M16.500 4v5.500 M13.800 6.500l2.700-2.700 2.700 2.700 M16.500 14.500V20 M13.800 17.500l2.700 2.700 2.700-2.700',
+  tracks: 'M3 4.500h18 M14 9.700h7 M3 12h9 M14 14.300h7 M3 19.500h18', recent: 'M4.800 7.500a8.500 8.500 0 1 1-1.300 5 M4 3v4.700h4.700 M12 7.500V12l3 2', marker: 'M12 8a3 3 0 1 0 .01 0 M12 11v10', swap: 'M4 8c2-4 8-4 10 0 M14 4v4h-4 M20 16c-2 4-8 4-10 0 M10 20v-4h4', music: 'M9 18V5l11-2v13 M6 16a3 2.500 0 1 0 .01 0 M17 14a3 2.500 0 1 0 .01 0',
   sun: 'M12 8a4 4 0 1 0 .01 0 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.500 1.500 M17.500 17.500 19 19 M5 19l1.500-1.500 M17.500 6.500 19 5', chill: 'M8 15a4 4 0 0 1 8 0 M3 15h18 M6 19h12 M12 5v3 M5 8l2 2 M19 8l-2 2', moon: 'M19 15A8 8 0 0 1 9 5a8 8 0 1 0 10 10z',
   clave: 'M3 18 21 6 M10 5l5 14', hat: 'M3 9c4-3 14-3 18 0z M3 12c4 3 14 3 18 0z M12 3v3 M12 15v6', wave: 'M2 13h3l2-7 3 13 3-15 3 13 2-6 2 2h2', mute: 'M3 9h4l5-4v14l-5-4H3z M17 9v6 M21 7v10 M4 3l17 18', snare: 'M3 9c0-4 18-4 18 0s-18 4-18 0v8c0 4 18 4 18 0V9 M7 12v7 M17 12v7 M12 13v7',
   spark: 'M10 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2z M19 3v4 M17 5h4', head: 'M7 3h6l5 5-9 9-6-5z M9 17l-3 4 M17 3h4v4', fork: 'M5 19l6-6 M8 9l8-7 M15 16l7-8 M8 9c-1 3 4 8 7 7',
   vol: 'M3 9h4l5-4v14l-5-4H3z M16 9c2 2 2 4 0 6 M19 6c4 4 4 8 0 12',
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M4.500 11.500c0 5 3.500 7 7.500 7s7.500-2 7.500-7 M12 18.500V21', kit: 'M12 5.300a8.200 8.200 0 1 0 .01 0 M2.500 4 11 13v.2 M19.500 3.500 14 16v.2', neck: 'M3 21c1-1.500 0-2.500 2-4.500L17 5a2.900 2.900 0 0 1 4 4c-1 1.300-3 1.200-4 2-.5 2.500-1 5-3 6.500-2 1.300-4.500 1-5.500 3 M3.200 11.500v.01 M6 8.700v.01 M8.800 5.900v.01 M11.800 3.200v.01',
   plusDoc: 'M4 6h5l2-2h9v16H4z M12 17a2 2 0 1 0 .01 0 M14 17V9l3 2 M6 9v4 M4 11h4',
 } as const
 export type P = keyof typeof PATHS
@@ -61,7 +62,7 @@ export const Para = ({ y, s = 14, h = 19, color, children, style }: { y: number;
 export function B({ x, y, w = 48, h = 48, label, on, run, style, children, role }: { x: number; y: number; w?: number; h?: number; label?: string; on?: boolean; run?: () => void; style?: CSSProperties; children?: ReactNode; role?: string }) {
   return <button aria-label={label} aria-pressed={on} role={role} onClick={run} style={{ ...at(x, y, w, h), ...style }}>{children}</button>
 }
-export const Box = ({ x, y, w, h, style, children }: { x: number; y: number; w: number; h: number; style?: CSSProperties; children?: ReactNode }) => <div style={{ ...at(x, y, w, h), ...style }}>{children}</div>
+export const Box = ({ x, y, w, h, style, children, className }: { x: number; y: number; w: number; h: number; style?: CSSProperties; children?: ReactNode; className?: string }) => <div className={className} style={{ ...at(x, y, w, h), ...style }}>{children}</div>
 export function Head({ title, sub, back, onBack, light }: { title: string; sub?: string; back?: boolean; onBack: () => void; light?: boolean }) {
   return <>
     <B x={4} y={28} label={back ? 'Go Back' : 'Close'} run={onBack} style={{ color: light ? c('light-text') : undefined }}><Ic n={back ? 'back' : 'close'} s={back ? 24 : 22} w={2} /></B>

@@ -95,4 +95,4 @@ export function specOf(p: Project) {
   }
 }
 /** Sound files that a text (a saved song) names. */
-export const clipsIn = (text: string) => text.match(/\b(?:take|file)-[0-9a-f]+-\d+/g) ?? []
+export const clipsIn = (text: string) => text.match(/\b(?:take|file)-[0-9a-f]+-\d+(?:-\d+)?/g) ?? []

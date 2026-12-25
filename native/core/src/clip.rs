@@ -13,10 +13,10 @@ pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
     let ch = if c.stereo { 2 } else { 1 };
     // First the pitch by a new rate (this also changes the length), then the length.
     let rate = (semis / 12.0).exp2();
-    let src: Vec<f32> = if semis.abs() < 0.005 { c.audio.clone() } else {
+    let src: Vec<f32> = if semis.abs() < 0.005 { c.audio.to_vec() } else {
         let n = (c.frames() as f64 / rate) as usize;
         let mut low = [Bq::default(); 2];
-        let mut from = std::borrow::Cow::Borrowed(&c.audio);
+        let mut from = std::borrow::Cow::Borrowed(&c.audio[..]);
         if rate > 1.0 { for b in &mut low { b.set(Shape::Low, (21_000.0 / rate) as f32, 0.6, 0.0) } let v = from.to_mut(); for f in v.chunks_mut(ch) { for (k, s) in f.iter_mut().enumerate() { for b in &mut low { *s = b.run(k, *s) } } } }
         let at = |i: i64, k: usize| if i < 0 { 0.0 } else { from.get(i as usize * ch + k).copied().unwrap_or(0.0) };
         let mut out = Vec::with_capacity(n * ch);
@@ -28,7 +28,7 @@ pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
     };
     let ratio = speed / rate; // input step for each output step
     let frames = src.len() / ch;
-    if (ratio - 1.0).abs() < 1e-4 { return Clip { audio: src, stereo: c.stereo } }
+    if (ratio - 1.0).abs() < 1e-4 { return Clip { audio: src.into(), stereo: c.stereo } }
     const PIECE: usize = 2048; const HOP: usize = PIECE / 2; const SEEK: i64 = 600;
     let total = (frames as f64 / ratio).round() as usize;
     let mut out = vec![0.0f32; (total + PIECE) * ch];
@@ -57,7 +57,7 @@ pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
         last = best; at += HOP;
     }
     out.truncate(total * ch);
-    Clip { audio: out, stereo: c.stereo }
+    Clip { audio: out.into(), stereo: c.stereo }
 }
 
 /// Takes steady background noise away: it learns the quiet level of 24 bands and turns each band down when only noise is there.
@@ -76,13 +76,13 @@ pub fn denoise(c: &Clip) -> Clip {
     for (i, f) in c.audio.chunks(ch).enumerate() { let b = split(&mut l2, 0, f[0]); for k in 0..N { sum[k] += b[k] * b[k] } if i % piece == piece - 1 { for k in 0..N { table[k].push((sum[k] / piece as f32).sqrt()); sum[k] = 0.0 } } }
     let floor: Vec<f32> = table.iter_mut().map(|t| { t.retain(|v| *v > 1e-6); if t.len() < 5 { return 0.0 } t.sort_by(f32::total_cmp); t[t.len() / 10] }).collect();
     let mut env = [[0.0f32; N]; 2]; let mut gain = [[1.0f32; N]; 2];
-    let mut out = c.audio.clone();
+    let mut out = c.audio.to_vec();
     for f in out.chunks_mut(ch) { for (n, s) in f.iter_mut().enumerate() {
         let b = split(&mut low, n, *s); let mut y = 0.0;
         for k in 0..N { let e = &mut env[n][k]; *e += (b[k] * b[k] - *e) * 0.002; let want = if floor[k] <= 0.0 { 1.0 } else { ((e.sqrt() / (floor[k] * 1.8)).powi(2) - 0.3).clamp(0.06, 1.0) }; let g = &mut gain[n][k]; *g += (want - *g) * if want > *g { 0.02 } else { 0.0008 }; y += b[k] * *g }
         *s = y;
     } }
-    Clip { audio: out, stereo: c.stereo }
+    Clip { audio: out.into(), stereo: c.stereo }
 }
 
 /// Finds the key from the strength of the twelve notes. None = no clear notes.

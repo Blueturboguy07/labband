@@ -9,7 +9,7 @@ import './screens/screens.css'
 import { Dialog, DialogButtons, Field, Menu, TOAST_MS, Toast, TopBar, useToasts } from './ui'
 import { gate } from './gate'
 import { goBack, still } from './feel'
-import { isPhone } from './studio'
+import { isPhone, plugin } from './studio'
 import { hasTakes, showTakes, takeRows } from './screens/Takes'
 import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, ui, type UI } from './store'
 import { changed, leaveStudio, start, tidy, wipe } from './keep'
@@ -26,6 +26,8 @@ import { Create } from './screens/Create'
 import { Sheets } from './screens/Sheets'
 import { openPanel } from './screens/Panel'
 import { JobBar } from './packs/voice/job'
+import { arrive } from './packs/move'
+import { seen } from './packs/move/bring'
 
 const TABS = [{ id: 'studio', label: 'Studio', icon: 'wave' }, { id: 'lyrics', label: 'Lyrics', icon: 'pen' }, { id: 'settings', label: 'Settings', icon: 'gear' }] as const
 
@@ -65,7 +67,7 @@ function Toasts() {
   const [list, drop] = useToasts(useCallback(push => ui.on(() => { const t = ui.get().toast; if (t && !still()) { ui.set({ toast: null }); push(t) } }), []))
   const u = ui.use(u => ({ toast: u.toast, screen: u.screen, slot: u.slot, open: openPanel(u) })), shown = u.toast, some = project.use(p => p.tracks.length > 0)
   // 8 px above the lowest bar that shows: page bar, transport, chip bar or voice tools.
-  const base = u.screen === 'create' ? 58 : u.open === 'track' ? 163 : u.screen === 'studio' && some ? 116 : 64
+  const base = u.slot === 'move' ? 80 : u.screen === 'create' ? 58 : u.open === 'track' ? 163 : u.screen === 'studio' && some ? 116 : 64
   return <>
     {shown && still() && <Toast text={shown} bottom={base} onClose={() => ui.set({ toast: null })} />}
     {list.map((t, i) => <Toast key={t.id} dark={u.screen === 'create' && !u.slot} text={t.text} bottom={base + i * 50} ms={TOAST_MS} onClose={() => drop(t.id)} />)}
@@ -160,8 +162,11 @@ async function boot() {
   createRoot(document.getElementById('root')!).render(<App />)
   requestAnimationFrame(watchStatusBar)
   if (!isPhone) return
+  // The first start: old songs can come along. The user can skip it.
+  if (!again && !still() && !seen()) ui.set({ slot: 'move', panel: 'first' })
   await open()
+  plugin.addListener('incoming', d => arrive(d.files))
   if (again) rescue().catch(() => {})
-  setTimeout(() => { tidy().catch(() => {}) }, 8000)
+  setTimeout(() => { if (ui.get().slot !== 'move') tidy().catch(() => {}) }, 8000)
 }
 boot()

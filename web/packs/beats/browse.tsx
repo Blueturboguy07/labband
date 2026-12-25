@@ -111,16 +111,17 @@ const PACKS = [['Soda Glitch Vol. 2', '52 samples • Pop, Electronic'], ['Soda 
 
 export function Browser({ close, pick, start }: { close: () => void; pick?: (n: string, clip: string) => void; start?: string }) {
   const s = bx.use(s => ({ tab: s.tab, sort: s.sort, pop: s.pop, like: s.like, mine: s.mine })), near = useSimilar(s.like), [q, setQ] = useState(''), [on, setOn] = useState<string[]>([]), used = recent('sounds')
-  const tab = s.like ? 'Samples' : ['Browse', 'Packs', 'Samples'].includes(s.tab) ? s.tab : start ?? (pick ? 'Samples' : 'Browse')
+  const tab = ['Browse', 'Packs', 'Samples'].includes(s.tab) ? s.tab : start ?? (pick ? 'Samples' : 'Browse')
   const add = (n: string) => { remember('sounds', n); if (pick) pick(n, libClip(n)); else addSound(n, barsOf(n)) }
   // Tags of one group widen the list, tags of two groups narrow it.
   const fits = (group: string[], v: string) => { const w = on.filter(x => group.includes(x)); return !w.length || w.includes(v) }
   const genres = on.filter(x => SOUND_GENRES.includes(x))
   const found = SAMPLES.filter(x => has(q, x.n.replace(/_/g, ' '), x.inst, x.genre, x.char) && fits(['Loop', 'One Shot'], x.loop ? 'Loop' : 'One Shot') && fits(INSTRUMENTS, x.inst) && fits(CHARACTERS, x.char) && fits(SOUND_GENRES, x.genre) && fits(KEYS, x.key)
-    && (!on.some(o => BPMS[o]) || on.some(o => BPMS[o] && x.bpm >= Math.max(1, BPMS[o][0]) && x.bpm <= BPMS[o][1])) && (!on.includes('Recently used') || used.includes(x.n))).map(x => x.n), samples = s.like ? (near ?? []).filter(n => found.includes(n)) : sorted(found, s.sort)
+    && (!on.some(o => BPMS[o]) || on.some(o => BPMS[o] && x.bpm >= Math.max(1, BPMS[o][0]) && x.bpm <= BPMS[o][1])) && (!on.includes('Recently used') || used.includes(x.n))).map(x => x.n), samples = sorted(found, s.sort)
   const packs = sorted(PACKS, s.sort === 'Random' ? 'Newest' : s.sort).filter(([n, m]) => has(q, n, m) && (!genres.length || genres.some(w => has(w, n, m))))
   useEffect(() => () => bx.set({ like: null, mine: '' }), [])
   const search = (v: string) => { setQ(v); if (v && tab === 'Browse') bx.set({ tab: 'Samples' }) }
+  if (s.like) return <Alike like={s.like} list={near} add={add} back={() => s.like!.region ? close() : bx.set({ like: null })} />
   return <Page back={close}>
     <button style={at(4, 4, 48, 48)} aria-label="Go Back" onClick={close}><I n="back" /></button>
     <T x={60} y={16} h={24} s={18}>Studio Sounds</T>
@@ -134,11 +135,11 @@ export function Browser({ close, pick, start }: { close: () => void; pick?: (n: 
           <div className="bx-hscroll" style={wide(0, k ? 55 : 56, 200)}><div style={{ display: 'flex', gap: 16, padding: '0 16px', width: 'max-content' }}>{(tiles as string[][]).map(([n, g], i) => <div key={n} style={{ position: 'relative', width: 136, height: 196 }}><span style={{ ...at(0, 0, 136, 136), background: art(k * 3 + i), borderRadius: 8 }} /><Play id={n} size={48} style={at(8, 80)} /><T x={0} y={144} h={19}>{n}</T><T x={0} y={163} h={19} c="var(--muted)">{g}</T></div>)}</div></div>
         </div>)}
       </div>}
-      {tab !== 'Browse' && <div className="bx-block" style={{ position: 'relative', minHeight: '100%', height: tab === 'Packs' ? 56 + packs.length * 88 : (s.like ? 112 : 56) + samples.length * 64 }}>
-        <T x={16} y={15} h={19} style={{ fontWeight: 600 }}>{tab === 'Packs' ? 'All Packs' : s.like ? 'Similar Sounds' : 'All Samples'}</T>
-        <button style={right(s.like && tab === 'Samples' ? 354 : 238, 8, 32, 32)} aria-label="Filters" onClick={() => pop('filters')}><I n="sliders" s={24} /></button>{!s.like && <><i style={{ ...right(278, 12, 1, 24), background: 'var(--line-strong)' }} />
-        <button style={{ ...right(290, 15, 96, 19), justifyContent: 'flex-start', gap: 8, fontWeight: 600 }} aria-label={tab === 'Packs' ? 'Newest' : s.sort} onClick={() => pop('sort')}>{tab === 'Packs' ? (s.sort === 'Random' ? 'Newest' : s.sort) : s.sort}<I n={s.pop === 'sort' ? 'up' : 'down'} s={18} /></button></>}
-        {tab === 'Samples' ? <>{s.like && <LikeRow like={s.like} busy={!near} />}{samples.map((n, i) => <SoundRow key={n} n={n} i={i} y={48 + (s.like ? 56 : 0) + i * 64} add={() => add(n)} />)}</>
+      {tab !== 'Browse' && <div className="bx-block" style={{ position: 'relative', minHeight: '100%', height: tab === 'Packs' ? 56 + packs.length * 88 : 56 + samples.length * 64 }}>
+        <T x={16} y={15} h={19} style={{ fontWeight: 600 }}>{tab === 'Packs' ? 'All Packs' : 'All Samples'}</T>
+        <button style={right(238, 8, 32, 32)} aria-label="Filters" onClick={() => pop('filters')}><I n="sliders" s={24} /></button><i style={{ ...right(278, 12, 1, 24), background: 'var(--line-strong)' }} />
+        <button style={{ ...right(290, 15, 96, 19), justifyContent: 'flex-start', gap: 8, fontWeight: 600 }} aria-label={tab === 'Packs' ? 'Newest' : s.sort} onClick={() => pop('sort')}>{tab === 'Packs' ? (s.sort === 'Random' ? 'Newest' : s.sort) : s.sort}<I n={s.pop === 'sort' ? 'up' : 'down'} s={18} /></button>
+        {tab === 'Samples' ? samples.map((n, i) => <SoundRow key={n} n={n} i={i} y={48 + i * 64} add={() => add(n)} />)
           : packs.map(([n, m], i) => { const two = n.includes('\n'); return <div key={n} role="button" aria-label={n.replace('\n', ' ')} style={wide(0, 48 + i * 88, 88)} onClick={() => { bx.set({ tab: 'Samples' }); setQ(''); setOn(SOUND_GENRES.filter(g => has(g, m))) }}>
             <span style={{ ...at(16, 8, 72, 72), background: art(i + 1), borderRadius: 4 }} />
             <p className="bx-two" style={{ ...at(104, two ? 8 : 22, 210, 72), whiteSpace: 'pre' }}>{n}<small>{m}</small></p><span className="badge" style={right(313, two ? 16 : 30, 34, 18)}>NEW</span><Fav id={n} style={right(360, 32, 28, 28)} /></div> })}
@@ -177,8 +178,23 @@ function useSimilar(like: Like | null) {
   useEffect(() => { if (!like) return; let live = true; similar(like).then(names => { if (live) set({ to: like, names }) }, e => { if (live) { bx.set({ like: null }); ui.set({ toast: say(e) }) } }); return () => { live = false } }, [like])
   return got && got.to === like ? got.names : null
 }
-const LikeRow = ({ like, busy }: { like: Like; busy: boolean }) => <div className="bx-like" style={wide(16, 46, 48)}>
-  <span style={{ width: 32, height: 32, borderRadius: 4, background: art(like.label.length) }} /><span className="t">{like.label}</span>{busy && <i className="bx-wait" aria-label="Searching" />}<button aria-label="Show all samples" onClick={() => bx.set({ like: null, tab: 'Samples' })}><I n="close" s={18} /></button></div>
+/** The page "Similar Sounds": the source at the top, the nearest sounds under it. */
+function Alike({ like, list, add, back }: { like: Like; list: string[] | null; add: (n: string) => void; back: () => void }) {
+  const time = Math.max(1, Math.round(like.seconds ?? 0)), bars = like.sample ? barsOf(like.sample) : 0
+  return <Page back={back}>
+    <button style={at(4, 4, 48, 48)} aria-label="Go Back" onClick={back}><I n="back" /></button>
+    <T x={52} y={16} h={24} s={18}>Similar Sounds</T>
+    <div className="bx-like" style={wide(16, 68, 64)}>
+      <i style={at(16, 8, 48, 48)}><I n="note" s={24} /></i><T x={76} y={13} h={19} s={15} style={{ maxWidth: 'calc(100% - 92px)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{like.label}</T>
+      <div style={{ ...at(76, 37, 156, 14), overflow: 'hidden' }}><Wave seed={like.label.length} n={44} w={156} h={13} /></div><T x={237} y={36} h={16} s={12} c="var(--muted)">{bars ? `${bars} bars` : `${String(Math.floor(time / 60)).padStart(2, '0')}:${String(time % 60).padStart(2, '0')}`}</T></div>
+    <div className="bx-scroll" style={{ ...wide(0, 152), bottom: 0, borderRadius: '12px 12px 0 0' }}>
+      <div className="bx-block" style={{ position: 'relative', borderRadius: 12, minHeight: list ? '100%' : 0, height: 56 + (list?.length ?? 3) * 64 + 8 }}>
+        <T x={16} y={16} h={19} style={{ fontWeight: 600 }}>More Like This</T>
+        {list ? list.map((n, i) => <SoundRow key={n} n={n} i={i} y={48 + i * 64} add={() => add(n)} />) : [0, 1, 2].map(i => <div key={i} className="bx-ghost" style={wide(0, 48 + i * 64, 64)}><i style={at(16, 8, 48, 48)} /><i style={at(76, 14, 135, 21)} /><i style={at(76, 40, 156, 9)} /></div>)}
+      </div>
+    </div>
+  </Page>
+}
 type Upload = { n: string; clip: string; seconds: number }
 type Group = { name: string; items: string[] }
 const extra = <T,>(key: string) => (shelf.get().extra[key] ?? []) as T[], keep = (key: string, v: unknown[]) => shelf.set({ extra: { ...shelf.get().extra, [key]: v } })
@@ -196,7 +212,7 @@ function SoundRow({ n, i, y, add, own, drop }: { n: string; i: number; y: number
   ]
   return <div style={wide(0, y, 64)}>
     <span style={{ ...at(16, 8, 48, 48), background: art(n.length), borderRadius: 4 }} /><Play id={n} clip={own?.clip} style={at(24, 16)} />
-    <T x={76} y={13} h={19} s={15} style={{ maxWidth: 'calc(100% - 196px)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n}</T><div style={{ ...at(76, 37, 156, 14), maxWidth: 'calc(100% - 231px)', overflow: 'hidden' }}><Wave seed={i} n={44} w={156} h={13} /></div><T x={237} y={36} h={16} s={12} c="var(--muted)" style={{ left: 'min(237px, 100% - 150px)' }}>{bars ? `${bars} bars` : `${String(Math.floor(time / 60)).padStart(2, '0')}:${String(time % 60).padStart(2, '0')}`}</T>
+    <T x={76} y={13} h={19} s={15} style={{ maxWidth: 'calc(100% - 196px)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.length > 23 ? `${n.slice(0, 10)}...${n.slice(-11)}` : n}</T><div style={{ ...at(76, 37, 156, 14), maxWidth: 'calc(100% - 231px)', overflow: 'hidden' }}><Wave seed={i} n={44} w={156} h={13} /></div><T x={237} y={36} h={16} s={12} c="var(--muted)" style={{ left: 'min(237px, 100% - 150px)' }}>{bars ? `${bars} bars` : `${String(Math.floor(time / 60)).padStart(2, '0')}:${String(time % 60).padStart(2, '0')}`}</T>
     <button className="bx-pill" style={right(292, 17, 62, 31)} aria-label={`Use ${n}`} onClick={add}><I n="plus" s={18} /></button>
     <button style={right(354, 8, 40, 48)} aria-label={`View More, ${n}`} onClick={e => setMenu(e.currentTarget.getBoundingClientRect().top)}><I n="dots" s={20} /></button>
     {menu > 0 && createPortal(<div className="bx-over"><Menu left={window.innerWidth - 194} top={menu + 32} onClose={() => setMenu(0)} items={items} /></div>, document.querySelector('.app') ?? document.body)}

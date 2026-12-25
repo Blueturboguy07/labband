@@ -5,7 +5,7 @@ use studio_core::{lab::*, synth::{drum, Clip}};
 fn rms(x: &[f32]) -> f32 { (x.iter().map(|s| s * s).sum::<f32>() / x.len().max(1) as f32).sqrt() }
 fn dbs(x: f32) -> f32 { 20.0 * x.max(1e-9).log10() }
 fn noise(seed: u32) -> impl FnMut() -> f32 { let mut s = seed; move || { s ^= s << 13; s ^= s >> 17; s ^= s << 5; (s >> 8) as f32 / 8_388_608.0 - 1.0 } }
-fn mono(audio: Vec<f32>) -> Clip { Clip { audio, stereo: false } }
+fn mono(audio: Vec<f32>) -> Clip { Clip { audio: audio.into(), stereo: false } }
 /// A singer: tones over a base note with the shape of two mouth resonances. 0.5 s of voice, 0.5 s of silence.
 fn singer(base: f32, seconds: usize) -> Vec<f32> {
     (0..seconds * 48_000).map(|i| {

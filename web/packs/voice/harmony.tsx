@@ -130,7 +130,7 @@ export function Harmonizer({ close }: SlotProps) {
     <div className="chips3">{PRESETS.map(([name, p]) => <button key={name} onClick={() => setParts(p)}><span className="t">{name}</span></button>)}</div>
     <div className="cols">{parts.map((p, i) => <Column key={i} part={p} set={x => put1(i, x)} open={() => { if (p) setMenu(i); else put1(i, { singer: random(), step: 3, vol: LOUD[i] }) }} />)}</div>
     <PlayRound busy={busy} run={() => { if (!own.length) return ui.set({ toast: 'Record or import a voice first' }); if (deck.get().playing) pause(); else if (n) toggle() }} />
-    <button className="ai-apply" disabled={!n} onClick={create}><span className="t">{`Create ${n || ''} Harmony Track${n === 1 ? '' : 's'}`.replace('  ', ' ')}</span></button>
+    <button className="ai-apply ring" disabled={!n} onClick={create}><span className="t">{`Create ${n || ''} Harmony Track${n === 1 ? '' : 's'}`.replace('  ', ' ')}</span></button>
     {menu !== null && parts[menu] && <VoiceMenu value={parts[menu].singer} right={menu > 0} close={() => setMenu(null)} remove={() => put1(menu, null)} pick={singer => put1(menu, { ...parts[menu]!, singer })} />}
   </div></Sheet>
 }
