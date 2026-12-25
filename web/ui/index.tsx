@@ -112,8 +112,8 @@ export function Slider({ label, value, onChange, style, tip, showTip, className 
 }
 
 /** value is 0..1. Drag up or down: 100 px is the full way. A double tap goes back to the middle. `ticks` draws a ring of marks around the dial. */
-/** `arc`: a line of this color goes from the middle to the value. */
-export function Knob({ label, value, size = 24, ticks = 0, arc, tip, showTip, onChange }: { label: string; value: number; size?: number; ticks?: number; arc?: string; tip?: string; showTip?: boolean; onChange: (v: number) => void }) {
+/** `arc`: a line of this color goes from the middle to the value. `dots`: seven dots above the dial, and the hand has this color. */
+export function Knob({ label, value, size = 24, ticks = 0, arc, dots, tip, showTip, onChange }: { label: string; value: number; size?: number; ticks?: number; arc?: string; dots?: string; tip?: string; showTip?: boolean; onChange: (v: number) => void }) {
   const [held, setHeld] = useState(false), last = useRef(0)
   const down = (e: PointerEvent<SVGSVGElement>) => {
     e.stopPropagation()
@@ -126,15 +126,16 @@ export function Knob({ label, value, size = 24, ticks = 0, arc, tip, showTip, on
       end: () => { gesture.end(); setHeld(false) },
     })
   }
-  const r = ticks ? 36 : arc ? 34 : 50
+  const r = ticks ? 36 : arc || dots ? 34 : 50
   const at = (v: number, d: number) => { const a = (v * 270 - 135) * Math.PI / 180; return [50 + Math.sin(a) * d, 50 - Math.cos(a) * d] }
-  const [x, y] = at(value, r - 6)
+  const [x, y] = at(value, dots ? 21 : r - 6)
   return <span className="knobbox">
     {tip && (held || showTip) && <span className="tip light">{tip}</span>}
     <svg className="knob" role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} width={size} height={size} viewBox="0 0 100 100" onPointerDown={down}>
       {Array.from({ length: ticks }, (_, i) => { const v = i / (ticks - 1); const [a, b] = at(v, 43); const [c, d] = at(v, 50); return <line key={i} x1={a} y1={b} x2={c} y2={d} strokeWidth="2" stroke={v <= value ? 'var(--text)' : 'var(--tick)'} /> })}
       {arc && Math.abs(value - .5) > .004 && <path d={`M50 4A46 46 0 0 ${value > .5 ? 1 : 0} ${at(value, 46).join(' ')}`} fill="none" stroke={arc} strokeWidth="5" strokeLinecap="round" />}
-      <circle cx="50" cy="50" r={r} fill="var(--text)" /><line x1="50" y1="50" x2={x} y2={y} stroke="var(--ink)" strokeWidth="9" strokeLinecap="round" />
+      {dots && Array.from({ length: 7 }, (_, i) => { const a = (i - 3) * Math.PI / 6; return <circle key={i} cx={50 + Math.sin(a) * 47} cy={50 - Math.cos(a) * 47} r="3" fill="var(--text)" /> })}
+      <circle cx="50" cy="50" r={r} fill="var(--text)" /><line x1="50" y1="50" x2={x} y2={y} stroke={dots ?? 'var(--ink)'} strokeWidth={dots ? 7 : 9} strokeLinecap="round" />
     </svg>
   </span>
 }

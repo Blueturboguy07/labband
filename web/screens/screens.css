@@ -48,7 +48,7 @@
 .loopline { position: absolute; top: 0; border: 2px solid var(--text); border-radius: 4px; pointer-events: none; z-index: 1; }
 .fxmark { position: absolute; left: 6px; bottom: 3px; display: none; width: 17px; height: 13px; border-radius: 7px; background: color-mix(in srgb, var(--c) 55%, #000); font: italic 500 9px/13px 'Albert Sans'; text-align: center; }
 .automark { position: absolute; right: 4px; bottom: 5px; display: flex; }
-.tcard.off .body { background: var(--card-off); }
+.tcard.off .body { --tint: var(--card-off); }
 .tcard.off .side { color: var(--faint); }
 .tcard .chip { line-height: 16px; } .tcard .chip > .t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .tcard .chip > i { flex: none; }
 .handle { position: absolute; width: 20px; height: 40px; }
@@ -75,7 +75,7 @@
 .mixlayer { position: absolute; left: 0; top: 0; width: 100%; z-index: 3; background: linear-gradient(90deg, var(--bg) 0 0); will-change: transform; touch-action: pan-y; }
 .tcard { position: relative; height: 84px; }
 .tcard.collapsed { height: 32px; }
-.tcard .body { position: absolute; left: 0; width: calc(100% - 56px); top: 1px; bottom: 1px; border-radius: 4px; background: var(--c); }
+.tcard .body { position: absolute; left: 0; width: calc(100% - 56px); top: 1px; bottom: 1px; border-radius: 4px; --tint: var(--c); background: var(--tint); }
 .tcard .side { position: absolute; right: 0; width: 56px; top: 0; bottom: 0; color: var(--c); touch-action: pan-y; }
 .tcard.sel .side { background: color-mix(in srgb, var(--c) 20%, #000); }
 .tcard .num { position: absolute; left: 0; top: 0; width: 22px; height: 26px; font-size: 12px; }
@@ -86,7 +86,10 @@
 .tcard .chip b { flex: 1; align-self: stretch; } .tcard .chip b:first-child { border-radius: 10px 0 0 10px; } .tcard .chip b:last-child { border-radius: 0 10px 10px 0; } .tcard .chip b.on { background: var(--text); }
 .tcard .ms[aria-pressed=true] { color: var(--ink); }
 .tcard .more { position: absolute; left: calc(100% - 101px); top: 0; width: 45px; height: 32px; }
-.tcard .lr { position: absolute; top: 60px; font-size: 9px; line-height: 13px; }
+.tcard .slider::before { background: rgba(0,0,0,.4); }
+.tcard .slider b { box-shadow: 0 0 0 2px var(--tint); }
+.tcard span.chip b:first-child { border-right: 1px solid rgba(255,255,255,.12); }
+.tcard .lr { position: absolute; top: 59px; font-size: 10px; line-height: 13px; }
 .strip { position: absolute; left: 0; width: calc(100% - 56px); border-radius: 8px; background: var(--surface-2); }
 .strip span.t { position: absolute; }
 .newdot { position: absolute; width: 5px; height: 5px; border-radius: 3px; background: var(--link); }
