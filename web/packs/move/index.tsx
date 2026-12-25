@@ -27,6 +27,7 @@ const WAYS: { id: string; label: string; steps: ReactNode[] }[] = [
     <>Tap <Key icon="dots" /> on a track, then <Key>Export as WAV</Key>.</>,
     <>Choose <b>LabBand</b> in the list of apps. The track comes to this page.</>,
     <>Go back to BandLab and send the next track, until all tracks are here.</>,
+    ...IPHONE ? [] : [<>Or take all tracks in one step: BandLab also keeps every export in your <b>Downloads</b> folder. Tap <Key>Choose Files</Key> below.</>],
     <>Drums and instruments also have <Key>Export as MIDI</Key>. Send it too, and you can edit the notes here.</>,
   ] },
 ]

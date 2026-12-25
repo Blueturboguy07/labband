@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { level, numbers, pairs, shortNames, songName, tempoIn, unnumbered } from './names.ts'
+import { bare, doneSong, level, numbers, pairs, shortNames, songName, tempoIn, unnumbered } from './names.ts'
 
 const t = (names: string[], song: string, want: string[], found = '') => assert.deepEqual(shortNames(names, song), { names: want, song: found })
 t(['My Song - Vocals', 'My Song - Drums', 'My Song - Bass'], '', ['Vocals', 'Drums', 'Bass'], 'My Song')
@@ -27,4 +27,7 @@ for (const none of [['1-Kick', 'Snare'], ['808-Kick'], ['01-Kick', '02-Snare'], 
 assert.deepEqual(['2-beat120', '4-2-Step', '808-Kick'].map(unnumbered), ['beat120', '2-Step', '808-Kick'])
 t(['Voice_Audio', 'Voice Audio 2', 'Voice Audio Low'], '', ['Voice/Audio', 'Voice/Audio 2', 'Voice Audio Low'])
 assert.deepEqual(pairs(['Voice/Audio', 'Drum Machine', 'Bass', 'Drum Machine'], ['drum machine', 'Keys', 'Drum_Machine', 'Drum Machine']), [1, -1, 3, 3])
+const phone = ['2-beat120 2026-12-25 05_55.m4a', '1-Voice_Audio 2026-12-25 05_56 (1).wav', 'Drum Machine 2026-12-25 05_56.mid', 'Some Person - My test - 1798166547734 2026-12-24 18_42.m4a', 'Take 2026-12-25.wav', 'Song - 90 BPM - Bass.wav']
+assert.deepEqual(phone.map(bare), ['2-beat120', '1-Voice_Audio', 'Drum Machine', 'My test', 'Take 2026-12-25', 'Song - 90 BPM - Bass'])
+assert.deepEqual(phone.map(doneSong).filter(Boolean), ['My test'])
 console.log('names ok')

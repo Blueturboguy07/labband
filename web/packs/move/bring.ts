@@ -7,7 +7,7 @@ import { isPhone, plugin, run, type Incoming } from '../../studio'
 import { say } from '../../device'
 import { keysData, kitPads } from '../beats/song'
 import { tempoOf } from '../tools/split'
-import { bare, DRUMS, last, level, numbers, pairs, plain, shortNames, songName, tempoIn, unnumbered } from './names'
+import { bare, doneSong, DRUMS, last, level, numbers, pairs, plain, shortNames, songName, tempoIn, unnumbered } from './names'
 
 type Part = { clip: string; at: number; seconds: number }
 type Line = { name: string; channel: number; program: number; notes: [at: number, len: number, m: number, v: number][] }
@@ -115,7 +115,8 @@ function rename(id: string) {
     const rows = s.rows.map((r, i) => ({ ...r, title: short.names[i] }))
     // The order of the tracks in BandLab. The finished song stays at the end.
     const list = order ? sounds.map((r, i) => [order[i] || 100, r.id] as const).sort((a, b) => a[0] - b[0]).map(([, id]) => rows.find(r => r.id === id)!) : rows.filter(r => r.kind === 'sound')
-    return { ...s, name: s.named ? s.name : short.song || (rows.length === 1 ? rows[0].title : ''), rows: withNotes(list, rows.filter(r => r.kind === 'notes')).flatMap(([r, notes]) => r ? [r, ...notes] : notes) }
+    const done = s.rows.map(r => doneSong(r.name)).find(Boolean)
+    return { ...s, name: s.named ? s.name : done || short.song || (rows.length === 1 ? rows[0].title : ''), rows: withNotes(list, rows.filter(r => r.kind === 'notes')).flatMap(([r, notes]) => r ? [r, ...notes] : notes) }
   })
 }
 
@@ -135,7 +136,7 @@ async function check(id: string) {
       } else state = 'other'
     }
   }
-  if (!mix && sounds.length > 1) { mix = sounds.find(r => MIX.test(r.title) || s.name && plain(bare(r.name)) === plain(s.name)); if (mix) state = 'other' }
+  if (!mix && sounds.length > 1) { mix = sounds.find(r => doneSong(r.name) || MIX.test(r.title) || s.name && plain(bare(r.name)) === plain(s.name)); if (mix) state = 'other' }
   patch(id, s => ({ ...s, mix: mix?.id ?? null, check: state, rows: s.rows.map(r => ({ ...r, muted: r.id === mix?.id || r.kind === 'notes' && sounds.length > 0 })) }))
   if (s.from !== 'hand') {
     const midi = ok.find(r => r.kind === 'notes' && r.bpm), acid = ok.find(r => r.bpm), named = [s.name, ...s.rows.map(r => r.name)].map(tempoIn).find(Boolean)

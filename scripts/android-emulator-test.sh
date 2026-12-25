@@ -20,9 +20,9 @@ adb logcat -c
 adb shell am start -W -n com.publikhq.soundtest/.MainActivity
 sleep 15
 adb exec-out screencap -p > release.png
-# The first reading of a web page can be empty.
+# The first reading of a web page can be empty, and a slow computer can stop the reading.
 for i in 1 2 3 4 5; do
-  adb shell uiautomator dump /sdcard/w.xml >/dev/null; adb shell cat /sdcard/w.xml > release.txt; echo
+  adb shell uiautomator dump /sdcard/w.xml >/dev/null || true; adb shell cat /sdcard/w.xml > release.txt || true; echo
   grep -q "Sign in with publik" release.txt && break
   sleep 3
 done

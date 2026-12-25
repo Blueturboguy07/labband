@@ -1,6 +1,11 @@
 // Names of tracks and songs from file names, and the fader and pan of a measured level. Test: node web/packs/move/names.test.ts
 export const last = (path: string) => path.split(/[/\\]/).pop()!
-export const bare = (name: string) => last(name).replace(/\.[^.\s]{1,5}$/, '').trim()
+/** The BandLab app adds the time of the export: "2-Bass 2026-12-25 05_55.m4a", and to the finished song a number: "Artist - Song - 1798166547734 2026-12-24 18_42.m4a". */
+const TIME = /\s\d{4}-\d\d-\d\d[ _T]\d\d[_:.-]\d\d([_:.-]\d\d)?(\s*\(\d+\))?$/, DONE = /^.+? - (.+) - \d{10,16}$/
+const raw = (name: string) => last(name).replace(/\.[^.\s]{1,5}$/, '').replace(TIME, '').trim()
+/** The name of a finished song of the BandLab app, or ''. */
+export const doneSong = (name: string) => DONE.exec(raw(name))?.[1] ?? ''
+export const bare = (name: string) => doneSong(name) || raw(name)
 export const plain = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '')
 export const DRUMS = /drum|beat|perc|kick|snare|hat|clap|cymbal/i
 const letters = (s: string) => /\p{L}/u.test(s)
