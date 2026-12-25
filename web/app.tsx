@@ -109,6 +109,10 @@ function App() {
 
 /** The clock and battery of the phone are white on dark pages and black on light pages. */
 function watchStatusBar() {
+  // An old WebView on Android leaves out the bar of the clock. That bar is always black.
+  const probe = document.body.appendChild(Object.assign(document.createElement('div'), { style: 'position:fixed;height:env(safe-area-inset-top)' }))
+  const black = Capacitor.getPlatform() === 'android' && !probe.offsetHeight
+  probe.remove()
   let light: boolean | null = null, queued = 0
   const look = () => {
     queued = 0
@@ -120,7 +124,7 @@ function watchStatusBar() {
     if (light === !dark) return
     light = !dark
     document.body.style.background = light ? 'var(--light-card)' : ''
-    if (isPhone) SystemBars.setStyle({ style: light ? SystemBarsStyle.Light : SystemBarsStyle.Dark }).catch(() => {})
+    if (isPhone) SystemBars.setStyle({ style: light && !black ? SystemBarsStyle.Light : SystemBarsStyle.Dark }).catch(() => {})
   }
   new MutationObserver(() => { if (!queued) queued = window.setTimeout(look, 60) }).observe(document.getElementById('root')!, { childList: true, subtree: true })
   look()

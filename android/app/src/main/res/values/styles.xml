@@ -13,6 +13,8 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- An old WebView does not draw behind the clock and the navigation bar. That part shows this color. -->
+        <item name="android:windowBackground">#010101</item>
     </style>
 
 

@@ -20,7 +20,12 @@ adb logcat -c
 adb shell am start -W -n com.publikhq.soundtest/.MainActivity
 sleep 15
 adb exec-out screencap -p > release.png
-adb shell uiautomator dump /sdcard/w.xml >/dev/null; adb shell cat /sdcard/w.xml > release.txt; echo
+# The first reading of a web page can be empty.
+for i in 1 2 3 4 5; do
+  adb shell uiautomator dump /sdcard/w.xml >/dev/null; adb shell cat /sdcard/w.xml > release.txt; echo
+  grep -q "Sign in with publik" release.txt && break
+  sleep 3
+done
 adb logcat -d | grep -E "FATAL|AndroidRuntime|Capacitor/Console" | tail -20 || true
 adb shell pidof com.publikhq.soundtest
 grep -q "LabBand" release.txt
