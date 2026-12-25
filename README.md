@@ -6,7 +6,7 @@ LabBand is a free music studio for iPhone and Android. You record your voice, pl
 
 - Record voice and instruments on many tracks, with takes, count-in and metronome
 - Tune the voice to the key of the song, live or after the recording
-- Use drum machines, a drum pad, keys, bass, strings, a sampler and a looper
+- Use drum machines, a drum pad, keys, bass, strings, a sampler with AutoSlice and a looper with live effects
 - Cut, copy, loop, stretch and automate each track, and change notes in the MIDI editor
 - Add effects, describe a sound in words to get a preset, and change a preset with words
 - Clean a voice, change the voice, add harmony voices, and move single notes with Retune
