@@ -1,0 +1,370 @@
+// The song (what you can undo), the view state, and the clock. Sound comes from engine.ts.
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { engine, levels, setSong } from './engine'
+
+export type Wave = 'silent' | 'beat' | 'melody' | 'loud'
+export type Note = { t: number; d: number; m: number; v: number }   // beats from the region start, beats, MIDI number, 0..1
+/** One recording of a part. `offset`: where the part starts in the sound file (below 0 = before the file starts). */
+export type Layer = Pick<Region, 'offset' | 'len' | 'gain' | 'tunes' | 'denoised'> & { clip: string }
+export type Region = { id: string; start: number; dur: number; wave: Wave
+  /** Sound file, where the region starts in it (s) and its full length (s). Regions of the reference pictures have none. */
+  clip?: string; offset?: number; len?: number
+  notes?: Note[]; pattern?: number
+  gain?: number; fadeIn?: number; fadeOut?: number; transpose?: number; shift?: number; speed?: number; loop?: number; reversed?: boolean; denoised?: boolean; take?: boolean
+  /** All recordings of this part, the used one too. `used` is its place in the list. */
+  takes?: Layer[]; used?: number
+  /** Retune: parts of the sound file (from s, to s) that are moved by semitones. */
+  tunes?: [from: number, to: number, semis: number][] }
+export type Point = [time: number, value: number]
+export type Link = { uid: number; name: string; on: boolean; vals: Record<string, number | string> }
+/** AutoPitch of one track. When it is off, the effect and the knob keep their place. */
+export type Pitch = { tab: number; effect: string; on: boolean; knob: number; keyRoot: string; scale: string; harmony: number; algo: string }
+export type Track = { id: string; name: string; kind: string; color: number; muted: boolean; solo: boolean; vol: number; pan: number; fx: string | null; collapsed: boolean; frozen: boolean; regions: Region[]; auto?: { volume?: Point[]; pan?: Point[] }
+  /** `preset` is the loaded effect preset, `fx` the name that the track shows ("Custom" after a change). */
+  pitch?: Pitch; preset?: string | null; chain?: Link[]; blend?: number
+  /** Settings of an instrument, drum machine, sampler or looper track. */
+  data?: Record<string, unknown> }
+/** The undoable part. */
+export type Doc = { tracks: Track[]; tempo: number; beats: number; note: number; key: string }
+export type Transport = 'stopped' | 'playing' | 'countin' | 'recording'
+export type Project = Doc & {
+  past: Doc[]; future: Doc[]
+  transport: Transport
+  lyrics?: string; savedTracks?: Track[]; name?: string; mastering?: string; masterMix?: { eq: [number, number, number] | null; level: number }; file?: string
+  countInBars: number; metronome: boolean; metVol: number; snap: boolean; cycle: boolean; cycleFrom: number; cycleTo: number
+  selectedTrack: string | null; selectedRegion: string | null; master: number
+  settings: { sounds: boolean; overdub: boolean; quantize: boolean; safeMode: boolean }
+}
+export type UI = {
+  screen: 'studio' | 'settings' | 'lyrics' | 'create'
+  mixer: boolean; trackView: string | null
+  /** The mixer card inside an open editor. */
+  mini: boolean
+  sheet: null | 'new' | 'color' | 'timesig' | 'key' | 'countin'
+  rename: string | null; menu: string | null; menuAt?: { left: number; top: number } | null; target: string | null
+  slot: string | null; toast: string | { text: string; label: string; run: () => void } | null; warning: boolean
+  settingsScroll: number; zoom: number; createFilter: string
+  /** A full page covers the studio, only the transport shows (effect chain). */
+  full: boolean
+  /** The page that opened the Studio. The Studio goes back to it. */
+  from: string | null
+  /** Sub-state of the open slot (region panel, form page). */
+  panel?: string | null; clip?: Region | null; clips?: { track: string; region: Region }[] | null
+  /** More chosen regions. A hold on a region adds it. */
+  also: string[]; pasteAt?: { track: string | null; x: number; y: number } | null; tip?: 'vol' | 'pan' | null
+}
+
+const same = (a: unknown, b: unknown) => {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false
+  const k = Object.keys(a), l = Object.keys(b)
+  return k.length === l.length && k.every(x => Object.is((a as never)[x], (b as never)[x]))
+}
+export function makeStore<T extends object>(initial: T) {
+  let state = initial
+  const subs = new Set<() => void>()
+  const on = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
+  return {
+    get: () => state,
+    set: (patch: Partial<T>) => { state = { ...state, ...patch }; subs.forEach(f => f()) },
+    on,
+    /** Give `pick` and the component draws again only when the picked values change. */
+    use: function use<S = T>(pick?: (s: T) => S): S {
+      const last = useRef<{ v: S } | null>(null)
+      return useSyncExternalStore(on, () => {
+        const v = pick ? pick(state) : state as unknown as S
+        if (last.current && same(last.current.v, v)) return last.current.v
+        last.current = { v }
+        return v
+      })
+    },
+  }
+}
+
+/** Fader position of 0 dB. */
+export const VOL0 = 10 ** (-6 / 40)
+export const emptyProject: Project = {
+  tracks: [], tempo: 120, beats: 4, note: 4, key: '-', past: [], future: [],
+  transport: 'stopped', countInBars: 0, metronome: false, metVol: .5, snap: true, cycle: false, cycleFrom: 0, cycleTo: 1,
+  lyrics: undefined, savedTracks: undefined, name: undefined, mastering: undefined, masterMix: undefined, file: undefined,
+  selectedTrack: null, selectedRegion: null, master: VOL0,
+  settings: { sounds: true, overdub: true, quantize: false, safeMode: false },
+}
+export const emptyUI: UI = { screen: 'studio', mixer: false, mini: false, trackView: null, sheet: null, rename: null, menu: null, menuAt: null, target: null, slot: null, panel: null, clip: null, clips: null, also: [], pasteAt: null, tip: null, toast: null, warning: false, settingsScroll: 0, zoom: 1, createFilter: 'All', full: false, from: null }
+/** Things of the user that belong to no project: favorites, own presets, what was used last. Kept on the phone. */
+export type OwnPreset = { name: string; tab: string; text: string; chain: [name: string, vals: Link['vals']][]; mine?: boolean; tile?: number; photo?: string }
+export type Shelf = { favs: string[]; presets: OwnPreset[]; recentFx: string[]; favFx: string[]; extra: Record<string, unknown> }
+export const shelf = makeStore<Shelf>({ favs: [], presets: [], recentFx: [], favFx: [], extra: {} })
+export const project = makeStore<Project>(emptyProject)
+export const ui = makeStore<UI>(emptyUI)
+// The extra chosen regions belong to the main one.
+{ let was: string | null = null; project.on(() => { const now = project.get().selectedRegion; if (now === was) return; was = now; if (ui.get().also.length) ui.set({ also: [] }) }) }
+setSong(project.get)
+
+/** The song position in seconds. It changes 60 times a second, so it is not a part of the project store. */
+let now = 0
+const listeners = new Set<(t: number) => void>()
+export const clock = {
+  get: () => now,
+  set: (t: number) => { if (t !== now) { now = t; listeners.forEach(f => f(t)) } },
+  on: (f: (t: number) => void) => { listeners.add(f); f(now); return () => { listeners.delete(f) } },
+}
+/** Draws again only when the picked value changes, for example the bar number. */
+export const useClock = <T extends string | number | boolean>(pick: (t: number) => T): T =>
+  useSyncExternalStore(f => { listeners.add(f); return () => { listeners.delete(f) } }, () => pick(now))
+
+let serial = 0
+export const freshId = () => `${Date.now().toString(36)}${(serial++).toString(36)}`
+export const track = (id: string, name: string, color: number, regions: Region[] = [], extra: Partial<Track> = {}): Track =>
+  ({ id, name, kind: 'voice', color, muted: false, solo: false, vol: VOL0, pan: .5, fx: null, collapsed: false, frozen: false, regions, ...extra })
+
+/** Fader position (0..1) to dB: 0 dB at .708, +6 dB at the right end, silence at the left end. */
+export const faderDb = (t: number) => t <= .0005 ? -Infinity : 6 + 40 * Math.log10(t)
+export const dbFader = (db: number) => Math.min(1, 10 ** ((db - 6) / 40))
+export const dbText = (db: number, plus = true) => db === -Infinity ? '-inf dB' : `${plus && db > .049 ? '+' : ''}${(Math.abs(db) < .05 ? 0 : db).toFixed(1)} dB`
+
+type Time = Pick<Doc, 'tempo' | 'beats' | 'note'>
+export const beatSeconds = (p: Time) => (60 / p.tempo) * (4 / p.note)
+export const barSeconds = (p: Time) => p.beats * beatSeconds(p)
+export const songEnd = (p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>) => Math.max(0, ...p.tracks.flatMap(t => t.regions.map(r => r.start + (r.loop && r.loop > 0 ? loopSeconds(p, r) : r.dur))))
+/** Length with the loop copies. -1 = to the next region or the end of the song. A copy never covers the next region. */
+export function loopSeconds(p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>, r: Region): number {
+  if (!r.loop) return r.dur
+  const own = p.tracks.find(t => t.regions.some(q => q.id === r.id))?.regions ?? [], next = Math.min(...own.filter(q => q.start > r.start + .001).map(q => q.start)) - r.start
+  if (r.loop > 0) return Math.max(r.dur, Math.min(next, r.loop * barSeconds(p)))
+  return Math.max(r.dur, Number.isFinite(next) ? next : songEnd(p) - r.start)
+}
+/** Nearest grid line when snap is on. */
+export const snapTo = (t: number, p: Project = project.get()) => p.snap ? Math.round(t / (beatSeconds(p) / 4)) * (beatSeconds(p) / 4) : t
+
+const doc = ({ tracks, tempo, beats, note, key }: Doc): Doc => ({ tracks, tempo, beats, note, key })
+// One drag is one undo step: while a finger is down, only the first change adds a step.
+let held = false, stepped = false
+export const gesture = { start() { held = true; stepped = false }, end() { held = false } }
+/** The song counts in beats: with a new tempo every region keeps its bars, and sound is stretched to fit. */
+function retime(tracks: Track[], k: number): Track[] {
+  const points = (l?: Point[]) => l?.map(([t, v]): Point => [t * k, v])
+  return tracks.map(t => ({ ...t, ...(t.auto ? { auto: { volume: points(t.auto.volume), pan: points(t.auto.pan) } } : {}),
+    regions: t.regions.map(r => ({ ...r, start: r.start * k, dur: r.dur * k, ...(r.fadeIn ? { fadeIn: r.fadeIn * k } : {}), ...(r.fadeOut ? { fadeOut: r.fadeOut * k } : {}), ...(r.clip || r.len !== undefined ? { speed: (r.speed ?? 1) / k } : {}) })) }))
+}
+/** The playhead keeps its bar too. */
+const follow = (from: number, to: number) => { if (from !== to) { const at = clock.get() * from / to; clock.set(at); engine.seek(at) } }
+/** Every undoable change goes through here. */
+export function edit(patch: Partial<Doc>) {
+  const p = project.get()
+  if (patch.tempo && patch.tempo !== p.tempo) { patch = { ...patch, tracks: retime(patch.tracks ?? p.tracks, p.tempo / patch.tempo) }; follow(p.tempo, patch.tempo!) }
+  project.set({ ...patch, past: held && stepped ? p.past : [...p.past.slice(-99), doc(p)], future: [] })
+  stepped = true
+}
+const settle = () => {
+  const p = project.get()
+  project.set({
+    selectedTrack: p.tracks.some(t => t.id === p.selectedTrack) ? p.selectedTrack : p.tracks.at(-1)?.id ?? null,
+    selectedRegion: p.tracks.some(t => t.regions.some(r => r.id === p.selectedRegion)) ? p.selectedRegion : null,
+  })
+}
+/** An open panel has its own undo: it goes back only to the state in which the panel opened. */
+export const scope = makeStore<{ past?: Doc; future?: Doc }>({})
+export function useUndoScope() {
+  useLayoutEffect(() => {
+    const was = scope.get(), p = project.get()
+    scope.set({ past: p.past.at(-1), future: p.future[0] })
+    return () => scope.set({ past: undefined, future: undefined, ...was })
+  }, [])
+}
+export const canUndo = (p: Project) => p.past.length > 0 && p.past.at(-1) !== scope.get().past
+export const canRedo = (p: Project) => p.future.length > 0 && p.future[0] !== scope.get().future
+export function undo() {
+  const p = project.get(), last = p.past.at(-1)
+  if (!last || !canUndo(p)) return
+  follow(p.tempo, last.tempo)
+  project.set({ ...last, past: p.past.slice(0, -1), future: [doc(p), ...p.future] })
+  settle()
+}
+export function redo() {
+  const p = project.get(), next = p.future[0]
+  if (!next || !canRedo(p)) return
+  follow(p.tempo, next.tempo)
+  project.set({ ...next, past: [...p.past, doc(p)], future: p.future.slice(1) })
+  settle()
+}
+
+export const editTrack = (id: string, patch: Partial<Track>) => edit({ tracks: project.get().tracks.map(t => t.id === id ? { ...t, ...patch } : t) })
+export function addTrack(name: string, kind: string, extra: Partial<Track> = {}) {
+  const p = project.get(), id = freshId()
+  edit({ tracks: [...p.tracks, track(id, name, nextColor(), [], { kind, ...extra })] })
+  project.set({ selectedTrack: id, selectedRegion: null })
+  return id
+}
+/** Colors go on over all projects of one app run: 1, 1, 2, 3, 4, 5, 6, 7, 1... like the reference. */
+let made = 0
+export const nextColor = () => (Math.max(1, made++) - 1) % 7 + 1
+export const countTracks = (n: number) => { made = Math.max(made, n) }
+export function duplicateTrack(id: string) {
+  const t = project.get().tracks
+  const i = t.findIndex(x => x.id === id), copy = freshId()
+  edit({ tracks: [...t.slice(0, i + 1), { ...t[i], id: copy, regions: t[i].regions.map(r => ({ ...r, id: freshId() })) }, ...t.slice(i + 1)] })
+}
+export function moveTrack(id: string, by: number) {
+  const t = [...project.get().tracks]
+  const i = t.findIndex(x => x.id === id), j = i + by
+  if (j < 0 || j >= t.length) return
+  ;[t[i], t[j]] = [t[j], t[i]]
+  edit({ tracks: t })
+}
+
+export const regionOf = (p: Doc, id: string | null) => p.tracks.flatMap(t => t.regions).find(r => r.id === id)
+export const editRegion = (id: string, patch: Partial<Region>) => edit({ tracks: withRegion(project.get().tracks, id, patch) })
+/** One change for many regions = one undo step. */
+export const editRegions = (ids: string[], patch: Partial<Region>) => edit({ tracks: project.get().tracks.map(t => t.regions.some(r => ids.includes(r.id)) ? { ...t, regions: t.regions.map(r => ids.includes(r.id) ? { ...r, ...patch } : r) } : t) })
+export const withRegion = (tracks: Track[], id: string, patch: Partial<Region>) => tracks.map(t => t.regions.some(r => r.id === id) ? { ...t, regions: t.regions.map(r => r.id === id ? { ...r, ...patch } : r) } : t)
+const SHORT = .05
+/** The other recordings move with the start of the region. */
+const takesBy = (r: Region, d: number) => r.takes?.map(t => ({ ...t, offset: (t.offset ?? 0) + d }))
+const layer = (r: Partial<Region>): Layer => ({ clip: r.clip!, offset: r.offset ?? 0, len: r.len, gain: r.gain, tunes: r.tunes, denoised: r.denoised })
+/** All recordings of a region with the newest settings of the used one. */
+export const takesOf = (r: Region): Layer[] => r.takes?.map((t, i) => i === r.used ? layer(r) : t) ?? (r.clip ? [layer(r)] : [])
+const HEARD = .3
+const heard = (t: Layer, dur: number) => Math.min(dur, (t.len ?? 0) - t.offset!) - Math.max(0, -t.offset!) >= HEARD
+const alikeTake = (a: Layer, b: Layer) => a.clip === b.clip && Math.abs(a.offset! - b.offset!) < .01
+/** The recordings under a time range. A new recording there keeps them as takes. */
+function takesUnder(regions: Region[], from: number, dur: number): Layer[] {
+  const out: Layer[] = []
+  for (const r of regions) {
+    if (!r.clip || r.reversed || (r.speed ?? 1) !== 1 || Math.min(r.start + r.dur, from + dur) - Math.max(r.start, from) < HEARD) continue
+    for (const t of takesOf(r).map(t => ({ ...t, offset: t.offset! + from - r.start }))) if (heard(t, dur) && !out.some(o => alikeTake(o, t))) out.push(t)
+  }
+  return out
+}
+export const pickTake = (id: string, i: number) => { const r = regionOf(project.get(), id), t = r?.takes?.[i]; if (r && t && i !== r.used) editRegion(id, { ...layer(t), takes: takesOf(r), used: i }) }
+/** Removes one recording. When it is the used one, the newest other one takes its place. */
+export function dropTake(id: string, i: number) {
+  const r = regionOf(project.get(), id)
+  if (!r?.takes || r.takes.length < 2) return
+  const left = takesOf(r).filter((_, k) => k !== i), used = i === r.used ? left.length - 1 : r.used! - (i < r.used! ? 1 : 0)
+  editRegion(id, { ...(i === r.used ? layer(left[used]) : {}), ...(left.length > 1 ? { takes: left, used } : { takes: undefined, used: undefined, take: undefined }) })
+}
+/** The part of a region between two song times. The sound stays where it is. */
+export function part(r: Region, from: number, to: number): Region {
+  const a = Math.max(0, from - r.start), b = Math.max(0, r.start + r.dur - to), k = r.speed ?? 1
+  return { ...r, start: r.start + a, dur: r.dur - a - b, offset: (r.offset ?? 0) + (r.reversed ? b : a) * k, takes: takesBy(r, (r.reversed ? b : a) * k), fadeIn: a ? 0 : r.fadeIn, fadeOut: b ? 0 : r.fadeOut,
+    notes: r.notes?.map(n => ({ ...n, t: n.t - a / beatSeconds(project.get()) })).filter(n => n.t > -.01) }
+}
+/** Moves one end of a region. It cannot go past the end of its sound. */
+export function trim(r: Region, end: 'start' | 'end', d: number, least: number): Region {
+  const k = r.speed ?? 1, off = (r.offset ?? 0) / k, left = r.len === undefined ? r.notes ? Infinity : 0 : (r.len - (r.offset ?? 0)) / k - r.dur
+  const before = r.reversed ? left : r.notes ? Infinity : off, after = r.reversed ? off : left
+  if (end === 'end') { const add = Math.min(after, Math.max(least - r.dur, d)); return { ...r, dur: r.dur + add, offset: r.reversed ? (r.offset ?? 0) - add * k : r.offset, takes: r.reversed ? takesBy(r, -add * k) : r.takes } }
+  const cut = Math.max(-r.start, -before, Math.min(r.dur - least, d))
+  return { ...r, start: r.start + cut, dur: r.dur - cut, offset: r.reversed ? r.offset : (r.offset ?? 0) + cut * k, takes: r.reversed ? r.takes : takesBy(r, cut * k), notes: r.notes?.map(n => ({ ...n, t: n.t - cut / beatSeconds(project.get()) })) }
+}
+export function splitRegion(id: string, at: number) {
+  const p = project.get(), next = freshId()
+  edit({ tracks: p.tracks.map(t => ({ ...t, regions: t.regions.flatMap(r => r.id === id && at > r.start + SHORT && at < r.start + r.dur - SHORT ? [part(r, r.start, at), { ...part(r, at, r.start + r.dur), id: next }] : [r]) })) })
+}
+/** Takes a time range out of a track. Used when a recording or a pasted region covers old ones. */
+export const carve = (regions: Region[], from: number, to: number) => regions.flatMap(r => {
+  const p = project.get(), bar = barSeconds(p), whole = r.loop ? loopSeconds(p, r) : r.dur, end = r.start + whole
+  if (r.start >= to - .001 || end <= from + .001) return [r]
+  // The copies of a loop that are not covered stay.
+  const copies = (c: Region, long: number): Region[] => long <= SHORT ? [] : long < r.dur - .001 ? [{ ...part(c, c.start, c.start + long), loop: undefined }] : [{ ...c, loop: long > r.dur + .001 ? long / bar : undefined }]
+  const next = r.start + Math.ceil((to - r.start) / r.dur - .001) * r.dur
+  return [
+    ...(from - r.start > SHORT ? copies(r, from - r.start) : []),
+    ...(to > r.start && next < end + r.dur && next - to > SHORT && end - to > SHORT ? [{ ...part({ ...r, start: next - r.dur }, to, Math.min(next, end)), id: freshId(), loop: undefined }] : []),
+    ...(next < end ? copies({ ...r, start: next, id: freshId() }, end - next).map(c => r.loop === -1 && c.loop ? { ...c, loop: -1 } : c) : []),
+  ]
+})
+export function placeRegion(trackId: string, r: Region) {
+  const p = project.get()
+  edit({ tracks: p.tracks.map(t => t.id === trackId ? { ...t, regions: [...carve(t.regions, r.start, r.start + r.dur), r] } : t) })
+  project.set({ selectedTrack: trackId, selectedRegion: r.id })
+}
+export const removeRegion = (...ids: string[]) => {
+  edit({ tracks: project.get().tracks.map(t => t.regions.some(r => ids.includes(r.id)) ? { ...t, regions: t.regions.filter(r => !ids.includes(r.id)) } : t) })
+  project.set({ selectedRegion: null })
+}
+
+/** A recording of notes. With overdub it joins the note regions that it touches. */
+function placeNotes(t: Track, r: Region, join: boolean) {
+  const own = join ? t.regions.filter(q => q.notes && !q.loop && q.start < r.start + r.dur - .001 && q.start + q.dur > r.start + .001) : []
+  if (!own.length) return placeRegion(t.id, r)
+  const beat = beatSeconds(project.get()), all = [...own, r], start = Math.min(...all.map(q => q.start)), end = Math.max(...all.map(q => q.start + q.dur))
+  // Hidden notes (before the start or after the end of a cut region) stay out.
+  const notes = all.flatMap(q => q.notes!.filter(n => n.t > -.01 && n.t * beat < q.dur - .001).map(n => ({ ...n, t: n.t + (q.start - start) / beat }))).sort((x, y) => x.t - y.t)
+  const one = { ...own[0], start, dur: end - start, notes }
+  edit({ tracks: project.get().tracks.map(x => x.id === t.id ? { ...x, regions: [...x.regions.filter(q => !own.includes(q)), one] } : x) })
+  project.set({ selectedTrack: t.id, selectedRegion: one.id })
+}
+
+// Transport
+let playFrom = 0
+export const lastTake = { start: 0, track: null as string | null, notes: [] as Note[] }
+/** These tracks record notes, not sound. */
+const NOTES: Record<string, string> = { instrument: 'virtualInstruments', sampler: 'sampler', looper: 'looper' }
+export function play() {
+  const p = project.get()
+  if (p.transport !== 'stopped') return
+  playFrom = now
+  project.set({ transport: 'playing' })
+  engine.play(now)
+}
+export function seek(t: number) {
+  const at = Math.max(0, t)
+  clock.set(at)
+  engine.seek(at)
+}
+/** First to the point where Play started, then to the beginning. */
+export const rewind = () => seek(playFrom < now ? playFrom : 0)
+export async function record() {
+  const p = project.get()
+  if (!p.tracks.length || p.transport !== 'stopped') return
+  const id = p.selectedTrack ?? p.tracks[0].id, lead = p.countInBars * barSeconds(p)
+  Object.assign(lastTake, { start: now, track: id, notes: [] })
+  const panel = NOTES[p.tracks.find(t => t.id === id)!.kind] ?? null
+  playFrom = now
+  ui.set({ trackView: panel ? null : id, slot: panel, screen: 'studio', mixer: false })
+  project.set({ transport: lead ? 'countin' : 'recording', selectedTrack: id, selectedRegion: null })
+  await engine.record(id, now, lead)
+}
+/** Puts a recording on its track. The recordings under it and the other rounds stay as its takes. */
+function placeTake(t: Track, r: Region, rounds: number[] = []) {
+  const own = rounds.map(offset => layer({ clip: r.clip, offset, len: r.len })).filter(k => heard(k, r.dur))
+  const all = r.clip ? [...takesUnder(t.regions, r.start, r.dur), ...own.length ? own : [layer(r)]] : []
+  placeRegion(t.id, all.length > 1 ? { ...r, take: true, takes: all, used: Math.max(0, all.findIndex(k => alikeTake(k, layer(r)))) } : r)
+}
+export async function stop() {
+  const p = project.get(), was = p.transport
+  if (was === 'stopped') return
+  const at = now
+  project.set({ transport: 'stopped' })
+  ui.set({ warning: false })
+  const take = await engine.stop(was)
+  if (was === 'countin') return clock.set(lastTake.start)
+  if (was !== 'recording' || !lastTake.track) return
+  const dur = take?.seconds ?? (levels.round ? barSeconds(p) : at - lastTake.start)
+  if (dur < .1) return
+  const target = project.get().tracks.find(t => t.id === lastTake.track)
+  if (!target) return
+  const bar = barSeconds(p), a = p.cycleFrom * bar, long = (p.cycleTo - p.cycleFrom) * bar
+  if (NOTES[target.kind]) {
+    const beat = beatSeconds(p), q = (t: number) => p.settings.quantize ? Math.round(t * 4) / 4 : t, round = p.cycle && lastTake.start < a + long && levels.round > 0
+    // In a cycle all rounds play together, from the start of the cycle.
+    const start = round ? a : lastTake.start, len = round ? long : dur, shift = (lastTake.start - start) / beat
+    const notes = lastTake.notes.map(n => ({ ...n, t: q(n.t + shift), d: n.d || Math.max(.05, len / beat - n.t - shift) })).filter(n => n.t > -.01)
+    return placeNotes(target, { id: freshId(), start, dur: len, wave: 'silent', notes }, p.settings.overdub)
+  }
+  if (!take) return
+  // With the cycle on, the recording goes around. The last full round is the region, all rounds are takes.
+  const first = a + long - lastTake.start
+  if (p.cycle && lastTake.start < a + long && dur > first + .05) {
+    const rounds = Math.floor((dur - first) / long + .02), whole = rounds > 0 || first >= long * .98
+    return placeTake(target, { id: freshId(), start: a, dur: whole ? long : dur - first, wave: 'silent', clip: take.clip, len: dur, offset: rounds > 0 ? first + (rounds - 1) * long : whole ? first - long : first }, Array.from({ length: rounds + 2 }, (_, k) => first + (k - 1) * long))
+  }
+  placeTake(target, { id: freshId(), start: lastTake.start, dur, wave: 'silent', clip: take.clip, len: dur, offset: 0 })
+}
+engine.on({
+  time: t => clock.set(t),
+  recording: () => { if (project.get().transport === 'countin') project.set({ transport: 'recording' }) },
+  stopped: () => { if (project.get().transport !== 'stopped') stop() },
+})

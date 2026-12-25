@@ -1,0 +1,74 @@
+// The vocal and effects screens. AutoPitch and the effect chain belong to a track, so undo and save include them. The rest is view state.
+import { editTrack, gesture, makeStore, project, shelf, ui, type Link, type Pitch, type Track } from '../../store'
+import { art as drawn } from '../../ui/art'
+import { FX, standard, type Param } from './data'
+import { PRESETS, type Preset } from './presets'
+export type { Link } from '../../store'
+
+type Screen = {
+  keyMenu: boolean; detect: boolean; adv: boolean; info: boolean
+  page: 'browser' | 'editor' | 'picker' | 'save' | 'search' | 'gen'; from: 'browser' | 'editor'
+  presetTab: string; presetMenu: boolean; tooltip: boolean
+  sel: number; fxInfo: boolean; menu: boolean; drop: string | null; number: string | null
+  group: string; searching: boolean; query: string; presetInfo: string | null
+  saveName: string; saveDesc: string; saveTile: number
+}
+type Sound = Pitch & { preset: string | null; chain: Link[]; blend: number }
+export type View = Screen & Sound & { dirty: boolean }
+
+let uid = Date.now() % 1e9
+export const link = (name: string, on = true, vals: Link['vals'] = {}): Link => ({ uid: ++uid, name: FX[name] ? name : 'Gain', on, vals })
+const screen0: Screen = {
+  keyMenu: false, detect: false, adv: false, info: false,
+  page: 'browser', from: 'browser', presetTab: 'New', presetMenu: false, tooltip: false,
+  sel: 0, fxInfo: false, menu: false, drop: null, number: null,
+  group: '', searching: false, query: '', presetInfo: null, saveName: '', saveDesc: '', saveTile: 1,
+}
+export const pitch0: Pitch = { tab: 0, effect: 'Classic', on: false, knob: 1, keyRoot: 'C', scale: 'Chromatic', harmony: 1, algo: 'Original' }
+const sound0: Sound = { ...pitch0, preset: null, chain: [], blend: 1 }
+const PITCH = Object.keys(pitch0) as (keyof Pitch)[]
+const store = makeStore<Screen>(screen0)
+
+/** Own presets have the id "my/NAME", so they can have the name of a preset of ours. */
+export const idOf = (p: Preset) => p.mine ? `my/${p.name}` : p.name
+export const presetOf = (id: string | null) => id?.startsWith('my/') ? shelf.get().presets.find(p => p.name === id.slice(3)) : PRESETS.find(p => p.name === id)
+export const titleOf = (id: string) => id.replace(/^my\//, '')
+export const chainFor = (name: string) => presetOf(name)?.chain.map(([n, vals]) => link(n, true, vals)) ?? []
+export const cover = (name: string) => { const p = presetOf(name); return p?.photo ? `center / cover url(${p.photo})` : drawn(p?.tile ? 'tile' + p.tile : titleOf(name)) }
+/** The chain without the ids of its parts: two chains with the same text sound the same. */
+const text = (c: Pick<Link, 'name' | 'on' | 'vals'>[]) => JSON.stringify(c.map(l => [l.name, l.on, Object.entries(l.vals).filter(([k, v]) => v !== standard(l.name, k)).sort()]))
+const isPreset = (chain: Link[], name: string | null | undefined) => !!name && text(chain) === text(chainFor(name))
+
+export const current = (): Track | undefined => { const p = project.get(), id = ui.get().trackView ?? p.selectedTrack; return p.tracks.find(t => t.id === id) ?? p.tracks[0] }
+const view = (s: Screen, t?: Track): View => { const chain = t?.chain ?? [], preset = t?.preset && presetOf(t.preset) ? t.preset : null; return { ...s, ...pitch0, ...t?.pitch, preset, chain, blend: t?.blend ?? 1, dirty: !!preset && !isPreset(chain, preset) } }
+
+export const vx = {
+  get: () => view(store.get(), current()),
+  set: (p: Partial<View>) => {
+    const rest: Record<string, unknown> = {}, pitch: Record<string, unknown> = {}, t = current(), patch: Partial<Track> = {}
+    for (const [k, v] of Object.entries(p)) {
+      if ((PITCH as string[]).includes(k)) pitch[k] = v
+      else if (k === 'preset' || k === 'chain' || k === 'blend') (patch as Record<string, unknown>)[k] = v
+      else if (k !== 'dirty') rest[k] = v
+    }
+    if (Object.keys(pitch).length) patch.pitch = { ...pitch0, ...t?.pitch, ...pitch }
+    if (t && (patch.chain || 'preset' in patch)) {
+      const chain = patch.chain ?? t.chain ?? [], preset = 'preset' in patch ? patch.preset : t.preset
+      patch.fx = !chain.length ? null : isPreset(chain, preset) ? titleOf(preset!) : 'Custom'
+    }
+    if (Object.keys(rest).length) store.set(rest)
+    if (t && Object.entries(patch).some(([k, v]) => JSON.stringify((t as never)[k] ?? null) !== JSON.stringify(v ?? null))) editTrack(t.id, patch)
+  },
+  use: (): View => { store.use(); shelf.use(); project.use(p => p.tracks); ui.use(u => u.trackView); project.use(p => p.selectedTrack); return vx.get() },
+  /** For the reference pictures: the view part here, the sound part into the track. */
+  reset: (p: Partial<View> = {}) => { const s = { ...screen0 } as Record<string, unknown>; for (const k in screen0) if (k in p) s[k] = p[k as keyof View]; store.set(s) },
+}
+export const soundPart = (p: Partial<View>): Partial<Track> => {
+  const s = { ...sound0, ...p }
+  return { pitch: Object.fromEntries(PITCH.map(k => [k, s[k]])) as unknown as Pitch, preset: s.preset, fx: !s.chain.length ? null : s.preset && isPreset(s.chain, s.preset) ? titleOf(s.preset) : 'Custom', chain: s.chain, blend: s.blend }
+}
+/** Slider position 0..1 of a value, and back. */
+export const place = (p: Param, n: number) => Math.min(1, Math.max(0, p.log ? Math.log(n / p.min) / Math.log(p.max / p.min) : (n - p.min) / (p.max - p.min || 1)))
+export const valueAt = (p: Param, x: number) => Number((p.log ? p.min * (p.max / p.min) ** x : p.min + x * (p.max - p.min)).toFixed(p.dec))
+export const toggleFav = (name: string) => { const { favs } = shelf.get(); shelf.set({ favs: favs.includes(name) ? favs.filter(x => x !== name) : [name, ...favs] }) }
+export { gesture, type Preset }

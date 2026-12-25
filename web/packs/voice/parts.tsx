@@ -1,0 +1,107 @@
+// Small parts and our own icon drawings for this pack.
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { OUT, useBack, useMotion } from '../../feel'
+import { Icon, NumberDialog, Sheet, Slider } from '../../ui'
+import { gesture, project, ui, useUndoScope } from '../../store'
+import { BEATS, type Param } from './data'
+import { kindIcon } from '../../screens/Mixer'
+import { place, valueAt, vx } from './state'
+
+const P: Record<string, string> = {
+  adjust: 'M4 7h9 M19 7h1 M16 5a2 2 0 1 0 .01 0 M4 17h1 M11 17h9 M8 15a2 2 0 1 0 .01 0 M4 12h4 M14 12h6 M11 10a2 2 0 1 0 .01 0',
+  back: 'M20 12H5 M11 5l-7 7 7 7',
+  star: 'M12 3.5l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 17l-5.3 2.8 1.1-5.9-4.4-4.1 6-.8Z',
+  trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5',
+  search: 'M10.5 4a6.5 6.5 0 1 0 .01 0 M15.5 15.5 21 21',
+  spark: 'M10 6l1.8 5.2L17 13l-5.2 1.8L10 20l-1.8-5.2L3 13l5.2-1.8Z M18 3v6 M15 6h6',
+  vdots: 'M12 5v.1 M12 12v.1 M12 19v.1',
+  copy: 'M9 9h11v11H9Z M5 15H4V4h11v1',
+  camera: 'M4 8h4l2-3h4l2 3h4v11H4Z M12 10a3 3 0 1 0 .01 0',
+  down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6',
+  history: 'M5 8a8 8 0 1 1-1 5 M4 4v5h5 M12 8v4l3 2',
+  note: 'M9 18V6l10-2v12 M6.5 16a2.5 2.5 0 1 0 .01 0 M16.5 14a2.5 2.5 0 1 0 .01 0',
+  fx: 'M4 5h16v14H4Z M7 15V9h4 M7 12h3 M13 9l5 6 M18 9l-5 6',
+  diamond: 'M11 5l8 8-8 7-7-7Z M18 4a1.5 1.5 0 1 0 .01 0',
+  glasses: 'M4 12h7v6H4Z M13 12h7v6h-7Z M5 8c1-3 3-3 3 0 M16 8c0-3 2-3 3 0',
+  waves: 'M5 6c4 3 10 3 14 0 M7 12h10 M5 18c4-3 10-3 14 0',
+  atom: 'M12 12v.1 M5 5c3-3 17 11 14 14S2 8 5 5Z M19 5c3 3-11 17-14 14S16 2 19 5Z',
+  rings: 'M12 4a8 8 0 1 0 .01 0 M14 10a4 4 0 1 0 .01 0',
+  chip: 'M7 7h10v10H7Z M10 3v4 M14 3v4 M10 17v4 M14 17v4 M3 10h4 M3 14h4 M17 10h4 M17 14h4',
+  x: 'M6 6l12 12 M18 6 6 18',
+  mic: 'M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0Z M5.5 11a6.500 6.500 0 0 0 13 0 M12 17.500V21',
+}
+export function I({ n, size = 24, fill }: { n: string; size?: number; fill?: boolean }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={n === 'vdots' ? 3.4 : 2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[n]} /></svg>
+}
+
+type N = number | string
+type Box = { x?: N; y?: N; w?: N; h?: N; r?: N }
+export const at = ({ x, y, w, h, r }: Box): CSSProperties => ({ position: 'absolute', left: x, right: r, top: y, width: w, height: h })
+/** Absolute button. */
+export function B({ label, cls = '', onClick, children, style, off, ...box }: Box & { label?: string; cls?: string; off?: boolean; onClick?: () => void; children?: ReactNode; style?: CSSProperties }) {
+  return <button className={cls} aria-label={label} disabled={off} onClick={onClick} style={{ ...at(box), ...style }}>{typeof children === 'string' && !cls.includes('vx-tab') ? <span className="vx-t">{children}</span> : children}</button>
+}
+export function T({ children, cls = '', style, ...box }: Box & { children: ReactNode; cls?: string; style?: CSSProperties }) {
+  return <span className={`vx-t ${cls}`} style={{ ...at(box), ...style }}>{children}</span>
+}
+export const clamp = (v: number) => Math.min(1, Math.max(0, v))
+
+/** The icon of the chosen track: a guitar for guitar and bass. */
+const TrackKind = () => { const kind = project.use(p => p.tracks.find(t => t.id === p.selectedTrack)?.kind ?? 'voice'); return kind === 'voice' ? <I n="mic" size={20} /> : <Icon name={kindIcon(kind)} size={20} /> }
+export function TrackHead({ name, color, close, icon }: { name: string; color: number; close: () => void; icon?: ReactNode }) {
+  return <>
+    <i className="vx-grab" />
+    <span style={{ ...at({ x: 10, y: 113, w: 20, h: 20 }), color: `var(--track-${color})` }}>{icon ?? <TrackKind />}</span>
+    <T x={40} y={113} h={19} cls="vx-m" style={{ maxWidth: 'calc(100% - 100px)', overflow: 'hidden' }}>{name}</T>
+    <B r={3} y={99} w={48} h={48} label="Close" onClick={close}><I n="x" size={24} /></B>
+  </>
+}
+
+/** A page over the whole studio. With `bar` the transport stays in sight, but the mixer and the record button rest. */
+export function Full({ children, back, bar }: { children: ReactNode; back: () => void; bar?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useMotion(ref, () => [[{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], 200, OUT], () => [[{ opacity: 1 }, { opacity: 0 }], 120, 'linear'])
+  useBack(back)
+  return <div ref={ref} className={bar ? 'vx-full bar56' : 'vx-full'} data-layer="24">{bar && <Bared />}{children}</div>
+}
+function Bared() {
+  useUndoScope()
+  useEffect(() => { ui.set({ full: true }); return () => ui.set({ full: false }) }, [])
+  return null
+}
+export function Bar({ title, back, children }: { title: ReactNode; back: () => void; children?: ReactNode }) {
+  return <>
+    <B x={4} y={4} w={48} h={48} label="Go Back" onClick={back}><I n="back" /></B>
+    <T x={52} y={16} h={23} cls="vx-title">{title}</T>
+    {children}
+  </>
+}
+
+export const valueText = (p: Param, n: number) => p.u === 'beat' ? BEATS[Math.round(n)] : (p.plus && n > 0 || p.u === 'dB' && p.min < 0 && p.max > 0 && n > 0 ? '+' : '') + n.toFixed(p.dec) + p.suf
+/** Name, value box and slider of one setting. A tap on the value opens the number dialog, a tap on "beat" changes the unit. */
+export function Setting({ p, title, value, onChange, onUnit, info, dim, extra, left }: { p: Param; title?: ReactNode; value: number; onChange: (n: number) => void; onUnit?: () => void; info?: string; dim?: boolean; extra?: ReactNode; left?: ReactNode }) {
+  const open = vx.use().number === p.n
+  return <div className={dim ? 'vx-row dim' : 'vx-row'} style={{ height: info ? 115 : 96 }}>
+    {left ?? <T x={24} y={16} h={19} cls="vx-m">{title ?? p.n}</T>}
+    <span className="vx-vals" style={at({ r: 24, y: 10 })}>{extra}
+      <button className="vx-val" aria-label={`${p.n} value`} disabled={p.u === 'beat'} onClick={() => vx.set({ number: p.n })}>{valueText(p, value)}{!onUnit && p.u && <em> {p.u}</em>}</button>
+      {onUnit && <button className="vx-val" aria-label={`${p.n} unit`} onClick={onUnit}>{p.u}</button>}
+    </span>
+    <Slider label={p.n} value={place(p, value)} style={at({ x: 22, r: 22, y: 50 })} onChange={x => onChange(valueAt(p, x))} />
+    {info && <T x={24} y={81} h={15} cls="vx-help">{info}</T>}
+    {open && <NumberDialog title={p.n} value={Number(value.toFixed(p.dec))} unit={p.u} min={p.min} max={p.max} onSave={n => { gesture.start(); onChange(Number(n.toFixed(p.dec))); gesture.end() }} onClose={() => vx.set({ number: null })} />}
+  </div>
+}
+
+/** A list of choices that comes up from the bottom. */
+export function Choices({ title, options, value, pick, close }: { title: string; options: string[][]; value: string; pick: (o: string) => void; close: () => void }) {
+  const h = Math.min(760, 86 + options.length * 62)
+  return <Sheet top={874 - h} onClose={close}>
+    <div className="sheet-title" style={{ top: 24 }}>{title}</div>
+    <div className="vx-scroll-y" style={at({ x: 0, r: 0, y: 66, h: h - 70 })}>
+      {options.map(([n, desc]) => <button key={n} className="vx-opt" onClick={() => { pick(n); close() }}>
+        <span><span className="vx-t" style={{ fontSize: 16 }}>{n}</span>{desc && <span className="vx-t vx-help">{desc}</span>}</span>{n === value && <Icon name="check" size={22} />}
+      </button>)}
+    </div>
+  </Sheet>
+}

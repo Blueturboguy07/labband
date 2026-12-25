@@ -1,0 +1,303 @@
+// The time axis: ruler, regions, waveforms, and the fingers on them. The playhead stays in the middle; the song moves under it.
+// Things that move with the song sit in a "song" layer that is moved by a transform, so React does not draw while the song plays.
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointer, type RefObject } from 'react'
+import { Icon } from '../ui'
+import { LETTERS, drums, patternSeconds } from '../packs/beats/song'
+import { drag, fling, muteClick, SLOP, still } from '../feel'
+import { engine, levels } from '../engine'
+import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, play, project, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
+
+export const colorVar = (t: Track) => ({ '--c': t.frozen ? 'var(--frozen)' : `var(--track-${t.color})` }) as CSSProperties
+export const PPS = 40 // pixels per second at zoom 1 and 120 BPM. A beat has the same width at every tempo.
+export const usePps = () => PPS / 120 * project.use(p => p.tempo) * ui.use(u => u.zoom)
+const sharp = (x: number) => Math.round(x * devicePixelRatio) / devicePixelRatio
+
+/** Moves an element with the song. `ruler` does not go below zero in a count-in. */
+export function useSong(ref: RefObject<HTMLElement | null>, pps: number, ruler = false) {
+  useLayoutEffect(() => clock.on(t => { if (ref.current) ref.current.style.transform = `translate3d(${sharp(-(ruler ? Math.max(0, t) : t) * pps)}px,0,0)` }), [pps, ruler])
+}
+export function useWidth(ref: RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState(window.innerWidth)
+  useLayoutEffect(() => {
+    const o = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    o.observe(ref.current!)
+    return () => o.disconnect()
+  }, [])
+  return width
+}
+/** The part of the song (in px from its start) that is on the screen or near it. It changes once per screen width. */
+export function useWindow(pps: number): [number, number] {
+  const w = window.innerWidth, page = useClock(t => Math.floor(t * pps / w))
+  return [(page - 1) * w, (page + 2) * w]
+}
+
+// Fingers on the time axis
+let stopFling = () => {}
+const fingers = new Map<number, { x: number; y: number }>()
+let mode: 'off' | 'wait' | 'pan' | 'pinch' | 'dead' = 'off', x0 = 0, y0 = 0, from = 0, d0 = 0, zoom0 = 1, still2 = true, down2 = 0, lastTap2 = 0
+let path: [number, number][] = []
+const span = () => { const [a, b] = [...fingers.values()]; return Math.max(24, Math.hypot(a.x - b.x, a.y - b.y)) }
+const pps = () => PPS / 120 * project.get().tempo * ui.get().zoom
+const free = () => { const t = project.get().transport; return t === 'stopped' || t === 'playing' }
+let resume = false, leftOnly = false
+/** While the song plays, a drag stops it. After the drag it plays on from the new place. */
+const scrub = (t: number) => { if (project.get().transport === 'playing') { resume = true; stop() } seek(t) }
+const release = () => { if (resume) { resume = false; play() } }
+/** The song moves only after 20 px, so a tap on a region stays a tap. */
+const PAN = 20
+function anchor(x: number, y: number) { x0 = x; y0 = y; from = clock.get(); path = [[performance.now(), x]] }
+function onMove(e: PointerEvent) {
+  const f = fingers.get(e.pointerId)
+  if (!f) return
+  f.x = e.clientX; f.y = e.clientY
+  if (mode === 'pinch' && fingers.size > 1) {
+    const d = span()
+    if (Math.abs(d - d0) > 10) still2 = false
+    if (!still2) ui.set({ zoom: Math.min(8, Math.max(.125, zoom0 * d / d0)) })
+    return
+  }
+  if (mode === 'wait') {
+    const dx = f.x - x0, dy = f.y - y0
+    if (Math.abs(dy) >= SLOP && Math.abs(dy) > Math.abs(dx) || leftOnly && dx > SLOP) { mode = 'dead'; return }
+    if (Math.abs(dx) < PAN) return
+    if (!free()) { mode = 'dead'; return }
+    mode = 'pan'
+    muteClick()
+    x0 += Math.sign(dx) * PAN
+  }
+  if (mode === 'pan') {
+    const now = performance.now()
+    path = [...path.filter(p => now - p[0] < 90), [now, f.x]]
+    scrub(from - (f.x - x0) / pps())
+  }
+}
+function onUp(e: PointerEvent) {
+  if (!fingers.delete(e.pointerId)) return
+  if (mode === 'pinch' && fingers.size === 1) {
+    muteClick()
+    const now = performance.now()
+    if (still2 && now - down2 < 300) { if (now - lastTap2 < 500) { ui.set({ zoom: 1 }); lastTap2 = 0 } else lastTap2 = now }
+    const [f] = fingers.values()
+    mode = 'pan'
+    anchor(f.x, f.y)
+    return
+  }
+  if (fingers.size) return
+  for (const t of ['pointerup', 'pointercancel']) window.removeEventListener(t, onUp as EventListener)
+  window.removeEventListener('pointermove', onMove)
+  if (mode === 'pan') {
+    const now = performance.now(), [t, x] = path[0], v = now - path.at(-1)![0] > 60 || e.type !== 'pointerup' ? 0 : (e.clientX - x) / Math.max(8, now - t)
+    stopFling = fling(v, dx => { const t = clock.get() - dx / pps(); if (free()) scrub(t); return t > 0 && free() }, release)
+  }
+  mode = 'off'
+}
+/** Drag to move in time, pinch to zoom, two fingers twice = zoom 1. A vertical drag stays with the list. */
+export const timeline = {
+  onPointerDown(e: ReactPointer) {
+    if (e.button) return
+    leftOnly = !!(e.target as HTMLElement).closest('.names')
+    stopFling()
+    if (!fingers.size) {
+      window.addEventListener('pointermove', onMove)
+      for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, onUp as EventListener)
+    }
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (fingers.size === 1) { mode = 'wait'; anchor(e.clientX, e.clientY) }
+    if (fingers.size === 2) { mode = 'pinch'; d0 = span(); zoom0 = ui.get().zoom; still2 = true; down2 = performance.now() }
+  },
+  onWheel(e: React.WheelEvent) {
+    if (e.ctrlKey) ui.set({ zoom: Math.min(8, Math.max(.125, ui.get().zoom * Math.exp(-e.deltaY / 200))) })
+    else if (e.deltaX && free()) seek(clock.get() + e.deltaX / pps())
+  },
+}
+
+/** An end of the cycle band moves in beats. The band stays at least one beat long. */
+function pullBand(e: ReactPointer, end: 'cycleFrom' | 'cycleTo', bar: number) {
+  e.stopPropagation()
+  const { beats, cycleFrom, cycleTo } = project.get(), from = end === 'cycleFrom' ? cycleFrom : cycleTo
+  drag(e, { axis: 'x', move: dx => {
+    const at = Math.round((from + dx / bar) * beats) / beats
+    project.set({ [end]: end === 'cycleFrom' ? Math.max(0, Math.min(cycleTo - 1 / beats, at)) : Math.max(cycleFrom + 1 / beats, at) })
+  } })
+}
+
+const two = (n: number) => String(n).padStart(2, '0')
+const clockText = (s: number) => [`${two(Math.trunc(s / 60))}:${two(Math.trunc(s % 60))}`, `.${Math.trunc((s * 10) % 10 + Math.sign(s) * 1e-6)}`]
+function Clock() {
+  const text = useClock(t => clockText(t).join('|')).split('|')
+  return <span className="t abs clock">{text[0]}<em>{text[1]}</em></span>
+}
+
+export function Ruler({ automation }: { automation?: boolean }) {
+  const p = project.use(s => ({ tempo: s.tempo, beats: s.beats, note: s.note, cycle: s.cycle, cycleFrom: s.cycleFrom, cycleTo: s.cycleTo, snap: s.snap }))
+  const px = usePps(), [a, b] = useWindow(px), ref = useRef<HTMLDivElement>(null), auto = ui.use(u => u.slot === 'automation')
+  useSong(ref, px, true)
+  const bar = barSeconds(p) * px, beat = beatSeconds(p) * px, step = Math.max(1, 2 ** Math.ceil(Math.log2(36 / bar)))
+  const first = Math.max(0, Math.floor(a / bar)), count = Math.ceil((b - a) / bar) + 1
+  return <>
+    <Clock />
+    <div className="abs ruler" {...timeline}>
+      <div ref={ref} className="song">
+        <button className={p.cycle ? 'band on' : 'band'} aria-label="Cycle" aria-pressed={p.cycle} style={{ left: p.cycleFrom * bar, width: (p.cycleTo - p.cycleFrom) * bar }} onPointerDown={e => e.stopPropagation()} onClick={() => project.set({ cycle: !p.cycle })}>
+          {p.cycle && (['cycleFrom', 'cycleTo'] as const).map(k => <span key={k} className="grab" aria-label={k === 'cycleFrom' ? 'Cycle start' : 'Cycle end'} style={k === 'cycleFrom' ? { left: -10 } : { right: -10 }} onPointerDown={e => pullBand(e, k, bar)} />)}
+        </button>
+        {Array.from({ length: count }, (_, n) => first + n).filter(n => n % step === 0).map(n => <span key={n}>
+          <i className="bar" style={{ left: n * bar }}><small>{n + 1}</small></i>
+          {step === 1 && Array.from({ length: p.beats - 1 }, (_, b) => <i key={b} style={{ left: n * bar + (b + 1) * beat }} />)}
+        </span>)}
+      </div>
+    </div>
+    <button className="tool" style={{ left: 'calc(100% - 40px)' }} aria-pressed={p.snap} onClick={() => { project.set({ snap: !p.snap }); ui.set({ toast: `Snap to Grid is ${p.snap ? 'Off' : 'On'}` }) }}><span aria-label="Snap to Grid"><Icon name="magnet" size={19} />{!p.snap && <i className="slash" />}</span></button>
+    {automation && <button className="tool" style={{ left: 47, width: 44, justifyContent: 'flex-end', paddingRight: 4 }} aria-pressed={auto || undefined} onClick={() => ui.set({ slot: auto ? null : 'automation' })}><span aria-label="Automation" className={auto ? 'lit' : ''}><Icon name="auto" size={16} /></span></button>}
+  </>
+}
+
+// Loudness curves of sound files, asked once from the core.
+const curves = new Map<string, { rate: number; values: Uint8Array } | null>(), asked = new Set<string>(), waiting = new Set<() => void>()
+export function useCurve(clip?: string) {
+  const [, draw] = useState(0)
+  useEffect(() => {
+    if (!clip || curves.has(clip)) return
+    const f = () => draw(n => n + 1)
+    waiting.add(f)
+    if (!asked.has(clip)) { asked.add(clip); engine.peaks(clip).then(c => { curves.set(clip, c); waiting.forEach(w => w()) }, () => asked.delete(clip)) }
+    return () => { waiting.delete(f) }
+  }, [clip])
+  return clip ? curves.get(clip) ?? null : null
+}
+export const outline = (v: number[]) => `M${v.map((a, i) => `${i} ${-a.toFixed(3)}`).join('L')}L${v.map((a, i) => `${v.length - 1 - i} ${v[v.length - 1 - i].toFixed(3)}`).join('L')}Z`
+const CHUNK = 512
+/** Waveform of a region. Only the pieces near the screen exist; a pinch stretches them and draws new ones at each doubling. */
+function ClipWave({ r, px }: { r: Region; px: number }) {
+  const curve = useCurve(r.clip), [a, b] = useWindow(px)
+  const lod = PPS * 2 ** Math.round(Math.log2(px / PPS)), secs = CHUNK / lod
+  const first = Math.max(0, Math.floor((a / px - r.start) / secs)), last = Math.min(Math.ceil(r.dur / secs), Math.ceil((b / px - r.start) / secs))
+  return <>{curve && Array.from({ length: Math.max(0, last - first) }, (_, k) => first + k).map(k => <Chunk key={k} curve={curve} r={r} k={k} lod={lod} secs={secs} px={px} />)}</>
+}
+const Chunk = memo(function Chunk({ curve, r, k, lod, secs, px }: { curve: { rate: number; values: Uint8Array }; r: Region; k: number; lod: number; secs: number; px: number }) {
+  const from = k * secs, n = Math.min(CHUNK, Math.ceil((r.dur - from) * lod)), speed = r.speed ?? 1, off = r.offset ?? 0
+  const d = useMemo(() => {
+    const at = (s: number) => Math.floor((off + (r.reversed ? r.dur - s : s) * speed) * curve.rate)
+    return outline(Array.from({ length: n + 1 }, (_, i) => {
+      const x = at(from + i / lod), y = at(from + (i + 1) / lod), lo = Math.max(0, Math.min(x, y)), hi = Math.min(curve.values.length - 1, Math.max(lo, Math.max(x, y) - 1))
+      let m = 0
+      if (Math.max(x, y) > 0) for (let j = lo; j <= hi; j++) if (curve.values[j] > m) m = curve.values[j]
+      return Math.max(.006, m / 255)
+    }))
+  }, [curve, n, from, lod, speed, off, r.reversed, r.dur])
+  return <svg viewBox={`0 -1 ${n} 2`} preserveAspectRatio="none" aria-hidden="true" style={{ left: from * px, width: n / lod * px + .5 }}><path d={d} /></svg>
+})
+/** Demo shapes of the reference pictures. */
+function DemoWave({ wave, dur }: { wave: Region['wave']; dur: number }) {
+  const shape = wave === 'beat' ? [1, .45, .7, .25, .35, .15, .2, .08, .1, .05] : wave === 'melody' ? [.55, .52, .48, .43, .38, .32, .26, .2, .14, .08] : [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+  const n = Math.ceil(dur * 20)
+  const points = Array.from({ length: n + 1 }, (_, i) => [i / 20, shape[i % 10] * (wave === 'loud' ? 1 : .9)])
+  return <svg viewBox={`0 -1 ${dur} 2`} preserveAspectRatio="none" aria-hidden="true">
+    <path d={`M${points.map(([t, v]) => `${t} ${-v}`).join('L')}L${points.reverse().map(([t, v]) => `${t} ${v}`).join('L')}Z`} />
+  </svg>
+}
+function NotesView({ r, px }: { r: Region; px: number }) {
+  const beat = beatSeconds(project.get()), list = r.notes!, lo = Math.min(...list.map(n => n.m)), hi = Math.max(...list.map(n => n.m)), rows = Math.max(8, hi - lo + 1)
+  return <>{list.map((n, i) => <u key={i} style={{ left: n.t * beat * px, width: Math.max(2, n.d * beat * px - 1), top: `${8 + (hi - n.m + (rows - hi + lo - 1) / 2) / rows * 84}%`, height: `${Math.max(3, 84 / rows * .9)}%` }} />)}</>
+}
+export const Waveform = ({ r, px }: { r: Region; px: number }) => <>
+  <i />{r.notes?.length ? <NotesView r={r} px={px} /> : r.clip ? <ClipWave r={r} px={px} /> : r.wave !== 'silent' && <DemoWave wave={r.wave} dur={r.dur} />}
+</>
+
+export function regionLabel(p: Project, t: Track, r: Region) {
+  const at = (s: number) => { const beats = Math.floor(s / beatSeconds(p) + 1e-6); const b = beats % p.beats; return `bar ${Math.floor(beats / p.beats) + 1}${b ? ` beat ${b + 1}` : ''}` }
+  return `${r.pattern !== undefined ? `Pattern ${LETTERS[r.pattern]}` : r.notes ? 'MIDI' : 'Audio'} region on ${t.name}, from ${at(r.start)} to ${at(r.start + loopSeconds(p, r))}`
+}
+
+/** Grid for moves: the smallest of 16th, 8th, beat and bar that is at least 10 px wide. */
+export const grid = (p: Pick<Project, 'tempo' | 'beats' | 'note'>, px: number) => { const beat = beatSeconds(p); return [beat / 4, beat / 2, beat].find(g => g * px >= 9.9) ?? barSeconds(p) }
+const AUDIO = new Set(['voice', 'guitar', 'bass'])
+const alike = (a: Track, b: Track) => a.kind === b.kind || AUDIO.has(a.kind) && AUDIO.has(b.kind)
+/** The chosen regions: the main one and the ones that a hold added. */
+export const picked = () => { const m = project.get().selectedRegion; return m ? [m, ...ui.get().also] : [] }
+/** What a finger moves now: a light column marks the region, a thin line marks a cut edge. */
+type Edge = 'start' | 'end' | 'move' | 'loop' | 'stretch'
+export const moving = makeStore<{ id: string | null; edge: Edge }>({ id: null, edge: 'move' })
+const EDGE = 28
+/** Drag a region or one of its ends. A region also goes to another track (`rowAt` gives the track under a y). At the screen edge the song scrolls.
+ *  When the finger goes up, the region cuts what it covers. One drag is one undo step. */
+export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: number) => string | undefined) {
+  e.stopPropagation()
+  const p = project.get(), before = p.tracks, r = before.flatMap(t => t.regions).find(r => r.id === id)!, home = before.find(t => t.regions.includes(r))!, px = pps(), g = grid(p, px)
+  const snap = (t: number) => p.snap ? Math.round(t / g) * g : t
+  const also = edge === 'move' && picked().includes(id) ? before.flatMap(t => t.regions).filter(q => q.id !== id && picked().includes(q.id)) : [], first = Math.min(r.start, ...also.map(q => q.start))
+  const whole = loopSeconds(p, r), inside = r.pattern !== undefined ? patternSeconds(p, drums(home).patterns[r.pattern]) : r.dur, room = Math.min(...home.regions.filter(q => q.start > r.start + .001).map(q => q.start)) - r.start
+  const least = p.snap ? Math.min(g, r.dur) : .1, wide = window.innerWidth
+  let x = e.clientX, y = e.clientY, target = home, frame = 0
+  const grabbed = clock.get() + x / px
+  const place = () => {
+    const d = clock.get() + x / px - grabbed
+    if (edge === 'loop') {
+      const long = Math.min(room, Math.max(least, snap(r.start + whole + d) - r.start))
+      return edit({ tracks: withRegion(before, id, long > inside + .001 ? { dur: inside, loop: long / barSeconds(p) } : { dur: long, loop: undefined }) })
+    }
+    if (edge === 'stretch') {
+      const long = Math.max(r.dur / 4, Math.min(r.dur * 4, snap(r.start + r.dur + d) - r.start))
+      return edit({ tracks: withRegion(before, id, { dur: long, speed: (r.speed ?? 1) * r.dur / long }) })
+    }
+    if (also.length) {
+      const by = Math.max(-first, snap(r.start + d) - r.start)
+      return edit({ tracks: before.map(t => ({ ...t, regions: t.regions.map(q => q === r || also.includes(q) ? { ...q, start: q.start + by } : q) })) })
+    }
+    if (edge !== 'move') return edit({ tracks: withRegion(before, id, trim(r, edge, edge === 'start' ? snap(r.start + d) - r.start : snap(r.start + r.dur + d) - r.start - r.dur, least)) })
+    const next = { ...r, start: Math.max(0, snap(r.start + d)) }, other = before.find(t => t.id === rowAt?.(y))
+    target = other && alike(other, home) ? other : home
+    edit({ tracks: before.map(t => t === target ? { ...t, regions: [...t.regions.filter(q => q !== r), next] } : t === home ? { ...t, regions: t.regions.filter(q => q !== r) } : t) })
+  }
+  // Near the screen edge the song scrolls by itself.
+  const roll = () => {
+    const push = x < 56 + EDGE ? x - 56 - EDGE : x > wide - EDGE ? x - wide + EDGE : 0, at = clock.get()
+    if (push && (push > 0 || at > 0) && project.get().transport === 'stopped') { seek(at + Math.max(-EDGE, Math.min(EDGE, push)) / 4 / px); place() }
+    frame = requestAnimationFrame(roll)
+  }
+  drag(e, {
+    axis: rowAt ? undefined : 'x', start: () => { gesture.start(); moving.set({ id, edge }); frame = requestAnimationFrame(roll) },
+    move: (_, __, m) => { x = m.clientX; y = m.clientY; place() },
+    end: () => {
+      cancelAnimationFrame(frame)
+      if (also.length) edit({ tracks: project.get().tracks.map(t => { const mine = t.regions.filter(q => q.id === id || also.some(x => x.id === q.id)); return mine.length ? { ...t, regions: [...mine.reduce((l, m) => carve(l, m.start, m.start + m.dur), t.regions.filter(q => !mine.includes(q))), ...mine] } : t }) })
+      const now = project.get().tracks, own = now.find(t => t.regions.some(q => q.id === id)), mine = own?.regions.find(q => q.id === id)
+      if (own && mine && own.regions.some(q => q !== mine && q.start < mine.start + mine.dur - .001 && q.start + q.dur > mine.start + .001))
+        edit({ tracks: now.map(t => t === own ? { ...t, regions: [...carve(t.regions.filter(q => q !== mine), mine.start, mine.start + mine.dur), mine] } : t) })
+      gesture.end()
+      moving.set({ id: null })
+      if (edge !== 'stretch' && ui.get().slot === 'regionToolbar') ui.set({ slot: null, panel: null })
+    },
+  })
+}
+/** The light column of a region that moves, and the thin line of an edge that moves. */
+export function MoveMark() {
+  const { id, edge } = moving.use(), r = project.use(p => id ? regionOf(p, id) : undefined), px = usePps(), box = useRef<HTMLDivElement>(null), at = r ? edge === 'loop' ? r.start + loopSeconds(project.get(), r) : edge === 'end' || edge === 'stretch' ? r.start + r.dur : r.start : 0
+  useLayoutEffect(() => clock.on(t => { if (box.current) box.current.style.transform = `translateX(${(at - t) * px}px)` }), [at, px, id])
+  return r ? <div className="mark"><div ref={box} style={edge === 'move' ? { width: r.dur * px } : { width: 1 }} /></div> : null
+}
+
+/** The part that is being recorded. It grows by itself. */
+export function LiveTake({ track, style }: { track: string; style: CSSProperties }) {
+  const on = project.use(p => p.transport === 'recording') && lastTake.track === track, px = usePps(), box = useRef<HTMLSpanElement>(null), wave = useRef<SVGPathElement>(null)
+  useEffect(() => {
+    if (!on) return
+    let drawn = 0
+    return clock.on(t => {
+      const p = project.get(), from = levels.round ? p.cycleFrom * barSeconds(p) : lastTake.start, w = Math.max(0, (t - from) * px - 16)
+      if (box.current) { box.current.style.width = `${w}px`; box.current.style.left = `${from * px}px` }
+      if (!wave.current || still() || performance.now() - drawn < 60) return
+      drawn = performance.now()
+      const v = levels.round ? levels.take.slice(levels.round) : levels.take, n = v.length
+      if (n < 2) return
+      const keep = Math.max(2, Math.ceil(window.innerWidth * n / Math.max(1, w))), cut = v.slice(-keep), step = Math.max(1, Math.floor(cut.length / 400)), some = cut.filter((_, i) => i % step === 0)
+      const svg = wave.current.ownerSVGElement!
+      svg.setAttribute('viewBox', `0 -1 ${Math.max(1, some.length - 1)} 2`)
+      svg.style.left = `${w * (1 - cut.length / n)}px`
+      svg.style.width = `${w * cut.length / n}px`
+      wave.current.setAttribute('d', outline(some.map(a => Math.max(.01, a))))
+    })
+  }, [on, px])
+  if (!on) return null
+  return <span ref={box} className={still() ? 'region live full' : 'region live'} style={{ ...style, left: lastTake.start * px }}><i /><svg preserveAspectRatio="none" aria-hidden="true"><path ref={wave} /></svg></span>
+}

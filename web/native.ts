@@ -1,0 +1,224 @@
+// The sound of the phone: gives the song to the Rust core and brings back position, levels, takes and notices.
+import { engine, levels, source, type Clip, type Sound, type Take } from './engine'
+import { clock, freshId, lastTake, placeRegion, project, ui, type Transport } from './store'
+import { patternHits } from './midi'
+import { specOf } from './spec'
+import { device, ear, say } from './device'
+import { plugin, read, run, type Live, type State } from './studio'
+
+/** A drag changes the song 60 times a second. The core gets the newest state at most this often (ms). */
+const PACE = 40
+const tell = (e: unknown) => ui.set({ toast: say(e) })
+const NOTES = new Set(['instrument', 'sampler', 'looper', 'drums'])
+
+class Phone implements Sound {
+  private sent: unknown[] = []
+  private text = ''
+  private sending: Promise<void> | null = null
+  private timer = 0
+  private frame = 0
+  /** Song time and the moment when it was true. The screen counts on between the reports. */
+  private base = 0
+  private since = 0
+  private moving = false
+  private counting = false
+  /** Reports from before this moment can still show the old state. */
+  private trust = 0
+  private rounds = 0
+  private jam: { track: string; pattern: number; text: string } | null = null
+  /** A take that the phone ended (a call, a pulled cable). */
+  private rescued: Take | null | undefined
+
+  // ---- the song ----
+  sync() { if (this.changed() && !this.timer) this.timer = window.setTimeout(() => { this.timer = 0; this.push() }, PACE) }
+  private changed() {
+    const p = source(), now = [p.tracks, p.tempo, p.beats, p.note, p.key, p.metronome, p.metVol, p.cycle && p.cycleFrom, p.cycle && p.cycleTo, p.master, p.mastering, p.masterMix, p.selectedTrack]
+    return now.some((x, i) => x !== this.sent[i]) ? now : null
+  }
+  /** Sends the song now. Commands stay in their order, so the next command already meets the new song. */
+  private push(): Promise<void> {
+    clearTimeout(this.timer)
+    this.timer = 0
+    const now = this.changed()
+    if (!now) return this.sending ?? Promise.resolve()
+    if (this.sending) return this.sending.then(() => this.push())
+    this.sent = now
+    const song = JSON.stringify(specOf(source()))
+    this.loopAgain()
+    if (song === this.text) return Promise.resolve()
+    this.text = song
+    return this.sending = plugin.command({ json: `{"cmd":"session.set","song":${song}}` }).then(r => { read(r.reply) }).catch(e => { this.sent = []; this.text = ''; console.warn('session.set', e) }).finally(() => { this.sending = null; if (this.changed()) this.sync() })
+  }
+
+  // ---- transport ----
+  private go(at: number) { this.base = at; this.since = performance.now(); this.trust = this.since + 250; this.moving = true; cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(this.tick) }
+  private halt() { this.moving = false; cancelAnimationFrame(this.frame); levels.left = levels.right = 0 }
+  private now() { return this.base + (performance.now() - this.since) / 1000 }
+  private tick = () => {
+    if (!this.moving) return
+    const p = source(), bar = p.beats * (60 / p.tempo) * (4 / p.note), end = p.cycleTo * bar
+    let t = this.now()
+    // The cycle goes around between two reports too.
+    if (p.cycle && !this.counting && this.base < end && t >= end) t = p.cycleFrom * bar + (t - end) % Math.max(.01, end - p.cycleFrom * bar)
+    engine.tell().time(t)
+    this.frame = requestAnimationFrame(this.tick)
+  }
+  play(at: number) {
+    this.go(at)
+    this.jam = null
+    this.push().then(() => run('transport.play', { at })).catch(e => { tell(e); engine.tell().stopped() })
+  }
+  private aim: number | null = null
+  private seeking = false
+  /** A drag of the song sends many places: only the newest one counts. */
+  seek(at: number) {
+    this.aim = at
+    if (this.moving) { this.base = at; this.since = performance.now(); this.trust = this.since + 250 }
+    if (this.seeking) return
+    this.seeking = true
+    const next = async () => { while (this.aim !== null) { const to = this.aim; this.aim = null; await run('transport.seek', { at: to }) } }
+    next().catch(() => {}).finally(() => { this.seeking = false })
+  }
+  async record(track: string, at: number, lead: number) {
+    const notes = NOTES.has(project.get().tracks.find(t => t.id === track)?.kind ?? '')
+    levels.take = []; levels.round = 0; this.rounds = 0; this.jam = null; this.rescued = undefined
+    this.counting = lead > 0
+    try {
+      if (!notes && !await askMic()) throw new Error('mic_denied')
+      await this.push()
+      // The picture waits for the sound: the recording starts a few hundredths after the tap.
+      await run('record.start', { track, at, lead, notes })
+      this.go(at - lead)
+    } catch (e) { tell(e); this.rescued = null; engine.tell().stopped() }
+  }
+  async stop(was: Transport): Promise<Take | null> {
+    this.halt()
+    this.counting = false
+    if (this.rescued !== undefined) { const take = this.rescued; this.rescued = undefined; return take }
+    try { return (await run<Take | null>(was === 'playing' ? 'transport.stop' : 'record.stop')).result } catch (e) { tell(e); return null }
+  }
+
+  async sample(on: boolean): Promise<Take | null> {
+    if (!on) return (await run<Take | null>('record.stop')).result
+    if (!await askMic()) throw new Error('mic_denied')
+    await run('record.start', { track: 'pad', at: 0, quiet: true })
+    return null
+  }
+
+  // ---- files ----
+  async pick(progress: (part: number) => void): Promise<Clip | null> {
+    // The import has no real progress: the bar gets slower and slower and ends with the file.
+    let timer = 0
+    const heard = await plugin.addListener('picked', () => { const from = performance.now(); progress(0); timer = window.setInterval(() => progress(1 - Math.exp((from - performance.now()) / 1500)), 60) })
+    try { const r = await plugin.pickAudio(); return r.cancelled || !r.reply ? null : read<Clip>(r.reply).result } finally { clearInterval(timer); heard.remove() }
+  }
+  async peaks(clip: string) {
+    const { result } = await run<{ rate: number; base64: string }>('clip.peaks', { clip, rate: 50 })
+    return { rate: result.rate, values: Uint8Array.from(atob(result.base64), c => c.charCodeAt(0)) }
+  }
+  async key(track: string) { await this.push(); return (await run<{ root: number; minor: boolean } | null>('clip.key', { track })).result }
+
+  // ---- played by hand ----
+  touch(track: string, note: number, vel: number) { if (this.changed()) this.push(); plugin.command({ json: `{"cmd":"live.touch","track":"${track}","note":${note},"vel":${vel}}` }).catch(() => {}) }
+  loop(track: string, pattern: number | null) {
+    if (pattern === null) { if (this.jam) run('live.loop', { track }).catch(() => {}); this.jam = null; return }
+    this.jam = { track, pattern, text: '' }
+    this.push().then(() => this.loopAgain())
+  }
+  /** An edit of the pattern is heard in the running loop. */
+  private loopAgain() {
+    const t = this.jam && project.get().tracks.find(t => t.id === this.jam!.track)
+    if (!this.jam || !t) return
+    const loop = patternHits(t, this.jam.pattern), text = JSON.stringify(loop)
+    if (text === this.jam.text) return
+    this.jam.text = text
+    run('live.loop', { track: t.id, ...loop }).catch(() => {})
+  }
+  private field = ''
+  live(track: string, name: string, x?: number, y?: number) {
+    const text = JSON.stringify({ cmd: 'live.fx', track, name, x, y })
+    if (text === this.field) return
+    this.field = text
+    plugin.command({ json: text }).catch(() => {})
+  }
+  async preview(clip: string | null) { return (await run<{ seconds: number | null }>('live.preview', { clip })).result.seconds ?? undefined }
+  async notes(track: string) { await this.push(); return (await run<[number, number, number, number][]>('clip.notes', { track })).result ?? [] }
+  async share(name: string, m4a: boolean, track?: string) {
+    await this.push()
+    const { result } = await run<{ path: string }>('export.render', { name: name.replace(/[/\\:]/g, '-').replace(/^\.+/, '').trim() || 'Untitled', track })
+    await plugin.share({ path: result.path, m4a })
+  }
+  async delay() {
+    if (!await askMic()) throw new Error('mic_denied')
+    const r = await run<{ medianMs: number }>('latency.calibrate')
+    this.state(r.state)
+    return r.result.medianMs
+  }
+  async monitor(on: boolean) { if (on && !await askMic()) throw new Error('mic_denied'); this.state((await run('monitor.set', { on })).state) }
+
+  // ---- reports ----
+  heard(l: Live) {
+    const now = performance.now()
+    levels.input = l.input; levels.left = l.left; levels.right = l.right
+    Object.assign(ear, l.tuner)
+    if (!this.moving) return
+    if (now < this.trust && !(l.playing && Math.abs(l.position - this.now()) < .3)) return
+    if (!l.playing) return engine.tell().stopped()
+    this.trust = Math.min(this.trust, now)
+    // Small differences are the jitter of the reports: take them over slowly. Large ones are jumps.
+    const off = l.position - this.now()
+    this.base = Math.abs(off) > .08 ? l.position : this.now() + off * .1
+    this.since = now
+    if (this.counting && l.counting <= 0) { this.counting = false; engine.tell().recording() }
+    if (project.get().transport !== 'recording' || this.counting) return
+    if (l.rounds !== this.rounds) { this.rounds = l.rounds; levels.round = Math.max(1, levels.take.length) }
+    levels.take.push(Math.min(1, l.input))
+  }
+  state(s: State) {
+    device.set({ route: s.route.name, headphones: s.route.headphones, bluetooth: s.route.bluetooth, monitor: s.monitor, latency: s.latency })
+    if (s.notice === 'headphones_removed') { if (project.get().transport !== 'stopped') engine.tell().stopped() }
+    else if (s.notice) tell(s.notice)
+  }
+  /** The connector ended the take by itself. */
+  ended(take: Take | null) { if (this.moving || project.get().transport !== 'stopped') { this.rescued = take; engine.tell().stopped() } }
+}
+export const phone = new Phone()
+
+const listen = async () => {
+  await plugin.addListener('live', d => phone.heard(JSON.parse(d.json)))
+  await plugin.addListener('state', d => { try { const r = read<Take | null>(d.reply); phone.state(r.state); if (r.result && 'clip' in r.result) phone.ended(r.result) } catch { /* the core is not open */ } })
+  await plugin.addListener('stream', d => {
+    device.set({ on: d.running })
+    if (d.running || d.reason === 'microphone') return
+    if (d.reason === 'audio_failed') tell(d.reason)
+    if (project.get().transport === 'playing') engine.tell().stopped()
+  })
+}
+/** Opens the sound without the microphone, for the lists on the first pages. */
+export async function open() {
+  await listen()
+  engineOn = plugin.start({ mic: false }).then(r => { const { state } = read(r.reply); phone.state(state); device.set({ on: true, ...(r.mic ? { mic: true } : {}) }) }).catch(tell)
+  project.on(() => phone.sync())
+  phone.sync()
+  // The Studio opens: now the phone asks for the microphone, like the reference app.
+  let asked = false
+  const look = () => { if (!asked && ui.get().screen !== 'create') { asked = true; askMic() } }
+  ui.on(look)
+  look()
+}
+let engineOn: Promise<void> = Promise.resolve(), asking: Promise<boolean> | null = null
+export function askMic(): Promise<boolean> {
+  if (device.get().mic) return Promise.resolve(true)
+  return asking ??= engineOn.then(() => plugin.start({ mic: true })).then(r => { phone.state(read(r.reply).state); device.set({ on: true, mic: r.mic !== false }); return r.mic !== false }, () => { device.set({ mic: false }); return false }).finally(() => { asking = null })
+}
+
+/** The app closed during a recording: the take comes back to its track. */
+export async function rescue() {
+  const { result } = await run<{ clip: string; track: string; at: number; seconds: number } | null>('take.recovered')
+  const t = result && project.get().tracks.find(t => t.id === result.track)
+  if (!result || !t) return
+  placeRegion(t.id, { id: freshId(), start: result.at, dur: result.seconds, len: result.seconds, offset: 0, wave: 'silent', clip: result.clip })
+  clock.set(result.at + result.seconds)
+  lastTake.track = t.id
+  ui.set({ toast: 'Your last recording is back' })
+}

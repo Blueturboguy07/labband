@@ -37,3 +37,25 @@ enum BeatDecoder {
         return Result(url: target, rate: format.sampleRate, channels: channels, frames: frames)
     }
 }
+
+enum AudioFiles {
+    /// An AAC copy of a WAV file with the same name, in the temporary folder.
+    static func m4a(_ source: URL) throws -> URL {
+        let input = try AVAudioFile(forReading: source)
+        let format = input.processingFormat
+        let target = FileManager.default.temporaryDirectory
+            .appendingPathComponent(source.deletingPathExtension().lastPathComponent).appendingPathExtension("m4a")
+        try? FileManager.default.removeItem(at: target)
+        let output = try AVAudioFile(forWriting: target, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: format.sampleRate,
+            AVNumberOfChannelsKey: format.channelCount, AVEncoderBitRateKey: 256_000,
+        ])
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32_768) else { throw BeatDecoder.Failure.noMemory }
+        while input.framePosition < input.length {
+            try input.read(into: buffer)
+            if buffer.frameLength == 0 { break }
+            try output.write(from: buffer)
+        }
+        return target
+    }
+}

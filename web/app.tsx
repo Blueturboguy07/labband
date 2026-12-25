@@ -1,0 +1,156 @@
+// The studio shell: one screen at a time, with panels, sheets, menus and dialogs on top.
+import { exportMidi } from './midi'
+import { useCallback, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { SystemBars, SystemBarsStyle } from '@capacitor/core'
+import './theme.css'
+import './ui/ui.css'
+import './screens/screens.css'
+import { Dialog, DialogButtons, Field, Menu, TOAST_MS, Toast, TopBar, useToasts } from './ui'
+import { goBack, still } from './feel'
+import { isPhone } from './studio'
+import { duplicateTrack, editTrack, moveTrack, project, ui, type UI } from './store'
+import { changed, leaveStudio, start, tidy, wipe } from './keep'
+import { useSound } from './engine'
+import { open, phone, rescue } from './native'
+import { applyRef } from './refs'
+import { SlotHost } from './routes'
+import { Arrange, laneHeight, removeTrack } from './screens/Arrange'
+import { Ruler } from './screens/Timeline'
+import { TrackView } from './screens/TrackView'
+import { ChipsBar, Transport } from './screens/Bottom'
+import { Settings } from './screens/Settings'
+import { Create } from './screens/Create'
+import { Sheets } from './screens/Sheets'
+import { openPanel } from './screens/Panel'
+
+const TABS = [{ id: 'studio', label: 'Studio', icon: 'wave' }, { id: 'lyrics', label: 'Lyrics', icon: 'pen' }, { id: 'settings', label: 'Settings', icon: 'gear' }] as const
+
+function TrackMenu({ id }: { id: string }) {
+  const p = project.get(), at = ui.get().menuAt
+  const i = p.tracks.findIndex(t => t.id === id), t = p.tracks[i]
+  if (!t) return null
+  const list = document.querySelector('.lanes')
+  const top = 80 - (list?.scrollTop ?? 0) + p.tracks.slice(0, i).reduce((h, x) => h + laneHeight(x), 0) + (t.collapsed ? 28 : 30)
+  const items = [
+    !t.frozen && { label: 'Effects', run: () => { project.set({ selectedTrack: id }); ui.set({ slot: 'fx' }) } },
+    { label: 'Duplicate', run: () => duplicateTrack(id) },
+    i > 0 && { label: 'Move Up', run: () => moveTrack(id, -1) },
+    i < p.tracks.length - 1 && { label: 'Move Down', run: () => moveTrack(id, 1) },
+    { label: t.collapsed ? 'Expand' : 'Collapse', run: () => editTrack(id, { collapsed: !t.collapsed }) },
+    { label: t.frozen ? 'Unfreeze' : 'Freeze', run: () => editTrack(id, { frozen: !t.frozen }) },
+    { label: 'Rename', run: () => ui.set({ rename: id }) },
+    { label: 'Change Color', run: () => ui.set({ sheet: 'color', target: id }) },
+    { label: 'Export as M4A', run: () => ui.set({ slot: 'exportAudio', target: id, panel: 'm4a' }) },
+    { label: 'Export as WAV', run: () => ui.set({ slot: 'exportAudio', target: id, panel: 'wav' }) },
+    ['drums', 'instrument', 'sampler'].includes(t.kind) && { label: 'Export as MIDI', run: () => { exportMidi(t).catch(() => ui.set({ toast: 'Export failed' })) } },
+    { label: 'Remove', danger: true, run: () => removeTrack(id) },
+  ].filter(x => !!x)
+  return <Menu left={at?.left ?? Math.min(177, window.innerWidth - 168)} top={at?.top ?? top} origin={at ? 'top left' : 'top right'} items={items} onClose={() => ui.set({ menu: null, menuAt: null })} />
+}
+
+function Rename({ id }: { id: string }) {
+  const [name, setName] = useState(() => project.get().tracks.find(t => t.id === id)?.name ?? '')
+  const close = () => ui.set({ rename: null })
+  const save = () => { if (name.trim()) editTrack(id, { name: name.trim() }); close() }
+  return <Dialog title="Rename" onClose={close}><Field label="Track name" value={name} onChange={setName} onEnter={save} /><DialogButtons yes="Rename" onYes={save} onNo={close} /></Dialog>
+}
+
+function Toasts() {
+  const [list, drop] = useToasts(useCallback(push => ui.on(() => { const t = ui.get().toast; if (t && !still()) { ui.set({ toast: null }); push(t) } }), []))
+  const u = ui.use(u => ({ toast: u.toast, screen: u.screen, slot: u.slot, open: openPanel(u) })), shown = u.toast, some = project.use(p => p.tracks.length > 0)
+  // 8 px above the lowest bar that shows: page bar, transport, chip bar or voice tools.
+  const base = u.screen === 'create' ? 58 : u.open === 'track' ? 163 : u.screen === 'studio' && some ? 116 : 64
+  return <>
+    {shown && still() && <Toast text={shown} bottom={base} onClose={() => ui.set({ toast: null })} />}
+    {list.map((t, i) => <Toast key={t.id} dark={u.screen === 'create' && !u.slot} text={t.text} bottom={base + i * 50} ms={TOAST_MS} onClose={() => drop(t.id)} />)}
+  </>
+}
+
+const exit = () => { if (project.get().transport !== 'stopped') return; if (changed()) ui.set({ slot: 'exit', sheet: null, menu: null, panel: null }); else leaveStudio() }
+const openTab = (id: string) => ui.set({ screen: id as UI['screen'], trackView: null, slot: null, mini: false })
+
+function Studio() {
+  const u = ui.use(u => ({ screen: u.screen, slot: u.slot, trackView: u.trackView })), some = project.use(p => p.tracks.length > 0)
+  const tab = u.slot === 'lyrics' ? 'lyrics' : u.screen
+  // The pill of the tabs moves first (200 ms). Then the page changes with a short fade.
+  const [page, setPage] = useState(tab)
+  useEffect(() => { if (page === tab) return; const t = setTimeout(() => setPage(tab), still() ? 0 : 180); return () => clearTimeout(t) }, [tab, page])
+  const shown = still() ? tab : page, open = openPanel(u)
+  return <>
+    <TopBar tabs={[...TABS]} tab={tab} onExit={exit} onSave={() => ui.set({ slot: 'save', panel: null })} onTab={openTab} />
+    <main className="stage">
+      <div key={shown} className={still() ? 'view' : 'view in'}>
+        {shown === 'settings' ? <Settings /> : <>
+          <Ruler automation={shown === 'studio' && some && !open} />
+          {shown === 'lyrics' ? <SlotHost id="lyrics" close={() => openTab('studio')} /> : <Arrange />}
+        </>}
+      </div>
+      {shown === 'studio' && some && <ChipsBar />}
+      <Transport />
+    </main>
+    {shown === 'studio' && open === 'track' && <TrackView key={u.trackView} id={u.trackView!} />}
+  </>
+}
+
+function App() {
+  const u = ui.use(u => ({ screen: u.screen, slot: u.slot, menu: u.menu, rename: u.rename }))
+  useEffect(() => { window.dispatchEvent(new Event('studio-ready')) }, [])
+  return <div className="app">
+    {u.screen === 'create' ? <Create /> : <Studio />}
+    <Sheets />
+    {u.slot && u.slot !== 'lyrics' && <SlotHost key={u.slot} id={u.slot} close={() => ui.set({ slot: null, panel: null })} />}
+    {u.menu && <TrackMenu key={u.menu} id={u.menu} />}
+    {u.rename && <Rename id={u.rename} />}
+    <Toasts />
+  </div>
+}
+
+/** The clock and battery of the phone are white on dark pages and black on light pages. */
+function watchStatusBar() {
+  let light: boolean | null = null, queued = 0
+  const look = () => {
+    queued = 0
+    let dark = true
+    for (const e of document.elementsFromPoint(innerWidth / 2, (document.querySelector('.app')?.getBoundingClientRect().top ?? 0) + 2)) {
+      const [r, g, b, a = 1] = getComputedStyle(e).backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0]
+      if (a > .5) { dark = r + g + b < 380; break }
+    }
+    if (light === !dark) return
+    light = !dark
+    document.body.style.background = light ? 'var(--light-card)' : ''
+    if (isPhone) SystemBars.setStyle({ style: light ? SystemBarsStyle.Light : SystemBarsStyle.Dark }).catch(() => {})
+  }
+  new MutationObserver(() => { if (!queued) queued = window.setTimeout(look, 60) }).observe(document.getElementById('root')!, { childList: true, subtree: true })
+  look()
+}
+
+window.studioBack = () => {
+  if (goBack()) return true
+  const u = ui.get()
+  if (u.mixer) { ui.set({ mixer: false }); return true }
+  if (u.screen === 'lyrics' || u.screen === 'settings') { openTab('studio'); return true }
+  if (u.screen === 'studio') { exit(); return true }
+  return false
+}
+window.studioWipe = wipe
+
+const route = () => {
+  const name = location.hash.match(/^#\/ref\/([\w-]+)/)?.[1]
+  document.documentElement.classList.toggle('still', !!name)
+  if (name) applyRef(name)
+}
+async function boot() {
+  if (isPhone) useSound(phone)
+  const again = still() ? false : await start().catch(() => false)
+  ui.set({ screen: again ? 'studio' : 'create' })
+  route()
+  window.addEventListener('hashchange', route)
+  createRoot(document.getElementById('root')!).render(<App />)
+  requestAnimationFrame(watchStatusBar)
+  if (!isPhone) return
+  await open()
+  if (again) rescue().catch(() => {})
+  setTimeout(() => { tidy().catch(() => {}) }, 8000)
+}
+boot()

@@ -1,16 +1,17 @@
 # Connector contract (Capacitor plugin `Studio`)
 
-The Swift and the Kotlin connector give the same plugin. The core owns the project and all sound work.
-The core API is `native/core/include/studio_core.h`. Do not change the core or this file. Report a problem instead.
+The Swift and the Kotlin connector give the same plugin. The core owns the sound files and all sound work. The web side owns the project.
+The C interface of the core is `native/core/include/studio_core.h`. The commands are in `native/core/src/control.rs`.
 
 ## Methods
 
 | Method | Input | Result |
 |---|---|---|
-| `start` | none | Asks for the mic, creates the core (once) in `<app private files>/project`, opens the audio stream, sends `route.set`, starts the live timer. Returns `{reply}` from `state.get`. Safe to call again: it restarts a stopped stream. Rejects with code `mic_denied` or `audio_failed` |
-| `command` | `{json: string}` | `{reply: string}` = the exact text from `sc_command` |
-| `pickBeat` | none | System file picker (audio). Decodes to raw interleaved float32 little-endian at the file's own rate in a temp file, runs `beat.load` `{path, rate, channels, name}`, deletes the temp file. Returns `{reply}`, or `{cancelled: true}`. Rejects with `decode_failed` |
-| `share` | `{path: string}` | System share sheet for a file in the project folder |
+| `start` | `{mic: boolean}` | Opens the audio stream, sends `route.set`, starts the live timer. With `mic: true` it asks for the microphone. Returns `{reply, mic}`: `reply` is the text of `state.get`, `mic` says if the app may record. When the user says no, the stream plays on and `mic` is false. Safe to call again: it restarts a stopped stream. Rejects with `audio_failed` |
+| `command` | `{json: string}` | `{reply: string}` = the exact text from `sc_command`. The first command creates the core in `<app private files>/project`, also before `start` |
+| `pickAudio` | none | System file picker (audio, or a video with sound). Decodes to raw interleaved float32 little-endian at the file's own rate in a temp file, runs `clip.import` `{path, rate, channels, name}`, deletes the temp file. Returns `{reply}`, or `{cancelled: true}`. Rejects with `decode_failed` or `busy` |
+| `share` | `{path: string, m4a?: boolean}` | System share sheet for a file in the project folder. With `m4a` the connector first makes an AAC copy (256 kbit/s) of the WAV file. Rejects with `not_found` or `encode_failed` |
+| `haptic` | `{kind: "hold" \| "switch"}` | `hold`: one strong click (iPhone: heavy impact, Android: `EFFECT_HEAVY_CLICK`). `switch`: one light impact on the iPhone, nothing on Android |
 
 ## Events
 
@@ -19,12 +20,15 @@ The core API is `native/core/include/studio_core.h`. Do not change the core or t
 | `live` | `{json}` = the exact text from `sc_poll` | 30 times per second while the stream runs and the app is in front |
 | `state` | `{reply}` = the text of a command that the connector started itself | Each route change or interruption |
 | `stream` | `{running: boolean, reason: string}` | The stream starts, stops or restarts |
+| `picked` | none | The user chose a file, and its import starts |
+
+On Android the back button runs `window.studioBack()`. When it returns false, the app goes to the back.
 
 ## Core commands that a connector sends
 
 - `{"cmd":"route.set","name":"<port type + name>","headphones":bool,"bluetooth":bool,"latencyMs":n}`: at start and at each route change. `headphones` is true for wired and USB headsets and for Bluetooth output. `latencyMs` is the best round-trip number that the phone reports (input + output + buffers).
-- `{"cmd":"record.stop"}`: at an interruption, or when the stream dies during a take. Then send `state`.
-- `{"cmd":"beat.load", ...}`: from `pickBeat`.
+- `{"cmd":"record.stop"}`: at an interruption, or when the stream dies during a take. Then send `state`. Its result is `{clip, seconds}` of the saved take, or null.
+- `{"cmd":"clip.import", ...}`: from `pickAudio`.
 
 `route.set` with headphones gone stops a take in the core. The connector does nothing extra.
 
@@ -37,4 +41,5 @@ The core API is `native/core/include/studio_core.h`. Do not change the core or t
 5. Turn off the phone's voice processing (echo cancel, noise suppression, automatic gain).
 6. The lowest stable delay is the target: ask for 128-frame buffers on iPhone, and the low-latency exclusive path on Android.
 7. After an interruption ends, the stream restarts. It does not start a new take.
-8. The app does not record in the background: when the app leaves the front during a take, the take continues only if the system allows it; else it stops cleanly and stays.
+8. The app does not record in the background: when the app leaves the front during a take, the take ends cleanly and stays.
+9. When the microphone opens after a stream without it, playback goes on in the new stream.

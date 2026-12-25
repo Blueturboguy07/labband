@@ -116,27 +116,34 @@ final class SelfTest {
             }
         }
         let raw = try BeatDecoder.decode(beat)
-        var r = await send(["cmd": "beat.load", "path": raw.url.path, "rate": raw.rate, "channels": raw.channels, "name": "Tone"])
+        var r = await send(["cmd": "clip.import", "path": raw.url.path, "rate": raw.rate, "channels": raw.channels, "name": "Tone"])
         try? FileManager.default.removeItem(at: raw.url)
-        check("beat.load", Self.ok(r), Self.text(r, "beat"))
-        _ = await send(["cmd": "tune.set", "on": true, "amount": 1, "retune": 1, "smooth": 0])
+        check("clip.import", Self.ok(r) && Self.clip(r) != nil, Self.text(r))
+        let tone = Self.clip(r) ?? ""
+        func song(_ clip: String, _ pitch: Any, _ end: Double) -> [String: Any] {
+            Self.song([Self.track("a", ["audio": clip.isEmpty ? [] : [["clip": clip, "at": 0, "dur": end]], "pitch": pitch])], end)
+        }
+        r = await send(["cmd": "session.set", "song": song(tone, NSNull(), 4)])
+        check("session.set", Self.ok(r), Self.error(r))
         _ = await send(["cmd": "route.set", "name": "test", "headphones": true, "bluetooth": false, "latencyMs": 0])
-        r = await send(["cmd": "record.start"])
+        r = await send(["cmd": "record.start", "track": "a", "at": 0, "lead": 0])
         check("record.start", Self.ok(r), Self.error(r))
         try await Task.sleep(nanoseconds: 3_000_000_000)
         let live = Self.poll(engine)
         check("live state during the take", live["recording"] as? Bool == true, "\(live["tuner"] ?? "")")
         r = await send(["cmd": "record.stop"])
-        let seconds = (Self.state(r, "take")?["seconds"] as? Double) ?? 0
-        check("record.stop", Self.ok(r) && abs(seconds - 3) < 0.4, Self.text(r, "take"))
-        r = await send(["cmd": "transport.play", "position": 0])
+        let take = r["result"] as? [String: Any], seconds = take?["seconds"] as? Double ?? 0
+        check("record.stop", Self.ok(r) && abs(seconds - 3) < 0.4, Self.text(r))
+        r = await send(["cmd": "transport.play", "at": 0])
         try await Task.sleep(nanoseconds: 700_000_000)
         let playing = Self.poll(engine)
-        check("transport.play", Self.ok(r) && playing["playing"] as? Bool == true && (playing["outputPeak"] as? Double ?? 0) > 0.05,
-              "position \(playing["position"] ?? ""), peak \(playing["outputPeak"] ?? "")")
+        check("transport.play", Self.ok(r) && playing["playing"] as? Bool == true && (playing["left"] as? Double ?? 0) > 0.05,
+              "position \(playing["position"] ?? ""), peak \(playing["left"] ?? "")")
         _ = await send(["cmd": "transport.stop"])
-        _ = await send(["cmd": "mix.set", "beatMuted": true]) // only the voice, so its pitch can be measured
-        r = await send(["cmd": "export.render"])
+        // Only the voice, so its pitch can be measured. C Major holds 220 Hz and not 226 Hz.
+        let tuning: [String: Any] = ["key": 0, "scale": "Major", "amount": 1, "effect": "Classic", "harmony": 0]
+        _ = await send(["cmd": "session.set", "song": song(Self.clip(["result": take ?? [:]]) ?? "", tuning, 3)])
+        r = await send(["cmd": "export.render", "name": "voice"])
         let result = r["result"] as? [String: Any]
         let path = result?["path"] as? String ?? ""
         let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
@@ -144,7 +151,7 @@ final class SelfTest {
         try file.read(into: buffer)
         let voice = Array(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength)))
         let tuned = Self.pitch(Array(voice[48_000..<96_000]), 48_000)
-        check("export.render", Self.ok(r) && file.length > 48_000 * 3, "\(file.fileFormat.settings[AVLinearPCMBitDepthKey] ?? "?") bit, "
+        check("export.render", Self.ok(r) && file.length > 48_000 * 5 / 2, "\(file.fileFormat.settings[AVLinearPCMBitDepthKey] ?? "?") bit, "
               + "\(file.fileFormat.sampleRate) Hz, \(file.fileFormat.channelCount) ch, \(Double(file.length) / 48_000) s, peak \(result?["peak"] ?? "")")
         check("autotune moves 226 Hz to the note 220 Hz", abs(tuned - 220) < 1.5, String(format: "%.1f Hz", tuned))
     }
@@ -160,18 +167,19 @@ final class SelfTest {
             return '';
             """)
         let early = try await js("return JSON.stringify(await cmd({cmd: 'state.get'}))")
-        check("a command before start", early.contains("no_engine"), early)
-        let started = try await js("return (await Capacitor.Plugins.Studio.start()).reply")
+        check("a command before start opens the core", early.contains(#""ok":true"#), early)
+        let started = try await js("return (await Capacitor.Plugins.Studio.start({mic: true})).reply")
         check("start", started.contains(#""ok":true"#))
-        _ = try await js("await cmd({cmd: 'mix.set', beatMuted: true, voiceMuted: true}); return ''")
+        let empty = StudioAudio.json(["cmd": "session.set", "song": Self.song([Self.track("a", [:])], 4)])
+        check("session.set through JavaScript", Self.ok(Self.object(try await js("return JSON.stringify(await cmd(\(empty)))"))))
         let imported: String = try await withCheckedThrowingContinuation { done in
-            plugin.audio.importBeat(beat, name: "Tone") { done.resume(with: $0) }
+            plugin.audio.importAudio(beat, name: "Tone") { done.resume(with: $0) }
         }
-        check("importBeat", Self.ok(Self.object(imported)), Self.text(Self.object(imported), "beat"))
+        check("importAudio", Self.ok(Self.object(imported)), Self.text(Self.object(imported)))
         let left = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasSuffix(".raw") }
         check("no temp file stays", left.isEmpty)
 
-        let take = try await js("return JSON.stringify(await cmd({cmd: 'record.start'}))")
+        let take = try await js("return JSON.stringify(await cmd({cmd: 'record.start', track: 'a', at: 0, lead: 0}))")
         check("record.start on RemoteIO", Self.ok(Self.object(take)), Self.error(Self.object(take)))
         let before = try await count("live")
         try await Task.sleep(nanoseconds: 1_000_000_000)
@@ -180,7 +188,7 @@ final class SelfTest {
 
         try await interrupt(.began)
         var state = try await last("state", "reply")
-        check("an interruption saves the take", state.contains(#""recording":false"#) && !state.contains(#""take":null"#), Self.text(Self.object(state), "take"))
+        check("an interruption saves the take", state.contains(#""recording":false"#) && Self.clip(Self.object(state)) != nil, Self.text(Self.object(state)))
         check("an interruption stops the stream", try await last("stream") == #"{"running":false,"reason":"interruption"}"#)
         try await interrupt(.ended)
         check("the stream restarts", try await last("stream") == #"{"running":true,"reason":"interruption_ended"}"#)
@@ -190,37 +198,40 @@ final class SelfTest {
         try await post(AVAudioSession.mediaServicesWereResetNotification)
         check("media services reset", try await last("stream") == #"{"running":true,"reason":"media_services_reset"}"#)
 
-        _ = try await js("return JSON.stringify(await cmd({cmd: 'record.start'}))")
+        _ = try await js("return JSON.stringify(await cmd({cmd: 'record.start', track: 'a', at: 0, lead: 0}))")
         try await Task.sleep(nanoseconds: 500_000_000)
         try await post(UIApplication.didEnterBackgroundNotification)
         state = try await last("state", "reply")
         check("background ends the take and the stream", try await last("stream") == #"{"running":false,"reason":"background"}"# && state.contains(#""recording":false"#))
-        let restarted = try await js("return (await Capacitor.Plugins.Studio.start()).reply")
+        let restarted = try await js("return (await Capacitor.Plugins.Studio.start({mic: true})).reply")
         check("start again restarts a stopped stream", try await last("stream") == #"{"running":true,"reason":"start"}"# && Self.ok(Self.object(restarted)))
         try await post(UIApplication.didBecomeActiveNotification)
 
-        let export = try await js("return JSON.stringify(await cmd({cmd: 'export.render'}))")
+        let export = try await js("return JSON.stringify(await cmd({cmd: 'export.render', name: 'song'}))")
         check("export through JavaScript", Self.ok(Self.object(export)), "\(Self.object(export)["result"] ?? "")")
         let refused = try await js("try { await Capacitor.Plugins.Studio.share({path: '/etc/hosts'}); return 'shared' } catch (e) { return e.code }")
         check("share refuses a file outside the project", refused == "not_found", refused)
         try await sheets(beat)
-        print("     route: \(Self.text(Self.object(restarted), "route")), latency: \(Self.text(Self.object(restarted), "latency"))")
+        print("     state: \(Self.object(restarted)["state"] ?? "")")
         print("     streams: \(try await js("return JSON.stringify(window.log.stream)"))")
     }
 
     /// The system sheets open. The test then answers in place of the user.
     private func sheets(_ beat: URL) async throws {
         // The absolute path that export.render gives, as the web side sends it.
-        _ = try await js("const r = await cmd({cmd: 'export.render'}); Capacitor.Plugins.Studio.share({path: r.result.path}).then(() => window.shared = 'yes', e => window.shared = e.code); return ''")
+        _ = try await js("const r = await cmd({cmd: 'export.render', name: 'song'}); Capacitor.Plugins.Studio.share({path: r.result.path}).then(() => window.shared = 'yes', e => window.shared = e.code); return ''")
         try await Task.sleep(nanoseconds: 1_500_000_000)
         check("share opens the sheet", topSheet() is UIActivityViewController, try await js("return window.shared"))
         await dismiss()
+        let wav = folder.appendingPathComponent("My song.wav")
+        try Self.writeTone(wav, 48_000, 2, 330, 4, [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 24])
+        try tone("the shared M4A", AudioFiles.m4a(wav), 48_000, 2)
 
-        let ask = "Capacitor.Plugins.Studio.pickBeat().then(r => window.picked = JSON.stringify(r), e => window.picked = e.code); return ''"
+        let ask = "Capacitor.Plugins.Studio.pickAudio().then(r => window.picked = JSON.stringify(r), e => window.picked = e.code); return ''"
         for answer in ["file", "damaged", "cancel"] {
             _ = try await js("window.picked = ''; " + ask)
             try await Task.sleep(nanoseconds: 1_500_000_000)
-            guard let picker = topSheet() as? UIDocumentPickerViewController else { return check("pickBeat opens the picker", false) }
+            guard let picker = topSheet() as? UIDocumentPickerViewController else { return check("pickAudio opens the picker", false) }
             let copy = folder.appendingPathComponent("My beat.m4a")
             if answer == "file" { try FileManager.default.copyItem(at: beat, to: copy) } else { try Data("no audio".utf8).write(to: copy) }
             if answer == "cancel" { plugin.documentPickerWasCancelled(picker) } else { plugin.documentPicker(picker, didPickDocumentsAt: [copy]) }
@@ -228,7 +239,7 @@ final class SelfTest {
             try await Task.sleep(nanoseconds: 1_000_000_000)
             let result = try await js("return window.picked")
             let wanted = ["file": "My beat", "damaged": "decode_failed", "cancel": #"{"cancelled":true}"#][answer]!
-            check("pickBeat, \(answer)", result.contains(wanted), String(result.prefix(120)))
+            check("pickAudio, \(answer)", result.contains(wanted), String(result.prefix(120)))
             try? FileManager.default.removeItem(at: copy)
         }
     }
@@ -260,9 +271,14 @@ final class SelfTest {
     }
     nonisolated private static func ok(_ reply: [String: Any]) -> Bool { reply["ok"] as? Bool == true }
     nonisolated private static func error(_ reply: [String: Any]) -> String { reply["error"] as? String ?? "" }
-    nonisolated private static func state(_ reply: [String: Any], _ key: String) -> [String: Any]? { (reply["state"] as? [String: Any])?[key] as? [String: Any] }
-    nonisolated private static func text(_ reply: [String: Any], _ key: String) -> String {
-        state(reply, key).map { StudioAudio.json($0) } ?? error(reply)
+    /// The name of the sound file in a reply.
+    nonisolated private static func clip(_ reply: [String: Any]) -> String? { (reply["result"] as? [String: Any])?["clip"] as? String }
+    nonisolated private static func text(_ reply: [String: Any]) -> String { "\(reply["result"] ?? reply["error"] ?? "")" }
+    nonisolated private static func track(_ id: String, _ more: [String: Any]) -> [String: Any] {
+        ["id": id, "vol": 0.75, "pan": 0.5, "sound": NSNull()].merging(more) { _, new in new }
+    }
+    nonisolated private static func song(_ tracks: [[String: Any]], _ end: Double) -> [String: Any] {
+        ["tracks": tracks, "end": end, "beat": 0.5, "beats": 4, "master": 0.75]
     }
     nonisolated private static func poll(_ engine: OpaquePointer) -> [String: Any] {
         guard let text = sc_poll(engine) else { return [:] }

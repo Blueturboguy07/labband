@@ -1,0 +1,103 @@
+// New Track, Track Color, Time Signature, Project Key, Count In.
+import { useState, type CSSProperties, type ReactNode } from 'react'
+import { Badge, Icon, Sheet, Stepper, type IconName } from '../ui'
+import { edit, editTrack, project, ui } from '../store'
+import { newDrums, newSampler } from '../packs/beats/song'
+import { bx } from '../packs/beats/state'
+import { newVoice } from './tracks'
+import type { SlotId } from '../routes'
+
+const close = () => ui.set({ sheet: null })
+const at = (top: number, left: number, more?: CSSProperties): CSSProperties => ({ position: 'absolute', top, left, ...more })
+const Title = ({ top, width, children }: { top: number; width?: number; children: ReactNode }) => <div className="sheet-title" style={{ top }}><span className="t" style={{ textAlign: 'center', minWidth: width }}>{children}</span></div>
+
+type Row = [string, string, IconName, string, SlotId | null, number, ('MIDI' | 'AI')?]
+const ROWS: Row[] = [
+  ['Voice/Audio', 'Record with AutoPitch + FX', 'mic', '--brand', null, 76],
+  ['Guitar', 'Jam with Amps + FX', 'guitar', '--track-6', 'guitar', 140],
+  ['Bass', 'Find your signature tone', 'guitar', '--track-2', 'bass', 204],
+  ['Looper', 'Easily make complete tracks', 'grid', '--track-5', 'looper', 268],
+  ['Virtual Instruments', 'Record kits, keys and more', 'keys', '--track-4', 'virtualInstruments', 332, 'MIDI'],
+  ['Sampler', 'Turn any sound into an instrument', 'wave', '--track-3', 'sampler', 396, 'MIDI'],
+  ['Drum Machine', 'Make beats in seconds', 'drum', '--track-7', 'drumMachine', 460, 'MIDI'],
+  ['Palette', 'Find matching loops', 'palette', '--pink', 'palette', 546],
+  ['SongStarter', 'Generate musical ideas', 'dice', '--track-2', 'songStarter', 610, 'AI'],
+]
+
+function NewTrack() {
+  // Instruments and loops: first the list, then the track. The other kinds make the track at once.
+  const MAKE: Record<string, () => void> = {
+    'Voice/Audio': () => newVoice(), Guitar: () => newVoice('Guitar', 'guitar'), Bass: () => newVoice('Bass', 'bass'),
+    'Drum Machine': () => { newDrums(); bx.reset({ pop: 'starters' }) }, Sampler: () => { newSampler(); bx.reset({ pop: 'starter' }) },
+    'Virtual Instruments': () => ui.set({ slot: 'newInstrument' }), Looper: () => ui.set({ slot: 'newLooper' }),
+  }
+  const pick = (name: string, slot: SlotId | null) => { close(); bx.reset(); if (MAKE[name]) MAKE[name](); else ui.set({ slot, mixer: false, trackView: null }) }
+  return <Sheet top={65} onClose={close}>
+    <span className="t" style={at(38, 24, { fontSize: 20, lineHeight: '27px', fontWeight: 500, width: 268 })}>New Track</span>
+    <span className="t" style={at(524, 24, { fontSize: 16, lineHeight: '22px', fontWeight: 500 })}>Discover</span>
+    {ROWS.map(([name, sub, icon, color, slot, top, badge]) =>
+      <button key={name} style={at(top, 24, { right: 48, height: 56 })} onClick={() => pick(name, slot)}>
+        <span className="abs" style={{ left: 0, top: 9, width: 38, height: 38, borderRadius: 19, background: `var(${color})`, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={25} /></span>
+        <span className="abs" style={{ left: 56, top: 10, display: 'flex', gap: 8, alignItems: 'center' }}><span className="t" style={{ fontWeight: 500 }}>{name}</span>{badge && <Badge kind={badge} />}</span>
+        <span className="t" style={at(29, 56, { fontSize: 12, lineHeight: '16px', color: 'var(--muted)' })}>{sub}</span>
+      </button>)}
+    {([['Import', 'import', 'import', 24, 113], ['Sounds', 'sounds', 'sounds', 145, 112], ['Beats', 'beats', 'beats', 265, 113]] as const).map(([label, icon, slot, left, width]) =>
+      <button key={label} style={{ position: 'absolute', top: 690, left: `${left / 4.02}%`, width: `${width / 4.02}%`, height: 71, borderRadius: 8, background: 'var(--surface-3)', flexDirection: 'column' }} onClick={() => pick(label, slot)}>
+        <Icon name={icon} size={28} /><span className="t" style={{ marginTop: 3, marginBottom: 1, fontWeight: 500 }}>{label}</span></button>)}
+  </Sheet>
+}
+
+function TrackColor() {
+  const p = project.use(), { target } = ui.use()
+  const t = p.tracks.find(t => t.id === target) ?? p.tracks[0]
+  if (!t) return null
+  return <Sheet top={725} onClose={close}>
+    <Title top={36} width={370}>Track Color</Title>
+    <span className="t" style={at(60, 16, { width: 370, textAlign: 'center', color: 'var(--muted)' })}>{t.name}</span>
+    {[1, 2, 3, 4, 5, 6, 7].map(c => <button key={c} aria-label={`Color ${c}`} aria-pressed={c === t.color} style={{ position: 'absolute', top: 77, left: `calc(50% - 150px + ${(c - 1) * 42}px)`, width: 42, height: 48 }} onClick={() => editTrack(t.id, { color: c })}>
+      <span style={{ width: 18, height: 18, borderRadius: 9, background: `var(--track-${c})`, boxShadow: c === t.color ? '0 0 0 2px var(--surface-1), 0 0 0 3.5px var(--text)' : 'none' }} /></button>)}
+  </Sheet>
+}
+
+function TimeSig() {
+  const p = project.get()
+  const [beats, setBeats] = useState(p.beats), [note, setNote] = useState(p.note)
+  const text = (top: number, children: string) => <span className="t" style={at(top, 0, { left: '50%', transform: 'translateX(-50%)', fontSize: 16, lineHeight: '23px', color: 'var(--muted)' })}>{children}</span>
+  const notes = [1, 2, 4, 8]
+  return <Sheet top={394} onClose={close}>
+    <Title top={29}>Time Signature</Title>
+    {text(100, 'Beats per bar')}
+    <div style={at(147, 32, { right: 32 })}><Stepper label="Beats per bar" value={beats} min={1} max={6} onChange={setBeats} /></div>
+    {text(267, 'Note Value')}
+    <div style={at(314, 32, { right: 32 })}><Stepper label="Note Value" value={note} min={1} max={8} onChange={v => setNote(notes[notes.indexOf(note) + (v > note ? 1 : -1)])} /></div>
+    <button style={at(405, 40, { width: 83, height: 48, fontWeight: 500, fontSize: 16 })} onClick={close}><span className="t" style={{ lineHeight: '22px' }}>Cancel</span></button>
+    <button style={{ position: 'absolute', top: 405, right: 40, width: 56, height: 48, fontWeight: 500, fontSize: 16 }} onClick={() => { edit({ beats, note }); close() }}><span className="t" style={{ lineHeight: '22px' }}>OK</span></button>
+  </Sheet>
+}
+
+const KEYS = [...['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'].map(k => `${k} Major`),
+  ...['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'].map(k => `${k} Minor`),
+  'G♭ Major', 'D♭ Major', 'C♭ Major', 'A♯ Minor', 'A♭ Minor', 'E♭ Minor', '-']
+
+function Picker({ top, title, titleTop, listTop, options, value, pick }: { top: number; title: string; titleTop: number; listTop: number; options: string[]; value: string; pick: (i: number) => void }) {
+  return <Sheet top={top} onClose={close}>
+    <Title top={titleTop}>{title}</Title>
+    <div style={at(listTop, 16, { right: 16, bottom: 0, overflowY: 'auto', scrollbarWidth: 'none' })}>
+      <div className="card" style={{ background: 'var(--surface-3)', marginBottom: 16 }}>
+        {options.map((o, i) => <button key={o} className="row" aria-pressed={o === value} style={{ height: 47.67 }} onClick={() => { pick(i); close() }}>
+          <span className="t" style={{ fontSize: 16, lineHeight: '22px' }}>{o}</span>{o === value && <Icon name="check" size={20} />}</button>)}
+      </div>
+    </div>
+  </Sheet>
+}
+
+export function Sheets() {
+  const { sheet } = ui.use(), p = project.use()
+  const bars = ['Off', '1 bar', '2 bars']
+  if (sheet === 'new') return <NewTrack />
+  if (sheet === 'color') return <TrackColor />
+  if (sheet === 'timesig') return <TimeSig />
+  if (sheet === 'key') return <Picker top={12} title="Project Key" titleTop={16} listTop={64} options={KEYS} value={p.key} pick={i => edit({ key: KEYS[i] })} />
+  if (sheet === 'countin') return <Picker top={637} title="Count In" titleTop={28} listTop={76} options={bars} value={bars[p.countInBars]} pick={countInBars => project.set({ countInBars })} />
+  return null
+}

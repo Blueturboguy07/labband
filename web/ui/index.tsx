@@ -1,0 +1,233 @@
+// Shared parts. Screens use these; they hold no project state. Behavior and times come from map/BEHAVIOR.md.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Capacitor } from '@capacitor/core'
+import { Icon, type IconName } from './icons'
+import { IN, OUT, drag, haptic, repeat, still, useBack, useMotion } from '../feel'
+import { gesture } from '../store'
+import './ui.css'
+export { Icon, Solid, type IconName } from './icons'
+
+export function TopBar({ tabs, tab, onTab, onExit, onSave }: { tabs: { id: string; label: string; icon: IconName }[]; tab: string; onTab: (id: string) => void; onExit: () => void; onSave: () => void }) {
+  return <header className="topbar">
+    <button aria-label="Exit" style={{ left: 0 }} onClick={onExit}><Icon name="exit" /></button>
+    <Tabs tabs={tabs} value={tab} onChange={onTab} />
+    <button aria-label="Save" style={{ right: 0 }} onClick={onSave}><Icon name="save" /></button>
+  </header>
+}
+export function Tabs({ tabs, value, onChange }: { tabs: { id: string; label: string; icon: IconName }[]; value: string; onChange: (id: string) => void }) {
+  return <div className="tabs" role="tablist">
+    <i style={{ transform: `translateX(${Math.max(0, tabs.findIndex(t => t.id === value)) * 56}px)` }} />
+    {tabs.map(t => <button key={t.id} role="tab" aria-label={t.label} aria-selected={t.id === value} onClick={() => onChange(t.id)}><Icon name={t.icon} /></button>)}
+  </div>
+}
+
+const stop = (e: { stopPropagation(): void }) => e.stopPropagation()
+/** Sheets and dialogs lie over the whole app, also when a panel opens them. */
+function Over({ children }: { children: ReactNode }) {
+  const app = document.querySelector('.app'), box = <div className="over" data-layer="26" onPointerDown={stop} onClick={stop}>{children}</div>
+  return app ? createPortal(box, app) : box
+}
+
+const DOWN: Keyframe[] = [{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }]
+/** Bottom sheet. `top` is the sheet's distance from the screen top at 874 px height; the sheet keeps its height on other phones.
+ *  It follows a finger that pulls it down. A tap outside closes it. */
+export function Sheet({ top, onClose, children }: { top: number; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useMotion(ref, () => [[...DOWN].reverse(), 300, OUT], () => [DOWN, 200, IN])
+  useBack(onClose)
+  const pull = (e: PointerEvent<HTMLElement>) => {
+    const node = ref.current!, target = e.target as HTMLElement
+    if (target.closest('input, textarea, select, [role=slider]')) return
+    for (let n: HTMLElement | null = target; n && n !== node; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return
+    let y = 0
+    drag(e, {
+      axis: 'y', move: (_, dy) => { y = Math.max(0, dy); node.style.transform = `translateY(${y}px)` },
+      end: ({ vy, ok }) => {
+        if (ok && (vy > .5 || y > node.offsetHeight * .4)) return onClose()
+        node.animate([{ transform: `translateY(${y}px)` }, { transform: 'none' }], { duration: 200, easing: OUT })
+        node.style.transform = ''
+      },
+    })
+  }
+  return <Over>
+    <div className="scrim" />
+    <button className="abs out" aria-label="Close sheet" onClick={onClose} />
+    <div ref={ref} className="sheet" role="dialog" style={{ height: `calc(${874 - top}px + var(--sb))` }} onPointerDown={pull}>
+      <button className="grip" aria-label="Close sheet" onClick={onClose} />
+      {children}
+    </div>
+  </Over>
+}
+
+const isIPhone = Capacitor.getPlatform() === 'ios'
+export function Toggle({ label, checked, disabled, small, onChange }: { label: string; checked: boolean; disabled?: boolean; small?: boolean; onChange: (v: boolean) => void }) {
+  // System switches of the iPhone give a light tick. The Android reference does not vibrate here.
+  return <button className={small ? 'toggle small' : 'toggle'} role="switch" aria-label={label} aria-checked={checked} disabled={disabled} onClick={() => { if (isIPhone) haptic('switch'); onChange(!checked) }}><i /></button>
+}
+
+/** A button that repeats while it is held: wait 400 ms, then each 100 ms. One hold is one undo step. */
+export function Repeat({ run, children, ...rest }: { run: () => void; children: ReactNode } & Omit<React.ComponentProps<'button'>, 'onClick'>) {
+  const now = useRef(run)
+  now.current = run
+  return <button {...rest} onPointerDown={e => { if (e.button) return; gesture.start(); repeat(() => now.current()); window.addEventListener('pointerup', gesture.end, { once: true }) }}
+    onClick={e => { if (!e.detail) run() }}>{children}</button>
+}
+
+export function Stepper({ value, min, max, label, onChange }: { value: number; min: number; max: number; label: string; onChange: (v: number) => void }) {
+  return <div className="stepper" data-name={label}>
+    <button aria-label="-" disabled={value <= min} style={{ opacity: value <= min ? .3 : 1 }} onClick={() => onChange(value - 1)}><Icon name="minus" size={32} /></button>
+    <output>{value}</output>
+    <button aria-label="+" disabled={value >= max} style={{ opacity: value >= max ? .3 : 1 }} onClick={() => onChange(value + 1)}><Icon name="plus" size={32} /></button>
+  </div>
+}
+
+/** value is 0..1. A tap on the line does nothing. A drag starts after 8 px; then the thumb is under the finger and grows. One drag is one undo step. */
+export function Slider({ label, value, onChange, style, tip, showTip, className = '' }: { label: string; value: number; onChange: (v: number) => void; style?: CSSProperties; tip?: string; showTip?: boolean; className?: string }) {
+  const [held, setHeld] = useState(false)
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation()
+    const node = e.currentTarget
+    drag(e, {
+      axis: 'x', start: () => { gesture.start(); setHeld(true) },
+      move: (_, __, m) => { const box = node.getBoundingClientRect(); onChange(Math.min(1, Math.max(0, (m.clientX - box.left) / box.width))) },
+      end: () => { gesture.end(); setHeld(false) },
+    })
+  }
+  return <div className={`slider ${held ? 'held' : ''} ${className}`} role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuetext={tip} style={style} onPointerDown={down}>
+    {tip && (held || showTip) && <span className="tip" style={{ left: `${value * 100}%` }}>{tip}</span>}
+    <i style={{ width: `${value * 100}%` }} /><b style={{ left: `${value * 100}%` }} />
+  </div>
+}
+
+/** value is 0..1. Drag up or down: 100 px is the full way. A double tap goes back to the middle. `ticks` draws a ring of marks around the dial. */
+export function Knob({ label, value, size = 24, ticks = 0, tip, showTip, onChange }: { label: string; value: number; size?: number; ticks?: number; tip?: string; showTip?: boolean; onChange: (v: number) => void }) {
+  const [held, setHeld] = useState(false), last = useRef(0)
+  const down = (e: PointerEvent<SVGSVGElement>) => {
+    e.stopPropagation()
+    const from = value, t = e.timeStamp
+    if (t - last.current < 300) { last.current = 0; onChange(.5); return }
+    last.current = t
+    drag(e, {
+      axis: 'y', start: () => { last.current = 0; gesture.start(); setHeld(true) },
+      move: (_, dy) => onChange(Math.min(1, Math.max(0, from - dy / 100))),
+      end: () => { gesture.end(); setHeld(false) },
+    })
+  }
+  const r = ticks ? 36 : 50
+  const at = (v: number, d: number) => { const a = (v * 270 - 135) * Math.PI / 180; return [50 + Math.sin(a) * d, 50 - Math.cos(a) * d] }
+  const [x, y] = at(value, r - 6)
+  return <span className="knobbox">
+    {tip && (held || showTip) && <span className="tip light">{tip}</span>}
+    <svg className="knob" role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} width={size} height={size} viewBox="0 0 100 100" onPointerDown={down}>
+      {Array.from({ length: ticks }, (_, i) => { const v = i / (ticks - 1); const [a, b] = at(v, 43); const [c, d] = at(v, 50); return <line key={i} x1={a} y1={b} x2={c} y2={d} strokeWidth="2" stroke={v <= value ? 'var(--text)' : 'var(--tick)'} /> })}
+      <circle cx="50" cy="50" r={r} fill="var(--text)" /><line x1="50" y1="50" x2={x} y2={y} stroke="var(--ink)" strokeWidth="9" strokeLinecap="round" />
+    </svg>
+  </span>
+}
+
+export function Chip({ on, label, style, onClick, children }: { on?: boolean; label?: string; style?: CSSProperties; onClick?: () => void; children: ReactNode }) {
+  return <button className={on ? 'chip on' : 'chip'} aria-label={label} aria-pressed={on} style={style} onClick={onClick}>{children}</button>
+}
+export const Pill = Chip
+
+/** A small box that grows from one corner: scale .8 to 1 in 120 ms. It fades out in 75 ms. */
+export function Pop({ onClose, origin = 'top right', className = 'menu', style, children, fit }: { onClose: () => void; origin?: string; className?: string; style: CSSProperties; children: ReactNode; fit?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { // stay on the screen
+    const node = ref.current!, box = node.offsetParent as HTMLElement | null
+    if (fit && box) node.style.top = `${Math.max(0, Math.min(node.offsetTop, box.clientHeight - node.offsetHeight - 8))}px`
+  }, [])
+  useMotion(ref, () => [[{ transform: 'scale(.8)', opacity: 0 }, { transform: 'none', opacity: 1 }], 120, OUT], () => [[{ opacity: 1 }, { opacity: 0 }], 75, 'linear'])
+  useBack(onClose)
+  return <>
+    <div className="cover" onClick={onClose} />
+    <div ref={ref} className={className} role="menu" style={{ transformOrigin: origin, ...style }}>{children}</div>
+  </>
+}
+export function Menu({ left, top, origin, items, onClose }: { left: number; top: number | string; origin?: string; items: { label: string; danger?: boolean; run: () => void }[]; onClose: () => void }) {
+  return <Pop onClose={onClose} origin={origin} style={{ left, top }} fit>
+    {items.map(i => <button key={i.label} role="menuitem" className={i.danger ? 'danger' : ''} onClick={() => { onClose(); i.run() }}><span className="t">{i.label}</span></button>)}
+  </Pop>
+}
+
+export type Message = string | { text: string; label: string; run: () => void }
+/** It comes up from the bottom bar in 300 ms, stays 3 s and goes down again. It can hold one button. */
+export function Toast({ text: message, bottom, ms, dark, onClose }: { text: Message; dark?: boolean; bottom: number | string; ms?: number; onClose: () => void }) {
+  const text = typeof message === 'string' ? message : message.text
+  const ref = useRef<HTMLDivElement>(null)
+  useMotion(ref, () => [[{ transform: 'translateY(100%)', opacity: 0 }, { transform: 'none', opacity: 1 }], 300, OUT], () => [[{ transform: 'none', opacity: 1 }, { transform: 'translateY(100%)', opacity: 0 }], 250, IN])
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => { if (!ms) return; const t = setTimeout(() => close.current(), ms); return () => clearTimeout(t) }, [ms])
+  return <div ref={ref} className={dark ? 'toast dark' : 'toast'} role="status" style={{ bottom }} onClick={onClose}><span className="t">{text}</span>{typeof message === 'object' && <button onClick={message.run}>{message.label}</button>}</div>
+}
+
+const FADE: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }]
+/** The dark layer and the box fade together in 200 ms. */
+export function Fade({ onClose, children }: { onClose?: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useMotion(ref, () => [FADE, 200, 'ease-out'], () => [[...FADE].reverse(), 150, 'linear'])
+  useBack(onClose ?? (() => {}))
+  return <Over><div ref={ref} className="fade" data-layer="26"><div className="scrim" onClick={onClose} />{children}</div></Over>
+}
+/** A question in the middle of the screen, with text buttons at the bottom right. */
+export function Ask({ title, text, buttons, light, onClose }: { title?: string; text?: string; light?: boolean; buttons: [label: string, run: () => void, danger?: boolean][]; onClose: () => void }) {
+  return <Fade onClose={onClose}><div className={light ? 'ask light' : 'ask'} role="dialog" aria-label={title ?? text}>
+    {title && <h2>{title}</h2>}{text && <p>{text}</p>}
+    <div>{buttons.map(([label, run, danger]) => <button key={label} className={danger ? 'danger' : ''} onClick={run}><span className="t">{label}</span></button>)}</div>
+  </div></Fade>
+}
+export function Dialog({ title, onClose, children, style }: { title: string; onClose: () => void; children: ReactNode; style?: CSSProperties }) {
+  return <Fade onClose={onClose}><div className="dialog" role="dialog" aria-label={title} style={style}><h2><span className="t">{title}</span></h2>{children}</div></Fade>
+}
+/** The two buttons at the bottom right of a dialog. */
+export function DialogButtons({ yes, onYes, onNo, danger, no = 'Cancel' }: { yes: string; no?: string; danger?: boolean; onYes: () => void; onNo: () => void }) {
+  return <div className="dbuttons">
+    <button onClick={onNo}><span className="chip">{no}</span></button>
+    <button onClick={onYes}><span className="chip on" style={danger ? { background: 'var(--danger)', color: '#fff' } : undefined}>{yes}</span></button>
+  </div>
+}
+/** One line of text with a clear button. */
+export function Field({ label, value, unit, onChange, onEnter, numeric }: { label: string; value: string; unit?: string; numeric?: boolean; onChange: (v: string) => void; onEnter: () => void }) {
+  return <div className="field">
+    <input aria-label={label} value={value} autoFocus inputMode={numeric ? 'decimal' : undefined} onFocus={e => e.currentTarget.select()} onChange={e => onChange(e.target.value)} onKeyDown={e => e.key === 'Enter' && onEnter()} />
+    {unit && <span>{unit}</span>}
+    <button aria-label="Clear" onClick={() => onChange('')}><Icon name="close" size={18} /></button>
+  </div>
+}
+/** Opens on a tap on a value box. */
+export function NumberDialog({ title, value, unit, min, max, onSave, onClose }: { title: string; value: number; unit?: string; min: number; max: number; onSave: (v: number) => void; onClose: () => void }) {
+  const [text, setText] = useState(String(value))
+  const save = () => { const n = parseFloat(text.replace(',', '.')); if (Number.isFinite(n)) onSave(Math.min(max, Math.max(min, n))); onClose() }
+  return <Dialog title={title} onClose={onClose}><Field label={title} value={text} unit={unit} numeric onChange={setText} onEnter={save} /><DialogButtons yes="Save" onYes={save} onNo={onClose} /></Dialog>
+}
+
+export function ListRow({ title, sub, value, note, chevron, right, height, disabled, onClick }: { title: string; sub?: ReactNode; value?: string; note?: string; chevron?: boolean; right?: ReactNode; height: number; disabled?: boolean; onClick?: () => void }) {
+  const body = <>
+    <div style={{ flex: 1, minWidth: 0, maxWidth: right ? 274 : undefined }}>
+      <span className="t title">{title}</span>
+      {sub && <span className="sub" style={{ display: 'block' }}>{sub}{note && <>{'\n'}<span style={{ display: 'block', color: 'var(--warn)' }}>{note}</span></>}</span>}
+    </div>
+    {value && <span className="t value">{value}</span>}
+    {chevron && <Icon name="chevron" size={16} />}
+    {right}
+  </>
+  const cls = disabled ? 'row disabled' : 'row'
+  return onClick && !right ? <button className={cls} style={{ height }} onClick={onClick}>{body}</button> : <div className={cls} style={{ height }}>{body}</div>
+}
+
+/** Text of the newest toast stays readable: a new one goes above an old one. */
+export function useToasts(take: (push: (text: Message) => void) => () => void) {
+  const [list, setList] = useState<{ id: number; text: Message }[]>([])
+  const id = useRef(0)
+  useEffect(() => take(text => setList(l => [...l.filter(t => typeof t.text !== 'string' || t.text !== text).slice(-1), { id: ++id.current, text }])), [])
+  const drop = useCallback((n: number) => setList(l => l.filter(t => t.id !== n)), [])
+  return [list, drop] as const
+}
+export const TOAST_MS = 3000
+export const quiet = still
+
+export const Badge = ({ kind }: { kind: 'AI' | 'NEW' | 'BETA' | 'MIDI' }) => <span className={kind === 'MIDI' ? 'badge midi' : 'badge'}>{kind}</span>
+/** For a feature mark only. The app sells nothing, so no screen uses a paid crown. */
+export const Crown = () => <span style={{ color: 'var(--warn)', display: 'inline-flex' }}><Icon name="crown" size={14} /></span>

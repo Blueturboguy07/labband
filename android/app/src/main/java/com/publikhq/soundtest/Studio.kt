@@ -50,6 +50,7 @@ internal class Studio private constructor(private val context: Context) {
 
     // Only `queue` uses these.
     private var wanted = false      // `start` ran
+    private var mic = false         // the user allowed the microphone, and the Studio needs it
     private var front = true
     private var interrupted = false // another app or a call has the sound
     private var hasFocus = false
@@ -86,31 +87,39 @@ internal class Studio private constructor(private val context: Context) {
 
     // ---- called on the queue ----
 
-    /** Opens the core and the stream. Returns the reply of `state.get`. */
-    fun start(): String {
-        if (core == 0L) {
-            projectDir.mkdirs()
-            core = Native.create(projectDir.path.toByteArray())
-            if (core == 0L) throw IOException("the project does not open")
-        }
+    /** Opens the core once. Saved projects are there before any sound. */
+    private fun open() {
+        if (core != 0L) return
+        projectDir.mkdirs()
+        core = Native.create(projectDir.path.toByteArray())
+        if (core == 0L) throw IOException("the project does not open")
+    }
+
+    /** Opens the stream, with the microphone or only for listening. Returns the reply of `state.get`. */
+    fun start(withMic: Boolean): String {
+        open()
         wanted = true
         interrupted = false
         if (running && Native.health() < 0) stopStream("disconnected")
+        if (withMic && !mic) {
+            mic = true
+            stopStream("microphone")
+        }
         if (!running) startStream("start")?.let { throw IOException(it) }
         return command("""{"cmd":"state.get"}""")
     }
 
     fun command(json: String): String {
-        if (core == 0L) return """{"ok":false,"error":"no_engine"}"""
+        try { open() } catch (e: IOException) { return """{"ok":false,"error":"no_engine"}""" }
         val reply = String(Native.command(core, json.toByteArray()))
         val state = runCatching { JSONObject(reply).optJSONObject("state") }.getOrNull()
         if (state != null) recording = state.optBoolean("recording")
         return reply
     }
 
-    /** Runs `beat.load` for a decoded file. */
-    fun loadBeat(raw: File, format: BeatDecoder.Result, name: String): String = command(
-        JSONObject().put("cmd", "beat.load").put("path", raw.path).put("rate", format.rate)
+    /** Runs `clip.import` for a decoded file. */
+    private fun load(raw: File, format: BeatDecoder.Result, name: String): String = command(
+        JSONObject().put("cmd", "clip.import").put("path", raw.path).put("rate", format.rate)
             .put("channels", format.channels).put("name", name).toString()
     )
 
@@ -135,8 +144,8 @@ internal class Studio private constructor(private val context: Context) {
         }
     }
 
-    /** Decodes on the thread of the caller. Returns the reply of `beat.load`. */
-    fun importBeat(uri: Uri, done: (Result<String>) -> Unit) {
+    /** Decodes on the thread of the caller. Returns the reply of `clip.import`. */
+    fun importAudio(uri: Uri, done: (Result<String>) -> Unit) {
         val raw = File.createTempFile("beat", ".f32", context.cacheDir)
         val format = try {
             BeatDecoder.decode(context, uri, raw)
@@ -145,7 +154,7 @@ internal class Studio private constructor(private val context: Context) {
             return done(Result.failure(e))
         }
         post {
-            val result = runCatching { loadBeat(raw, format, displayName(uri)) }
+            val result = runCatching { load(raw, format, displayName(uri)) }
             raw.delete()
             done(result)
         }
@@ -155,8 +164,8 @@ internal class Studio private constructor(private val context: Context) {
         val name = runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        }.getOrNull() ?: uri.lastPathSegment ?: "Beat"
-        return name.substringBeforeLast('.').ifBlank { "Beat" }
+        }.getOrNull() ?: uri.lastPathSegment ?: "Audio"
+        return name.substringBeforeLast('.').ifBlank { "Audio" }
     }
 
     // ---- the stream, on the queue ----
@@ -173,7 +182,7 @@ internal class Studio private constructor(private val context: Context) {
         headsets = Route.headsets(audio)
         var error: String? = null
         for (attempt in 1..3) {
-            error = Native.open(core)
+            error = Native.open(core, mic)
             if (error == null) break
             Log.w(TAG, "open $attempt failed: $error")
             Thread.sleep(200)
@@ -192,7 +201,8 @@ internal class Studio private constructor(private val context: Context) {
     /** Stops a take or the playback cleanly, then the stream. Playback does not go on by itself after a restart. */
     private fun stopStream(reason: String) {
         if (!running) return
-        if (recording) send("""{"cmd":"record.stop"}""")
+        if (reason == "microphone") Unit // the same song plays on in the new stream
+        else if (recording) send("""{"cmd":"record.stop"}""")
         else {
             send("""{"cmd":"transport.stop"}""")
             Thread.sleep(40) // the audio thread takes the message

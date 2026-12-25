@@ -1,0 +1,125 @@
+// Projects on the phone. The open project is written after each change, so a restart opens the Studio where you left it.
+// Text files live in the app folder (Rust core); a browser uses localStorage.
+import { clock, countTracks, emptyProject, freshId, project, shelf, songEnd, ui, type Project, type Shelf } from './store'
+import { isPhone, run } from './studio'
+import { clipsIn } from './spec'
+
+const web = { read: (k: string) => localStorage.getItem('studio/' + k), write: (k: string, v: string | null) => v === null ? localStorage.removeItem('studio/' + k) : localStorage.setItem('studio/' + k, v) }
+const read = async (k: string): Promise<string | null> => isPhone ? (await run<{ text: string | null }>('file.read', { name: k })).result.text : web.read(k)
+const write = async (k: string, v: string | null) => isPhone ? void await run('file.write', { name: k, text: v }) : web.write(k, v)
+const parse = <T,>(s: string | null): T | null => { try { return s ? JSON.parse(s) as T : null } catch { return null } }
+
+/** Every save is a version with its own file. */
+export type Saved = { id: string; name: string; date: number; made: number; revs: { id: string; date: number }[]; tracks: number; seconds: number; tempo: number; key: string; genre?: string; about?: string; forks?: boolean; /** Date of the deletion. The files stay for 30 days. */ gone?: number }
+const KEEP = 20
+type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'>
+type Session = { song: Song; changed: boolean; open: boolean; position: number; zoom: number; selected: string | null }
+type Prefs = Pick<Project, 'countInBars' | 'metronome' | 'metVol' | 'snap' | 'settings'>
+const songOf = (p: Project): Song => ({ tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
+const prefsOf = (p: Project): Prefs => ({ countInBars: p.countInBars, metronome: p.metronome, metVol: p.metVol, snap: p.snap, settings: p.settings })
+
+let saved: Saved[] = []
+const watchers = new Set<() => void>()
+let live: Saved[] = [], bin: Saved[] = []
+const sort = () => { live = saved.filter(s => !s.gone); bin = saved.filter(s => s.gone).sort((a, b) => b.gone! - a.gone!) }
+const DAYS30 = 30 * 864e5
+export const library = { get: () => live, deleted: () => bin, on: (f: () => void) => { watchers.add(f); return () => { watchers.delete(f) } } }
+const setLibrary = (l: Saved[]) => { saved = l; sort(); watchers.forEach(f => f()); return write('library.json', JSON.stringify(l)) }
+
+/** True when the song differs from its last save. A new project without any sound is not worth a question. */
+export const changed = (p = project.get()) => p.tracks !== (p.savedTracks ?? NONE) && (!!p.file || p.tracks.some(t => t.regions.length > 0))
+const NONE: never[] = []
+
+export async function saveProject(name: string, more: Partial<Saved> = {}) {
+  const id = project.get().file ?? freshId(), rev = freshId(), date = Date.now(), old = saved.find(s => s.id === id)
+  project.set({ name, file: id })
+  const p = project.get(), revs = [{ id: rev, date }, ...old?.revs ?? []]
+  await write(`song-${rev}.json`, JSON.stringify(songOf(p)))
+  await setLibrary([{ made: date, ...old, id, name, date, revs: revs.slice(0, KEEP), tracks: p.tracks.length, seconds: songEnd(p), tempo: p.tempo, key: p.key, gone: undefined, ...more }, ...saved.filter(s => s.id !== id)])
+  for (const r of revs.slice(KEEP)) write(`song-${r.id}.json`, null).catch(() => {})
+  project.set({ savedTracks: p.tracks })
+  flush()
+  return id
+}
+export async function openProject(id: string, rev = saved.find(s => s.id === id)?.revs[0]?.id) {
+  const song = parse<Song>(await read(`song-${rev}.json`)), name = saved.find(s => s.id === id)?.name
+  if (!song) return false
+  load({ ...song, file: id, name: name ?? song.name })
+  project.set({ savedTracks: project.get().tracks })
+  return true
+}
+export const editSaved = (id: string, patch: Partial<Saved>) => setLibrary(saved.map(s => s.id === id ? { ...s, ...patch } : s))
+/** To the Deleted Projects. `forever` also deletes the files. */
+export const deleteProject = (id: string) => editSaved(id, { gone: Date.now() })
+export const restoreProject = (id: string) => editSaved(id, { gone: undefined })
+export async function deleteForever(id: string) {
+  const old = saved.find(s => s.id === id)
+  await setLibrary(saved.filter(s => s.id !== id))
+  for (const r of old?.revs ?? []) await write(`song-${r.id}.json`, null)
+}
+export async function duplicateProject(id: string) {
+  const from = saved.find(s => s.id === id), text = from && await read(`song-${from.revs[0].id}.json`)
+  if (!text || !from) return
+  const rev = freshId(), date = Date.now()
+  await write(`song-${rev}.json`, text)
+  await setLibrary([{ ...from, id: freshId(), name: `${from.name} (copy)`, date, made: date, revs: [{ id: rev, date }] }, ...saved])
+}
+function load(song: Partial<Song>) {
+  const p = project.get()
+  project.set({ ...emptyProject, ...prefsOf(p), ...song, selectedTrack: song.tracks?.[0]?.id ?? null })
+  clock.set(0)
+}
+const page = () => ui.get().slot === 'library' ? 'library' : null
+export const newProject = () => { load({}); ui.set({ screen: 'studio', mixer: false, trackView: null, from: page(), slot: null, zoom: 1 }) }
+export const openSaved = async (id: string, rev?: string) => { ui.set(await openProject(id, rev) ? { screen: 'studio', from: page(), slot: null, mixer: false, trackView: null, panel: null, zoom: 1 } : { toast: 'This project does not open' }) }
+export const leaveStudio = () => ui.set({ screen: 'create', slot: ui.get().from, panel: null, sheet: null, menu: null, trackView: null, mixer: false })
+
+let timer = 0, wrote = '', wrotePrefs = '', off = false
+/** Writes the open song now. */
+export function flush() {
+  clearTimeout(timer)
+  timer = 0
+  if (off) return
+  const p = project.get(), u = ui.get()
+  const text = JSON.stringify({ song: songOf(p), changed: changed(p), open: u.screen !== 'create', position: clock.get(), zoom: u.zoom, selected: p.selectedTrack } satisfies Session), prefs = JSON.stringify(prefsOf(p))
+  if (text !== wrote) { wrote = text; write('session.json', text).catch(() => { wrote = '' }) }
+  if (prefs !== wrotePrefs) { wrotePrefs = prefs; write('prefs.json', prefs).catch(() => { wrotePrefs = '' }) }
+}
+const later = () => { if (!timer) timer = window.setTimeout(flush, 600) }
+
+/** Reads the saved work at the start. Returns true when the Studio must open again. */
+export async function start(): Promise<boolean> {
+  const [session, prefs, list, own] = await Promise.all(['session.json', 'prefs.json', 'library.json', 'shelf.json'].map(k => read(k).catch(() => null)))
+  shelf.set(parse<Shelf>(own) ?? {})
+  shelf.on(() => { write('shelf.json', JSON.stringify(shelf.get())).catch(() => {}) })
+  saved = parse<Saved[]>(list) ?? []
+  sort()
+  for (const s of bin) if (Date.now() - s.gone! > DAYS30) deleteForever(s.id).catch(() => {})
+  project.set(parse<Prefs>(prefs) ?? {})
+  const s = parse<Session>(session), again = !!s?.open && !!s.song
+  if (s && again) {
+    load(s.song)
+    countTracks(s.song.tracks.length)
+    if (!s.changed) project.set({ savedTracks: project.get().tracks })
+    if (s.selected) project.set({ selectedTrack: s.selected })
+    clock.set(s.position)
+    ui.set({ zoom: s.zoom || 1 })
+  }
+  project.on(later)
+  ui.on(later)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush() })
+  window.addEventListener('pagehide', flush)
+  return again
+}
+/** Sound files that no project uses any more. Runs once, a while after the start. */
+export async function tidy() {
+  const texts = await Promise.all(['session.json', 'shelf.json', ...saved.flatMap(s => s.revs.map(r => `song-${r.id}.json`))].map(k => read(k)))
+  // A file that does not open could name sounds that we do not know: then nothing is deleted.
+  if (texts.slice(2).some(t => t === null)) return
+  await run('clip.clean', { keep: [...new Set(texts.flatMap(t => clipsIn(t ?? '')).concat(clipsIn(JSON.stringify(project.get().tracks))))] })
+}
+/** For tests: forget everything. */
+export function wipe() {
+  off = true
+  for (const k of Object.keys(localStorage)) if (k.startsWith('studio/')) localStorage.removeItem(k)
+}

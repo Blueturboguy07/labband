@@ -1,5 +1,8 @@
 //! The audio thread. No allocation, no lock, no file access in here.
-use crate::render::{toward, Master, Mix, Renderer, Take, Tune, Tuner, CHUNK};
+use crate::bits::CHUNK;
+use crate::pitch::Ear;
+use crate::song::{Master, Now, Plan};
+use crate::synth::{Clip, Hit};
 use rtrb::{Consumer, Producer};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::Arc;
@@ -9,12 +12,18 @@ pub struct Shared {
     pub position: AtomicI64,
     pub playing: AtomicBool,
     pub recording: AtomicBool,
+    pub counting: AtomicBool,
     pub monitor: AtomicBool,
+    /// The audio thread has no strip for a track: the control side must send all strips again.
+    pub lost: AtomicBool,
+    /// How often the song went around in the cycle.
+    pub rounds: AtomicU32,
     pub xruns: AtomicU32,
     pub callbacks: AtomicU64,
     pub frames_max: AtomicU32,
     pub input_peak: AtomicU32,
-    pub output_peak: AtomicU32,
+    pub left: AtomicU32,
+    pub right: AtomicU32,
     pub sung: AtomicU32,
     pub target: AtomicU32,
     pub voiced: AtomicBool,
@@ -29,47 +38,59 @@ impl Shared {
 }
 
 /// One recording. The writer thread owns the other end of `sink`.
-pub struct Recording { pub sink: Producer<f32>, pub flags: Arc<RecFlags> }
+pub struct Recording { pub sink: Producer<f32>, pub flags: Arc<RecFlags>, /** Samples to drop: count-in and round-trip delay. */ pub skip: i64 }
 #[derive(Default)]
-pub struct RecFlags { pub done: AtomicBool, pub dropped: AtomicU64 }
+pub struct RecFlags { pub done: AtomicBool, pub dropped: AtomicU64, pub written: AtomicI64 }
 
 pub struct Calibration { pub probe: Vec<f32>, pub every: usize, pub capture: Vec<f32>, pub at: usize }
+/// One pattern that goes round without the song.
+pub struct Jam { pub track: u64, pub len: i64, pub hits: Vec<Hit>, pub pos: i64 }
 
 pub enum Msg {
-    Play { pos: i64, tuner: Box<Tuner> },
-    Record { pos: i64, recording: Box<Recording> },
+    Play { pos: i64 },
+    Seek { pos: i64 },
+    Record { pos: i64, from: i64, track: u64, /** None = the track takes notes, no sound. */ recording: Option<Box<Recording>>, quiet: bool },
     Stop,
-    Beat(Option<Arc<Vec<f32>>>),
-    Take(Option<Arc<Take>>, Box<Tuner>),
-    Tune(Tune),
-    Mix(Mix),
+    Plan(Box<Plan>),
+    /// This track hears the microphone when the monitor is on.
+    Arm(u64),
     Monitor(bool),
+    Touch { track: u64, note: i32, vel: f32 },
+    Jam(Option<Box<Jam>>),
+    Live { track: u64, which: u8, at: Option<(f32, f32)> },
+    /// The second value: round and round.
+    Preview(Option<Arc<Clip>>, bool),
     Calibrate(Box<Calibration>),
 }
-
 /// Memory that the audio thread gives back, so that it does not free it.
-pub enum Trash {
-    Tuner(#[allow(dead_code)] Box<Tuner>),
-    Beat(#[allow(dead_code)] Arc<Vec<f32>>),
-    Take(#[allow(dead_code)] Arc<Take>),
-    Recording(#[allow(dead_code)] Box<Recording>),
-    Calibration(Box<Calibration>),
-}
+#[allow(dead_code)]
+pub enum Trash { Plan(Box<Plan>), Recording(Box<Recording>), Jam(Box<Jam>), Clip(Arc<Clip>), Calibration(Box<Calibration>) }
+
+/// A sound of the lists that plays without the song.
+pub struct Example { pub clip: Arc<Clip>, pub at: i64, pub again: bool, pub gain: f32, pub end: bool }
 
 pub struct Audio {
     pub inbox: Consumer<Msg>,
     pub trash: Producer<Trash>,
     pub shared: Arc<Shared>,
-    pub renderer: Renderer,
-    pub monitor_tuner: Box<Tuner>,
+    pub plan: Box<Plan>,
+    pub ear: Box<Ear>,
     pub master: Master,
     pub recording: Option<Box<Recording>>,
     pub calibration: Option<Box<Calibration>>,
+    pub jam: Option<Box<Jam>>,
+    pub preview: Option<Example>,
     pub playing: bool,
+    /// The song starts here after a count-in.
+    pub from: i64,
+    pub counting: i64,
+    /// This track records now.
+    pub taking: Option<u64>,
     pub monitor: bool,
     pub monitor_gain: f32,
-    pub wet: f32,
+    pub armed: u64,
     pub pos: i64,
+    pub free: i64,
 }
 
 impl Audio {
@@ -78,116 +99,146 @@ impl Audio {
         if let Err(rtrb::PushError::Full(item)) = self.trash.push(item) { std::mem::forget(item) }
     }
     fn end_recording(&mut self) {
-        if let Some(r) = self.recording.take() {
-            r.flags.done.store(true, Release);
-            self.discard(Trash::Recording(r));
-        }
-        self.renderer.take_muted = false;
-        self.shared.recording.store(false, Relaxed);
+        if let Some(r) = self.recording.take() { r.flags.done.store(true, Release); self.discard(Trash::Recording(r)) }
+        self.taking = None;
+        self.counting = 0;
     }
+    fn end_jam(&mut self) { if let Some(j) = self.jam.take() { self.hush(); self.discard(Trash::Jam(j)) } }
+    fn hush(&mut self) { for t in &mut self.plan.tracks { if let Some(s) = &mut t.strip { s.voices.quiet() } } }
+    fn jump(&mut self, pos: i64) { self.hush(); self.pos = pos; if self.playing { for t in &mut self.plan.tracks { t.warm(pos) } } }
     fn handle(&mut self, msg: Msg) {
         match msg {
-            Msg::Play { pos, tuner } => {
-                self.end_recording();
-                let old = std::mem::replace(&mut self.renderer.tuner, tuner);
-                self.discard(Trash::Tuner(old));
-                self.pos = pos;
-                self.playing = true;
+            Msg::Play { pos } => { self.end_recording(); self.end_jam(); self.playing = true; self.jump(pos) }
+            Msg::Seek { pos } => if self.recording.is_none() && self.taking.is_none() { self.jump(pos) },
+            Msg::Record { pos, from, track, recording, quiet } => {
+                self.end_recording(); self.end_jam();
+                self.shared.rounds.store(0, Relaxed);
+                self.recording = recording; self.taking = Some(track);
+                // A sampler pad records while the song stands still.
+                if quiet { self.playing = false; self.hush(); return }
+                self.playing = true; self.from = from; self.counting = from - pos;
+                self.jump(from); self.pos = pos;
             }
-            Msg::Record { pos, recording } => {
-                self.end_recording();
-                self.recording = Some(recording);
-                self.renderer.take_muted = true;
-                self.pos = pos;
-                self.playing = true;
-                self.shared.recording.store(true, Relaxed);
+            Msg::Stop => { self.end_recording(); self.playing = false; self.hush() }
+            Msg::Plan(mut plan) => {
+                for t in plan.tracks.iter_mut().chain(std::iter::once(&mut plan.master)) {
+                    let old = self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)).find(|o| o.id == t.id);
+                    if t.strip.is_none() {
+                        match old { Some(o) if o.shape == t.shape => t.strip = o.strip.take(), _ => self.shared.lost.store(true, Relaxed) }
+                        if let Some(mut s) = t.strip.take() { s.follow(t); t.strip = Some(s) }
+                    } else if self.playing { t.warm(self.pos) }
+                }
+                let old = std::mem::replace(&mut self.plan, plan);
+                self.discard(Trash::Plan(old));
             }
-            Msg::Stop => { self.end_recording(); self.playing = false; }
-            Msg::Beat(beat) => {
-                if let Some(old) = std::mem::replace(&mut self.renderer.beat, beat) { self.discard(Trash::Beat(old)) }
+            Msg::Arm(id) => self.armed = id,
+            Msg::Monitor(on) => { self.monitor = on; self.shared.monitor.store(on, Relaxed) }
+            Msg::Touch { track, note, vel } => if let Some(t) = self.plan.tracks.iter_mut().find(|t| t.id == track) { if let Some(s) = &mut t.strip { if vel > 0.0 { s.voices.on(&t.sound, note, vel, 0, i64::MAX, true) } else { s.voices.off(note) } } },
+            Msg::Jam(mut jam) => {
+                // An edit of the running pattern goes on at the same place.
+                if let (Some(new), Some(old)) = (&mut jam, &self.jam) { if new.track == old.track && new.len == old.len { new.pos = old.pos } }
+                self.end_jam(); if !self.playing { self.jam = jam } else if let Some(j) = jam { self.discard(Trash::Jam(j)) }
             }
-            Msg::Take(take, tuner) => {
-                if let Some(old) = std::mem::replace(&mut self.renderer.take, take) { self.discard(Trash::Take(old)) }
-                let old = std::mem::replace(&mut self.renderer.tuner, tuner);
-                self.discard(Trash::Tuner(old));
+            Msg::Live { track, which, at } => {
+                let beat = self.plan.beat;
+                if let Some(l) = self.plan.tracks.iter_mut().find(|t| t.id == track).and_then(|t| t.strip.as_mut()).and_then(|s| s.live.as_mut()) {
+                    match which { 0 => l.filter = at, 1 => l.gater = at, _ => l.again(at.map(|a| (beat / a.0.max(0.25) as f64) as usize)) }
+                }
             }
-            Msg::Tune(tune) => {
-                self.renderer.tune = tune;
-                self.renderer.tuner.set(&tune);
-                self.monitor_tuner.set(&tune);
-            }
-            Msg::Mix(mix) => self.renderer.mix = mix,
-            Msg::Monitor(on) => { self.monitor = on; self.shared.monitor.store(on, Relaxed); }
-            Msg::Calibrate(c) => {
-                self.end_recording();
-                self.playing = false;
-                if let Some(old) = self.calibration.replace(c) { self.discard(Trash::Calibration(old)) }
-            }
+            Msg::Preview(None, _) => if let Some(e) = &mut self.preview { e.end = true },
+            Msg::Preview(Some(clip), again) => if let Some(old) = self.preview.replace(Example { clip, at: 0, again, gain: 0.0, end: false }) { self.discard(Trash::Clip(old.clip)) },
+            Msg::Calibrate(c) => { self.end_recording(); self.playing = false; self.hush(); if let Some(old) = self.calibration.replace(c) { self.discard(Trash::Calibration(old)) } }
         }
     }
 
     pub fn process(&mut self, input: Option<&[f32]>, output: &mut [f32]) {
         while let Ok(msg) = self.inbox.pop() { self.handle(msg) }
         self.shared.frames_max.fetch_max((output.len() / 2) as u32, Relaxed);
-        let mut offset = 0;
-        for out in output.chunks_mut(CHUNK * 2) {
-            let n = out.len() / 2;
-            let mut mic = [0.0f32; CHUNK];
-            if let Some(input) = input {
-                for (d, s) in mic[..n].iter_mut().zip(&input[offset..offset + n]) { *d = if s.is_finite() { *s } else { 0.0 } }
+        let (mut at, total) = (0, output.len() / 2);
+        while at < total {
+            let mut n = CHUNK.min(total - at);
+            if self.playing {
+                // A block ends exactly at the end of the count-in and of the cycle.
+                if self.counting > 0 { n = n.min(self.counting as usize) }
+                else if let Some((_, b)) = self.plan.cycle { if self.pos < b { n = n.min((b - self.pos) as usize) } }
             }
-            offset += n;
-            self.chunk(&mic[..n], out);
+            let mut mic = [0.0f32; CHUNK];
+            if let Some(input) = input { for (d, s) in mic[..n].iter_mut().zip(&input[at..at + n]) { *d = if s.is_finite() { *s } else { 0.0 } } }
+            self.chunk(&mic[..n], &mut output[at * 2..(at + n) * 2]);
+            at += n;
         }
-        self.shared.position.store(self.pos, Relaxed);
-        self.shared.playing.store(self.playing, Relaxed);
-        self.shared.callbacks.fetch_add(1, Relaxed);
+        let s = &self.shared;
+        s.position.store(self.pos, Relaxed);
+        s.playing.store(self.playing, Relaxed);
+        s.recording.store(self.taking.is_some(), Relaxed);
+        s.counting.store(self.counting > 0, Relaxed);
+        s.callbacks.fetch_add(1, Relaxed);
     }
 
     fn chunk(&mut self, mic: &[f32], out: &mut [f32]) {
         let n = mic.len();
         Shared::raise(&self.shared.input_peak, mic.iter().fold(0.0, |p, s| p.max(s.abs())));
         if self.calibration.is_some() { return self.calibrate(mic, out) }
-
+        if let Some(r) = self.recording.as_mut() {
+            let skip = r.skip.min(n as i64).max(0) as usize;
+            r.skip -= skip as i64;
+            for (i, s) in mic[skip..].iter().enumerate() {
+                // The queue holds 10 s. If it still fills up, the take is damaged, and the app tells the user.
+                if r.sink.push(*s).is_err() { r.flags.dropped.fetch_add((n - skip - i) as u64, Relaxed); break; }
+            }
+        }
         let (mut left, mut right) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
         let (left, right) = (&mut left[..n], &mut right[..n]);
-        if let Some(r) = self.recording.as_mut() {
-            for (i, s) in mic.iter().enumerate() {
-                // The queue holds 10 s. If it still fills up, the take is damaged, and the app tells the user.
-                if r.sink.push(*s).is_err() { r.flags.dropped.fetch_add((n - i) as u64, Relaxed); break; }
-            }
+        // The tuner page and the note display hear the mic all the time.
+        let (sung, target, voiced) = self.ear.hear(mic);
+        self.shared.sung.store(sung.to_bits(), Relaxed); self.shared.target.store(target.to_bits(), Relaxed); self.shared.voiced.store(voiced, Relaxed);
+
+        let count_in = self.playing && self.counting > 0;
+        let now = Now { pos: self.pos, play: self.playing && !count_in, cycle: self.plan.cycle, free: self.free };
+        let mut wet = [0.0f32; CHUNK];
+        let want = if self.monitor { 1.0 } else { 0.0 };
+        let hear = self.monitor || self.monitor_gain > 0.0;
+        if hear { for i in 0..n { wet[i] = mic[i] * crate::bits::toward(&mut self.monitor_gain, want, crate::bits::RAMP) } }
+        if let Some(j) = &mut self.jam {
+            if let Some(t) = self.plan.tracks.iter_mut().find(|t| t.id == j.track) { if let Some(s) = &mut t.strip {
+                for h in &j.hits { let mut d = h.at - j.pos; if d < 0 { d += j.len } if d < n as i64 { s.voices.on(&t.sound, h.note, h.vel, d as usize, h.len, false) } }
+            } }
+            j.pos += n as i64;
+            if j.pos >= j.len { j.pos -= j.len }
         }
-        if self.playing {
-            self.renderer.render(self.pos, left, right);
-            self.pos += n as i64;
-            if self.recording.is_none() && self.pos >= self.renderer.end() { self.playing = false }
+        let mut busy = false;
+        for t in &mut self.plan.tracks {
+            let mine = t.id == self.armed;
+            t.render(now, self.taking == Some(t.id) && !t.pieces.is_empty(), (hear && mine).then_some(&wet[..n]), self.plan.beat, left, right);
+            busy |= t.strip.as_ref().is_some_and(|s| s.voices.busy());
         }
-        // Monitor. The tuner hears the mic all the time, so the note display works while the monitor is off.
-        let mut tuned = [0.0f32; CHUNK];
-        if self.monitor || self.monitor_gain > 0.0 || self.recording.is_some() {
-            self.monitor_tuner.run(mic, &mut tuned[..n]);
-            let (sung, target, voiced) = self.monitor_tuner.reading();
-            self.shared.sung.store(sung.to_bits(), Relaxed);
-            self.shared.target.store(target.to_bits(), Relaxed);
-            self.shared.voiced.store(voiced, Relaxed);
+        // Loops that a finger starts first begin at their start; the next ones join in time.
+        self.free = if busy { self.free + n as i64 } else { 0 };
+        self.plan.bus(now, left, right);
+        if let Some(e) = &mut self.preview {
             for i in 0..n {
-                let g = toward(&mut self.monitor_gain, if self.monitor { 1.0 } else { 0.0 }) * self.renderer.mix.voice;
-                let wet = toward(&mut self.wet, if self.renderer.tune.on { 1.0 } else { 0.0 });
-                let voice = (mic[i] * (1.0 - wet) + tuned[i] * wet) * g;
-                left[i] += voice;
-                right[i] += voice;
+                let g = crate::bits::toward(&mut e.gain, if e.end { 0.0 } else { 0.8 }, crate::bits::RAMP);
+                let y = e.clip.at(e.at);
+                left[i] += y[0] * g; right[i] += y[1] * g;
+                e.at += 1;
+                if e.again && e.at >= e.clip.frames() as i64 { e.at = 0 }
             }
-        } else {
-            self.shared.voiced.store(false, Relaxed);
+            if e.end && e.gain <= 0.0 || e.at > e.clip.frames() as i64 { if let Some(e) = self.preview.take() { self.discard(Trash::Clip(e.clip)) } }
+        }
+        if count_in { self.master.clicks(&self.plan, self.pos, self.from, left, right) }
+        else if self.playing && self.plan.click { self.master.clicks(&self.plan, self.pos, 0, left, right) }
+        if self.playing {
+            self.pos += n as i64;
+            if count_in { self.counting -= n as i64 }
+            else if let Some((a, b)) = self.plan.cycle { if self.pos == b { self.pos = a; self.shared.rounds.fetch_add(1, Relaxed); } }
         }
         self.master.run(left, right);
-        let mut peak = 0.0f32;
+        let mut peak = [0.0f32; 2];
         for i in 0..n {
-            out[i * 2] = left[i];
-            out[i * 2 + 1] = right[i];
-            peak = peak.max(left[i].abs()).max(right[i].abs());
+            out[i * 2] = left[i]; out[i * 2 + 1] = right[i];
+            peak = [peak[0].max(left[i].abs()), peak[1].max(right[i].abs())];
         }
-        Shared::raise(&self.shared.output_peak, peak);
+        Shared::raise(&self.shared.left, peak[0]); Shared::raise(&self.shared.right, peak[1]);
     }
 
     fn calibrate(&mut self, mic: &[f32], out: &mut [f32]) {
@@ -199,8 +250,6 @@ impl Audio {
             out[i * 2 + 1] = probe;
             if c.at < c.capture.len() { c.capture[c.at] = *s; c.at += 1; }
         }
-        if c.at >= c.capture.len() {
-            if let Some(c) = self.calibration.take() { self.discard(Trash::Calibration(c)) }
-        }
+        if c.at >= c.capture.len() { if let Some(c) = self.calibration.take() { self.discard(Trash::Calibration(c)) } }
     }
 }

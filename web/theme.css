@@ -1,0 +1,44 @@
+/* All colors of the app. Change --brand and every brand color follows. */
+@font-face { font-family: 'Albert Sans'; src: url(./fonts/AlbertSans.woff2) format('woff2'); font-weight: 300 800; font-display: block; }
+:root {
+  --brand: #1ed98a;
+  --brand-dim: color-mix(in srgb, var(--brand) 50%, #000);      /* disabled record button */
+  --brand-band: color-mix(in srgb, var(--brand) 28%, #000);     /* cycle band, off */
+  --brand-band-on: color-mix(in srgb, var(--brand) 58%, #000);  /* cycle band, on */
+  --on-brand: #fff;
+
+  --bg: #010101;
+  --surface-1: #101214;
+  --surface-2: #191b1e;
+  --surface-3: #1e2225;
+  --line: #202428;
+  --line-strong: #303233;
+  --grip: #333;
+  --tick: #3f454e;
+  --tick-bar: #7b889a;
+  --muted: #7b889a;
+  --faint: #3b4048;
+  --text: #fff;
+  --ink: #000;
+  --link: #2f93f6;
+  --danger: #f0443a;
+  --warn: #ffaf13;
+  --scrim: rgba(0, 0, 0, .65);
+  --frozen: #9b9b9b;
+  --card-off: #45403f;
+
+  /* Track colors, in picker order. Track 1 replaces the reference red. */
+  --track-1: #6c5cff;
+  --track-2: #2f93f6;
+  --track-3: #b300ff;
+  --track-4: #00c67a;
+  --track-5: #ffaf13;
+  --track-6: #00c6d1;
+  --track-7: #ff6a10;
+  --pink: #fa42c4;
+
+  /* Light theme (Create tab) */
+  --light-bg: #f0f2f4;
+  --light-card: #fff;
+  --light-text: #191b1e;
+}

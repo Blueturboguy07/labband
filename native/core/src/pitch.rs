@@ -1,0 +1,145 @@
+//! AutoPitch: one detector, a tuned lead voice and up to three more voices. It updates on its own
+//! 64-sample grid, so the result does not depend on the phone's buffer size.
+use crate::bits::*;
+use crate::fx::{make, Fx, VALS};
+use dsp::{autotune::{Autotune, SCALE_MASKS}, psola::{Psola, LATENCY_FRAMES}};
+
+pub const DELAY: i64 = LATENCY_FRAMES as i64;
+/// This much sound before the start gives the detector time to find the note.
+pub const WARMUP: i64 = 4096;
+const GRID: usize = 64;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Tune { pub key: i32, pub mask: u32, pub amount: f32, pub style: usize, pub harmony: f32, pub algo: usize }
+
+#[derive(Clone, Copy)]
+enum Step { Semis(f32), Degree(i32), Note(f32) } // Note = one fixed tone, so many semitones over the key root
+struct Style { name: &'static str, retune: f32, smooth: f32, lead: Step, more: &'static [(Step, f32, f32)], color: &'static [(&'static str, &'static [f32])] }
+use Step::*;
+const fn st(name: &'static str, retune: f32, smooth: f32, lead: Step, more: &'static [(Step, f32, f32)], color: &'static [(&'static str, &'static [f32])]) -> Style { Style { name, retune, smooth, lead, more, color } }
+/// More voices: (tone, level, place -1..1).
+static STYLES: [Style; 24] = [
+    st("Classic", 1.0, 0.0, Semis(0.0), &[], &[]),
+    st("Duet", 0.95, 0.05, Semis(0.0), &[(Degree(2), 0.6, 0.35)], &[]),
+    st("Big Harmony", 0.95, 0.05, Semis(0.0), &[(Degree(2), 0.55, -0.6), (Degree(4), 0.45, 0.6), (Semis(-12.0), 0.5, 0.0)], &[]),
+    st("Natural", 0.45, 0.35, Semis(0.0), &[], &[]),
+    st("Third", 0.9, 0.05, Semis(0.0), &[(Degree(2), 0.85, 0.0)], &[]),
+    st("Chip", 1.0, 0.0, Semis(12.0), &[], &[("Bitcrusher", &[7.0, 55.0, 70.0])]),
+    st("Modern Rap", 1.0, 0.0, Semis(0.0), &[(Semis(-12.0), 0.22, 0.0)], &[("Brighter", &[0.35])]),
+    st("Stone", 0.9, 0.1, Semis(-5.0), &[(Semis(-12.0), 0.5, 0.0)], &[]),
+    st("Yummy", 1.0, 0.0, Semis(0.0), &[(Semis(12.0), 0.28, 0.0)], &[("ST Chorus", &[20.0, 35.0])]),
+    st("Play Card", 1.0, 0.0, Semis(0.0), &[], &[("Vocal Doubler", &[45.0, 100.0]), ("BL Driver", &[1.6, 5.0, 9000.0])]),
+    st("Ocean", 0.8, 0.2, Semis(0.0), &[(Degree(4), 0.25, 0.5)], &[("ST Chorus", &[15.0, 90.0]), ("Studio Reverb", &[22.0, 55.0, 60.0])]),
+    st("Telephone", 1.0, 0.0, Semis(0.0), &[], &[("EZ EQ", &[450.0, 1600.0, 6.0, 2.0, 3400.0]), ("Distortion++", &[1.6, 5.0])]),
+    st("Simulacrum", 1.0, 0.0, Semis(0.0), &[(Semis(12.0), 0.7, -0.4), (Semis(7.0), 0.4, 0.4)], &[]),
+    st("Ultrashift", 1.0, 0.0, Semis(7.0), &[], &[]),
+    st("Hyper", 1.0, 0.0, Semis(12.0), &[(Semis(0.0), 0.35, 0.0)], &[("Brighter", &[0.4])]),
+    st("Bitz", 1.0, 0.0, Semis(0.0), &[(Semis(12.0), 0.4, 0.0)], &[("Bitcrusher", &[6.0, 45.0, 65.0])]),
+    st("Amped", 1.0, 0.0, Semis(0.0), &[(Semis(-12.0), 0.3, 0.0)], &[("Distortion++", &[3.2, 5.5])]),
+    st("AppleX", 1.0, 0.0, Semis(5.0), &[(Semis(12.0), 0.45, 0.0)], &[("Vocal Doubler", &[30.0, 100.0])]),
+    st("Robot", 1.0, 0.0, Note(0.0), &[], &[]),
+    st("Futurescape", 1.0, 0.0, Note(0.0), &[(Note(7.0), 0.6, -0.6), (Note(12.0), 0.5, 0.6)], &[("Phase 72", &[2.5])]),
+    st("Krafty", 1.0, 0.0, Note(0.0), &[(Note(3.0), 0.7, 0.5), (Note(7.0), 0.6, -0.5)], &[("EQ3-M", &[-3.0, 2.0, 4.0, 2400.0])]),
+    st("Gorgon", 0.9, 0.0, Semis(-12.0), &[(Semis(-7.0), 0.4, 0.0)], &[("BL Driver", &[2.6, 5.0, 4000.0])]),
+    st("Halo", 0.8, 0.2, Semis(0.0), &[(Semis(12.0), 0.5, -0.5), (Degree(4), 0.45, 0.5)], &[("Shimmer", &[30.0, 40.0, 50.0, 70.0])]),
+    st("Drone", 1.0, 0.3, Semis(0.0), &[(Note(0.0), 0.7, -0.3), (Note(-12.0), 0.6, 0.3)], &[]),
+];
+pub fn style(name: &str) -> usize { STYLES.iter().position(|s| s.name == name).unwrap_or(0) }
+pub fn mask(scale: &str) -> u32 { SCALE_MASKS[match scale { "Major" => 1, "Minor" => 2, "Major Pentatonic" => 3, "Minor Pentatonic" => 4, _ => 0 }] }
+
+pub struct Voicer { core: Autotune, sh: [Psola; 4], phase: usize, set: Tune, wet: f32 }
+/// The colors need their own memory, so they stay outside of the zeroed block.
+pub struct Pitch { v: Box<Voicer>, color: Vec<Box<dyn Fx>>, dry: Line }
+
+fn degree(target: f32, key: i32, mask: u32, steps: i32) -> f32 {
+    // Scales with other than 7 notes get a plain third or fifth.
+    if mask.count_ones() != 7 { return if steps > 2 { 7.0 } else { 4.0 } }
+    let (mut n, mut left) = (0, steps);
+    let base = (target.round() as i32 - key).rem_euclid(12);
+    while left > 0 && n < 24 { n += 1; if mask >> ((base + n) % 12) & 1 == 1 { left -= 1 } }
+    n as f32
+}
+impl Pitch {
+    pub fn new(set: &Tune) -> Self {
+        // SAFETY: the block holds only numbers, bools and arrays of them. Zero is valid. `prepare` sets the rest.
+        let mut v: Box<Voicer> = unsafe { Box::<Voicer>::new_zeroed().assume_init() };
+        v.core.prepare(FS);
+        for s in &mut v.sh { s.prepare(FS) }
+        let color = STYLES[set.style].color.iter().filter_map(|(n, p)| { let mut f = make(n)?; let mut w = [0.0; VALS]; w[..p.len()].copy_from_slice(p); f.set(&w); Some(f) }).collect();
+        let mut p = Self { v, color, dry: Line::new(0.2) };
+        p.set(set);
+        p
+    }
+    pub fn set(&mut self, t: &Tune) {
+        let s = &STYLES[t.style];
+        let v = &mut self.v;
+        v.set = *t;
+        v.wet = t.amount.min(0.2) * 5.0;
+        v.core.set_key(t.key); v.core.set_mask(t.mask);
+        v.core.set_amount(0.35 + 0.65 * t.amount);
+        let calm = [1.0, 0.8, 0.95][t.algo.min(2)];
+        v.core.set_retune(s.retune * calm * (0.45 + 0.55 * t.amount));
+        v.core.set_smooth((s.smooth + [0.0, 0.2, 0.05][t.algo.min(2)] + 0.25 * (1.0 - t.amount)).min(1.0));
+        v.core.set_shift(0.0);
+    }
+    /// `x` is one voice. The result is `DELAY` samples late.
+    pub fn run(&mut self, x: &[f32], l: &mut [f32], r: &mut [f32]) {
+        let n = x.len();
+        let v = &mut *self.v;
+        let s = &STYLES[v.set.style];
+        let voices = 1 + s.more.len();
+        let mut out = [[0.0f32; CHUNK]; 4];
+        let mut spare = [0.0f32; CHUNK];
+        let mut from = 0;
+        while from < n {
+            let to = n.min(from + GRID - v.phase);
+            v.core.feed(x, x, from, to);
+            for k in 0..voices { v.sh[k].process(x, x, &mut out[k][..n], &mut spare[..n], from, to) }
+            v.phase += to - from;
+            if v.phase == GRID {
+                v.phase = 0;
+                let (period, tune) = (v.core.current_period_samples(), v.core.current_semitones());
+                let (sung, target) = (v.core.detected_midi(), v.core.target_note());
+                for k in 0..voices {
+                    let semis = match if k == 0 { s.lead } else { s.more[k - 1].0 } {
+                        Semis(x) => tune + x,
+                        Degree(d) => tune + degree(target, v.set.key, v.set.mask, d),
+                        Note(n) => { let want = 48.0 + v.set.key as f32 + n; let d = want - sung; if sung > 10.0 { d - 12.0 * (d / 12.0).round() } else { 0.0 } }
+                    };
+                    v.sh[k].set_period(period);
+                    v.sh[k].set_ratio_semitones(semis.clamp(-12.0, 12.0));
+                }
+            }
+            from = to;
+        }
+        let g = 1.0 / (1.0 + s.more.iter().map(|m| m.1).sum::<f32>() * 0.35);
+        for i in 0..n {
+            let (mut a, mut b) = (out[0][i], out[0][i]);
+            for (k, (_, level, place)) in s.more.iter().enumerate() {
+                let y = out[k + 1][i] * level * v.set.harmony;
+                a += y * (1.0 - place.max(0.0)); b += y * (1.0 + place.min(0.0));
+            }
+            l[i] = a * g; r[i] = b * g;
+        }
+        for c in &mut self.color { c.run(&mut l[..n], &mut r[..n]) }
+        for i in 0..n {
+            self.dry.push(x[i]);
+            if v.wet < 1.0 { let d = self.dry.read(DELAY as f32) * (1.0 - v.wet); l[i] = l[i] * v.wet + d; r[i] = r[i] * v.wet + d }
+        }
+    }
+    /// (sung note, target note, voiced). Notes are MIDI numbers.
+    pub fn reading(&self) -> (f32, f32, bool) { (self.v.core.detected_midi(), self.v.core.target_note(), self.v.core.is_voiced()) }
+}
+
+/// The note display while no AutoPitch runs.
+pub struct Ear { core: Autotune }
+impl Ear {
+    pub fn new() -> Box<Self> {
+        // SAFETY: as above.
+        let mut e: Box<Self> = unsafe { Box::<Self>::new_zeroed().assume_init() };
+        e.core.prepare(FS);
+        e.core.set_mask(0xFFF);
+        e
+    }
+    pub fn hear(&mut self, x: &[f32]) -> (f32, f32, bool) { self.core.feed(x, x, 0, x.len()); (self.core.detected_midi(), self.core.target_note(), self.core.is_voiced()) }
+}

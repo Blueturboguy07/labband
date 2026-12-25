@@ -1,45 +1,47 @@
-import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
+// The link to the phone: the Capacitor plugin `Studio` (contracts/CONNECTOR.md). Only native.ts, keep.ts and midi.ts use it.
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
-export type Tune = { on: boolean; key: number; scale: number; amount: number; retune: number; smooth: number; shift: number }
-export type Mix = { beatDb: number; voiceDb: number; beatMuted: boolean; voiceMuted: boolean }
+/** Comes back with every command. */
 export type State = {
-  revision: number
-  beat: { name: string; seconds: number } | null
-  take: { start: number; seconds: number } | null
-  recording: boolean
-  monitor: boolean
-  tune: Tune
-  mix: Mix
+  recording: boolean; monitor: boolean
   route: { name: string; headphones: boolean; bluetooth: boolean }
-  latency: { reportedMs: number; measuredMs: number | null; offsetMs: number; usedMs: number; tunerMs: number }
+  latency: { reportedMs: number; measuredMs: number | null; offsetMs: number; usedMs: number }
   notice: string | null
 }
+/** 30 times a second while the sound runs. */
 export type Live = {
-  position: number; playing: boolean; recording: boolean; monitor: boolean
-  inputPeak: number; outputPeak: number
+  position: number; playing: boolean; recording: boolean; counting: number; monitor: boolean; rounds: number
+  input: number; left: number; right: number
   tuner: { voiced: boolean; sung: number; target: number }
   xruns: number; callbacks: number; bufferFrames: number; fault: boolean; progress: number
 }
 type Reply<T> = { ok: true; result: T; state: State } | { ok: false; error: string }
+export type Haptic = 'hold' | 'switch'
 
-interface StudioPlugin {
-  start(): Promise<{ reply: string }>
+export interface StudioPlugin {
+  /** `mic: false` = only listen, no question for the microphone. */
+  start(options: { mic: boolean }): Promise<{ reply: string; mic?: boolean }>
   command(options: { json: string }): Promise<{ reply: string }>
-  pickBeat(): Promise<{ reply?: string; cancelled?: boolean }>
-  share(options: { path: string }): Promise<void>
+  pickAudio(): Promise<{ reply?: string; cancelled?: boolean }>
+  share(options: { path: string; m4a?: boolean }): Promise<void>
+  haptic(options: { kind: Haptic }): Promise<void>
   addListener(event: 'live', cb: (data: { json: string }) => void): Promise<PluginListenerHandle>
   addListener(event: 'state', cb: (data: { reply: string }) => void): Promise<PluginListenerHandle>
   addListener(event: 'stream', cb: (data: { running: boolean; reason: string }) => void): Promise<PluginListenerHandle>
+  /** The file is chosen, its import starts. */
+  addListener(event: 'picked', cb: () => void): Promise<PluginListenerHandle>
 }
 
-export const plugin = registerPlugin<StudioPlugin>('Studio', import.meta.env.DEV ? { web: () => import('./mock').then(m => m.mock) } : {})
+declare global { interface Window { __core?: boolean } }
+/** The core is there: on a phone, or in a test browser with scripts/drive.mjs --sound. */
+export const isPhone = Capacitor.isNativePlatform() || !!window.__core
+export const plugin = registerPlugin<StudioPlugin>('Studio', window.__core ? { web: () => import('./host').then(m => m.host) } : {})
 
 export function read<T = unknown>(text: string): { result: T; state: State } {
   const reply = JSON.parse(text) as Reply<T>
   if (!reply.ok) throw new Error(reply.error)
   return reply
 }
-
 export async function run<T = unknown>(cmd: string, args: object = {}) {
   return read<T>((await plugin.command({ json: JSON.stringify({ cmd, ...args }) })).reply)
 }

@@ -1,0 +1,95 @@
+// Virtual instrument: keyboard, smart grid, smart keys.
+import { useEffect, useRef, type CSSProperties, type PointerEvent as ReactPointer, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Icon, Pop } from '../../ui'
+import { project, type Track } from '../../store'
+import { Panel } from '../../screens/Panel'
+import { colorVar } from '../../screens/Timeline'
+import { useTrack } from '../../screens/tracks'
+import { HIGH, LOW, NAMES, SCALES, keys, noteName, setData, touchNote } from './song'
+import { Head, I, at, bx, pop } from './state'
+import { NoteEditor } from './notes'
+import { KitList } from './browse'
+
+/** Every finger plays the key under it, also while it slides. Keys carry `data-m`. */
+export function Fingers({ t, style, className, children }: { t: Track; style: CSSProperties; className?: string; children: ReactNode }) {
+  const live = useRef(new Map<number, number>()), box = useRef<HTMLDivElement>(null), track = useRef(t)
+  track.current = t
+  const count = (m: number) => [...live.current.values()].filter(x => x === m).length
+  const show = (m: number, on: boolean) => box.current?.querySelectorAll(`[data-m="${m}"]`).forEach(e => e.classList.toggle('lit', on))
+  const off = (id: number) => { const m = live.current.get(id); live.current.delete(id); if (m !== undefined && !count(m)) { show(m, false); touchNote(track.current, m, 0) } }
+  const on = (id: number, e: { clientX: number; clientY: number }) => {
+    const key = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-m]'), m = key && box.current?.contains(key) ? +key.dataset.m! : undefined
+    if (m === live.current.get(id)) return
+    off(id)
+    if (m === undefined) return
+    const b = key!.getBoundingClientRect()
+    live.current.set(id, m); show(m, true)
+    touchNote(track.current, m, .55 + .4 * Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))) // lower on the key = harder
+  }
+  useEffect(() => () => { for (const id of [...live.current.keys()]) off(id) }, [])
+  const down = (e: ReactPointer) => {
+    if (e.button) return
+    const id = e.pointerId, move = (m: PointerEvent) => { if (m.pointerId === id) on(id, m) }
+    const up = (m: PointerEvent) => { if (m.pointerId !== id) return; off(id); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
+    ;(e.target as Element).releasePointerCapture?.(id)
+    on(id, e)
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
+  }
+  return <div ref={box} className={className} style={{ position: 'absolute', touchAction: 'none', ...style }} onPointerDown={down}>{children}</div>
+}
+
+const WHITE = [0, 2, 4, 5, 7, 9, 11], BLACK: [number, number][] = [[1, 28], [3, 92], [6, 188], [8, 253], [10, 317]]
+const ok = (m: number) => m >= LOW && m <= HIGH
+function Keyboard({ t }: { t: Track }) {
+  const k = keys(t), root = NAMES.indexOf(k.key), scale = SCALES[k.scale], dots = k.scale !== 'Chromatic'
+  return <Fingers t={t} style={{ left: 9, right: 9, top: 149, bottom: 8 }}>{[1, 0].map(up => { const c = (k.oct + up + 1) * 12
+    return <div key={up} className="bx-octave" style={up ? { top: 0 } : { bottom: 0 }}>
+      {WHITE.map((n, i) => <i key={n} data-m={ok(c + n) ? c + n : undefined} aria-label={noteName(c + n)} className={ok(c + n) ? 'bx-white' : 'bx-white none'} style={{ left: `${i / 7 * 100}%`, width: `calc(${100 / 7}% - 1px)` }}>
+        {n === 0 && <small>{noteName(c)}</small>}{dots && scale.includes((n - root + 12) % 12) && <u />}</i>)}
+      {BLACK.map(([n, x]) => <i key={n} data-m={ok(c + n) ? c + n : undefined} aria-label={noteName(c + n)} className={ok(c + n) ? 'bx-black' : 'bx-black none'} style={{ left: `${x / 384 * 100}%`, width: `${39 / 384 * 100}%` }}>{dots && scale.includes((n - root + 12) % 12) && <u />}</i>)}
+    </div> })}</Fingers>
+}
+/** The next notes of the scale from the octave's root. */
+const steps = (t: Track, n: number, from = 0) => { const k = keys(t), s = SCALES[k.scale], base = (k.oct + 1) * 12 + NAMES.indexOf(k.key); return Array.from({ length: n }, (_, i) => base + Math.floor((i + from) / s.length) * 12 + s[(i + from) % s.length]) }
+function SmartGrid({ t }: { t: Track }) {
+  const all = steps(t, 24), root = NAMES.indexOf(keys(t).key), dots = keys(t).scale !== 'Chromatic'
+  return <Fingers t={t} className="bx-smart" style={{ left: 10, right: 10, top: 151, bottom: 11 }}>{[5, 4, 3, 2, 1, 0].flatMap(r => [0, 1, 2, 3].map(c => { const m = all[r * 4 + c]
+    return <i key={m} data-m={ok(m) ? m : undefined} aria-label={noteName(m)} className={['bx-gpad', dots && m % 12 === root && 'root', !dots && NAMES[m % 12].length > 1 && 'black'].filter(Boolean).join(' ')}>{noteName(m)}</i> }))}</Fingers>
+}
+function SmartKeys({ t }: { t: Track }) {
+  const n = SCALES[keys(t).scale].length
+  return <Fingers t={t} className="bx-bands" style={{ left: 12, right: 12, top: 153, bottom: 12 }}>{[2, 1, 0].map(o => { const row = steps(t, n + 1, o * n)
+    return <div key={o} className="bx-card">{row.map((m, i) => <i key={i} data-m={ok(m) ? m : undefined} aria-label={noteName(m)} className="bx-strip">{(i === 0 || i === n) && <small>{noteName(m)}</small>}</i>)}</div> })}</Fingers>
+}
+
+const LAYOUTS = [['keys', 'Keyboard', 'keys'], ['grid', 'Smart Grid', 'grid'], ['smart', 'Smart Keys', 'smart']] as const
+export function LayoutButton({ t }: { t: Track }) {
+  const open = bx.use(s => s.pop === 'layout'), mode = keys(t).mode
+  return <>
+    <button style={{ left: 'calc(100% - 52px)' }} aria-label="Keys Layout" onClick={() => pop('layout')}><I n={mode} s={22} /></button>
+    {open && document.querySelector('.app') && createPortal(<Pop onClose={() => bx.set({ pop: '' })} origin="bottom right" className="menu bx-layouts" style={{ right: 4, bottom: 102 }}>{LAYOUTS.map(([m, label, icon]) => <button key={m} role="menuitem" className={mode === m ? 'on' : ''} onClick={() => { setData(t.id, { mode: m }, true); bx.set({ pop: '' }) }}><I n={icon} s={24} /><span className="t">{label}</span></button>)}</Pop>, document.querySelector('.app')!)}
+  </>
+}
+
+export function Instruments() {
+  const t = useTrack('instrument'), s = bx.use(s => ({ pop: s.pop, mode: s.mode, view: s.view })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin')
+  if (!t) return null
+  const k = keys(t), label = k.scale === 'Major' ? `${k.key} maj` : k.scale === 'Minor' ? `${k.key} min` : k.key, Play = { keys: Keyboard, grid: SmartGrid, smart: SmartKeys }[k.mode]
+  const oct = (by: number) => setData(t.id, { oct: Math.max(0, Math.min(7, k.oct + by)) }, true)
+  return <>
+    <Panel><div style={colorVar(t)}>
+      <Head t={t} y={96} sub={k.inst} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>
+        <div className="bx-headpills">
+          <div className="bx-pill bx-oct"><button aria-label="Previous Octave" disabled={k.oct <= 0} onClick={() => oct(-1)}><I n="left" s={14} /></button><span className="t">Oct {k.oct}</span><button aria-label="Next Octave" disabled={k.oct >= 7} onClick={() => oct(1)}><I n="right" s={14} /></button></div>
+          <button className={s.pop === 'key' ? 'bx-pill on' : 'bx-pill'} style={{ padding: '0 14px 0 16px' }} aria-label={`Key ${label}`} onClick={() => pop('key')}><span className="t">{label}</span><Icon name={s.pop === 'key' ? 'up' : 'down'} size={16} /></button>
+        </div>
+      </Head>
+      {s.mode === 'midi' ? <NoteEditor key={t.id} t={t} low={LOW} high={HIGH} /> : <Play t={t} />}
+      {s.pop === 'key' && <Pop onClose={() => bx.set({ pop: '' })} className="bx-pop bx-keys" style={{ ...at(8, 142), right: 8, height: 104 }}>
+        {[NAMES, Object.keys(SCALES)].map((list, i) => <div key={i}>{list.map(n => <button key={n} className={(i ? k.scale : k.key) === n ? 'bx-sel' : ''} style={i ? { padding: '0 12px' } : undefined} onClick={() => setData(t.id, i ? { scale: n } : { key: n })}>{n}</button>)}</div>)}
+      </Pop>}
+    </div></Panel>
+    {s.view === 'kits' && <KitList pick={inst => { setData(t.id, { inst }); bx.set({ view: '' }) }} close={() => bx.set({ view: '' })} />}
+  </>
+}

@@ -49,11 +49,12 @@ impl FloatWriter {
     }
 }
 
-/// Reads the raw floats after the 44-byte header. Ignores the header sizes, so an interrupted take loads too.
-pub fn read_float(path: &Path) -> io::Result<Vec<f32>> {
+/// Reads the raw floats after the 44-byte header, and the number of channels. Ignores the header sizes, so an interrupted take loads too.
+pub fn read_float(path: &Path) -> io::Result<(Vec<f32>, u16)> {
     let mut file = File::open(path)?;
-    file.seek(SeekFrom::Start(HEADER))?;
-    read_raw(&mut file)
+    let mut head = [0u8; HEADER as usize];
+    file.read_exact(&mut head)?;
+    Ok((read_raw(&mut file)?, u16::from_le_bytes([head[22], head[23]])))
 }
 
 pub fn read_raw(file: &mut File) -> io::Result<Vec<f32>> {

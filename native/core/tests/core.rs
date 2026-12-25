@@ -1,0 +1,418 @@
+//! Tests of the core that need no phone. `Phone` is a fake phone: its mic hears its own
+//! output after a fixed delay, plus any voice that the test adds.
+use serde_json::{json, Value};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
+use std::sync::{Arc, Mutex};
+use studio_core::{bits, clip, fx, loops, song, synth, wav, Engine};
+
+struct Watch;
+thread_local! { static IN_CALLBACK: Cell<bool> = const { Cell::new(false) }; }
+static BAD_ALLOCS: AtomicUsize = AtomicUsize::new(0);
+fn note() { if IN_CALLBACK.try_with(Cell::get).unwrap_or(false) { BAD_ALLOCS.fetch_add(1, Relaxed); } }
+unsafe impl GlobalAlloc for Watch {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 { note(); System.alloc(l) }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) { note(); System.dealloc(p, l) }
+}
+#[global_allocator]
+static A: Watch = Watch;
+
+type Voice = Box<dyn Fn(usize) -> f32 + Send>;
+struct Phone { engine: Arc<Engine>, dir: PathBuf, run: Arc<AtomicBool>, heard: Arc<Mutex<Vec<f32>>>, thread: Option<std::thread::JoinHandle<()>> }
+
+impl Phone {
+    /// `speed`: 1 is real time. Faster runs pace on the 10 s record queue.
+    fn new(name: &str, delay: usize, loopback: f32, speed: f64, voice: Voice) -> Self {
+        let dir = std::env::temp_dir().join(format!("studio-core-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Self::open(dir, delay, loopback, speed, voice)
+    }
+    fn open(dir: PathBuf, delay: usize, loopback: f32, speed: f64, voice: Voice) -> Self {
+        let engine = Arc::new(Engine::open(&dir).unwrap());
+        let (run, heard) = (Arc::new(AtomicBool::new(true)), Arc::new(Mutex::new(Vec::new())));
+        let (e, r, h) = (engine.clone(), run.clone(), heard.clone());
+        let thread = std::thread::spawn(move || {
+            let sizes = [192usize, 96, 257, 480, 64, 1024, 1];
+            let mut line = vec![0.0f32; 1 << 16];
+            let (mut t, mut turn) = (0usize, 0usize);
+            let (mut input, mut out) = (vec![0.0f32; 1024], vec![0.0f32; 2048]);
+            let begin = std::time::Instant::now();
+            while r.load(Relaxed) {
+                let n = sizes[turn % sizes.len()].min(delay.max(1));
+                turn += 1;
+                let mask = line.len() - 1;
+                for i in 0..n { input[i] = line[(t + i).wrapping_sub(delay) & mask] * loopback + voice(t + i); }
+                IN_CALLBACK.with(|c| c.set(true));
+                e.process(Some(&input[..n]), &mut out[..n * 2]);
+                IN_CALLBACK.with(|c| c.set(false));
+                for i in 0..n { line[(t + i) & mask] = out[i * 2]; }
+                h.lock().unwrap().extend(out[..n * 2].iter().step_by(2));
+                t += n;
+                let due = t as f64 / 48_000.0 / speed;
+                let now = begin.elapsed().as_secs_f64();
+                if due > now { std::thread::sleep(std::time::Duration::from_secs_f64(due - now)) }
+            }
+        });
+        Self { engine, dir, run, heard, thread: Some(thread) }
+    }
+    fn raw(&self, v: Value) -> Value { serde_json::from_str(&self.engine.command(&v.to_string())).unwrap() }
+    fn cmd(&self, v: Value) -> Value { let r = self.raw(v.clone()); assert_eq!(r["ok"], true, "{v} -> {r}"); r }
+    fn wait(&self, seconds: f64) {
+        loop {
+            let p: Value = serde_json::from_str(&self.engine.poll()).unwrap();
+            assert_eq!(p["fault"], false);
+            if p["position"].as_f64().unwrap() >= seconds { return }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+    /// Puts a sound file into the project and gives its name.
+    fn file(&self, wave: impl Fn(usize) -> f32, frames: usize, rate: u32) -> String {
+        let path = self.dir.join("in.f32");
+        let bytes: Vec<u8> = (0..frames).flat_map(|i| { let b = wave(i).to_le_bytes(); [b, b] }).flatten().collect();
+        std::fs::write(&path, bytes).unwrap();
+        self.cmd(json!({"cmd": "clip.import", "path": path, "rate": rate, "channels": 2, "name": "Click"}))["result"]["clip"].as_str().unwrap().into()
+    }
+    fn song(&self, song: Value) { self.cmd(json!({"cmd": "session.set", "song": song})); }
+    fn clip(&self, name: &str) -> Vec<f32> { wav::read_float(&self.dir.join(format!("clips/{name}.wav"))).unwrap().0 }
+    fn export(&self) -> Vec<f32> {
+        let r = self.cmd(json!({"cmd": "export.render", "name": "Test"}));
+        let b = std::fs::read(r["result"]["path"].as_str().unwrap()).unwrap();
+        b[44..].chunks_exact(6).map(|f| (i32::from_le_bytes([0, f[0], f[1], f[2]]) >> 8) as f32 / 8_388_607.0).collect()
+    }
+    fn halt(&mut self) { self.run.store(false, Relaxed); if let Some(t) = self.thread.take() { t.join().unwrap() } }
+}
+
+const V0: f64 = 0.70795;
+fn track(id: &str, more: Value) -> Value { let mut t = json!({"id": id, "vol": V0, "pan": 0.5, "sound": null}); for (k, v) in more.as_object().unwrap() { t[k] = v.clone() } t }
+fn song_of(tracks: Vec<Value>, more: Value) -> Value { let mut s = json!({"tracks": tracks, "beat": 0.5, "beats": 4, "master": V0, "end": 4.0}); for (k, v) in more.as_object().unwrap() { s[k] = v.clone() } s }
+fn sine(hz: f32) -> impl Fn(usize) -> f32 { move |i| (i as f32 * hz * std::f32::consts::TAU / 48_000.0).sin() * 0.4 }
+fn rms(x: &[f32]) -> f32 { (x.iter().map(|s| s * s).sum::<f32>() / x.len().max(1) as f32).sqrt() }
+/// Pitch by zero crossings.
+fn pitch(x: &[f32]) -> f32 { let n = x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count(); n as f32 * 48_000.0 / x.len() as f32 }
+/// First sample over the level.
+fn first(x: &[f32], level: f32) -> usize { x.iter().position(|s| s.abs() > level).unwrap_or(usize::MAX) }
+fn silent() -> Voice { Box::new(|_| 0.0) }
+
+#[test]
+fn plays_exact_places_and_never_allocates() {
+    let mut p = Phone::new("exact", 480, 0.0, 6.0, silent());
+    let c = p.file(|i| if i < 200 { 0.5 } else { 0.0 }, 9600, 48_000);
+    // The same click at 0.5 s and, cut into two joined parts, at 1.25 s.
+    let a = |at: f64, from: f64, dur: f64| json!({"clip": c, "at": at, "dur": dur, "from": from});
+    let keys = json!({"k": "keys", "inst": "Studio Grand"});
+    p.song(song_of(vec![track("a", json!({"audio": [a(0.5, 0.0, 0.2), a(1.25, 0.0, 0.002), a(1.252, 0.002, 0.1)]})), track("k", json!({"sound": keys, "silent": true, "hits": [[0.0, 1.0, 60, 0.8]], "fx": [{"name": "Studio Reverb", "v": [50, 90, 25]}], "pitch": null}))], json!({"end": 2.0})));
+    let out = p.export();
+    assert_eq!(first(&out, 0.2), 24_000);
+    let second = &out[59_900..60_400];
+    assert_eq!(first(second, 0.2), 100);
+    let click = &out[60_010..60_190];
+    assert!(click.iter().all(|s| (*s - 0.5).abs() < 0.02), "the cut is heard: {:?}", click.iter().cloned().fold(1.0f32, f32::min));
+    p.cmd(json!({"cmd": "transport.play", "at": 0.0}));
+    for k in 0..20 { p.cmd(json!({"cmd": "live.touch", "track": "k", "note": 50 + k, "vel": 0.8})); p.song(song_of(vec![track("a", json!({"vol": 0.5 + k as f64 / 100.0, "audio": [a(0.5, 0.0, 0.2)]})), track("k", json!({"sound": keys, "hits": [[0.0, 1.0, 60, 0.8]], "fx": [{"name": "Studio Reverb", "v": [k, 90, 25]}]}))], json!({"end": 2.0}))); }
+    p.wait(1.5);
+    p.cmd(json!({"cmd": "transport.stop"}));
+    p.halt();
+    assert_eq!(BAD_ALLOCS.load(Relaxed), 0, "the audio thread used the allocator");
+}
+
+#[test]
+fn records_in_time_with_count_in_and_delay() {
+    // The mic hears the output 2000 samples later. The phone reports exactly this delay.
+    let p = Phone::new("record", 2000, 0.8, 4.0, silent());
+    let c = p.file(|i| if i < 100 { 0.6 } else { 0.0 }, 4800, 48_000);
+    p.cmd(json!({"cmd": "route.set", "name": "Speaker", "headphones": false, "bluetooth": false, "latencyMs": 2000.0 / 48.0}));
+    p.song(song_of(vec![track("beat", json!({"audio": [{"clip": c, "at": 1.5, "dur": 0.1}]})), track("voice", json!({}))], json!({"click": false, "armed": "voice"})));
+    p.cmd(json!({"cmd": "record.start", "track": "voice", "at": 1.0, "lead": 0.5}));
+    p.wait(2.0);
+    let r = p.cmd(json!({"cmd": "record.stop"}));
+    let take = p.clip(r["result"]["clip"].as_str().unwrap());
+    // The count-in clicks are before the take; the beat at 1.5 s is 0.5 s after its start.
+    assert!(first(&take, 0.2).abs_diff(24_000) <= 2, "{}", first(&take, 0.2));
+    assert!((r["result"]["seconds"].as_f64().unwrap() - take.len() as f64 / 48_000.0).abs() < 1e-9);
+    assert!(!p.dir.join("recording.json").exists());
+}
+
+#[test]
+fn open_take_comes_back_after_a_crash() {
+    let p = Phone::new("crash", 480, 0.0, 1.0, Box::new(sine(220.0)));
+    p.song(song_of(vec![track("v", json!({}))], json!({})));
+    p.cmd(json!({"cmd": "record.start", "track": "v", "at": 2.0}));
+    p.wait(3.0);
+    // The app "dies": a copy of the folder as it is on the disk now.
+    let copy = p.dir.with_extension("copy");
+    let _ = std::fs::remove_dir_all(&copy);
+    std::fs::create_dir_all(copy.join("clips")).unwrap();
+    std::fs::copy(p.dir.join("recording.json"), copy.join("recording.json")).unwrap();
+    for f in std::fs::read_dir(p.dir.join("clips")).unwrap().flatten() { std::fs::copy(f.path(), copy.join("clips").join(f.file_name())).unwrap(); }
+    let again = Engine::open(&copy).unwrap();
+    let r: Value = serde_json::from_str(&again.command(r#"{"cmd":"take.recovered"}"#)).unwrap();
+    assert_eq!(r["result"]["track"], "v");
+    assert!(r["result"]["seconds"].as_f64().unwrap() > 0.5, "{r}");
+}
+
+#[test]
+fn cycle_goes_round_and_seek_moves() {
+    let p = Phone::new("cycle", 480, 0.0, 6.0, silent());
+    p.song(song_of(vec![track("d", json!({"sound": {"k": "drums", "kit": "808"}, "hits": [[1.0, 0.1, 0, 0.9]]}))], json!({"cycle": [1.0, 1.5]})));
+    p.cmd(json!({"cmd": "transport.play", "at": 0.8}));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let s: Value = serde_json::from_str(&p.engine.poll()).unwrap();
+    assert!(s["rounds"].as_u64().unwrap() >= 3, "{s}");
+    let at = s["position"].as_f64().unwrap();
+    assert!((1.0..1.5).contains(&at));
+    p.cmd(json!({"cmd": "transport.seek", "at": 3.0}));
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    let s: Value = serde_json::from_str(&p.engine.poll()).unwrap();
+    assert!(s["position"].as_f64().unwrap() >= 3.0 && s["playing"] == true);
+    // One kick for each round.
+    let heard = p.heard.lock().unwrap();
+    assert!(heard.chunks(24_000).filter(|c| rms(c) > 0.03).count() >= 3);
+}
+
+#[test]
+fn autopitch_moves_a_voice_to_the_key() {
+    let p = Phone::new("tune", 480, 0.0, 1.0, silent());
+    // 35 cents over A3, with overtones like a voice.
+    let hz = 220.0 * (0.35f32 / 12.0).exp2();
+    let voice = move |i: usize| { let t = i as f32 / 48_000.0; (1..6).map(|k| (t * hz * k as f32 * std::f32::consts::TAU).sin() / (k * k) as f32).sum::<f32>() * 0.35 };
+    let c = p.file(voice, 96_000, 48_000);
+    let run = |effect: &str| { p.song(song_of(vec![track("v", json!({"audio": [{"clip": c, "at": 0.5, "dur": 2.0}], "pitch": {"key": 9, "scale": "Minor", "amount": 1.0, "effect": effect, "harmony": 1.0, "algo": "Original"}}))], json!({"end": 2.5}))); p.export() };
+    let out = run("Classic");
+    let got = pitch(&out[48_000..96_000]);
+    assert!((got - 220.0).abs() < 1.5, "{got}");
+    // In time: no late start.
+    let start = first(&out, 0.05);
+    assert!((23_900..25_000).contains(&start), "{start}");
+    let low = run("Gorgon");
+    assert!((rms(&low[48_000..96_000]) > 0.02) && first(&low, 0.05) < 26_000);
+    for name in ["Duet", "Big Harmony", "Chip", "Telephone", "Robot", "Futurescape", "Halo", "Drone"] { let x = run(name); assert!(rms(&x[48_000..90_000]) > 0.01 && x.iter().all(|s| s.is_finite()), "{name}") }
+}
+
+#[test]
+fn every_effect_works_and_stays_in_range() {
+    let mut seen = vec![];
+    for name in fx::NAMES.iter().copied().chain(["Stereowise"]) {
+        for (k, level) in [0.0f32, 0.35, 1.0].into_iter().enumerate() {
+            let mut f = fx::make(name).unwrap_or_else(|| panic!("no effect {name}"));
+            // Wild but possible values: also zeros and the top of a knob.
+            let v: fx::Vals = std::array::from_fn(|i| [0.0, 5.0 + (i % 4) as f32, 100.0][k]);
+            f.set(&v);
+            let mut out = vec![];
+            for b in 0..200 {
+                let mut l: [f32; 128] = std::array::from_fn(|i| { let n = b * 128 + i; sine(196.0)(n) * level * 2.0 + if n % 6000 < 40 { 0.4 * level } else { 0.0 } });
+                let mut r = l;
+                f.run(&mut l, &mut r);
+                out.extend(l);
+            }
+            assert!(out.iter().all(|s| s.is_finite() && (k == 2 || s.abs() < 400.0)), "{name} at {k}");
+            if k == 1 { seen.push((name, rms(&out))) }
+        }
+    }
+    assert_eq!(seen.len(), 73);
+}
+
+#[test]
+fn effects_do_what_they_say() {
+    let run = |name: &str, v: &[f32], x: &dyn Fn(usize) -> f32, n: usize| { let mut f = fx::make(name).unwrap(); let mut w = [0.0; fx::VALS]; w[..v.len()].copy_from_slice(v); f.set(&w); let mut out = vec![]; for b in 0..n / 128 { let mut l: [f32; 128] = std::array::from_fn(|i| x(b * 128 + i)); let mut r = l; f.run(&mut l, &mut r); out.extend(l) } out };
+    let low = sine(100.0); let high = sine(6000.0);
+    let level = |x: Vec<f32>| rms(&x[x.len() / 2..]) / (0.4 / 2f32.sqrt());
+    assert!((level(run("Gain", &[6.0], &low, 48_000)) - 2.0).abs() < 0.05);
+    assert!(level(run("EQ3-M", &[-20.0, 0.0, 0.0, 1000.0], &low, 48_000)) < 0.2);
+    assert!(level(run("EQ3-M", &[0.0, 0.0, -20.0, 1000.0], &high, 48_000)) < 0.4);
+    assert!(level(run("Multi Filter", &[500.0, 1.0, 0.0, 0.0], &high, 48_000)) < 0.05);
+    assert!(level(run("Noise Gate", &[5.0, 100.0, -5.0], &low, 96_000)) < 0.01);
+    assert!((level(run("Noise Gate", &[5.0, 100.0, -40.0], &low, 96_000)) - 1.0).abs() < 0.05);
+    assert!(level(run("DIGI Comp", &[1.0, 100.0, -30.0, 10.0, 0.0], &low, 96_000)) < 0.25);
+    let hot = run("Clean Limiter", &[12.0, -6.0, 0.0, 0.0, 0.0, 0.0], &low, 48_000);
+    assert!(hot.iter().all(|s| s.abs() < 0.52), "limiter");
+    // An echo of one click: 0.25 s later, then again, softer.
+    let click = |i: usize| if i < 48 { 0.5 } else { 0.0 };
+    let e = run("Filter Echo +", &[50.0, 0.25, 50.0, 12_000.0], &click, 48_000);
+    assert!(first(&e[6000..], 0.1) + 6000 > 11_900 && first(&e[6000..], 0.1) + 6000 < 12_100);
+    let up = run("Pitch Shifter", &[12.0, 100.0, 1.0], &sine(220.0), 96_000);
+    assert!((pitch(&up[48_000..]) - 440.0).abs() < 15.0, "{}", pitch(&up[48_000..]));
+    let r = run("Studio Reverb", &[100.0, 90.0, 60.0], &click, 96_000);
+    assert!(rms(&r[24_000..48_000]) > 0.0002 && rms(&r[80_000..]) < rms(&r[24_000..48_000]), "reverb tail");
+}
+
+#[test]
+fn stretch_keeps_the_pitch_and_shift_keeps_the_time() {
+    let c = synth::Clip { audio: (0..96_000).map(sine(330.0)).collect(), stereo: false };
+    let fast = clip::stretch(&c, 1.4, 0.0);
+    assert!((fast.frames() as f64 - 96_000.0 / 1.4).abs() < 4.0);
+    assert!((pitch(&fast.audio[8000..60_000]) - 330.0).abs() < 3.0, "{}", pitch(&fast.audio[8000..60_000]));
+    let up = clip::stretch(&c, 1.0, 12.0);
+    assert!((up.frames() as i64 - 96_000).abs() < 8);
+    assert!((pitch(&up.audio[8000..88_000]) - 660.0).abs() < 6.0, "{}", pitch(&up.audio[8000..88_000]));
+    // Drum hits stay where they belong.
+    let hits = synth::Clip { audio: (0..96_000).map(|i| if i % 24_000 < 200 { 0.8 } else { 0.0 }).collect(), stereo: false };
+    let slow = clip::stretch(&hits, 0.5, 0.0);
+    assert!(first(&slow.audio[30_000..], 0.3) + 30_000 > 46_500 && first(&slow.audio[30_000..], 0.3) + 30_000 < 49_500);
+}
+
+#[test]
+fn finds_the_key() {
+    // C minor: i - iv - V7 - i as synth chords.
+    let chords = [[48, 60, 63, 67], [53, 60, 65, 68], [55, 59, 62, 65], [48, 60, 63, 67]];
+    let hits: Vec<synth::Hit> = chords.iter().enumerate().flat_map(|(i, c)| c.map(|n| synth::Hit { at: i as i64 * 48_000, len: 46_000, note: n, vel: 0.8 })).collect();
+    let x: Vec<f32> = synth::play(&synth::Sound::Keys(synth::patch("Studio Grand")), &hits, 192_000).chunks(2).map(|f| f[0]).collect();
+    assert_eq!(clip::key(&x), Some((0, true)));
+    assert_eq!(clip::key(&vec![0.0; 96_000]), None);
+}
+
+#[test]
+fn every_instrument_drum_and_loop_sounds() {
+    for name in ["Glass Sim", "Radio Code", "Suspended 5th", "Rewind Bass", "Studio Grand", "Grand Piano", "Dark Grand", "Bright Piano", "Acid Bass", "Round Bass", "Grit Bass", "Sub Drop", "Neon Saw", "Soft Square", "Night Lead", "Glide Lead", "Warm Section", "Solo Violin", "Pizzicato", "Cello Bed", "Horn Stack", "Muted Trumpet", "Low Brass", "Sax Lead", "guitar", "pluck", "bell"] {
+        for note in [33, 60, 84] {
+            let x = synth::play(&synth::Sound::Keys(synth::patch(name)), &[synth::Hit { at: 0, len: 24_000, note, vel: 0.8 }], 240_000);
+            let peak = x.iter().fold(0.0f32, |a, s| a.max(s.abs()));
+            assert!((0.03..0.9).contains(&peak), "{name} {note}: {peak}");
+            assert!(rms(&x[440_000..]) < 0.02, "{name} {note} does not end");
+            // Right note: the first partial is there.
+            if note == 60 && !matches!(name, "Suspended 5th" | "Radio Code" | "bell" | "Glass Sim") {
+                let power = |hz: f32| { let (mut a, mut b) = (0.0f32, 0.0f32); for i in 2000..12_000 { let w = i as f32 * hz * std::f32::consts::TAU / 48_000.0; a += x[i * 2] * w.sin(); b += x[i * 2] * w.cos() } (a * a + b * b).sqrt() / 10_000.0 };
+                let (at, up, down) = (power(261.63), power(261.63 * 1.03), power(261.63 / 1.03));
+                assert!(at > 0.0008 && at > up * 1.5 && at > down * 1.5, "{name} is out of tune: {down} {at} {up}");
+            }
+        }
+    }
+    for kit in ["606", "8 Bit Arcade", "808", "909", "Abstract Hip Hop", "Afro Latin Percussion", "Memphis Hip Hop", "Ballad", "Bedroom", "Blues", "Boom Bap", "Brush Jazz", "Chicago House", "Garage", "My own"] { for i in 0..synth::DRUMS { let c = synth::drum(kit, i); let p = c.audio.iter().fold(0.0f32, |a, s| a.max(s.abs())); assert!(p > 0.3 && p <= 1.0, "{kit} {i}") } }
+    let key = loops::Key { root: 8, minor: true };
+    for (n, bars) in [("DreamPop_Kick_OneShot_01", 0), ("Tenor_Sax_Rising_High_Ab", 0), ("AT_DRMV1_808_06", 0), ("Rave_Percussive_155_G", 2), ("Coast_Muted_F#min_Guitar", 4), ("LNR_K2L_Pluck_Koto_4bars", 4), ("DeepcoreLoop_Bass_04_4bars", 4), ("Break_Full_174", 2), ("Daybreak", 8), ("Extra_Pad_84_G#m", 4), ("Extra_Vox_84_G#m", 4)] {
+        let c = loops::library(n, bars, 91.0, key, "");
+        if bars > 0 { assert_eq!(c.frames(), (bars as f64 * 240.0 / 91.0 * 48_000.0).round() as usize) }
+        assert!(rms(&c.audio) > 0.005 && c.audio.iter().all(|s| s.abs() <= 1.0), "{n}");
+    }
+    assert_eq!(loops::pack("Afrostep Pocket", 110.0, key, "Afro").len(), 24);
+    for i in 0..16 { assert!(rms(&loops::pad("Vinyl Soul", i, key).audio) > 0.004, "pad {i}") }
+}
+
+#[test]
+fn keys_are_read_from_names() {
+    let k = |s: &str| loops::Key::read(s).map(|k| (k.root, k.minor));
+    assert_eq!(k("Coast_Muted_F#min_Guitar"), Some((6, true)));
+    assert_eq!(k("Tenor_Sax_Rising_High_Ab"), Some((8, false)));
+    assert_eq!(k("G♯ Minor"), Some((8, true)));
+    assert_eq!(k("F Major"), Some((5, false)));
+    assert_eq!(k("Tape_Chord_Am_90"), Some((9, true)));
+    assert_eq!(k("Sick Synth FX 03"), None);
+}
+
+#[test]
+fn sampler_and_looper_play_live() {
+    let p = Phone::new("live", 480, 0.0, 4.0, silent());
+    let pads: Vec<Value> = (0..16).map(|i| if i == 5 { Value::Null } else { json!({"voice": i, "trig": 1}) }).collect();
+    p.song(song_of(vec![track("s", json!({"sound": {"k": "pads", "kit": "Festival", "key": "E Minor", "pads": pads}})), track("l", json!({"sound": {"k": "loops", "pack": "Night Bus Garage", "tempo": 132, "key": "D Minor", "genre": "House"}}))], json!({})));
+    let level = |p: &Phone| { std::thread::sleep(std::time::Duration::from_millis(100)); let h = p.heard.lock().unwrap(); rms(&h[h.len().saturating_sub(9600)..]) };
+    assert!(level(&p) < 1e-6);
+    p.cmd(json!({"cmd": "live.touch", "track": "l", "note": 36, "vel": 0.8}));
+    let on = level(&p);
+    assert!(on > 0.01, "{on}");
+    p.cmd(json!({"cmd": "live.fx", "track": "l", "name": "Gater", "x": 1.0, "y": 0.6}));
+    let cut = level(&p);
+    assert!(cut < on, "{cut} {on}");
+    p.cmd(json!({"cmd": "live.fx", "track": "l", "name": "Gater"}));
+    p.cmd(json!({"cmd": "live.touch", "track": "l", "note": 36, "vel": 0}));
+    assert!(level(&p) < 1e-4);
+    p.cmd(json!({"cmd": "live.touch", "track": "s", "note": 38, "vel": 0.9}));
+    assert!(level(&p) > 0.003);
+    let r = p.cmd(json!({"cmd": "live.preview", "clip": "lib:Daybreak|4|91|A Minor|Hip Hop"}));
+    assert!((r["result"]["seconds"].as_f64().unwrap() - 4.0 * 240.0 / 91.0).abs() < 0.01);
+    assert!(level(&p) > 0.02);
+    p.cmd(json!({"cmd": "live.preview", "clip": null}));
+}
+
+#[test]
+fn files_keys_and_delay_test() {
+    let p = Phone::new("files", 1234, 0.7, 4.0, silent());
+    p.cmd(json!({"cmd": "file.write", "name": "a/b.json", "text": "{\"ü\":1}"}));
+    assert_eq!(p.cmd(json!({"cmd": "file.read", "name": "a/b.json"}))["result"]["text"], "{\"ü\":1}");
+    p.cmd(json!({"cmd": "file.write", "name": "a/b.json", "text": null}));
+    assert!(p.cmd(json!({"cmd": "file.read", "name": "a/b.json"}))["result"]["text"].is_null());
+    for bad in ["../x", "/etc/x", "a/../../x", ""] { assert_eq!(p.raw(json!({"cmd": "file.write", "name": bad, "text": "x"}))["ok"], false, "{bad}") }
+    let r = p.cmd(json!({"cmd": "file.write", "name": "export/x.mid", "base64": "TVRoZAA="}));
+    assert_eq!(std::fs::read(r["result"]["path"].as_str().unwrap()).unwrap(), b"MThd\0");
+    let r = p.cmd(json!({"cmd": "latency.calibrate"}));
+    assert!((r["result"]["medianMs"].as_f64().unwrap() - 1234.0 / 48.0).abs() < 0.1, "{r}");
+    assert_eq!(p.raw(json!({"cmd": "monitor.set", "on": true}))["error"], "monitor_needs_headphones");
+    p.song(song_of(vec![track("k", json!({"sound": {"k": "keys", "inst": "Studio Grand"}, "hits": [[0.0, 1.0, 57, 0.8], [0.0, 1.0, 60, 0.8], [0.0, 1.0, 64, 0.8], [1.0, 1.0, 62, 0.8], [1.0, 1.0, 65, 0.8], [1.0, 1.0, 69, 0.8], [2.0, 1.0, 64, 0.8], [2.0, 1.0, 68, 0.8], [2.0, 1.0, 71, 0.8], [3.0, 1.0, 57, 0.8], [3.0, 1.0, 60, 0.8], [3.0, 1.0, 64, 0.8]]}))], json!({})));
+    let k = p.cmd(json!({"cmd": "clip.key", "track": "k"}));
+    assert_eq!((k["result"]["root"].as_i64(), k["result"]["minor"].as_bool()), (Some(9), Some(true)));
+}
+
+/// How much of the time the sound needs, with a big song. The phone is about as fast as this computer.
+#[test]
+fn a_big_song_is_light() {
+    let p = Phone::new("load", 480, 0.0, 1.0, silent());
+    let c = p.file(sine(210.0), 48_000 * 8, 48_000);
+    let fxs = json!([{"name": "Noise Gate", "v": [5, 200, -40]}, {"name": "EQ3-M", "v": [2, 0, 3, 2000]}, {"name": "FBK Compressor", "v": [20, 200, 5, 4, 0]}, {"name": "Studio Reverb", "v": [20, 90, 30]}, {"name": "Ping Pong Delay", "v": [20, 0.375, 0.375, 30, 9000, 100]}]);
+    let hits: Vec<Value> = (0..256).map(|i| json!([i as f64 * 0.03125, 0.4, 48 + i % 24, 0.7])).collect();
+    let mut tracks: Vec<Value> = (0..6).map(|i| track(&format!("v{i}"), json!({"audio": [{"clip": c, "at": 0, "dur": 8}], "fx": fxs, "pitch": {"key": 0, "scale": "Major", "amount": 1, "effect": "Big Harmony", "harmony": 1}}))).collect();
+    tracks.extend((0..6).map(|i| track(&format!("k{i}"), json!({"sound": {"k": "keys", "inst": (["Studio Grand", "Neon Saw", "Warm Section", "Pizzicato", "Glass Sim", "Acid Bass"][i])}, "hits": hits, "fx": fxs}))));
+    p.song(song_of(tracks, json!({"end": 8.0})));
+    let mut part = f64::MAX;
+    for _ in 0..3 { // other programs can slow one round down
+        let t = std::time::Instant::now();
+        p.export();
+        part = part.min(t.elapsed().as_secs_f64() / 8.0);
+        if part < 0.6 { break }
+    }
+    println!("12 full tracks use {:.0} % of one processor", part * 100.0);
+    assert!(part < 0.6, "{part}");
+    let _ = (bits::FS, song::fader(1.0));
+}
+
+#[test]
+fn fast_numbers_are_right() {
+    for i in -900..400 { let d = i as f32 / 10.0; let real = 10f32.powf(d / 20.0); assert!((bits::db(d) / real - 1.0).abs() < 0.002, "{d}: {} {real}", bits::db(d)); assert!((bits::to_db(real) - d).abs() < 0.06, "{d}: {}", bits::to_db(real)) }
+}
+#[test]
+fn cost_of_each_effect() {
+    let mut list: Vec<(f64, &str)> = fx::NAMES.iter().map(|n| {
+        let mut f = fx::make(n).unwrap(); f.set(&std::array::from_fn(|i| 5.0 + (i % 4) as f32));
+        let t = std::time::Instant::now();
+        for b in 0..750 { let mut l: [f32; 128] = std::array::from_fn(|i| sine(196.0)(b * 128 + i)); let mut r = l; f.run(&mut l, &mut r); std::hint::black_box(&l); }
+        (t.elapsed().as_secs_f64() / 2.0 * 100.0, *n)
+    }).collect();
+    for style in ["Classic", "Big Harmony"] {
+        let mut p = studio_core::pitch::Pitch::new(&studio_core::pitch::Tune { key: 0, mask: 0xAB5, amount: 1.0, style: studio_core::pitch::style(style), harmony: 1.0, algo: 0 });
+        let t = std::time::Instant::now();
+        for b in 0..750 { let x: [f32; 128] = std::array::from_fn(|i| sine(196.0)(b * 128 + i)); let (mut l, mut r) = ([0.0; 128], [0.0; 128]); p.run(&x, &mut l, &mut r); std::hint::black_box(&l); }
+        println!("{style} {:.1}%", t.elapsed().as_secs_f64() / 2.0 * 100.0);
+    }
+    for name in ["Studio Grand", "Neon Saw", "Warm Section", "Pizzicato", "Glass Sim"] {
+        let hits: Vec<synth::Hit> = (0..10).map(|i| synth::Hit { at: 0, len: 96_000, note: 50 + i, vel: 0.8 }).collect();
+        let t = std::time::Instant::now();
+        std::hint::black_box(synth::play(&synth::Sound::Keys(synth::patch(name)), &hits, 96_000));
+        println!("10 notes of {name} {:.1}%", t.elapsed().as_secs_f64() / 2.0 * 100.0);
+    }
+    list.sort_by(|a, b| b.0.total_cmp(&a.0));
+    println!("{}", list.iter().take(12).map(|(t, n)| format!("{n} {t:.1}%")).collect::<Vec<_>>().join(", "));
+}
+
+#[test]
+fn a_melody_becomes_notes() {
+    let phone = Phone::new("notes", 0, 0.0, 8.0, silent());
+    let tune = [57, 60, 64, 62];
+    let clip = phone.file(|i| { let k = i / 24_000; let t = (i % 24_000) as f32 / 48_000.0; if k > 3 || t > 0.45 { 0.0 } else { (t * 440.0 * ((tune[k] as f32 - 69.0) / 12.0).exp2() * std::f32::consts::TAU).sin() * 0.3 } }, 120_000, 48_000);
+    phone.song(song_of(vec![track("a", json!({"audio": [{"clip": clip, "at": 1.0, "dur": 2.5, "from": 0.0}]}))], json!({})));
+    let r = phone.cmd(json!({"cmd": "clip.notes", "track": "a"}));
+    let notes: Vec<(f64, f64, i64)> = r["result"].as_array().unwrap().iter().map(|n| (n[0].as_f64().unwrap(), n[1].as_f64().unwrap(), n[2].as_i64().unwrap())).collect();
+    println!("notes {notes:?}");
+    assert_eq!(notes.iter().map(|n| n.2).collect::<Vec<_>>(), tune.map(|n| n as i64).to_vec());
+    for (k, n) in notes.iter().enumerate() { assert!((n.0 - 1.0 - k as f64 * 0.5).abs() < 0.04 && (n.1 - 0.45).abs() < 0.06, "{n:?}") }
+}
+#[test]
+fn examples_and_the_metronome_sound() {
+    let phone = Phone::new("examples", 0, 0.0, 4.0, silent());
+    for name in ["play:keys|Studio Grand", "play:keys|Sub Drop", "play:drums|808", "play:pack|Afrostep Pocket|110|E Minor|Afro", "play:kit|Vinyl Soul|88|D Minor|R&B", "click:120|4|1|Clave", "click:90|3|2|Side-stick", "click:120|4|1|Silence"] {
+        let r = phone.cmd(json!({"cmd": "live.preview", "clip": name}));
+        assert!(r["result"]["seconds"].as_f64().unwrap() > 0.9, "{name} {r}");
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let heard = { let h = phone.heard.lock().unwrap(); rms(&h[h.len().saturating_sub(40_000)..]) };
+        println!("{name}: {heard}");
+        assert_eq!(heard > 0.003, !name.contains("Silence"), "{name} {heard}");
+    }
+}

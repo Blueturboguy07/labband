@@ -1,0 +1,179 @@
+// Tools of the selected region: the bar next to it, its menus, and the panels at the bottom.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Icon, Pop, Sheet, Solid, type IconName } from '../../ui'
+import type { SlotProps } from '../../routes'
+import { still, useBack } from '../../feel'
+import { barSeconds, clock, loopSeconds, editRegion, editRegions, edit, freshId, carve, placeRegion, play, project, removeRegion, splitRegion, stop, ui, useClock, type Region, type Track } from '../../store'
+import { laneHeight } from '../../screens/Arrange'
+import { moving, picked, usePps } from '../../screens/Timeline'
+import { LETTERS, newPad, openPattern, sampler, setPad } from '../beats/song'
+import { bx } from '../beats/state'
+import { engine } from '../../engine'
+import { say } from '../../device'
+import { toNotes } from '../voice/ai'
+import { openEditor } from '../../screens/tracks'
+import { Range, T, at } from './common'
+
+const set = (panel: string | null) => ui.set({ panel })
+
+function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void }) {
+  const all = picked(), editRegion = (_: string, patch: Partial<Region>) => editRegions(all, patch)
+  const playing = project.use(p => p.transport === 'playing')
+  useBack(close)
+  const n = (v: number, unit: string, digits = 0) => `${v > 0 ? '+' : v < 0 ? '' : '±'}${v.toFixed(digits)} ${unit}`
+  const middle = { left: '50%', transform: 'translateX(-50%)' }
+  const value = (top: number, text: string) => <span className="t" style={at(0, top, { ...middle, color: 'var(--muted)' })}>{text}</span>
+  const height = kind === 'timestretch' ? 50 : kind === 'loop' ? 92 : kind === 'fade' ? 77 : 111
+  const title = kind[0].toUpperCase() + kind.slice(1)
+  const rowY = kind === 'timestretch' ? 1 : height - 42, tall = kind === 'timestretch' ? 48 : 42
+  const slider = { position: 'absolute' as const, left: 22, right: 22, top: 47 }
+  // "4" = the region sounds four times. The tile "Unloop" is there only for a region that had a loop already.
+  const [looped] = useState(!!r.loop), times = !r.loop ? null : r.loop < 0 ? -1 : Math.round(loopSeconds(project.get(), r) / r.dur * 100) / 100
+  const repeatAll = (v: number) => edit({ tracks: project.get().tracks.map(t => t.regions.some(q => all.includes(q.id)) ? { ...t, regions: t.regions.map(q => all.includes(q.id) ? { ...q, loop: v > 0 ? v * q.dur / barSeconds(project.get()) : v || undefined } : q) } : t) })
+  const gain = r.gain ?? 0, semi = r.transpose ?? 0, shift = r.shift ?? 0, speed = r.speed ?? 1
+  return <>
+    {kind === 'timestretch' && <span className="ed-tip" style={at(227, 311, { right: 16, height: 36, textAlign: 'center', padding: 0 })}>Drag to adjust speed</span>}
+    <div className="ed-panel" style={{ height }}>
+      {kind === 'gain' && <>{value(15, gain ? n(gain, 'dB', 1) : '+0.0 dB')}<Range label="Gain" values={[(gain + 24) / 48]} from={0} style={slider} onChange={([v]) => editRegion(r.id, { gain: Math.round((v * 48 - 24) * 10) / 10 })} /></>}
+      {kind === 'transpose' && <>{value(15, n(semi, 'Semitones'))}<Range label="Transpose" ticks values={[(semi + 12) / 24]} style={slider} onChange={([v]) => editRegion(r.id, { transpose: Math.round(v * 24 - 12) || undefined })} /></>}
+      {kind === 'shift' && <>{value(15, n(shift, 'ms'))}<Range label="Shift" values={[(shift + 500) / 1000]} from={.5} style={slider} onChange={([v]) => editRegion(r.id, { shift: Math.round(v * 1000 - 500) })} /></>}
+      {kind === 'fade' && <Range label="Fade" from="pair" values={[(r.fadeIn ?? 0) / r.dur, 1 - (r.fadeOut ?? 0) / r.dur]} style={{ position: 'absolute', left: 22, right: 22, top: 13 }} onChange={([a, b]) => editRegion(r.id, { fadeIn: a * r.dur, fadeOut: (1 - b) * r.dur })} />}
+      {kind === 'loop' && <div style={at(8, 7, { right: 8, height: 48, borderRadius: 8, background: 'var(--surface-2)', display: 'flex' })}>
+        {([...(looped ? [['Unloop', 0, 'unloop']] : []), ['4', 4], ['8', 8], ['16', 16], ['Loop Until Next', -1, 'next']] as [string, number, IconName?][]).map(([label, v, icon]) =>
+          <button key={label} aria-pressed={times === v} style={{ flex: 1, borderRight: '1px solid var(--bg)', background: times === v ? 'var(--text)' : 'none', color: times === v ? 'var(--ink)' : undefined }} onClick={() => repeatAll(v)}>
+            {icon ? <span aria-label={label} style={{ display: 'flex' }}><Icon name={icon} /></span> : <span className="t">{label}</span>}</button>)}
+      </div>}
+      <button aria-label={playing ? 'Pause' : 'Play'} style={at(2, rowY, { width: 48, height: kind === 'loop' ? 0 : tall, overflow: 'hidden', visibility: kind === 'loop' ? 'hidden' : 'visible' })} onClick={() => playing ? stop() : play()}><Solid name={playing ? 'pause' : 'play'} size={22} /></button>
+      {kind === 'timestretch' && <button style={at(54, rowY + 15, { height: 19 })} onClick={() => editRegion(r.id, { speed: 1, dur: r.dur * speed })}><span className="t">{`${speed.toFixed(2)}x`}</span></button>}
+      <span className="t" style={at(0, rowY + 15, { ...middle, fontWeight: 500, pointerEvents: 'none' })}>{title}</span>
+      <button aria-label="Done" style={{ position: 'absolute', right: 2, top: rowY, width: 48, height: tall }} onClick={close}><Icon name="check" size={20} /></button>
+    </div>
+  </>
+}
+
+function OnBack({ run }: { run: () => void }) { useBack(run); return null }
+/** Keeps the bar next to its region while the song or the list scrolls. */
+function useBeside(r: Region | undefined, row: number, tall: number, width: number) {
+  const ref = useRef<HTMLDivElement>(null), px = usePps()
+  useLayoutEffect(() => {
+    const list = document.querySelector<HTMLElement>('.lanes')
+    if (!r || !list) return
+    const put = () => {
+      const node = ref.current, wide = window.innerWidth
+      if (!node) return
+      const a = wide / 2 + (r.start - clock.get()) * px, b = a + loopSeconds(project.get(), r) * px, top = 80 + row - list.scrollTop, above = top - 47 >= 88
+      node.style.left = `${Math.min(wide - 16 - width, Math.max(16, (Math.max(0, a) + Math.min(wide, b)) / 2 - width / 2))}px`
+      node.style.top = `${above ? top - 47 : top + tall + 7}px`
+      node.style.visibility = b < 56 || a > wide || top + tall < 80 ? 'hidden' : ''
+    }
+    put()
+    const off = clock.on(put)
+    list.addEventListener('scroll', put)
+    return () => { off(); list.removeEventListener('scroll', put) }
+  }) // after every draw: the bar goes away during a drag and comes back as a new element
+  return ref
+}
+
+/** The loudest place of the region goes to just under the limit. */
+async function normalize(r: Region) {
+  const peaks = r.clip && await engine.peaks(r.clip).catch(e => { ui.set({ toast: say(e) }); return null })
+  if (!peaks) return
+  const from = (r.offset ?? 0) * peaks.rate, top = Math.max(0, ...peaks.values.slice(Math.floor(from), Math.ceil(from + r.dur * (r.speed ?? 1) * peaks.rate))) / 255
+  if (top < .004) return ui.set({ toast: 'This region is silent' })
+  editRegion(r.id, { gain: Math.round(Math.min(24, 20 * Math.log10(.95 / top)) * 10) / 10 })
+  ui.set({ toast: 'Normalized' })
+}
+
+export function RegionTools({ close }: SlotProps) {
+  const p = project.use(s => ({ tracks: s.tracks, selectedRegion: s.selectedRegion })), { panel, clip, pasteAt, mixer, screen } = ui.use(u => ({ panel: u.panel, clip: u.clip, pasteAt: u.pasteAt, mixer: u.mixer, screen: u.screen }))
+  const i = p.tracks.findIndex(t => t.regions.some(r => r.id === p.selectedRegion)), t: Track | undefined = p.tracks[i], r = t?.regions.find(r => r.id === p.selectedRegion)
+  const dragged = moving.use(m => m.id !== null)
+  const paste = panel === 'paste' && pasteAt
+  const gone = mixer || screen !== 'studio' || !r && !paste && panel !== 'denoise'
+  useEffect(() => { if (gone) close() }, [gone, close])
+  useEffect(() => {
+    if (panel !== 'denoise' || !r || still()) return
+    const h = setTimeout(() => { editRegion(r.id, { denoised: true }); close() }, 1500)
+    return () => clearTimeout(h)
+  }, [panel, r, close])
+  const inside = useClock(s => !!r && s > r.start + .05 && s < r.start + r.dur - .05)
+  const busy = project.use(s => s.transport === 'recording' || s.transport === 'countin')
+  /** A copy goes in at the playhead. Many copies keep their tracks and their distances. */
+  const doPaste = (track: string) => {
+    close()
+    const many = ui.get().clips, at = clock.get()
+    if (!many || many.length < 2) return placeRegion(track, { ...clip!, id: freshId(), start: at })
+    const first = Math.min(...many.map(c => c.region.start))
+    edit({ tracks: project.get().tracks.map(x => { const mine = many.filter(c => c.track === x.id).map(c => ({ ...c.region, id: freshId(), start: c.region.start - first + at })); return mine.length ? { ...x, regions: [...mine.reduce((l, m) => carve(l, m.start, m.start + m.dur), x.regions), ...mine] } : x }) })
+  }
+  const also = ui.use(u => u.also.length), many = also > 0, pattern = r?.pattern !== undefined, midi = !pattern && !!r?.notes, samplers = p.tracks.filter(x => x.kind === 'sampler')
+  const copy = () => { const ids = picked(); ui.set({ clip: r, clips: project.get().tracks.flatMap(x => x.regions.filter(q => ids.includes(q.id)).map(region => ({ track: x.id, region }))) }); close() }
+
+  type Tool = [string, IconName, () => void]
+  const icons: Tool[] = r && t ? [['Delete', 'trash', () => { close(); removeRegion(...picked()) }], ['Copy', 'copy', copy],
+    ...(clip && !many ? [['Paste', 'paste', () => doPaste(t.id)]] as Tool[] : []), ...(inside && !many ? [['Slice', 'split', () => {
+      const at = clock.get()
+      close(); splitRegion(r.id, at)
+      // The right part is the selected one.
+      project.set({ selectedRegion: project.get().tracks.find(x => x.id === t.id)?.regions.find(q => Math.abs(q.start - at) < .001)?.id ?? r.id })
+    }]] as Tool[] : []),
+    ...(pattern && !many ? [['Choose Pattern', 'drum', () => ui.set({ slot: 'choosePattern', panel: null })]] as Tool[] : []),
+    ['Loop', 'loop', () => set('loop')],
+    ...((pattern || midi) && !many ? [['Midi Editor', 'notes', () => { if (pattern) return openPattern(t, r.pattern!); bx.set({ mode: 'midi', pop: '' }); openEditor(t) }]] as Tool[] : []),
+    ...(!pattern && !midi && !many ? [['AI Tools', 'ai', () => set('ai')]] as Tool[] : []),
+    ...(!pattern && !many && samplers.length ? [['Add to Sampler', 'addsample', () => ui.set({ slot: 'toSampler', panel: null })]] as Tool[] : [])] : []
+  const letter = icons.findIndex(i => i[0] === 'Choose Pattern'), xOf = (k: number) => 8 + k * 40 + (letter >= 0 && k > letter ? 13 : 0)
+  const bar = icons.length * 40 + 8 + (letter >= 0 ? 13 : 0), all = bar + 55
+  const row = p.tracks.slice(0, Math.max(0, i)).reduce((h, x) => h + laneHeight(x), 0)
+  const place = useBeside(r, row, t ? laneHeight(t) : 84, all)
+  if (gone || busy || dragged) return null
+  if (paste) {
+    const drums = p.tracks.find(x => x.id === pasteAt.track)?.kind === 'drums', w = clip && pasteAt.track ? 90 : 50, left = Math.min(window.innerWidth - 16 - w, Math.max(16, pasteAt.x - 33))
+    return <div className="ed"><Pop onClose={close} className="ed-bar" origin="center" style={{ left, top: pasteAt.y + 56 - 20, width: w, height: 40 }}>
+      {clip && pasteAt.track && <button aria-label="Paste" style={{ left: 5, top: 0 }} onClick={() => doPaste(pasteAt.track!)}><Icon name="paste" size={20} /></button>}
+      <button aria-label={drums ? 'Insert Pattern' : 'Add Sample'} style={{ right: 5, top: 0 }} onClick={() => ui.set({ slot: drums ? 'insertPattern' : 'addSample', panel: null })}><Icon name={drums ? 'drum' : 'addsample'} size={20} /></button>
+    </Pop></div>
+  }
+  if (!r || !t) return null
+  if (panel === 'denoise') return <div className="ed-busy"><T x={12} y={16} style={{ top: 'calc(var(--st) + 16px)' }}>Removing noise...</T><i style={at(0, 0, { top: 'calc(var(--st) + 52px)', width: 20, height: 3, background: 'var(--text)' })} /></div>
+  if (panel && !['menu', 'ai', 'toolbar'].includes(panel)) return <div className="ed"><Panel r={r} kind={panel} close={close} /></div>
+
+  const open = panel === 'menu' || panel === 'ai'
+  type Item = [string, IconName, () => void, boolean?]
+  const items: Item[] = panel === 'ai'
+    ? [['Voice Cleaner', 'cleaner', () => ui.set({ slot: 'voiceCleaner' }), true], ['Voice Changer', 'changer', () => ui.set({ slot: 'voiceChanger' }), true], ['Harmonizer', 'mic', () => ui.set({ slot: 'harmonizer' }), true], ['Splitter', 'splitter', () => ui.set({ slot: 'splitter' }), true], ['Audio-to-MIDI', 'retune', () => { close(); toNotes(t.id) }], ['Similar Sounds', 'wave', () => ui.set({ slot: 'sounds' }), true]]
+    : [['Gain', 'speaker', () => set('gain'), true], ['Normalize', 'normalize', () => { close(); normalize(r) }], ['Transpose', 'transpose', () => set('transpose'), true], ['Timestretch', 'stretch', () => set('timestretch'), true], ['Shift', 'split', () => set('shift'), true], ['Fade', 'fade', () => set('fade'), true], ['Denoise', 'wand', () => set('denoise')], ['Reverse', 'reverse', () => { editRegion(r.id, { reversed: !r.reversed }); close() }]]
+  if (panel === 'menu' && (many || pattern || midi)) items.splice(0, items.length, ['Shift', 'split', () => set('shift'), true])
+  return <div className="ed">
+    {open && <><OnBack run={() => set(null)} /><div className="cover" onClick={() => set(null)} /></>}
+    <div ref={place} className="ed-beside" style={{ width: all }}>
+      {panel !== 'ai' && <div className="ed-bar" style={{ left: 0, top: 0, width: bar }}>
+        {icons.map(([label, icon, run], k) => <button key={label} style={{ left: xOf(k), width: k === letter ? 53 : 40 }} onClick={run}><span aria-label={label} style={{ display: 'flex', padding: 2, gap: 4, alignItems: 'center' }}><Icon name={icon} size={20} />{k === letter && <span className="t" style={{ fontWeight: 500 }}>{LETTERS[r.pattern!]}</span>}</span></button>)}
+      </div>}
+      <div className="ed-bar" style={{ right: 0, top: 0, width: 40 }}><button aria-label={open ? 'Less' : 'View More'} onClick={() => set(open ? null : 'menu')}><Icon name={open ? 'up' : 'dots'} size={20} /></button></div>
+      {open && <div className="ed-pop" role="menu" style={{ right: 0, top: 48, width: 235 }}>
+        {items.map(([label, icon, run, more], k) => <button key={label} role="menuitem" className={panel === 'menu' && k === 6 ? 'sep' : ''} onClick={run}>
+          <Icon name={icon} size={24} /><span className="t">{label}</span>{more && <Icon name="chevron" size={16} />}</button>)}
+      </div>}
+    </div>
+  </div>
+}
+
+/** "Add to Sampler": the sound of the region goes on the next free pad. */
+export function ToSampler({ close }: SlotProps) {
+  const p = project.use(s => ({ tracks: s.tracks, selectedRegion: s.selectedRegion })), r = p.tracks.flatMap(t => t.regions).find(r => r.id === p.selectedRegion), list = p.tracks.filter(t => t.kind === 'sampler')
+  const put = (t: Track) => {
+    close()
+    const free = sampler(t).pads.findIndex(x => !x)
+    if (!r?.clip) return ui.set({ toast: 'Export the track as audio first' })
+    if (free < 0) return ui.set({ toast: 'No free pads' })
+    const len = r.len ?? r.dur, a = (r.offset ?? 0) / len
+    setPad(t, free, newPad(p.tracks.find(x => x.regions.includes(r))!.name, { clip: r.clip, start: a, end: Math.min(1, a + r.dur * (r.speed ?? 1) / len), reversed: r.reversed }))
+    bx.reset({ pad: free }); openEditor(t)
+  }
+  return <Sheet top={714 - (list.length - 1) * 48} onClose={close}>
+    <span className="sheet-title" style={{ top: 14, fontSize: 16, fontWeight: 600 }}>Add to Sampler</span>
+    <p style={at(0, 38, { right: 0, margin: 0, textAlign: 'center', color: 'var(--muted)', lineHeight: '20px' })}>Select the sampler track to use region as a pad.</p>
+    <div className="bx-patlist" style={{ top: 79 }}>{list.map(t => <button key={t.id} onClick={() => put(t)}><Icon name="wave" size={20} /><span className="t">{t.name}</span></button>)}</div>
+  </Sheet>
+}

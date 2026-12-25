@@ -1,0 +1,41 @@
+// What the phone says about its sound: headphones, monitoring, delay. It is not a part of the song.
+import { makeStore, ui } from './store'
+import { engine } from './engine'
+import type { State } from './studio'
+
+export const device = makeStore({
+  /** The sound runs. */
+  on: false,
+  /** null = the user was not asked yet. */
+  mic: null as boolean | null,
+  route: '', headphones: false, bluetooth: false, monitor: false,
+  latency: { reportedMs: 0, measuredMs: null, offsetMs: 0, usedMs: 0 } as State['latency'],
+})
+/** Newest note of the microphone. Read it in an animation frame. */
+export const ear = { voiced: false, sung: 0, target: 0 }
+
+/** Texts for the codes of the core and the connector. */
+const TEXT: Record<string, string> = {
+  mic_denied: 'Allow the microphone in the phone settings to record',
+  audio_failed: 'The phone did not start the sound. Close other sound apps',
+  audio_not_running: 'The sound does not run. Open the app again',
+  monitor_needs_headphones: 'Connect headphones to enable monitoring',
+  monitor_bluetooth: 'Use wired headphones to enable monitoring',
+  not_heard: 'No beeps heard. Turn the volume up',
+  unsteady: 'The results were not steady. Find a quiet place',
+  take_has_gaps: 'This recording has gaps. The phone was too slow',
+  disk_error: 'The phone is full. A part of the recording is not saved',
+  nothing_to_export: 'There is nothing to export yet',
+  decode_failed: 'This file does not open',
+  only_phone: 'This works in the app on a phone',
+  busy: 'Another window is open',
+  encode_failed: 'The file could not be made',
+  clip_missing: 'The sound file is missing',
+}
+export const say = (e: unknown) => { const x = e as { code?: string; message?: string }, k = x?.code ?? x?.message ?? String(e); return TEXT[k] ?? `Something went wrong (${k})` }
+/** The headphones buttons and the switch in the settings. */
+export function toggleMonitor() {
+  const { headphones, bluetooth, monitor } = device.get()
+  if (!headphones || bluetooth) return ui.set({ toast: bluetooth ? TEXT.monitor_bluetooth : TEXT.monitor_needs_headphones })
+  engine.monitor(!monitor).then(() => ui.set({ toast: monitor ? 'Monitoring disabled' : 'Monitoring enabled' }), e => ui.set({ toast: say(e) }))
+}

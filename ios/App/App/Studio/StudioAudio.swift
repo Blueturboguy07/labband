@@ -30,6 +30,7 @@ final class StudioAudio {
     private var engine: OpaquePointer?
     private var io: OpaquePointer?
     private var wanted = false        // the web side asked for a stream
+    private var mic = false           // the user allowed the microphone, and the Studio needs it
     private var inBackground = false
     private var openRate = 0.0
     private var lastRoute = ""
@@ -38,14 +39,6 @@ final class StudioAudio {
     private var stillTicks = 0
     private var deadRestarts = 0
     private var keepsAwake = false
-
-    private var useInput: Bool {
-        #if DEBUG
-        return !outputOnly
-        #else
-        return true
-        #endif
-    }
 
     init(projectURL: URL? = nil) {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -56,30 +49,43 @@ final class StudioAudio {
 
     // MARK: - Calls from the plugin
 
-    /// Opens the stream if it does not run, and gives the reply of `state.get`.
-    func start(_ done: @escaping (Result<String, Failure>) -> Void) {
-        askForMic { granted in
-            guard granted else { return done(.failure(.micDenied)) }
+    /// Opens the stream if it does not run, and gives the reply of `state.get` and if the microphone is open.
+    /// Without `mic` the stream only plays, and the system asks nothing. When the user says no, the stream plays on.
+    func start(mic: Bool, _ done: @escaping (Result<(String, Bool), Failure>) -> Void) {
+        let open = { (granted: Bool) in
             self.audioQueue.async {
                 self.wanted = true
                 self.deadRestarts = 0
+                if granted && !self.mic {
+                    self.mic = true
+                    self.close(reason: "microphone")
+                }
                 guard self.makeCore(), self.open(reason: "start") else { return done(.failure(.audioFailed)) }
-                self.command(#"{"cmd":"state.get"}"#) { done(.success($0)) }
+                self.command(#"{"cmd":"state.get"}"#) { done(.success(($0, granted))) }
             }
         }
+        if mic { askForMic(open) } else { open(canRecord) }
     }
 
-    /// Runs one core command. `done` runs on the core queue. Without a core the reply is the core's own `no_engine`.
+    private var canRecord: Bool {
+        #if DEBUG
+        if outputOnly { return false }
+        #endif
+        if #available(iOS 17.0, *) { return AVAudioApplication.shared.recordPermission == .granted }
+        return AVAudioSession.sharedInstance().recordPermission == .granted
+    }
+
+    /// Runs one core command. `done` runs on the core queue. The first command opens the core: saved projects are there before any sound.
     func command(_ json: String, _ done: @escaping (String) -> Void) {
         coreQueue.async { done(self.run(json)) }
     }
 
     /// Decodes an audio file and gives it to the core. Throws when the file is not readable audio.
-    func importBeat(_ file: URL, name: String, _ done: @escaping (Result<String, Error>) -> Void) {
+    func importAudio(_ file: URL, name: String, _ done: @escaping (Result<String, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let raw = try BeatDecoder.decode(file)
-                let json = Self.json(["cmd": "beat.load", "path": raw.url.path, "rate": raw.rate,
+                let json = Self.json(["cmd": "clip.import", "path": raw.url.path, "rate": raw.rate,
                                       "channels": raw.channels, "name": name])
                 self.command(json) { reply in
                     try? FileManager.default.removeItem(at: raw.url)
@@ -94,19 +100,22 @@ final class StudioAudio {
     // MARK: - Core
 
     private func makeCore() -> Bool {
-        if engine != nil { return true }
-        let path = projectURL.path
-        try? FileManager.default.createDirectory(at: projectURL, withIntermediateDirectories: true)
-        engine = coreQueue.sync {
-            coreEngine = sc_create(path)
-            return coreEngine
-        }
+        if engine == nil { engine = coreQueue.sync { openCore() } }
         return engine != nil
+    }
+
+    private func openCore() -> OpaquePointer? {
+        dispatchPrecondition(condition: .onQueue(coreQueue))
+        if coreEngine == nil {
+            try? FileManager.default.createDirectory(at: projectURL, withIntermediateDirectories: true)
+            coreEngine = sc_create(projectURL.path)
+        }
+        return coreEngine
     }
 
     private func run(_ json: String) -> String {
         dispatchPrecondition(condition: .onQueue(coreQueue))
-        guard let text = sc_command(coreEngine, json) else { return #"{"ok":false,"error":"internal"}"# }
+        guard let text = sc_command(openCore(), json) else { return #"{"ok":false,"error":"internal"}"# }
         defer { sc_string_free(text) }
         return String(cString: text)
     }
@@ -136,7 +145,7 @@ final class StudioAudio {
             return false
         }
         var status: OSStatus = 0
-        guard let unit = studio_io_create(engine, useInput, &status) else {
+        guard let unit = studio_io_create(engine, mic, &status) else {
             NSLog("Studio: audio unit failed: %d", status)
             return false
         }
@@ -166,7 +175,7 @@ final class StudioAudio {
             studio_io_destroy(unit)
         }
         if wasOpen { onStream?(false, reason) }
-        if wasOpen && endTake { runOwn(#"{"cmd":"record.stop"}"#, done) } else { done?() }
+        if wasOpen && endTake && reason != "microphone" { runOwn(#"{"cmd":"record.stop"}"#, done) } else { done?() }
     }
 
     private func reopen(reason: String) {
@@ -188,9 +197,18 @@ final class StudioAudio {
             return
         }
         #endif
-        // `measurement` turns off the system's gain and tone processing on the mic.
+        if !mic {
+            // Only listening: other apps go quiet, and the silent switch does not stop the music.
+            try session.setCategory(.playback, mode: .default)
+            try session.setPreferredSampleRate(48_000)
+            try session.setPreferredIOBufferDuration(256.0 / 48_000)
+            try session.setActive(true)
+            return
+        }
+        // Not `measurement`: that mode has no mic gain and no speaker boost, so takes and playback are far too quiet.
+        // RemoteIO in the default mode has no echo cancel, so music that plays along stays clean.
         // No Bluetooth mic (HFP): it is telephone quality and has a long delay. Bluetooth output (A2DP) stays possible.
-        try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
         try session.setPreferredSampleRate(48_000)
         try session.setPreferredIOBufferDuration(128.0 / 48_000)
         // These are wishes. The stream also works without them.
@@ -327,7 +345,9 @@ final class StudioAudio {
     }
 
     private func askForMic(_ done: @escaping (Bool) -> Void) {
-        guard useInput else { return done(true) }
+        #if DEBUG
+        if outputOnly { return done(false) }
+        #endif
         if #available(iOS 17.0, *) {
             AVAudioApplication.requestRecordPermission(completionHandler: done)
         } else {

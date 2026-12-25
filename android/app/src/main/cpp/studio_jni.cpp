@@ -45,7 +45,8 @@ public:
     std::atomic<uint32_t> callbacks{0};
     std::shared_ptr<oboe::AudioStream> out, in;
 
-    static oboe::Result open(const std::shared_ptr<Duplex> &self) {
+    /// Without `mic` only the output opens: no permission is needed and the core hears silence.
+    static oboe::Result open(const std::shared_ptr<Duplex> &self, bool mic) {
         oboe::AudioStreamBuilder output;
         output.setDirection(oboe::Direction::Output)
             ->setFormat(oboe::AudioFormat::Float)
@@ -65,6 +66,13 @@ public:
         if (result != oboe::Result::OK) return result;
         const int32_t burst = std::max(1, self->out->getFramesPerBurst());
         self->out->setBufferSizeInFrames(burst * 2);
+        if (!mic) {
+            if (self->out->getSampleRate() != kRate || self->out->getChannelCount() != 2 ||
+                self->out->getFormat() != oboe::AudioFormat::Float) return oboe::Result::ErrorInvalidFormat;
+            self->phase_ = Phase::Listen;
+            self->steady.store(true);
+            return self->out->requestStart();
+        }
 
         oboe::AudioStreamBuilder input;
         input.setDirection(oboe::Direction::Input)
@@ -102,7 +110,11 @@ public:
 
     /// The round trip in ms. Both parts are read at the same moment, so the place inside a block cancels out.
     double latency() {
-        if (!out || !in) return 0;
+        if (!out) return 0;
+        if (!in) {
+            auto o = out->calculateLatencyMillis();
+            return o && o.value() > 0 ? o.value() : out->getBufferSizeInFrames() * 1000.0 / kRate;
+        }
         std::vector<double> all;
         for (int i = 0; i < 15; i++) {
             auto o = out->calculateLatencyMillis();
@@ -122,7 +134,7 @@ public:
     }
 
     std::string describe() {
-        if (!out || !in) return "{}";
+        if (!out) return "{}";
         auto part = [](oboe::AudioStream &s) {
             return std::string("{\"api\":\"") + oboe::convertToText(s.getAudioApi()) + "\",\"sharing\":\"" +
                    oboe::convertToText(s.getSharingMode()) + "\",\"performance\":\"" +
@@ -130,7 +142,7 @@ public:
                    ",\"buffer\":" + std::to_string(s.getBufferSizeInFrames()) +
                    ",\"device\":" + std::to_string(s.getDeviceId()) + "}";
         };
-        return "{\"output\":" + part(*out) + ",\"input\":" + part(*in) +
+        return "{\"output\":" + part(*out) + ",\"input\":" + (in ? part(*in) : std::string("null")) +
                ",\"inputLevel\":" + std::to_string(normal_.load()) + "}";
     }
 
@@ -178,6 +190,7 @@ private:
     /// The start: empty the input, let it fill again to one burst over the need, then measure the normal level.
     bool align(int32_t frames) {
         if (phase_ == Phase::Run || phase_ == Phase::Settle) return true;
+        if (phase_ == Phase::Listen) return false;
         if (phase_ == Phase::Drain) {
             // Count only after the first input came.
             const bool got = drop(kRate) > 0;
@@ -250,7 +263,7 @@ private:
         }
     }
 
-    enum class Phase { Drain, Fill, Settle, Run };
+    enum class Phase { Drain, Fill, Settle, Run, Listen };
 
     ScEngine *engine_;
     int32_t input_burst_ = 1;
@@ -317,11 +330,11 @@ STUDIO(jbyteArray, command)(JNIEnv *env, jclass, jlong handle, jbyteArray json) 
 }
 STUDIO(jbyteArray, poll)(JNIEnv *env, jclass, jlong handle) { return give(env, sc_poll(engine(handle))); }
 
-/// Opens and starts both streams. Returns null, or the reason of the failure.
-STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle) {
+/// Opens and starts the streams. Returns null, or the reason of the failure.
+STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic) {
     close_current();
     auto duplex = std::make_shared<Duplex>(engine(handle));
-    const oboe::Result result = Duplex::open(duplex);
+    const oboe::Result result = Duplex::open(duplex, mic);
     if (result != oboe::Result::OK) {
         duplex->close();
         return env->NewStringUTF(oboe::convertToText(result));

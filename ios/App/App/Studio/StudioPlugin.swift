@@ -10,8 +10,9 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(#selector(start(_:))),
         CAPPluginMethod(#selector(command(_:))),
-        CAPPluginMethod(#selector(pickBeat(_:))),
+        CAPPluginMethod(#selector(pickAudio(_:))),
         CAPPluginMethod(#selector(share(_:))),
+        CAPPluginMethod(#selector(haptic(_:))),
     ]
 
     let audio: StudioAudio
@@ -30,9 +31,9 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     // MARK: - Methods
 
     @objc func start(_ call: CAPPluginCall) {
-        audio.start { result in
+        audio.start(mic: call.getBool("mic") ?? false) { result in
             switch result {
-            case .success(let reply): call.resolve(["reply": reply])
+            case .success(let (reply, mic)): call.resolve(["reply": reply, "mic": mic])
             case .failure(let failure): call.reject(failure.rawValue, failure.rawValue)
             }
         }
@@ -43,11 +44,11 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         audio.command(json) { call.resolve(["reply": $0]) }
     }
 
-    @objc func pickBeat(_ call: CAPPluginCall) {
+    @objc func pickAudio(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard self.pick == nil, let host = self.freeHost() else { return call.reject("busy", "busy") }
             self.pick = call
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio], asCopy: true)
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio, .mpeg4Movie, .quickTimeMovie], asCopy: true)
             picker.delegate = self
             host.present(picker, animated: true)
             picker.presentationController?.delegate = self
@@ -61,11 +62,29 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         guard file.path.hasPrefix(folder), FileManager.default.fileExists(atPath: file.path) else {
             return call.reject("not_found", "not_found")
         }
+        let m4a = call.getBool("m4a") ?? false
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let item = m4a ? try? AudioFiles.m4a(file) : file else { return call.reject("encode_failed", "encode_failed") }
+            DispatchQueue.main.async {
+                guard let host = self.freeHost() else { return call.reject("busy", "busy") }
+                let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+                self.setCenteredPopover(sheet) // iPad shows the sheet as a popover and needs an anchor
+                host.present(sheet, animated: true) { call.resolve() }
+            }
+        }
+    }
+
+    // `hold`: the strong click when a hold opens a menu. `switch`: the light tick of a system switch.
+    private lazy var strong = UIImpactFeedbackGenerator(style: .heavy)
+    private lazy var light = UIImpactFeedbackGenerator(style: .light)
+
+    @objc func haptic(_ call: CAPPluginCall) {
+        let hold = call.getString("kind") == "hold"
         DispatchQueue.main.async {
-            guard let host = self.freeHost() else { return call.reject("busy", "busy") }
-            let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-            self.setCenteredPopover(sheet) // iPad shows the sheet as a popover and needs an anchor
-            host.present(sheet, animated: true) { call.resolve() }
+            let tick = hold ? self.strong : self.light
+            tick.impactOccurred()
+            tick.prepare() // the next one comes without delay
+            call.resolve()
         }
     }
 
@@ -111,7 +130,8 @@ extension StudioPlugin: UIDocumentPickerDelegate, UIAdaptivePresentationControll
         guard let call = pick else { return }
         guard let file = urls.first else { return cancelPick() }
         pick = nil
-        audio.importBeat(file, name: file.deletingPathExtension().lastPathComponent) { result in
+        emit("picked", [:])
+        audio.importAudio(file, name: file.deletingPathExtension().lastPathComponent) { result in
             try? FileManager.default.removeItem(at: file) // our own copy
             switch result {
             case .success(let reply): call.resolve(["reply": reply])

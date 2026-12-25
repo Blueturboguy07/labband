@@ -86,7 +86,7 @@ class StudioTest {
             )
             val studio = Studio.get(context)
 
-            val started = ok(call("start"))
+            val started = ok(call("start", JSONObject().put("mic", true)))
             val latency = started.getJSONObject("state").getJSONObject("latency").getDouble("reportedMs")
             log("start: $started")
             log("streams: ${studio.describe()}")
@@ -94,46 +94,59 @@ class StudioTest {
 
             val done = CountDownLatch(1)
             var loaded: Result<String>? = null
-            Thread { studio.importBeat(Uri.fromFile(wav)) { loaded = it; done.countDown() } }.start()
+            Thread { studio.importAudio(Uri.fromFile(wav)) { loaded = it; done.countDown() } }.start()
             assertTrue(done.await(30, TimeUnit.SECONDS))
-            val beat = ok(loaded!!.getOrThrow()).getJSONObject("state").getJSONObject("beat")
-            assertEquals("tone", beat.getString("name"))
-            assertEquals(4.0, beat.getDouble("seconds"), 0.01)
+            val clip = ok(loaded!!.getOrThrow()).getJSONObject("result")
+            log("import: $clip")
+            assertEquals("tone", clip.getString("name"))
+            assertEquals(4.0, clip.getDouble("seconds"), 0.01)
             assertEquals("no temp file stays", 0, context.cacheDir.listFiles()!!.count { it.name.endsWith(".f32") && it.name.startsWith("beat") })
+            ok(command("""{"cmd":"session.set","song":${song(clip.getString("clip"), 4.0)}}"""))
 
             val before = JSONObject(studio.poll())
-            assertTrue(ok(command("""{"cmd":"record.start"}""")).getJSONObject("state").getBoolean("recording"))
+            assertTrue(ok(command("""{"cmd":"record.start","track":"a","at":0,"lead":0}""")).getJSONObject("state").getBoolean("recording"))
             Thread.sleep(2_500)
             val during = JSONObject(studio.poll())
             log("while recording: $during")
             assertTrue(during.getBoolean("recording"))
             assertTrue(during.getDouble("position") > 1.0)
             assertTrue(during.getLong("callbacks") > before.getLong("callbacks") + 20)
-            val take = ok(command("""{"cmd":"record.stop"}""")).getJSONObject("state").getJSONObject("take")
+            val take = ok(command("""{"cmd":"record.stop"}""")).getJSONObject("result")
             log("take: $take")
             assertTrue(take.getDouble("seconds") in 1.5..4.0)
 
-            ok(command("""{"cmd":"transport.play","position":0}"""))
+            ok(command("""{"cmd":"transport.play","at":0}"""))
             Thread.sleep(1_000)
             val playing = JSONObject(studio.poll())
             log("while playing: $playing")
             assertTrue(playing.getBoolean("playing"))
             // A read clears the meter, and the app's own live timer reads it too. So read many times and keep the highest.
-            val heard = (0 until 50).maxOf { Thread.sleep(20); JSONObject(studio.poll()).getDouble("outputPeak") }
+            val heard = (0 until 50).maxOf { Thread.sleep(20); JSONObject(studio.poll()).getDouble("left") }
             assertTrue("playback is silent: $heard", heard > 0.05)
             assertTrue(playing.getLong("callbacks") > during.getLong("callbacks"))
             assertTrue(!playing.getBoolean("fault"))
+            ok(command("""{"cmd":"transport.stop"}"""))
 
-            val export = ok(command("""{"cmd":"export.render"}""")).getJSONObject("result")
+            val export = ok(command("""{"cmd":"export.render","name":"song"}""")).getJSONObject("result")
             log("export: $export")
             val mix = File(export.getString("path"))
-            assertTrue(export.getDouble("seconds") >= 3.9)
             assertTrue(export.getDouble("peak") > 0.05)
             assertEquals("RIFF", String(mix.readBytes().copyOf(4)))
             assertTrue(mix.length() >= (3.9 * 48_000 * 2 * 3).toLong())
 
+            // The file for the share sheet: AAC with the same length and the same tone.
+            val m4a = M4a.from(mix)
+            val raw = File(context.cacheDir, "share.f32")
+            val shared = BeatDecoder.decode(context, Uri.fromFile(m4a), raw)
+            log("m4a: $shared, ${m4a.length()} bytes")
+            assertEquals(48_000, shared.rate)
+            assertEquals(2, shared.channels)
+            assertTrue(abs(shared.frames - (mix.length() - 44) / 6) < 5_000)
+            val samples = ByteBuffer.wrap(raw.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+            assertTrue("the m4a file is silent", (0 until samples.limit()).maxOf { abs(samples.get(it)) } > 0.05f)
+
             // A take ends cleanly when the app goes to the back, and the stream comes again at the return.
-            ok(command("""{"cmd":"record.start"}"""))
+            ok(command("""{"cmd":"record.start","track":"a","at":0,"lead":0}"""))
             Thread.sleep(1_000)
             scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
             waitFor("the stop in the background") { Native.health() < 0 }
@@ -142,7 +155,6 @@ class StudioTest {
             val back = ok(command("""{"cmd":"state.get"}""")).getJSONObject("state")
             log("back in front: $back")
             assertTrue(!back.getBoolean("recording"))
-            assertTrue(back.getJSONObject("take").getDouble("seconds") > 0.4)
 
             val seen = JSONObject(js("window.seen"))
             log("events: $seen")
@@ -156,6 +168,10 @@ class StudioTest {
     // ---- helpers ----
 
     private fun ok(reply: String): JSONObject = JSONObject(reply).also { assertTrue(reply, it.getBoolean("ok")) }
+    /** One voice track "a" with one clip from the start. */
+    private fun song(clip: String, seconds: Double) =
+        """{"tracks":[{"id":"a","vol":0.75,"pan":0.5,"sound":null,"audio":[{"clip":"$clip","at":0,"dur":$seconds}]}],"end":$seconds,"beat":0.5,"beats":4,"master":0.75}"""
+
     private fun command(json: String) = call("command", JSONObject().put("json", json))
 
     private fun call(method: String, options: JSONObject = JSONObject()): String {

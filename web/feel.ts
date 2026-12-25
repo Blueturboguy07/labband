@@ -1,0 +1,152 @@
+// How the app feels: vibration, holds, drags, motion, the back button. All times were measured in the reference app (map/BEHAVIOR.md).
+import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointer, type RefObject } from 'react'
+import { isPhone, plugin, type Haptic } from './studio'
+
+declare global { interface Window { __haptics?: [number, string][]; studioBack?: () => boolean; studioWipe?: () => void } }
+
+/** hold = strong click when a hold opens a menu. switch = the light tick of a system switch (iPhone only). */
+export type { Haptic }
+export function haptic(kind: Haptic) {
+  ;(window.__haptics ??= []).push([performance.now(), kind])
+  if (isPhone) plugin.haptic({ kind }).catch(() => {})
+}
+
+/** Reference pictures (#/ref/NAME) stand still. */
+export const still = () => location.hash.startsWith('#/ref/')
+
+export const SLOP = 8
+export const HOLD = 400
+
+// A drag or a hold must not also count as a tap.
+let muted = false
+window.addEventListener('pointerdown', () => { muted = false }, true)
+window.addEventListener('click', e => { if (muted) { muted = false; e.stopPropagation(); e.preventDefault() } }, true)
+export const muteClick = () => { muted = true }
+
+type Down = Pick<ReactPointer, 'clientX' | 'clientY' | 'pointerId'>
+/** Follows one finger. A drag starts after 8 px. With an axis, it starts only along that axis. */
+export function drag(e: Down, on: {
+  axis?: 'x' | 'y'; slop?: number
+  start?: (e: PointerEvent) => void
+  move: (dx: number, dy: number, e: PointerEvent) => void
+  /** Speed in px per ms. `ok` is false when the system took the finger away. */
+  end?: (o: { dx: number; dy: number; vx: number; vy: number; ok: boolean }) => void
+}) {
+  const { clientX: x, clientY: y, pointerId } = e, slop = on.slop ?? SLOP
+  let live = false, dead = false, path: [number, number, number][] = [[performance.now(), x, y]]
+  const move = (m: PointerEvent) => {
+    if (m.pointerId !== pointerId || dead) return
+    const dx = m.clientX - x, dy = m.clientY - y
+    if (!live) {
+      if (Math.hypot(dx, dy) < slop) return
+      if (on.axis && (on.axis === 'x') !== Math.abs(dx) >= Math.abs(dy)) { dead = true; return }
+      live = true
+      muteClick()
+      on.start?.(m)
+    }
+    const now = performance.now()
+    path = [...path.filter(p => now - p[0] < 90), [now, m.clientX, m.clientY]]
+    on.move(dx, dy, m)
+  }
+  const up = (m: PointerEvent) => {
+    if (m.pointerId !== pointerId) return
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+    window.removeEventListener('pointercancel', up)
+    if (!live) return
+    const now = performance.now(), [t, px, py] = path.find(p => now - p[0] < 90) ?? path.at(-1)!, dt = Math.max(8, now - t), idle = now - path.at(-1)![0] > 60
+    on.end?.({ dx: m.clientX - x, dy: m.clientY - y, vx: idle ? 0 : (m.clientX - px) / dt, vy: idle ? 0 : (m.clientY - py) / dt, ok: m.type === 'pointerup' })
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+  window.addEventListener('pointercancel', up)
+}
+
+/** Runs after a still finger of 400 ms. A hold that opens a menu gives the strong click; `quiet` gives none. */
+export function hold(e: Down, run: () => void, quiet = false) {
+  const { clientX: x, clientY: y, pointerId } = e
+  const stop = () => { clearTimeout(timer); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop) }
+  const move = (m: PointerEvent) => { if (m.pointerId !== pointerId || Math.hypot(m.clientX - x, m.clientY - y) >= SLOP) stop() }
+  const timer = window.setTimeout(() => { stop(); muteClick(); if (!quiet) haptic('hold'); run() }, HOLD)
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', stop)
+  window.addEventListener('pointercancel', stop)
+}
+
+/** Runs once at the touch, again after 400 ms, then every 100 ms until the finger goes up. */
+export function repeat(run: () => void) {
+  run()
+  let timer = window.setTimeout(function again() { run(); timer = window.setTimeout(again, 100) }, HOLD)
+  const stop = () => { clearTimeout(timer); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop) }
+  window.addEventListener('pointerup', stop)
+  window.addEventListener('pointercancel', stop)
+}
+
+/** Slides on after a fast drag, like a system list. `step` returns false at the end of the road. `done` runs once, at the end or at a stop. */
+export function fling(v: number, step: (dx: number) => boolean | void, done: () => void) {
+  let last = performance.now(), frame = 0, over = false
+  const stop = () => { if (over) return; over = true; cancelAnimationFrame(frame); done() }
+  const tick = (now: number) => {
+    const dt = Math.min(40, now - last), next = v * .998 ** dt
+    last = now
+    const more = step((v + next) / 2 * dt)
+    v = next
+    if (more === false || Math.abs(v) < .03) return stop()
+    frame = requestAnimationFrame(tick)
+  }
+  if (Math.abs(v) > .08) frame = requestAnimationFrame(tick)
+  else stop()
+  return stop
+}
+
+export const OUT = 'cubic-bezier(.2, .8, .2, 1)', IN = 'cubic-bezier(.4, 0, 1, 1)'
+
+/** Motion of an element that comes and goes. The way out plays on a copy, because React removes the element at once. */
+export function useMotion(ref: RefObject<HTMLElement | null>, enter: () => [Keyframe[], number, string?] | null, leave: () => [Keyframe[], number, string?] | null, clip = false) {
+  const go = useRef(leave)
+  go.current = leave
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return
+    const motion = still() ? null : enter()
+    if (motion) node.animate(motion[0], { duration: motion[1], easing: motion[2] ?? OUT, fill: 'backwards' })
+    return () => { const out = still() ? null : go.current(); if (out) copyOut(node, out, clip) }
+  }, [])
+}
+function copyOut(node: HTMLElement, [frames, ms, easing]: [Keyframe[], number, string?], clip: boolean) {
+  const app = node.closest<HTMLElement>('.app')
+  if (!app || !node.isConnected) return
+  const box = node.getBoundingClientRect(), base = app.getBoundingClientRect(), css = getComputedStyle(node)
+  const copy = node.cloneNode(true) as HTMLElement
+  Object.assign(copy.style, { position: 'absolute', inset: 'auto', left: '0', top: '0', width: `${box.width}px`, height: `${box.height}px`, margin: '0', transform: 'none', color: css.color, visibility: 'visible' })
+  for (const v of ['--c']) copy.style.setProperty(v, css.getPropertyValue(v))
+  const frame = document.createElement('div')
+  Object.assign(frame.style, { position: 'absolute', left: `${box.left - base.left}px`, top: `${box.top - base.top}px`, width: `${box.width}px`, height: `${box.height}px`, pointerEvents: 'none', overflow: clip ? 'hidden' : 'visible', zIndex: node.closest<HTMLElement>('[data-layer]')?.dataset.layer ?? css.zIndex })
+  frame.setAttribute('aria-hidden', 'true')
+  frame.inert = true
+  frame.append(copy)
+  app.append(frame)
+  const from = node.querySelectorAll('*'), to = copy.querySelectorAll('*')
+  from.forEach((e, i) => { if (e.scrollTop || e.scrollLeft) { to[i].scrollTop = e.scrollTop; to[i].scrollLeft = e.scrollLeft } })
+  copy.animate(frames, { duration: ms, easing: easing ?? IN, fill: 'forwards' }).finished.catch(() => {}).finally(() => frame.remove())
+}
+
+// The back button closes the newest open layer.
+const layers: (() => void)[] = []
+export function useBack(run: () => void) {
+  const now = useRef(run)
+  now.current = run
+  useEffect(() => {
+    const f = () => now.current()
+    layers.push(f)
+    return () => { layers.splice(layers.indexOf(f), 1) }
+  }, [])
+}
+/** Returns false when no layer is open. A page without a layer of its own gives its own back arrow. */
+export function goBack() {
+  const arrow = [...document.querySelectorAll<HTMLElement>('.page [aria-label="Go Back"], .page [aria-label="Back"], .page [aria-label="Close"]')].findLast(e => { const b = e.getBoundingClientRect(); return b.width && e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) })
+  if (arrow) { arrow.click(); return true }
+  const top = layers.at(-1)
+  top?.()
+  return !!top
+}

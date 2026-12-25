@@ -1,0 +1,79 @@
+// Automation lanes and the lyrics page.
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { Icon } from '../../ui'
+import type { SlotProps } from '../../routes'
+import { drag, useBack } from '../../feel'
+import { barSeconds, clock, editTrack, gesture, project, ui, type Point, type Track } from '../../store'
+import { laneHeight } from '../../screens/Arrange'
+import { colorVar, timeline, usePps, useSong } from '../../screens/Timeline'
+import { at, T } from './common'
+
+type Param = 'volume' | 'pan'
+const yOf = (v: number, h: number) => 8 + (1 - v) * (h - 16)
+const NONE: Point[] = []
+const pointsOf = (t: Track, k: Param) => t.auto?.[k] ?? NONE
+
+export function Automation({ close }: SlotProps) {
+  const p = project.use(s => ({ tracks: s.tracks, selectedTrack: s.selectedTrack, tempo: s.tempo, beats: s.beats, note: s.note })), { panel, mixer, screen, trackView } = ui.use(u => ({ panel: u.panel, mixer: u.mixer, screen: u.screen, trackView: u.trackView }))
+  const away = mixer || screen !== 'studio' || !!trackView || !p.tracks.length
+  useEffect(() => { if (away) close() }, [away, close])
+  useBack(close)
+  const [param, setParam] = useState<Param>(panel?.startsWith('pan') ? 'pan' : 'volume'), [menu, setMenu] = useState(panel === 'param')
+  const px = usePps(), song = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null), bar = barSeconds(p)
+  useSong(song, px)
+  // The lanes of this layer scroll with the track list under it.
+  useLayoutEffect(() => {
+    const list = document.querySelector<HTMLElement>('.lanes'), put = () => { if (inner.current && list) inner.current.style.transform = `translateY(${-list.scrollTop}px)` }
+    put()
+    list?.addEventListener('scroll', put)
+    return () => list?.removeEventListener('scroll', put)
+  }, [])
+  if (away) return null
+  const sel = Math.max(0, p.tracks.findIndex(t => t.id === p.selectedTrack)), base = param === 'volume' ? .75 : .5
+  const save = (t: Track, next: Point[]) => editTrack(t.id, { auto: { ...t.auto, [param]: [...next].sort((a, b) => a[0] - b[0]) } })
+  const read = (e: { clientX: number; clientY: number }, top: number, h: number): Point => [Math.max(0, clock.get() + (e.clientX - window.innerWidth / 2) / px), Math.min(1, Math.max(0, 1 - (e.clientY - top - 8) / (h - 16)))]
+  const grab = (e: PointerEvent<HTMLElement>, t: Track, k: number) => {
+    e.stopPropagation()
+    const top = e.currentTarget.parentElement!.getBoundingClientRect().top, h = laneHeight(t), points = pointsOf(t, param)
+    drag(e, { slop: 2, start: gesture.start, move: (_, __, m) => {
+      const [s, v] = read(m, top, h), lo = points[k - 1]?.[0] ?? 0, hi = points[k + 1]?.[0] ?? Infinity
+      save(t, points.map((q, i) => i === k ? [Math.min(hi, Math.max(lo, s)), v] : q))
+    }, end: gesture.end })
+  }
+  const tops = p.tracks.map((_, i) => p.tracks.slice(0, i).reduce((h, x) => h + laneHeight(x), 0)), chipTop = tops[sel] + laneHeight(p.tracks[sel])
+  return <div className="ed ed-auto" style={{ top: 80, bottom: 108 }}>
+    <div ref={inner} style={{ position: 'absolute', inset: 0 }}>
+      {p.tracks.map((t, i) => <div key={t.id} className="ed-lane" aria-label={`Automation lane, ${t.name}`} style={{ top: tops[i], height: laneHeight(t) }} {...timeline}
+        onClick={e => { if (i !== sel) return project.set({ selectedTrack: t.id }); const s = clock.get() + (e.clientX - window.innerWidth / 2) / px; if (s >= 0 && e.clientX > 56) save(t, [...pointsOf(t, param), read(e, e.currentTarget.getBoundingClientRect().top, laneHeight(t))]) }} />)}
+      <div className="clip" style={{ pointerEvents: 'none' }}><div ref={song} className="song">
+        {p.tracks.map((t, i) => {
+          const h = laneHeight(t), points = pointsOf(t, param), line: Point[] = points.length ? [[0, points[0][1]], ...points, [9999, points.at(-1)![1]]] : [[0, base], [9999, base]]
+          return <div key={t.id} className="abs" style={{ ...colorVar(t), left: 0, top: tops[i], height: h, width: 1e5 }}>
+            <i style={at(0, 0, { right: 0, bottom: 0, background: 'var(--scrim)', opacity: i === sel ? .35 : .8 })} />
+            <svg width={1e5} height={h} style={at(0, 0, { opacity: i === sel ? 1 : .4 })}><polyline fill="none" stroke="var(--text)" strokeWidth="1.5" points={line.map(([s, v]) => `${Math.min(1e5, s * px)},${yOf(v, h)}`).join(' ')} /></svg>
+            {i === sel && points.map(([s, v], k) => <button key={k} aria-label={`Automation point on ${t.name}, bar ${Math.floor(s / bar) + 1} beat ${Math.floor((s % bar) / (bar / p.beats)) + 1}, ${Math.round(v * 100)}%`} style={at(s * px - 12, yOf(v, h) - 12, { width: 24, height: 24, pointerEvents: 'auto' })}
+              onPointerDown={e => grab(e, t, k)} onClick={e => e.stopPropagation()} onDoubleClick={() => save(t, points.filter((_, j) => j !== k))}>
+              <i style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--bg)', border: '2px solid var(--text)' }} /></button>)}
+          </div>
+        })}
+      </div></div>
+      <button className="ed-chip" style={{ right: 44, top: chipTop, background: menu ? 'var(--text)' : undefined, color: menu ? 'var(--ink)' : undefined, fontWeight: 500 }} onClick={() => setMenu(!menu)}>
+        <Icon name="auto" size={16} /><span className="t">{param === 'volume' ? 'Volume' : 'Pan'}</span><Icon name={menu ? 'up' : 'down'} size={16} /></button>
+      <button aria-label="Close automation" className="ed-chip" style={{ right: 4, top: chipTop, width: 32, padding: 0 }} onClick={close}><Icon name="close" size={16} /></button>
+      {menu && <><div className="cover" onClick={() => setMenu(false)} /><div className="ed-pop" role="menu" style={{ left: 195, top: chipTop + 40, width: 167, padding: 0, overflow: 'hidden' }}>
+        {(['volume', 'pan'] as const).map(k => <button key={k} role="menuitem" style={{ paddingLeft: 40, background: k === param ? 'var(--surface-3)' : 'none', color: k === param ? undefined : 'var(--muted)' }} onClick={() => { setParam(k); setMenu(false) }}>
+          <Icon name="auto" size={16} /><span className="t">{k === 'volume' ? 'Volume' : 'Pan'}</span></button>)}
+      </div></>}
+    </div>
+  </div>
+}
+
+export function Lyrics() {
+  const lyrics = project.use(p => p.lyrics), panel = ui.use(u => u.panel), [focus, setFocus] = useState(false)
+  const empty = !lyrics && !focus && panel !== 'keyboard'
+  return <div style={at(0, 24, { right: 0, bottom: 56, background: 'var(--bg)' })}>
+    <textarea aria-label={lyrics || 'Lyrics'} value={lyrics ?? ''} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} onChange={e => project.set({ lyrics: e.target.value })}
+      style={at(16, 8, { width: 'calc(100% - 32px)', height: 'calc(100% - 16px)', background: 'none', border: 0, outline: 0, resize: 'none', padding: 0, color: 'var(--text)', font: "400 16px/22px 'Albert Sans', sans-serif" })} />
+    {empty && <T x={0} y={0} size={16} line={22} color="var(--muted)" style={{ left: '50%', top: 'calc(49.8% - 11px)', transform: 'translateX(-50%)', pointerEvents: 'none' }}>Add lyrics/notes here…</T>}
+  </div>
+}
