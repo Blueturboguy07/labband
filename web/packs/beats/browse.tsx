@@ -1,7 +1,7 @@
 // Full pages: instruments and drum kits, sampler kits, looper packs, sounds, beats, palette.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Dialog, DialogButtons, Field, Menu, Sheet } from '../../ui'
+import { BugButton, Dialog, DialogButtons, Field, Menu, Sheet } from '../../ui'
 import { say } from '../../device'
 import { similar, type Like } from './similar'
 import { useBack } from '../../feel'
@@ -125,6 +125,7 @@ export function Browser({ close, pick, start }: { close: () => void; pick?: (n: 
   return <Page back={close}>
     <button style={at(4, 4, 48, 48)} aria-label="Go Back" onClick={close}><I n="back" /></button>
     <T x={60} y={16} h={24} s={18}>Studio Sounds</T>
+    <BugButton style={{ top: 10 }} />
     <div className="bx-search" style={wide(16, 64, 40)}><I n="search" s={20} /><input placeholder="Search anything" aria-label="Search anything" value={q} onChange={e => search(e.target.value)} />{q && <button aria-label="Clear" onClick={() => setQ('')}><I n="close" s={18} /></button>}</div>
     {[['Browse', 16], ['Packs', 95], ['Samples', 161]].map(([t, x]) => <button key={t} className={`bx-tab ${tab === t ? 'on' : ''}`} style={at(Number(x), 119, undefined, 39)} aria-label={String(t)} onClick={() => bx.set({ tab: String(t), pop: '', like: null })}>{t}</button>)}
     <div className="bx-scroll" style={{ ...wide(0, 175), bottom: 0 }}>

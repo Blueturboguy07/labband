@@ -28,6 +28,8 @@ import { openPanel } from './screens/Panel'
 import { JobBar } from './packs/voice/job'
 import { arrive } from './packs/move'
 import { seen } from './packs/move/bring'
+import { Report } from './screens/Report'
+import { report, warned } from './report'
 
 const TABS = [{ id: 'studio', label: 'Studio', icon: 'wave' }, { id: 'lyrics', label: 'Lyrics', icon: 'pen' }, { id: 'settings', label: 'Settings', icon: 'gear' }] as const
 
@@ -101,7 +103,7 @@ function Studio() {
 }
 
 function App() {
-  const u = ui.use(u => ({ screen: u.screen, slot: u.slot, menu: u.menu, rename: u.rename }))
+  const u = ui.use(u => ({ screen: u.screen, slot: u.slot, menu: u.menu, rename: u.rename })), reporting = report.use(r => r.open)
   useEffect(() => { window.dispatchEvent(new Event('studio-ready')) }, [])
   return <div className="app">
     {u.screen === 'create' ? <Create /> : <Studio />}
@@ -109,6 +111,7 @@ function App() {
     {u.slot && u.slot !== 'lyrics' && <SlotHost key={u.slot} id={u.slot} close={() => ui.set({ slot: null, panel: null })} />}
     {u.menu && <TrackMenu key={u.menu} id={u.menu} />}
     {u.rename && <Rename id={u.rename} />}
+    {reporting && <Report />}
     <JobBar />
     <Toasts />
   </div>
@@ -162,8 +165,8 @@ async function boot() {
   createRoot(document.getElementById('root')!).render(<App />)
   requestAnimationFrame(watchStatusBar)
   if (!isPhone) return
-  // The first start: old songs can come along. The user can skip it.
-  if (!again && !still() && !seen()) ui.set({ slot: 'move', panel: 'first' })
+  // The first start: LabBand can have bugs, and this is where to report them. Then old songs can come along. The user can skip it.
+  if (!again && !still()) { if (!warned()) ui.set({ slot: 'hello' }); else if (!seen()) ui.set({ slot: 'move', panel: 'first' }) }
   await open()
   plugin.addListener('incoming', d => arrive(d.files))
   if (again) rescue().catch(() => {})

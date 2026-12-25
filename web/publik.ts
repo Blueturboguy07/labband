@@ -1,10 +1,10 @@
 // Sign in with publik and usage counting: publikhq.com/sdk/publik.rn.md for a Capacitor app.
 // The app calls ensureSignedIn() before its first screen. The sign-in page opens inside the app.
-// Nothing of a song goes to publik: only the sign-in and "the app was opened".
+// Nothing of a song goes to publik: only the sign-in, "the app was opened", and a bug report that the person writes and sends.
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
 
 export const APP_SLUG = "labband"
-export const APP_VERSION = "0.1.3"
+export const APP_VERSION = "0.1.4"
 declare const __PUBLIK_APP_TOKEN__: string
 const APP_TOKEN = __PUBLIK_APP_TOKEN__
 const ORIGIN = 'https://publikhq.com'
@@ -17,6 +17,7 @@ const phone = registerPlugin<{
   read(o: { name: string }): Promise<{ value?: string | null }>
   write(o: { name: string; value: string | null }): Promise<void>
   signIn(o: { url: string }): Promise<{ done: boolean }>
+  about(): Promise<{ name: string }>
 }>('Publik')
 
 export interface Screen { text: string; note: string | null; button: 'Sign in with publik' | 'Retry' }
@@ -100,6 +101,22 @@ export async function ensureSignedIn(show: Show): Promise<void> {
 
 /** Forgets the sign-in of this phone. The songs stay. */
 export async function signOut() { clearInterval(timer); await set(INSTALL, null) }
+
+// ---- bug reports ----
+/** The version of the app, the phone and its system, and the size of the page. */
+export const aboutPhone = async () => `LabBand ${APP_VERSION} on ${await phone.about().then(r => r.name, () => OS)}, ${innerWidth} x ${innerHeight}`
+
+/** Sends a report to the people who build LabBand. publik writes to `email` when the bug is fixed. The pictures are JPEG in base64. */
+export async function sendReport(description: string, email: string, pictures: string[]) {
+  const text = (key: string, value: string) => ({ type: 'string', key, value })
+  const data = [text('appSlug', APP_SLUG), text('surface', 'in_app'), text('description', description), ...email ? [text('email', email)] : [],
+    ...pictures.map((value, i) => ({ type: 'base64File', key: 'screenshots', value, fileName: `screenshot-${i + 1}.jpg`, contentType: 'image/jpeg' }))]
+  const headers = { 'content-type': `multipart/form-data; boundary=labband-${crypto.randomUUID()}`, accept: 'application/json', 'user-agent': navigator.userAgent }
+  const r = await CapacitorHttp.request({ method: 'POST', url: `${ORIGIN}/api/report`, headers, data, dataType: 'formData', connectTimeout: 30_000, readTimeout: 60_000 }).catch(() => { throw new Unreachable(UNREACHABLE) })
+  let body = r.data
+  if (typeof body === 'string') { try { body = JSON.parse(body) } catch { body = null } }
+  if (body?.ok !== true) throw new Error(typeof body?.error === 'string' && body.error.includes(' ') ? body.error : UNREACHABLE)
+}
 
 // ---- usage counting ----
 let timer = 0

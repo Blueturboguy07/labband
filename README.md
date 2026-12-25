@@ -30,7 +30,7 @@ LabBand puts each track in its place. With the finished song it measures how lou
 - **Android:** open `LabBand-<version>.apk` from the latest release on the phone.
 - **iPhone:** the file `LabBand-<version>.ipa` has no Apple profile. An installer such as Iris signs it with your own Apple ID.
 
-The app opens with Sign in with publik. publik gets the sign-in and the count of app opens. It gets no songs and no recordings.
+The app opens with Sign in with publik. publik gets the sign-in, the count of app opens, and the bug reports that you send with the round button at the top right. It gets no songs and no recordings.
 
 ## Not ready yet
 

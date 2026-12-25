@@ -1,6 +1,6 @@
 // The pages outside the Studio that share the bottom bar: Home, Feed, Create.
 import { useSyncExternalStore, type CSSProperties } from 'react'
-import { Badge, Icon, type IconName } from '../ui'
+import { Badge, BugButton, Icon, type IconName } from '../ui'
 import { art } from '../ui/art'
 import { ui } from '../store'
 import { library, newProject, openSaved } from '../keep'
@@ -48,6 +48,7 @@ export function Create() {
       <div style={{ position: 'relative', height: 740 + shift }}>
         <section style={{ ...card(-400, 480), borderRadius: 0 }} />
         <span className="t abs" style={{ left: 16, top: 37, fontSize: 22, lineHeight: '30px', fontWeight: 500 }}>Create</span>
+        <BugButton />
         <section style={card(89, 209)} />
         {tile('Start New Project', 'lines', 16, 104, 370, () => { newProject(); ui.set({ sheet: 'new' }) }, true)}
         {tile('Import File', 'import', 16, 199, 179, () => { newProject(); ui.set({ slot: 'import' }) })}
@@ -82,6 +83,7 @@ export function Create() {
 function Social({ title, tab }: { title: string; tab: string }) {
   return <div className="page bar24 create">
     <span className="t abs" style={{ left: 16, top: 37, fontSize: 22, lineHeight: '30px', fontWeight: 500 }}>{title}</span>
+    <BugButton />
     <div className="abs" style={{ left: 0, right: 0, top: 90, bottom: 58, borderRadius: 16, background: 'var(--surface-1)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
       <span style={{ color: 'var(--muted)' }}><Icon name="note" size={48} stroke={1.4} /></span>
       <span className="t" style={{ fontSize: 18, lineHeight: '24px', fontWeight: 500 }}>No posts yet</span>

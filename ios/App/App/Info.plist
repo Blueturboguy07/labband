@@ -41,6 +41,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>LabBand uses the camera only when you take a picture for a preset or a bug report.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>LabBand records your voice for your song.</string>
 	<key>UIApplicationSceneManifest</key>

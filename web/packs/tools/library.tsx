@@ -1,13 +1,13 @@
 // Library: the saved projects, the page of one project, and its settings.
 import { useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
-import { Ask, Fade, Icon, Pop, Toggle } from '../../ui'
+import { Ask, BugButton, Fade, Icon, Pop, Toggle } from '../../ui'
 import { art } from '../../ui/art'
 import { useBack } from '../../feel'
 import { ui } from '../../store'
 import { deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, library, newProject, openSaved, type Saved } from '../../keep'
 import { Nav, ago } from '../../screens/Create'
 import type { SlotProps } from '../../routes'
-import { at, B, Box, c, Head, Ic, Para, T, Tri, tx, type P } from './parts'
+import { at, B, Box, c, Head, Ic, Para, T, Tri, pc, tx, type P } from './parts'
 
 const card: CSSProperties = { background: c('light-card') }
 const dark: CSSProperties = { background: c('light-text'), color: c('light-card') }
@@ -79,6 +79,7 @@ function List({ open }: { open: (o: Opened) => void }) {
     </div></div>
     <Box x={0} y={-100} w={402} h={230} style={card} />
     <T x={16} y={37} h={30} s={24} w={600}>Library</T>
+    <BugButton style={{ right: pc(102) }} />
     <B x={302} y={28} label="Search" run={() => say('Search is not ready')}><Ic n="search" /></B>
     <B x={350} y={28} label="My Profile" run={() => say('Profiles need an account server')}><i style={{ width: 32, height: 32, borderRadius: 16, background: ME }} /></B>
     {TABS.map(([label, x, w]) => <div key={label}>

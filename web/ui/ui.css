@@ -23,6 +23,11 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 
 .topbar { position: absolute; left: 0; right: 0; top: 0; height: 56px; z-index: 5; background: var(--bg); }
 .topbar > button { position: absolute; top: 3px; width: 56px; height: 50px; }
+.bug { position: absolute; right: 16px; top: 34px; z-index: 2; width: 36px; height: 36px; border-radius: 18px; display: flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--text); }
+.bug::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; }
+.bug:active { opacity: .7; }
+.light .bug { background: var(--light-bg); color: var(--light-text); }
+.topbar > .bug { right: 58px; top: 12px; width: 32px; height: 32px; }
 .tabs { position: absolute; left: calc(50% - 86px); top: 4px; width: 172px; height: 48px; border-radius: 24px; background: var(--surface-1); display: flex; padding-left: 2px; }
 .tabs button { width: 56px; height: 48px; position: relative; }
 .tabs > i { position: absolute; left: 2px; top: 2px; width: 56px; height: 44px; border-radius: 22px; background: var(--text); transition: transform .2s cubic-bezier(.3, .1, .2, 1); }

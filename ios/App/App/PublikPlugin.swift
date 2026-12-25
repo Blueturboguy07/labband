@@ -12,6 +12,7 @@ final class PublikPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         CAPPluginMethod(#selector(read(_:))),
         CAPPluginMethod(#selector(write(_:))),
         CAPPluginMethod(#selector(signIn(_:))),
+        CAPPluginMethod(#selector(about(_:))),
     ]
 
     private func item(_ name: String) -> [CFString: Any] {
@@ -36,6 +37,14 @@ final class PublikPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         new[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(new as CFDictionary, nil)
         if status == errSecSuccess { call.resolve() } else { call.reject("This phone could not keep its publik key (\(status)).", "not_saved") }
+    }
+
+    /// The phone and its system, for a bug report: "iPhone18,3, iOS 26.1".
+    @objc func about(_ call: CAPPluginCall) {
+        var info = utsname()
+        uname(&info)
+        let model = withUnsafeBytes(of: info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        DispatchQueue.main.async { call.resolve(["name": "\(model), iOS \(UIDevice.current.systemVersion)"]) }
     }
 
     @objc func signIn(_ call: CAPPluginCall) {

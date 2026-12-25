@@ -5,6 +5,7 @@ import { Ask, Dialog, DialogButtons, Field, Icon, NumberDialog, type IconName } 
 import { useBack } from '../../feel'
 import { levels } from '../../engine'
 import { ui } from '../../store'
+import { closeReport } from '../../report'
 import type { SlotProps } from '../../routes'
 import { add, cancel, choose, dropRow, finish, lengthOf, markSeen, move, ready, room, setName, setTempo, toggleRow, type Row, type Song } from './bring'
 import './move.css'
@@ -113,6 +114,7 @@ export function Move({ close }: SlotProps) {
 /** Another app sent files to LabBand. */
 export function arrive(files: Parameters<typeof add>[0]) {
   const u = ui.get()
+  closeReport()
   ui.set({ slot: 'move', panel: u.slot === 'move' ? u.panel : null, menu: null, sheet: null, rename: null })
   void add(files)
 }

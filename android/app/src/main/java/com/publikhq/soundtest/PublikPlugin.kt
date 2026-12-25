@@ -3,6 +3,7 @@ package com.publikhq.soundtest
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.graphics.Color
+import android.os.Build
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -45,6 +46,12 @@ internal class PublikPlugin : Plugin() {
         } catch (e: Exception) {
             call.reject("This phone could not keep its publik key.", "not_saved", e)
         }
+    }
+
+    /** The phone and its system, for a bug report: "Google Pixel 9, Android 16". */
+    @PluginMethod
+    fun about(call: PluginCall) {
+        call.resolve(JSObject().put("name", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"))
     }
 
     /** publik's sign-in page. It closes itself at /embed/done and keeps no cookies. */

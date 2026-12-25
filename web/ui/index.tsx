@@ -5,6 +5,7 @@ import { Capacitor } from '@capacitor/core'
 import { Icon, type IconName } from './icons'
 import { IN, OUT, drag, haptic, repeat, still, useBack, useMotion } from '../feel'
 import { gesture } from '../store'
+import { openReport } from '../report'
 import './ui.css'
 export { Icon, Solid, type IconName } from './icons'
 
@@ -12,8 +13,13 @@ export function TopBar({ tabs, tab, onTab, onExit, onSave }: { tabs: { id: strin
   return <header className="topbar">
     <button aria-label="Exit" style={{ left: 0 }} onClick={onExit}><Icon name="exit" /></button>
     <Tabs tabs={tabs} value={tab} onChange={onTab} />
+    <BugButton />
     <button aria-label="Save" style={{ right: 0 }} onClick={onSave}><Icon name="save" /></button>
   </header>
+}
+/** The round button that opens the bug report. It is at the top right of every main page. */
+export function BugButton({ className = '', style }: { className?: string; style?: CSSProperties }) {
+  return <button className={`bug ${className}`} aria-label="Report a Bug" style={style} onClick={openReport}><Icon name="bug" size={20} /></button>
 }
 export function Tabs({ tabs, value, onChange }: { tabs: { id: string; label: string; icon: IconName }[]; value: string; onChange: (id: string) => void }) {
   return <div className="tabs" role="tablist">
@@ -31,7 +37,7 @@ function Over({ children }: { children: ReactNode }) {
 
 const DOWN: Keyframe[] = [{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }]
 /** How much of the page the phone's keyboard covers, in px. */
-function useKeyboard() {
+export function useKeyboard() {
   const [size, setSize] = useState(0)
   useEffect(() => {
     const v = window.visualViewport, read = () => { const n = Math.round(window.innerHeight - v!.height - v!.offsetTop); setSize(n > 80 ? n : 0) }
