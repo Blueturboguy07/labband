@@ -120,5 +120,6 @@ jobs:
             instrument.txt
             logcat.txt
             release.png
+            signin.png
             release.txt
           retention-days: 7

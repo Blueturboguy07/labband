@@ -1,6 +1,7 @@
 // The screen before the studio: Sign in with publik. The words and the order are in publik.ts.
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { SystemBars, SystemBarsStyle } from '@capacitor/core'
 import { ensureSignedIn, type Screen } from './publik'
 import './gate.css'
 
@@ -20,5 +21,6 @@ function Gate({ onPass }: { onPass: () => void }) {
 
 export const gate = () => new Promise<void>(done => {
   const root = createRoot(document.getElementById('root')!)
+  SystemBars.setStyle({ style: SystemBarsStyle.Dark }).catch(() => {})
   root.render(<Gate onPass={() => { root.unmount(); done() }} />)
 })

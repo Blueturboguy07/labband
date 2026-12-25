@@ -24,3 +24,10 @@ adb shell uiautomator dump /sdcard/w.xml >/dev/null; adb shell cat /sdcard/w.xml
 adb logcat -d | grep -E "FATAL|AndroidRuntime|Capacitor/Console" | tail -20 || true
 adb shell pidof com.publikhq.soundtest
 grep -q "LabBand" release.txt
+# The sign-in page of publik opens inside the app.
+at=$(grep -o 'text="Sign in with publik"[^>]*' release.txt | grep -o 'bounds="[^"]*"' | tail -1 | tr -c '0-9' ' ' | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
+[ -n "$at" ] || exit 1
+adb shell input tap $at
+sleep 12
+adb exec-out screencap -p > signin.png
+adb shell pidof com.publikhq.soundtest

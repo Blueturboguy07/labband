@@ -13,6 +13,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PublikPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        // An old WebView does not draw behind the clock and the navigation bar. That part is black like the studio.
+        getWindow().getDecorView().setBackgroundColor(0xFF010101);
         // The page closes its own panels and screens first. On the first screen the app goes to the back.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
