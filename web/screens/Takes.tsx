@@ -20,7 +20,7 @@ export function TakeLane({ t, px, top }: { t: Track; px: number; top: number }) 
   return <>
     {t.regions.flatMap(r => !r.takes ? [] : takesOf(r).map((l, i) => <button key={r.id + i} className={['tk', i === r.used && 'used', ask?.r === r.id && ask.i === i && 'held'].filter(Boolean).join(' ')} aria-label={`Take ${i + 1}`} aria-pressed={i === r.used} style={{ left: r.start * px, width: r.dur * px + 1, top: top + i * TAKE }}
       onPointerDown={e => { const x = e.clientX - e.currentTarget.offsetParent!.getBoundingClientRect().left; if (idle) hold(e, () => { muteClick(); setAsk({ r: r.id, i, x }) }) }}
-      onClick={e => { e.stopPropagation(); if (idle) pickTake(r.id, i) }}><span className="wave"><Waveform r={{ ...r, ...l, notes: undefined }} px={px} /></span></button>))}
+      onClick={e => { e.stopPropagation(); if (!idle) return; pickTake(r.id, i); project.set({ selectedTrack: t.id, selectedRegion: r.id }) }}><span className="wave"><Waveform r={{ ...r, ...l, notes: undefined }} px={px} /></span></button>))}
     {ask && <Pop onClose={() => setAsk(null)} className="tk-bin" origin="bottom" style={{ left: ask.x - 26, top: top + ask.i * TAKE - 39 }}><button aria-label="Remove Take" onClick={e => { e.stopPropagation(); setAsk(null); dropTake(ask.r, ask.i) }}><Icon name="trash" size={24} /></button></Pop>}
   </>
 }

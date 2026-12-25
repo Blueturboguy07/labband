@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { level, shortNames, songName, tempoIn } from './names.ts'
+import { level, numbers, pairs, shortNames, songName, tempoIn, unnumbered } from './names.ts'
 
 const t = (names: string[], song: string, want: string[], found = '') => assert.deepEqual(shortNames(names, song), { names: want, song: found })
 t(['My Song - Vocals', 'My Song - Drums', 'My Song - Bass'], '', ['Vocals', 'Drums', 'Bass'], 'My Song')
@@ -10,7 +10,7 @@ t(['Song - 1 - Vocals', 'Song - 2 - Drums'], '', ['Vocals', 'Drums'], 'Song')
 t(['Drum 1', 'Drum 2'], '', ['Drum 1', 'Drum 2'])
 t(['Lead_Vocals', 'Lead_Synth'], '', ['Lead Vocals', 'Lead Synth'])
 t(['808', '909'], '', ['808', '909'])
-t(['Voice/Audio', 'Voice/Audio'].map(x => x.replace('/', '_')), 'New Project', ['Voice Audio', 'Voice Audio'])
+t(['Voice/Audio', 'Voice/Audio'].map(x => x.replace('/', '_')), 'New Project', ['Voice/Audio', 'Voice/Audio'])
 t(['A - 1', 'A - 2'], '', ['A - 1', 'A - 2'])
 t(['Song - Vocals'], '', ['Song - Vocals'])
 t([], '', [])
@@ -20,4 +20,11 @@ for (const [l, r] of [[1, 1], [.5, .25], [.2, .9], [1.9, 0], [0, 1.5], [.7, .7],
   const x = level([l, r]), v = 10 ** (6 / 20) * x.vol ** 2 * 10 ** (x.gain / 20)
   assert.ok(Math.abs(v * Math.min(1, 2 - 2 * x.pan) - l) < 1e-6 && Math.abs(v * Math.min(1, 2 * x.pan) - r) < 1e-6, `${l} ${r} -> ${JSON.stringify(x)}`)
 }
+assert.deepEqual(numbers(['2-beat120', '1-Voice Audio', '10-Drum Machine']), [2, 1, 10])
+assert.deepEqual(numbers(['2-beat120']), [2])
+assert.deepEqual(numbers(['1-Kick', '2-Snare', 'My Song']), [1, 2, 0])
+for (const none of [['1-Kick', 'Snare'], ['808-Kick'], ['01-Kick', '02-Snare'], ['1- Kick'], ['Kick'], []]) assert.equal(numbers(none), null)
+assert.deepEqual(['2-beat120', '4-2-Step', '808-Kick'].map(unnumbered), ['beat120', '2-Step', '808-Kick'])
+t(['Voice_Audio', 'Voice Audio 2', 'Voice Audio Low'], '', ['Voice/Audio', 'Voice/Audio 2', 'Voice Audio Low'])
+assert.deepEqual(pairs(['Voice/Audio', 'Drum Machine', 'Bass', 'Drum Machine'], ['drum machine', 'Keys', 'Drum_Machine', 'Drum Machine']), [1, -1, 3, 3])
 console.log('names ok')

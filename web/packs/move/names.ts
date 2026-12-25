@@ -26,7 +26,20 @@ export function shortNames(names: string[], song = ''): { names: string[]; song:
   // "01 Bass", "2_Drums", "3. Lead": numbers of the list, when every track has one.
   const number = /^\d{1,3}\s*[-_. )]+\s*(?=\p{L})/u
   if (some.length > 1 && some.every((_, i) => number.test(out[names.map(x => x.trim()).indexOf(some[i])]))) out = out.map(x => x.replace(number, ''))
-  return { names: out.map(x => x.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || 'Track'), song: found }
+  // A file name has no "/", but the first track of BandLab has one.
+  return { names: out.map(x => x.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^Voice Audio(?= \d+$|$)/, 'Voice/Audio') || 'Track'), song: found }
+}
+/** The phone app of BandLab writes the number of the track first: "2-Bass". Gives the numbers, or null for other files. The finished song has no number (0). */
+const FIRST = /^([1-9]\d?)-(?=\S)/
+export function numbers(names: string[]): number[] | null {
+  const n = names.map(x => Number(FIRST.exec(x)?.[1] ?? 0)), without = n.filter(x => !x).length
+  return n.length > without && without <= (n.length > 2 ? 1 : 0) ? n : null
+}
+export const unnumbered = (name: string) => name.replace(FIRST, '')
+/** The sound track that each MIDI track belongs to (by name), or -1. The second "Drums" goes to the second "Drums". */
+export function pairs(sounds: string[], notes: string[]): number[] {
+  const all = sounds.map(plain), used: Record<string, number> = {}
+  return notes.map(plain).map(n => { const at = all.flatMap((x, i) => x === n ? [i] : []); used[n] = (used[n] ?? -1) + 1; return at[Math.min(used[n], at.length - 1)] ?? -1 })
 }
 /** "Song 92 BPM - Bass" has 92 beats per minute. */
 export const tempoIn = (name: string) => { const n = Number(/(?:^|\D)(\d{2,3})(?:[.,]\d+)?[\s_-]?bpm/i.exec(name)?.[1]); return n >= 40 && n <= 240 ? n : 0 }

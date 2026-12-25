@@ -1,13 +1,13 @@
 // Brings songs from BandLab (or another app): ZIP files, stems and MIDI files become projects that sound the same.
 // The heavy work is in native/core/src/bring.rs. This file reads the names, puts each track in its place and checks the levels.
-import { beatSeconds, freshId, makeStore, nextColor, project, shelf, stop, track, ui, VOL0, type Note, type Region, type Track } from '../../store'
+import { beatSeconds, freshId, makeStore, project, shelf, stop, track, ui, VOL0, type Note, type Region, type Track } from '../../store'
 import { changed, load, saveProject } from '../../keep'
 import { engine, levels } from '../../engine'
 import { isPhone, plugin, run, type Incoming } from '../../studio'
 import { say } from '../../device'
 import { keysData, kitPads } from '../beats/song'
 import { tempoOf } from '../tools/split'
-import { bare, DRUMS, last, level, plain, shortNames, songName, tempoIn } from './names'
+import { bare, DRUMS, last, level, numbers, pairs, plain, shortNames, songName, tempoIn, unnumbered } from './names'
 
 type Part = { clip: string; at: number; seconds: number }
 type Line = { name: string; channel: number; program: number; notes: [at: number, len: number, m: number, v: number][] }
@@ -99,14 +99,23 @@ async function notes(file: string): Promise<Partial<Row>> {
   return { lines: r.tracks, bpm: r.tempo || undefined, beats: r.beats, note: r.note, seconds: end * 60 / (r.tempo || 120), muted: true }
 }
 
-/** Short names for the rows, and the name of the song when no ZIP tells it. */
+/** The notes of a track come right under its sound, other notes at the end. */
+function withNotes(sounds: Row[], notes: Row[]): [Row | null, Row[]][] {
+  const to = pairs(sounds.map(r => r.title), notes.map(r => r.title)), of = (i: number) => notes.filter((_, k) => to[k] === i)
+  return [...sounds.map((r, i): [Row, Row[]] => [r, of(i)]), [null, of(-1)]]
+}
+/** Short names for the rows, the order of BandLab, and the name of the song when no ZIP tells it. */
 function rename(id: string) {
   patch(id, s => {
-    const long = s.rows.map(r => bare(r.name)), [head, ...tail] = long[0]?.split(' - ') ?? []
+    const sounds = s.rows.filter(r => r.kind === 'sound'), order = numbers(sounds.map(r => bare(r.name)))
+    const long = s.rows.map(r => order && r.kind === 'sound' ? unnumbered(bare(r.name)) : bare(r.name)), [head, ...tail] = long[0]?.split(' - ') ?? []
     // One track can already tell both: "My Song - Vocals".
     const alone = new Set(long).size === 1 && tail.length > 0
     const short = alone ? { names: long.map(() => tail.join(' - ')), song: head } : shortNames(long, s.named ? s.name : '')
-    return { ...s, name: s.named ? s.name : short.song || (long.length === 1 ? long[0] : ''), rows: s.rows.map((r, i) => ({ ...r, title: short.names[i] })) }
+    const rows = s.rows.map((r, i) => ({ ...r, title: short.names[i] }))
+    // The order of the tracks in BandLab. The finished song stays at the end.
+    const list = order ? sounds.map((r, i) => [order[i] || 100, r.id] as const).sort((a, b) => a[0] - b[0]).map(([, id]) => rows.find(r => r.id === id)!) : rows.filter(r => r.kind === 'sound')
+    return { ...s, name: s.named ? s.name : short.song || (rows.length === 1 ? rows[0].title : ''), rows: withNotes(list, rows.filter(r => r.kind === 'notes')).flatMap(([r, notes]) => r ? [r, ...notes] : notes) }
   })
 }
 
@@ -174,24 +183,22 @@ const PAD: Record<number, number> = { 35: 0, 36: 0, 37: 1, 38: 2, 40: 2, 39: 3, 
 const INST: [RegExp, number, number, string][] = [[/bass|808/i, 32, 39, 'Round Bass'], [/violin/i, 40, 41, 'Solo Violin'], [/cello/i, 42, 43, 'Cello Bed'], [/pizz/i, 45, 46, 'Pizzicato'], [/string|pad|choir/i, 44, 55, 'Warm Section'], [/trumpet/i, 56, 56, 'Muted Trumpet'], [/sax/i, 64, 71, 'Sax Lead'], [/brass|horn/i, 57, 63, 'Horn Stack'], [/lead|synth/i, 80, 87, 'Neon Saw']]
 function tracksOf(s: Song): Track[] {
   const time = { tempo: s.tempo || 120, beats: s.beats, note: s.note }, beat = beatSeconds(time), quarter = 60 / time.tempo, bar = beat * s.beats, out: Track[] = []
+  let colors = 0
   const name = (r: Row) => r.title.slice(0, 60)
-  const make = (r: Row, title: string, regions: Region[], extra: Partial<Track> = {}) => track(freshId(), title, nextColor(), regions, { muted: r.muted, vol: r.vol, pan: r.pan, ...extra })
+  const make = (r: Row, title: string, regions: Region[], extra: Partial<Track> = {}, color = colors++ % 7 + 1) => track(freshId(), title, color, regions, { muted: r.muted, vol: r.vol, pan: r.pan, ...extra })
   const lines = (r: Row, near?: Track) => r.lines.map(l => {
     const drums = l.channel === 9 || DRUMS.test(name(r)) && l.notes.every(n => n[2] >= 27 && n[2] <= 87), title = r.lines.length > 1 && l.name ? l.name : name(r)
     const start = Math.floor(l.notes[0][0] * quarter / bar + 1e-6) * bar, end = Math.max(...l.notes.map(n => n[0] + n[1])) * quarter
     const list: Note[] = l.notes.map(([at, len, m, v]) => ({ t: (at * quarter - start) / beat, d: len * quarter / beat, m: drums ? 36 + (PAD[m] ?? 11) : m, v: v / 127 }))
     const region: Region = { id: freshId(), start, dur: Math.max(bar, Math.ceil((end - start) / bar - 1e-6) * bar), wave: 'silent', notes: list }
-    const t = make(r, near ? `${title} (MIDI)` : title, [region], drums ? { kind: 'sampler', data: { kit: 'Boom Bap Pocket', pads: kitPads() } } : { kind: 'instrument', data: keysData(known(title, l.program)) })
-    return near ? { ...t, color: near.color } : t
+    return make(r, near ? `MIDI ${title}` : title, [region], drums ? { kind: 'sampler', data: { kit: 'Boom Bap Pocket', pads: kitPads() } } : { kind: 'instrument', data: keysData(known(title, l.program)) }, near?.color)
   })
-  const good = s.rows.filter(r => r.state === 'ok'), sounds = good.filter(r => r.kind === 'sound'), left = new Set(good.filter(r => r.kind === 'notes'))
-  for (const r of [...sounds.filter(r => r.id !== s.mix), ...sounds.filter(r => r.id === s.mix)]) {
-    const t = make(r, r.id === s.mix ? 'Finished Song' : name(r), r.parts.map(p => ({ id: freshId(), start: p.at, dur: p.seconds, len: p.seconds, offset: 0, clip: p.clip, wave: 'silent' as const, ...r.gain ? { gain: r.gain } : {} })))
-    out.push(t)
-    // The notes of a track come right under its sound.
-    for (const n of left) if (plain(name(n)) === plain(name(r))) { left.delete(n); out.push(...lines(n, t)) }
+  const good = s.rows.filter(r => r.state === 'ok'), sounds = good.filter(r => r.kind === 'sound')
+  for (const [r, notes] of withNotes([...sounds.filter(r => r.id !== s.mix), ...sounds.filter(r => r.id === s.mix)], good.filter(r => r.kind === 'notes'))) {
+    const t = r && make(r, r.id === s.mix ? 'Finished Song' : name(r), r.parts.map(p => ({ id: freshId(), start: p.at, dur: p.seconds, len: p.seconds, offset: 0, clip: p.clip, wave: 'silent' as const, ...r.gain ? { gain: r.gain } : {} })))
+    if (t) out.push(t)
+    for (const n of notes) out.push(...lines(n, t ?? undefined))
   }
-  for (const n of left) out.push(...lines(n))
   return out
 }
 const known = (title: string, program: number) => (INST.find(([x]) => x.test(title)) ?? INST.find(([, a, b]) => program >= a && program <= b))?.[3] ?? 'Studio Grand'

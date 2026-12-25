@@ -13,6 +13,17 @@ LabBand is a free music studio for iPhone and Android. You record your voice, pl
 - Split a song into voice, drums, bass and more, turn a sound into MIDI, and find similar sounds
 - Mix all tracks with AutoMix, choose a mastering style, or match the sound of another song
 - Export the song as WAV or M4A, and each track as MIDI
+- Bring your songs from BandLab: stems, a ZIP or MIDI files become a project that sounds the same
+
+## Bring a song from BandLab
+
+LabBand asks at the first start. Later you find it under Import File on the Create page and in the Settings.
+
+1. **On a computer:** open bandlab.com, go to your Library, click the three dots next to a song, then Download Stems. Choose WAV. Download the finished song too.
+2. **Or in the BandLab app:** open the song, tap Mix View, tap the three dots of a track, then Export as WAV. Choose LabBand in the list of apps. Do this for each track.
+3. Choose all files of the song in LabBand. A ZIP is fine.
+
+LabBand puts each track in its place. With the finished song it measures how loud each track is in the mix, and sets the faders and pan knobs. BandLab prints its effects into the stems, so the old effects stay in the sound and you cannot switch them off. MIDI files become tracks with notes.
 
 ## Install
 

@@ -21,6 +21,7 @@ Run `npm run dev` for the look only. The sound needs a phone or `scripts/drive.m
 | `packs/voice` | AutoPitch, effects, Voice Cleaner, Voice Changer, Harmonizer, Retune |
 | `packs/beats` | Drum Machine, instruments, sampler, looper, Midi Roll, sound browser |
 | `packs/edit` | Region tools, automation, lyrics, mastering, save, export, latency test |
+| `packs/move` | Songs from BandLab: the page at the first start, ZIP, stems and MIDI. The sound work is in `native/core/src/bring.rs` |
 | `packs/tools` | The tools of the Create page. `deck.ts` = a player with its own song |
 | `routes.tsx` | Which component opens in which slot |
 | `refs.ts` | `#/ref/NAME` states that stand still, for the comparison |
