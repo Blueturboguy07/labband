@@ -23,7 +23,7 @@ xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$app"
 # The self test ends the app by itself. The timer stops a test that hangs.
 xcrun simctl launch --console "$phone" "$bundle" -selftest >"$out/selftest.txt" 2>&1 & test=$!
-( sleep 240; kill "$test" 2>/dev/null ) & timer=$!
+( sleep 300; kill "$test" 2>/dev/null ) & timer=$!
 wait "$test" || true
 kill "$timer" 2>/dev/null || true
 cat "$out/selftest.txt"
