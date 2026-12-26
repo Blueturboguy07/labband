@@ -91,7 +91,8 @@ impl Live {
             toward(&mut self.mix, if self.filter.is_some() { 1.0 } else { 0.0 }, RAMP);
             if self.mix > 0.0 {
                 let (hz, q) = (60.0 * 270f32.powf(self.at.0), 0.7 + self.at.1 * 7.0);
-                let (x, y) = (self.f.run(0, *a, hz, q)[0], self.f.run(1, *b, hz, q)[0]);
+                let knobs = Svf::knobs(hz, q);
+                let (x, y) = (self.f.run(0, *a, knobs)[0], self.f.run(1, *b, knobs)[0]);
                 *a += (x - *a) * self.mix; *b += (y - *b) * self.mix;
             }
             let want = if let Some((depth, rate)) = self.gater { self.clock = (self.clock + [1.0, 2.0, 4.0, 8.0, 16.0][(rate * 4.99) as usize % 5] / beat as f32).fract(); if self.clock < 0.5 { 1.0 } else { 1.0 - depth } } else { 1.0 };

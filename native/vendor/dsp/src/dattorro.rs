@@ -175,8 +175,10 @@ impl DattorroReverbDsp {
         let mut exc_sin = libm::sin(exc_phase * core::f64::consts::TAU);
         let step_cos = libm::cos(ex * core::f64::consts::TAU);
         let step_sin = libm::sin(ex * core::f64::consts::TAU);
-        let read = |slf: &Self, line: usize| slf.reads[line];
+        // LabBand: all heads move by one sample at a time, so one count is enough for the 24 of them.
+        let (reads, writes) = (self.reads, self.writes);
         for i in from..to {
+            let step = i - from;
             let inp_left = in_left[i];
             let inp_right = in_right[i];
             self.pre_delay_buffer[pdw] = (inp_left + inp_right) * 0.5;
@@ -185,52 +187,52 @@ impl DattorroReverbDsp {
             let delayed_input = self.pre_delay_buffer[(pdw + PRE_DELAY_SIZE - pd) & PRE_DELAY_MASK];
             lp1 += bw * (delayed_input - lp1);
             // input diffusion allpass chain (lines 0..3)
-            let mut pre = lp1 - fi * self.get(0, read(self, 0));
-            self.put(0, self.writes[0], pre);
-            let d0r = self.get(0, read(self, 0));
-            pre = fi * (pre - self.get(1, read(self, 1))) + d0r;
-            self.put(1, self.writes[1], pre);
-            let d1r = self.get(1, read(self, 1));
-            pre = fi * pre + d1r - si * self.get(2, read(self, 2));
-            self.put(2, self.writes[2], pre);
-            let d2r = self.get(2, read(self, 2));
-            pre = si * (pre - self.get(3, read(self, 3))) + d2r;
-            self.put(3, self.writes[3], pre);
-            let d3r = self.get(3, read(self, 3));
+            let mut pre = lp1 - fi * self.get(0, reads[0] + step);
+            self.put(0, writes[0] + step, pre);
+            let d0r = self.get(0, reads[0] + step);
+            pre = fi * (pre - self.get(1, reads[1] + step)) + d0r;
+            self.put(1, writes[1] + step, pre);
+            let d1r = self.get(1, reads[1] + step);
+            pre = fi * pre + d1r - si * self.get(2, reads[2] + step);
+            self.put(2, writes[2] + step, pre);
+            let d2r = self.get(2, reads[2] + step);
+            pre = si * (pre - self.get(3, reads[3] + step)) + d2r;
+            self.put(3, writes[3] + step, pre);
+            let d3r = self.get(3, reads[3] + step);
             let split = si * pre + d3r;
             // excursion-modulated cubic reads for lines 4 and 8 (cos/sin keep the two reads 90 degrees apart)
             let exc = ed * (1.0 + exc_cos) as f32;
             let exc2 = ed * (1.0 + exc_sin) as f32;
-            let read_c4 = self.cubic_excursion(4, read(self, 4), exc);
-            let read_c8 = self.cubic_excursion(8, read(self, 8), exc2);
+            let read_c4 = self.cubic_excursion(4, reads[4] + step, exc);
+            let read_c8 = self.cubic_excursion(8, reads[8] + step, exc2);
             // tank, first half (lines 4..7)
-            let mut temp = split + dc * self.get(11, read(self, 11)) + ft * read_c4;
-            self.put(4, self.writes[4], temp);
-            self.put(5, self.writes[5], read_c4 - ft * temp);
-            lp2 += dp * (self.get(5, read(self, 5)) - lp2);
-            temp = dc * lp2 - st * self.get(6, read(self, 6));
-            let d6r = self.get(6, read(self, 6));
-            self.put(6, self.writes[6], temp);
-            self.put(7, self.writes[7], d6r + st * temp);
+            let mut temp = split + dc * self.get(11, reads[11] + step) + ft * read_c4;
+            self.put(4, writes[4] + step, temp);
+            self.put(5, writes[5] + step, read_c4 - ft * temp);
+            lp2 += dp * (self.get(5, reads[5] + step) - lp2);
+            temp = dc * lp2 - st * self.get(6, reads[6] + step);
+            let d6r = self.get(6, reads[6] + step);
+            self.put(6, writes[6] + step, temp);
+            self.put(7, writes[7] + step, d6r + st * temp);
             // tank, second half (lines 8..11)
-            temp = split + dc * self.get(7, read(self, 7)) + ft * read_c8;
-            self.put(8, self.writes[8], temp);
-            self.put(9, self.writes[9], read_c8 - ft * temp);
-            lp3 += dp * (self.get(9, read(self, 9)) - lp3);
-            temp = dc * lp3 - st * self.get(10, read(self, 10));
-            let d10r = self.get(10, read(self, 10));
-            self.put(10, self.writes[10], temp);
-            self.put(11, self.writes[11], d10r + st * temp);
+            temp = split + dc * self.get(7, reads[7] + step) + ft * read_c8;
+            self.put(8, writes[8] + step, temp);
+            self.put(9, writes[9] + step, read_c8 - ft * temp);
+            lp3 += dp * (self.get(9, reads[9] + step) - lp3);
+            temp = dc * lp3 - st * self.get(10, reads[10] + step);
+            let d10r = self.get(10, reads[10] + step);
+            self.put(10, writes[10] + step, temp);
+            self.put(11, writes[11] + step, d10r + st * temp);
             // output taps
             let t = &self.taps;
-            let lo = self.get(9, (read(self, 9) as i32 + t[0]) as usize) + self.get(9, (read(self, 9) as i32 + t[1]) as usize)
-                - self.get(10, (read(self, 10) as i32 + t[2]) as usize) + self.get(11, (read(self, 11) as i32 + t[3]) as usize)
-                - self.get(5, (read(self, 5) as i32 + t[4]) as usize) - self.get(6, (read(self, 6) as i32 + t[5]) as usize)
-                - self.get(7, (read(self, 7) as i32 + t[6]) as usize);
-            let ro = self.get(5, (read(self, 5) as i32 + t[7]) as usize) + self.get(5, (read(self, 5) as i32 + t[8]) as usize)
-                - self.get(6, (read(self, 6) as i32 + t[9]) as usize) + self.get(7, (read(self, 7) as i32 + t[10]) as usize)
-                - self.get(9, (read(self, 9) as i32 + t[11]) as usize) - self.get(10, (read(self, 10) as i32 + t[12]) as usize)
-                - self.get(11, (read(self, 11) as i32 + t[13]) as usize);
+            let lo = self.get(9, ((reads[9] + step) as i32 + t[0]) as usize) + self.get(9, ((reads[9] + step) as i32 + t[1]) as usize)
+                - self.get(10, ((reads[10] + step) as i32 + t[2]) as usize) + self.get(11, ((reads[11] + step) as i32 + t[3]) as usize)
+                - self.get(5, ((reads[5] + step) as i32 + t[4]) as usize) - self.get(6, ((reads[6] + step) as i32 + t[5]) as usize)
+                - self.get(7, ((reads[7] + step) as i32 + t[6]) as usize);
+            let ro = self.get(5, ((reads[5] + step) as i32 + t[7]) as usize) + self.get(5, ((reads[5] + step) as i32 + t[8]) as usize)
+                - self.get(6, ((reads[6] + step) as i32 + t[9]) as usize) + self.get(7, ((reads[7] + step) as i32 + t[10]) as usize)
+                - self.get(9, ((reads[9] + step) as i32 + t[11]) as usize) - self.get(10, ((reads[10] + step) as i32 + t[12]) as usize)
+                - self.get(11, ((reads[11] + step) as i32 + t[13]) as usize);
             out_left[i] += lo * we;
             out_right[i] += ro * we;
             // Advance the LFO by the exact rotation (same temp-variable order as the TS, bit-identical).
@@ -239,10 +241,10 @@ impl DattorroReverbDsp {
             exc_cos = next_cos;
             exc_phase += ex;
             pdw = (pdw + 1) & PRE_DELAY_MASK;
-            for d in 0..12 {
-                self.writes[d] = (self.writes[d] + 1) & DELAY_MASKS[d];
-                self.reads[d] = (self.reads[d] + 1) & DELAY_MASKS[d];
-            }
+        }
+        for d in 0..12 {
+            self.writes[d] = (writes[d] + to - from) & DELAY_MASKS[d];
+            self.reads[d] = (reads[d] + to - from) & DELAY_MASKS[d];
         }
         self.pre_delay_write = pdw;
         self.lp1 = lp1;

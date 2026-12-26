@@ -1,7 +1,7 @@
 // Runs studio_jni.cpp on a computer with a fake phone (fake/oboe/Oboe.h) and records takes on phones with bad sound
 // (reports 0ca9f173 and 6675adce). From the main folder:
 //   T=android/app/src/hostTest; c++ -std=c++17 -O1 -I$T/fake -Inative/core/include $T/late_input.cpp -o /tmp/late_input && /tmp/late_input
-// The numbers of an older version: add -DBEFORE -DSOURCE='"/path/to/the/old/studio_jni.cpp"'. Then nothing is checked.
+// The numbers of an older version: add -DBEFORE -DSOURCE='"/path/to/the/old/studio_jni.cpp"'. Then nothing is checked. For 0.1.7 and older also -DNO_SHARED.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -34,29 +34,36 @@ namespace std::phone_thread { template <typename T> void sleep_for(T) {} }
 #endif
 #include SOURCE
 #undef private
-#ifdef BEFORE
+#ifdef NO_SHARED
 constexpr int kShared = 3;
 #endif
 
 using oboe::phone;
 
 // ---- the core: only the part of audio.rs that records ----
-struct Take { bool asked = false, on = false; int64_t skip = 0, from = 0; std::vector<float> sound; };
+struct Take { bool asked = false, on = false; int64_t skip = 0; std::vector<float> sound; std::vector<double> song; /* when each frame of the song sounds; -1 = never */ };
 static Take take;
-static int64_t place = 0; // the sound chip plays the next frame of the core at this time
+static double place = 0; // the sound chip plays the next frame of the core at this time
 static int64_t moved = 0; // sc_skip_input
 extern "C" {
-void sc_process(ScEngine *, const float *in, float *out, uint32_t n) {
-    if (take.asked) { take.asked = false; take.on = true; take.from = place; }
+static void hear(const float *in, uint32_t n, bool sounds) {
+    if (take.asked) { take.asked = false; take.on = true; }
     if (take.on) {
         take.skip += moved;
-        for (uint32_t i = 0; i < n; i++) if (take.skip > 0) take.skip--; else take.sound.push_back(in ? in[i] : 0);
+        for (uint32_t i = 0; i < n; i++) {
+            take.song.push_back(sounds ? place + i : -1);
+            if (take.skip > 0) take.skip--; else take.sound.push_back(in ? in[i] : 0);
+        }
     }
     moved = 0;
+}
+void sc_process(ScEngine *, const float *in, float *out, uint32_t n) {
+    hear(in, n, true);
     std::fill(out, out + n * 2, 0.f);
     place += n;
-    phone.now += phone.load * n;
+    phone.now += (take.on && phone.heavy ? phone.heavy : phone.load) * n;
 }
+void sc_hear(ScEngine *, const float *in, uint32_t n) { hear(in, n, false); phone.now += .01 * n; }
 void sc_skip_input(ScEngine *, uint32_t n) { moved += n; }
 void sc_add_xruns(ScEngine *, uint32_t) {}
 ScEngine *sc_create(const char *) { return nullptr; }
@@ -69,6 +76,7 @@ void sc_string_free(char *) {}
 struct Told {
     int gaps = 0, buffer = 0, cushion = 0, holes = 0, cuts = 0, way = 0;
     double longest = 0, silence = 0, wrong = 0, trip = 0, after = 0; // ms
+    double lost = 0, usual = 0, song = 0; // ms of the voice that the take does not have; the usual place of the voice; percent of the song that sounds
 };
 
 static std::mt19937 dice;
@@ -77,11 +85,14 @@ static float speaker[8192];
 /// One block of the output, like the callback loop of AAudio.
 static void block(Duplex &d) {
     oboe::AudioStream &o = *d.out;
-    phone.now = std::max(phone.now, static_cast<double>(o.written - o.buffer)) + phone.jitter * std::uniform_real_distribution<>(0, 1)(dice);
+    double room = o.written + o.later - o.buffer;
+    if (phone.chip) room = (std::ceil((room + phone.burst) / phone.chip) - 1) * phone.chip;
+    phone.now = std::max(phone.now, room) + phone.jitter * std::uniform_real_distribution<>(0, 1)(dice);
     for (auto &s : phone.stop) if (phone.now >= s.from && phone.now < s.to) phone.now = s.to;
-    place = o.written;
+    if (phone.waits && phone.now > o.written + o.later) { o.later = phone.now - o.written; o.gaps++; }
+    place = o.written + o.later;
     d.onAudioReady(&o, speaker, phone.burst);
-    if (phone.now > o.written || (phone.ghosts && o.sharing == oboe::SharingMode::Exclusive)) o.gaps++;
+    if ((!phone.waits && phone.now > o.written) || (phone.ghosts && o.sharing == oboe::SharingMode::Exclusive)) o.gaps++;
     o.written += phone.burst;
 }
 
@@ -90,12 +101,12 @@ static void block(Duplex &d) {
 static Told record(double at, double seconds, int takes) {
     g_bursts = 2;
     g_taking = false;
-#ifndef BEFORE
+#ifndef NO_SHARED
     g_cushion = 0;
 #endif
     take = {};
     moved = 0;
-    int way = kFast;
+    int way = phone.way;
     double told = 0, looked = 0; // the delay that the core knows
     std::shared_ptr<Duplex> d;
     auto open = [&] {
@@ -104,9 +115,9 @@ static Told record(double at, double seconds, int takes) {
         while (!d->steady) block(*d);
         told = d->latency();
     };
-    auto trip = [&] { return (d->out->written - phone.now + d->in->heard(phone.now) - d->in->taken) / 48; };
+    auto trip = [&] { return (d->out->written + d->out->later - phone.now + d->in->heard(phone.now) - d->in->taken) / 48; };
     auto care = [&] {
-#ifndef BEFORE
+#ifndef NO_SHARED
         const int news = d->news();
         if (news & 2 && way != kSafe) { way = kShared; open(); }
         else if (news & 1) told = d->latency();
@@ -145,17 +156,26 @@ static Told record(double at, double seconds, int takes) {
     r.cushion = d->normal_;
 
     int hole = 0;
-    double last = 0;
+    double last = 0, first = 0;
+    std::vector<double> off;
     for (size_t k = 0; k <= take.sound.size(); k++) {
         const double s = k < take.sound.size() ? take.sound[k] : 0;
         if (k < take.sound.size() && s == 0) { hole++; continue; }
         if (hole) { r.holes++; r.longest = std::max(r.longest, hole / 48.0); r.silence += hole / 48.0; hole = 0; }
         if (k == take.sound.size()) break;
-        if (last && s != last + 1) r.cuts++;
+        if (last && s != last + 1) { r.cuts++; r.lost += (s - last - 1) / 48; }
+        if (!last) first = s;
         last = s;
-        // The singer heard this place of the song at `from + k`. What the microphone heard then must be here.
-        r.wrong = std::max(r.wrong, std::abs(s - 1 - microphone->heard(static_cast<double>(take.from + k))) / 48);
+        // The singer heard this place of the song at `song[k]`. What the microphone heard then must be here.
+        if (take.song[k] >= 0) off.push_back(std::abs(s - 1 - microphone->heard(take.song[k])) / 48);
     }
+    if (!off.empty()) {
+        r.song = 100. * off.size() / take.sound.size();
+        std::sort(off.begin(), off.end());
+        r.wrong = off.back();
+        r.usual = off[off.size() / 2];
+    }
+    r.lost += std::max(0., seconds * 1000 - told - (last - first) / 48); // the end of the voice that never came
     return r;
 }
 
@@ -175,6 +195,7 @@ static Told phone_with(const char *name, double at, double seconds, const std::f
     fault();
     const Told r = record(at, seconds, takes);
     printf("%-46s | %5d | %5.1f | %5d | %7.1f | %8.1f | %4d | %7.1f | %6.1f | %6.1f | %d\n", name, r.gaps, r.buffer / 48.0, r.holes, r.longest, r.silence, r.cuts, r.wrong, r.trip, r.after, r.way);
+    if (phone.heavy) printf("%46s |  %.0f ms of the voice are lost, the voice is %.1f ms beside the song, %.0f %% of the song sounds\n", "", r.lost, r.usual, r.song);
     return r;
 }
 static std::vector<oboe::Span> each(double from, double to, double every, double length) {
@@ -232,5 +253,23 @@ int main() {
     check(r.way == kFast && r.holes == 0 && r.wrong < 1.5, "the phone stays on the fast way");
     r = phone_with("3 s of heavy load in one take", 3, 10, [] { phone.stop = each(5, 8, .1, 12 * 48); }, 2);
     check(r.way == kFast && r.holes == 0 && r.wrong < 1.5, "the phone stays on the fast way");
+
+    // Report 91a5b6bd: the phone needs three times as long as it has, for the whole take of 60 s.
+    for (int way = 0; way < 4; way++) for (double load : {1.3, 3.}) {
+        char name[80];
+        std::snprintf(name, sizeof name, "load %.0f %%, 60 s, %s, blocks of %d", load * 100, way & 1 ? "the song waits" : "the song goes on", way & 2 ? 960 : 96);
+        r = phone_with(name, 3, 60, [&] { phone.waits = way & 1; if (way & 2) phone.burst = 960; phone.heavy = load; });
+        check(r.holes == 0 && r.cuts == 0 && r.lost < 60, "the voice is whole");
+        check(r.usual < 25, "the voice is at its place in the song");
+        check(r.song > 20, "a part of the song still sounds");
+    }
+
+    // Report 1defe3a3 (moto g(10), 0.1.8): the plain mixer takes 4096 frames at once, so 4 or 5 blocks come at once. 813 holes.
+    for (double shake : {0., 10., 20., 40., 60., 90.}) for (int group : {960, 1920, 4096}) {
+        char name[80];
+        std::snprintf(name, sizeof name, "moto g(10), microphone %d, %.0f ms uneven", group, shake);
+        r = phone_with(name, 20, 60, [&] { phone.way = kSafe; phone.burst = 960; phone.space = 9152; phone.chip = 4096; phone.group = group; phone.shake = shake * 48; phone.load = .34; }, 2);
+        check(r.holes == 0 && r.cuts == 0 && r.wrong < 1.5, "the second take is whole and in time"); // the app may learn the phone in the first one
+    }
     return bad ? 1 : 0;
 }

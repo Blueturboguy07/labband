@@ -108,3 +108,16 @@ mod tests {
         }
     }
 }
+
+/// LabBand: `a * b + c` in one step where the processor has it (all phones with 64 bits), else in two.
+#[inline(always)]
+pub(crate) fn fused(a: f32, b: f32, c: f32) -> f32 {
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    // SAFETY: the processor has these commands, and they only calculate.
+    unsafe {
+        use core::arch::aarch64::*;
+        return vfmas_lane_f32::<0>(c, a, vdup_n_f32(b));
+    }
+    #[allow(unreachable_code)]
+    {a * b + c}
+}

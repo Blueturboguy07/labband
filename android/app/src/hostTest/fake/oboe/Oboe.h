@@ -35,11 +35,17 @@ struct Span { double from, to; };
 struct Phone {
     double now = 0;
     int32_t burst = 96, space = 6144;
+    int32_t chip = 0;           // the output takes so many frames at once, or 0 = one burst. Then some blocks come at once
+    int32_t group = 0;          // the microphone gives so many frames at once, or 0 = one burst
+    int way = 0;                // the way that the app starts with
+    double shake = 0;           // each group of the microphone comes up to so much later
     double load = .2;           // the time of one block, as a part of its length
+    double heavy = 0;           // the same while a take runs, or 0
     double jitter = 0;          // the callback comes up to so much later
     double drift = 0;           // the microphone runs faster (+) or slower (-), 1e-6 = one millionth
     std::vector<Span> hold;     // the microphone gives nothing in this time, then all at once
     std::vector<Span> stop;     // the app gets no time to work
+    bool waits = false;         // the plain mixer of Android: a late app stops the song, and the song goes on later
     bool ghosts = false;        // the exclusive way counts a gap for each block, although none is there
 };
 inline Phone phone;
@@ -53,6 +59,7 @@ public:
     Direction direction{}; SharingMode sharing{}; PerformanceMode speed{};
     int32_t channels = 1, buffer = 0, gaps = 0;
     int64_t written = 0, taken = 0; // output: written by the app. input: read by the app
+    double later = 0; // so much later than planned the song plays (phone.waits)
     double begin = 0;
 
     int32_t getFramesPerBurst() const { return phone.burst; }
@@ -62,6 +69,8 @@ public:
         n = (n + phone.burst - 1) / phone.burst * phone.burst;
         return {buffer = std::clamp(n, phone.burst, phone.space - phone.burst)};
     }
+    int64_t getFramesWritten() const { return written; }
+    int64_t getFramesRead() const { return static_cast<int64_t>(phone.waits ? std::min<double>(written, phone.now - later) : phone.now); }
     ResultWithValue<int32_t> getXRunCount() const { return {gaps}; }
     int32_t getSampleRate() const { return 48000; }
     int32_t getChannelCount() const { return channels; }
@@ -79,7 +88,10 @@ public:
     int64_t given() const {
         double at = phone.now;
         for (auto &h : phone.hold) if (at >= h.from && at < h.to) at = h.from;
-        return static_cast<int64_t>(std::max(0.0, heard(at)) / phone.burst) * phone.burst;
+        const int32_t group = phone.group ? phone.group : phone.burst;
+        auto count = static_cast<int64_t>(std::max(0.0, heard(at)) / group);
+        while (count > 0 && at < begin + count * group / (1 + phone.drift * 1e-6) + phone.shake * std::fmod(count * .61803398875, 1.)) count--;
+        return count * group;
     }
     ResultWithValue<int32_t> getAvailableFrames() { return {static_cast<int32_t>(std::max<int64_t>(0, given() - taken))}; }
     /// Each sample says which one it is: 1, 2, 3 ... So a test sees each hole and each cut.
@@ -91,7 +103,7 @@ public:
         return {n};
     }
     ResultWithValue<double> calculateLatencyMillis() const {
-        return {(direction == Direction::Output ? written - phone.now : heard(phone.now) - taken) / 48.0};
+        return {(direction == Direction::Output ? written + later - phone.now : heard(phone.now) - taken) / 48.0};
     }
 };
 

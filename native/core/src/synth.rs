@@ -149,7 +149,8 @@ impl Tone {
         let own = matches!(p.body, Body::Bars | Body::String); // these fall by themselves
         let vib = p.vib / 12.0;
         let strength = (0.25 + 0.75 * self.vel * self.vel) * p.gain * 0.34;
-        let (mut wide, mut cut_hz) = ([0.0f32; 2], 1000.0);
+        let (mut wide, mut cut) = ([0.0f32; 2], None);
+        let bend = [0.0, 1.0, -1.0].map(|d: f32| (d * p.detune / 12.0).exp2());
         for i in 0..n {
             if self.wait > 0 { self.wait -= 1; continue }
             if !self.freed { self.left -= 1; if self.left <= 0 { self.free() } }
@@ -203,8 +204,7 @@ impl Tone {
                     let mut y = [0.0f32; 2];
                     let count = if p.detune > 0.0 { 3 } else { 1 };
                     for k in 0..count {
-                        let d = [0.0, 1.0, -1.0][k] * p.detune / 12.0;
-                        let f = hz * d.exp2() * if k == 2 && p.ratio != 1.0 { p.ratio } else { 1.0 };
+                        let f = hz * bend[k] * if k == 2 && p.ratio != 1.0 { p.ratio } else { 1.0 };
                         let t = f / FS;
                         self.ph[k] += t; if self.ph[k] >= 1.0 { self.ph[k] -= 1.0 }
                         let x = self.ph[k];
@@ -215,8 +215,9 @@ impl Tone {
                     }
                     if p.sub > 0.0 { self.ph[3] = (self.ph[3] + hz * 0.5 / FS).fract(); let s = sine(self.ph[3]) * p.sub * 1.4; y[0] += s; y[1] += s }
                     if p.noise > 0.0 { let x = self.rng.noise() * p.noise * 4.0; y[0] += x; y[1] += x }
-                    if i % 16 == 0 || cut_hz == 1000.0 { cut_hz = (hz * (p.cut + p.wave * sine((sec * p.pace).fract()) + p.sweep * (-sec / (p.d * 0.6)).exp() * (0.5 + 0.5 * self.vel) + self.vel * 0.6).exp2()).clamp(60.0, 17_000.0) }
-                    [self.f.run(0, y[0], cut_hz, p.q)[0], self.f.run(1, y[1], cut_hz, p.q)[0]]
+                    if i % 16 == 0 { cut = None }
+                    let knobs = *cut.get_or_insert_with(|| Svf::knobs((hz * (p.cut + p.wave * sine((sec * p.pace).fract()) + p.sweep * (-sec / (p.d * 0.6)).exp() * (0.5 + 0.5 * self.vel) + self.vel * 0.6).exp2()).clamp(60.0, 17_000.0), p.q));
+                    [self.f.run(0, y[0], knobs)[0], self.f.run(1, y[1], knobs)[0]]
                 }
             };
             wide = out;

@@ -54,10 +54,20 @@ impl<const LAGS: usize> Yin<LAGS> {
             self.difference[lag] = if self.running > 0.0 { sum * lag as f64 / self.running } else { 1.0 };
             let d = &self.difference;
             if lag > min && d[lag - 1] < threshold && d[lag - 1] <= d[lag - 2] && d[lag - 1] <= d[lag] {
-                return self.estimate(lag - 1, lag - 1, threshold);
+                return self.exact(samples, window, lag - 1);
             }
         }
-        self.estimate(min, max_lag - 1, threshold)
+        let best = self.pick(min, max_lag - 1, threshold);
+        self.exact(samples, window, best)
+    }
+
+    /// LabBand: `find` looks at all lags with short numbers. The place between the lags needs the long ones.
+    fn exact(&mut self, samples: &[f32], window: usize, best: usize) -> (f64, f64) {
+        for lag in (best - 1)..=(best + 1) {
+            let quick = distance(&samples[..window], &samples[lag..lag + window]);
+            if quick > 0.0 {self.difference[lag] *= exact_distance(&samples[..window], &samples[lag..lag + window]) / quick;}
+        }
+        self.place(best)
     }
 
     /// Reports whether every requested lag has been normalized.
@@ -67,6 +77,10 @@ impl<const LAGS: usize> Yin<LAGS> {
 
     /// Selects the first local dip, or the global minimum when no dip passes the threshold.
     pub fn estimate(&self, min: usize, max: usize, threshold: f64) -> (f64, f64) {
+        self.place(self.pick(min, max, threshold))
+    }
+
+    fn pick(&self, min: usize, max: usize, threshold: f64) -> usize {
         let mut best = 0;
         for lag in min..=max {
             if self.difference[lag] < threshold
@@ -86,6 +100,10 @@ impl<const LAGS: usize> Yin<LAGS> {
                 }
             }
         }
+        best
+    }
+
+    fn place(&self, best: usize) -> (f64, f64) {
         let clarity = self.difference[best];
         let below = self.difference[best - 1];
         let above = self.difference[best + 1];
@@ -99,18 +117,21 @@ impl<const LAGS: usize> Yin<LAGS> {
     }
 }
 
-/// Sum of the squared differences, in eight parts so that the processor can work on several at a time.
+/// Sum of the squared differences, in parts so that the processor can work on several at a time.
 fn distance(a: &[f32], b: &[f32]) -> f64 {
-    let mut sum = [0.0f64; 8];
-    let (x, y) = (a.chunks_exact(8), b.chunks_exact(8));
-    let rest: f64 = x.remainder().iter().zip(y.remainder()).map(|(p, q)| *p as f64 - *q as f64).map(|delta| delta * delta).sum();
+    let mut sum = [0.0f32; 16];
+    let (x, y) = (a.chunks_exact(16), b.chunks_exact(16));
+    let rest: f32 = x.remainder().iter().zip(y.remainder()).map(|(p, q)| (p - q) * (p - q)).sum();
     for (p, q) in x.zip(y) {
-        for k in 0..8 {
-            let delta = p[k] as f64 - q[k] as f64;
-            sum[k] += delta * delta;
+        for k in 0..16 {
+            let delta = p[k] - q[k];
+            sum[k] = crate::fused(delta, delta, sum[k]);
         }
     }
-    sum.iter().sum::<f64>() + rest
+    (sum.iter().sum::<f32>() + rest) as f64
+}
+fn exact_distance(a: &[f32], b: &[f32]) -> f64 {
+    a.iter().zip(b).map(|(p, q)| *p as f64 - *q as f64).map(|delta| delta * delta).sum()
 }
 
 #[cfg(test)]
@@ -127,7 +148,7 @@ mod tests {
             full.reset();
             full.advance(&samples, 70, 130, usize::MAX);
             let (a, b) = (full.estimate(6, 129, 0.15), quick.find(&samples, 70, 6, 130, 0.15));
-            assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9, "{step}: {a:?} {b:?}");
+            assert!((a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-5, "{step}: {a:?} {b:?}");
         }
     }
 

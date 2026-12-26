@@ -209,14 +209,17 @@ impl Audio {
         }
     }
 
-    pub fn process(&mut self, input: Option<&[f32]>, output: &mut [f32]) {
+    /// The phone is too slow for this part of the song: a take gets its sound and the song goes on, but nobody hears it.
+    pub fn hear(&mut self, input: &[f32]) { self.work(Some(input), None, input.len()) }
+    pub fn process(&mut self, input: Option<&[f32]>, output: &mut [f32]) { let n = output.len() / 2; self.work(input, Some(output), n) }
+    fn work(&mut self, input: Option<&[f32]>, mut output: Option<&mut [f32]>, total: usize) {
         while let Ok(msg) = self.inbox.pop() { self.handle(msg) }
         while let Some(msg) = self.shared.fingers.pop() { self.handle(msg) }
         let padded = self.shared.padded.swap(0, Relaxed);
         if let Some(r) = self.recording.as_mut() { r.skip += padded as i64 }
         if let Some(c) = self.calibration.as_mut() { c.skip += padded as usize }
-        self.shared.frames_max.fetch_max((output.len() / 2) as u32, Relaxed);
-        let (mut at, total) = (0, output.len() / 2);
+        self.shared.frames_max.fetch_max(total as u32, Relaxed);
+        let mut at = 0;
         while at < total {
             let mut n = CHUNK.min(total - at);
             if self.playing {
@@ -226,7 +229,7 @@ impl Audio {
             }
             let mut mic = [0.0f32; CHUNK];
             if let Some(input) = input { for (d, s) in mic[..n].iter_mut().zip(&input[at..at + n]) { *d = if s.is_finite() { *s } else { 0.0 } } }
-            self.chunk(&mic[..n], &mut output[at * 2..(at + n) * 2]);
+            self.chunk(&mic[..n], output.as_mut().map(|o| &mut o[at * 2..(at + n) * 2]));
             at += n;
         }
         let s = &self.shared;
@@ -237,7 +240,15 @@ impl Audio {
         s.callbacks.fetch_add(1, Relaxed);
     }
 
-    fn chunk(&mut self, mic: &[f32], out: &mut [f32]) {
+    /// The song goes on by one block.
+    fn step(&mut self, n: usize) {
+        if !self.playing { return }
+        self.pos += n as i64;
+        if self.counting > 0 { self.counting -= n as i64 }
+        else if let Some((a, b)) = self.plan.cycle { if self.pos == b { self.pos = a; self.shared.rounds.fetch_add(1, Relaxed); } }
+    }
+
+    fn chunk(&mut self, mic: &[f32], out: Option<&mut [f32]>) {
         let n = mic.len();
         Shared::raise(&self.shared.input_peak, mic.iter().fold(0.0, |p, s| p.max(s.abs())));
         if self.calibration.is_some() { return self.calibrate(mic, out) }
@@ -249,6 +260,7 @@ impl Audio {
                 if r.sink.push(*s).is_err() { r.flags.dropped.fetch_add((n - skip - i) as u64, Relaxed); break; }
             }
         }
+        let Some(out) = out else { return self.step(n) };
         let (mut left, mut right) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
         let (left, right) = (&mut left[..n], &mut right[..n]);
         // The detector of the tuner page. It was 5/6 of the load of a page with pads.
@@ -292,11 +304,7 @@ impl Audio {
         }
         if count_in { self.master.clicks(&self.plan, self.pos, self.from, left, right) }
         else if self.playing && self.plan.click { self.master.clicks(&self.plan, self.pos, 0, left, right) }
-        if self.playing {
-            self.pos += n as i64;
-            if count_in { self.counting -= n as i64 }
-            else if let Some((a, b)) = self.plan.cycle { if self.pos == b { self.pos = a; self.shared.rounds.fetch_add(1, Relaxed); } }
-        }
+        self.step(n);
         self.master.run(left, right);
         let mut peak = [0.0f32; 2];
         for i in 0..n {
@@ -306,13 +314,12 @@ impl Audio {
         Shared::raise(&self.shared.left, peak[0]); Shared::raise(&self.shared.right, peak[1]);
     }
 
-    fn calibrate(&mut self, mic: &[f32], out: &mut [f32]) {
+    fn calibrate(&mut self, mic: &[f32], mut out: Option<&mut [f32]>) {
         let Some(c) = self.calibration.as_mut() else { return };
         for (i, s) in mic.iter().enumerate() {
             let phase = c.out % c.every;
             let probe = if phase < c.probe.len() && c.out + c.every <= c.capture.len() { c.probe[phase] } else { 0.0 };
-            out[i * 2] = probe;
-            out[i * 2 + 1] = probe;
+            if let Some(out) = &mut out { out[i * 2] = probe; out[i * 2 + 1] = probe }
             c.out += 1;
             if c.skip > 0 { c.skip -= 1 } else if c.at < c.capture.len() { c.capture[c.at] = *s; c.at += 1 }
         }

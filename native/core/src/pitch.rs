@@ -98,24 +98,26 @@ impl Pitch {
         let s = &STYLES[v.set.style];
         let voices = 1 + s.more.len();
         let mut out = [[0.0f32; CHUNK]; 4];
-        let mut spare = [0.0f32; CHUNK];
         let mut from = 0;
         while from < n {
             let to = n.min(from + GRID - v.phase);
             v.core.feed(x, x, from, to);
-            for k in 0..voices { v.sh[k].process(x, x, &mut out[k][..n], &mut spare[..n], from, to) }
+            // The first voice finds the periods of the sound, and the others use them.
+            let (lead, others) = v.sh.split_first_mut().expect("four voices");
+            lead.process(x, &mut out[0][..n], from, to);
+            for (s, o) in others[..voices - 1].iter_mut().zip(&mut out[1..]) { s.follow(lead, &mut o[..n], from, to) }
             v.phase += to - from;
             if v.phase == GRID {
                 v.phase = 0;
                 let (period, tune) = (v.core.current_period_samples(), v.core.current_semitones());
                 let (sung, target) = (v.core.detected_midi(), v.core.target_note());
+                v.sh[0].set_period(period);
                 for k in 0..voices {
                     let semis = match if k == 0 { s.lead } else { s.more[k - 1].0 } {
                         Semis(x) => tune + x,
                         Degree(d) => tune + degree(target, v.set.key, v.set.mask, d),
                         Note(n) => { let want = 48.0 + v.set.key as f32 + n; let d = want - sung; if sung > 10.0 { d - 12.0 * (d / 12.0).round() } else { 0.0 } }
                     };
-                    v.sh[k].set_period(period);
                     let semis = semis.clamp(-12.0, 12.0);
                     v.sh[k].set_ratio_semitones(semis);
                     // How far the formants go with the pitch. A child voice or a monster voice needs all of it.
