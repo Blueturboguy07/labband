@@ -355,9 +355,7 @@ impl Autotune {
         let rms = libm::sqrt(energy / SPAN as f64);
         // below the floor the frame is unvoiced whatever YIN would find: skip the O(WINDOW × TAU_MAX) pass
         let (in_band, clarity, f0) = if rms > RMS_FLOOR {
-            self.detector.reset();
-            self.detector.advance(&self.scratch, WINDOW, TAU_MAX, WINDOW * TAU_MAX);
-            let (period, clarity) = self.detector.estimate(self.tau_min, TAU_MAX - 1, YIN_THRESHOLD);
+            let (period, clarity) = self.detector.find(&self.scratch, WINDOW, self.tau_min, TAU_MAX, YIN_THRESHOLD);
             let f0 = self.detect_rate / period;
             self.last_f0 = f0;
             (f0.is_finite() && f0 >= F0_MIN_HZ && f0 <= F0_MAX_HZ, clarity, f0)

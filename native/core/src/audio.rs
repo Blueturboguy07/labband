@@ -1,7 +1,7 @@
 //! The audio thread. No allocation, no lock, no file access in here.
 use crate::bits::CHUNK;
 use crate::pitch::Ear;
-use crate::song::{Master, Now, Plan};
+use crate::song::{Master, Now, Plan, Strip};
 use crate::synth::{Clip, Hit};
 use rtrb::{Consumer, Producer};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::*};
@@ -64,7 +64,7 @@ pub enum Msg {
 }
 /// Memory that the audio thread gives back, so that it does not free it.
 #[allow(dead_code)]
-pub enum Trash { Plan(Box<Plan>), Recording(Box<Recording>), Jam(Box<Jam>), Clip(Arc<Clip>), Calibration(Box<Calibration>) }
+pub enum Trash { Plan(Box<Plan>), Strip(Box<Strip>), Recording(Box<Recording>), Jam(Box<Jam>), Clip(Arc<Clip>), Calibration(Box<Calibration>) }
 
 /// A sound of the lists that plays without the song.
 pub struct Example { pub clip: Arc<Clip>, pub at: i64, pub again: bool, pub gain: f32, pub end: bool }
@@ -126,6 +126,11 @@ impl Audio {
                     if t.strip.is_none() {
                         match old { Some(o) if o.shape == t.shape => t.strip = o.strip.take(), _ => self.shared.lost.store(true, Relaxed) }
                         if let Some(mut s) = t.strip.take() { s.follow(t); t.strip = Some(s) }
+                    } else if let Some(o) = old.filter(|o| o.base == t.base && o.strip.is_some()) {
+                        if let (Some(mut s), Some(was)) = (t.strip.take(), o.strip.take()) {
+                            if let Some(gone) = s.replace(was) { if let Err(rtrb::PushError::Full(x)) = self.trash.push(Trash::Strip(gone)) { std::mem::forget(x) } }
+                            s.follow(t); t.strip = Some(s);
+                        }
                     } else if self.playing { t.warm(self.pos) }
                 }
                 let old = std::mem::replace(&mut self.plan, plan);
@@ -211,6 +216,9 @@ impl Audio {
             let mine = t.id == self.armed;
             t.render(now, self.taking == Some(t.id) && !t.pieces.is_empty(), (hear && mine).then_some(&wet[..n]), self.plan.beat, left, right);
             busy |= t.strip.as_ref().is_some_and(|s| s.voices.busy());
+        }
+        for t in self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)) {
+            if let Some(o) = t.strip.as_mut().and_then(|s| s.over()) { if let Err(rtrb::PushError::Full(x)) = self.trash.push(Trash::Strip(o)) { std::mem::forget(x) } }
         }
         // Loops that a finger starts first begin at their start; the next ones join in time.
         self.free = if busy { self.free + n as i64 } else { 0 };

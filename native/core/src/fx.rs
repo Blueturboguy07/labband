@@ -37,6 +37,20 @@ pub fn make(name: &str) -> Option<Box<dyn Fx>> {
         _ => return None,
     })
 }
+/// The settings before this place are numbers and glide. The rest are choices and jump.
+pub fn numbers(name: &str) -> usize {
+    match name {
+        "Guitar Cab" | "Multi Cab Pro" | "Dimension B" => 0,
+        "Vocal Enhancer" | "Spring Reverb" | "Univerb" => 1,
+        "Clean Limiter" | "TecLab BA-2A" | "Pitch Shifter" => 2,
+        "Compander" | "Multi Filter" => 3,
+        "BL 1176" | "Space Maker" => 4,
+        "Vocal Verb" => 5,
+        "Guitar Amp" | "Multi Amp Pro" | "Auto Filter" | "Auto Wah" | "Bit Bandit" => 6,
+        "Multi Shifter" => 7,
+        _ => VALS,
+    }
+}
 /// The names are a fixed set, so this finds the one static copy.
 fn leak(name: &str) -> &'static str { NAMES.iter().copied().find(|n| *n == name).unwrap_or("Gain") }
 pub const NAMES: [&str; 72] = ["Vocal Verb", "Shimmer", "Visual EQ", "Multi-Band Comp", "Clean Limiter", "EQ3-M", "Filter Echo +", "Graphic EQ", "Gater", "ST Chorus", "Studio Reverb", "TecLab BA-2A", "Vocal Enhancer", "Shaper",
@@ -90,6 +104,8 @@ impl Fx for Eq {
     }
     fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
         for b in &mut self.b[..self.n] { b.stereo(l, r) }
+        if (self.gain - self.now).abs() < 1e-6 { self.now = self.gain }
+        if self.now == 1.0 && self.gain == 1.0 { return }
         for (a, b) in l.iter_mut().zip(r.iter_mut()) { self.now += (self.gain - self.now) * 0.003; *a *= self.now; *b *= self.now; }
     }
 }
@@ -262,13 +278,13 @@ impl Fx for Echo {
     }
 }
 
-pub struct Verb { name: &'static str, d: Box<DattorroReverbDsp>, pre: Line, early: f32, dry: f32, wet: f32, tone: Bq, cut: Bq, disp: [Bq; 6], n: usize, up: Granular, up_mix: f32, duck: f32, env: f32, wide: f32, size: f32, last: [f32; CHUNK] }
+pub struct Verb { name: &'static str, d: Box<DattorroReverbDsp>, pre: Line, early: f32, dry: f32, wet: f32, tone: Bq, cut: Bq, disp: [Bq; 6], n: usize, up: Granular, up_mix: f32, duck: f32, env: f32, wide: f32, size: f32, /** The last 128 samples, for blocks of every size. */ last: [f32; CHUNK], at: usize }
 impl Verb {
     fn new(name: &'static str) -> Self {
         // SAFETY: the type holds only numbers and arrays of numbers. Zero is valid. `init` sets the rest.
         let mut d: Box<DattorroReverbDsp> = unsafe { Box::<DattorroReverbDsp>::new_zeroed().assume_init() };
         d.init(FS);
-        Self { name, d, pre: Line::new(0.25), early: 0.0, dry: 1.0, wet: 0.0, tone: Bq::new(Shape::Low, 12_000.0, 0.7, 0.0), cut: Bq::new(Shape::High, 120.0, 0.7, 0.0), disp: [Bq::default(); 6], n: 0, up: Granular::new(), up_mix: 0.0, duck: 0.0, env: 0.0, wide: 1.0, size: 0.5, last: [0.0; CHUNK] }
+        Self { name, d, pre: Line::new(0.25), early: 0.0, dry: 1.0, wet: 0.0, tone: Bq::new(Shape::Low, 12_000.0, 0.7, 0.0), cut: Bq::new(Shape::High, 120.0, 0.7, 0.0), disp: [Bq::default(); 6], n: 0, up: Granular::new(), up_mix: 0.0, duck: 0.0, env: 0.0, wide: 1.0, size: 0.5, last: [0.0; CHUNK], at: 0 }
     }
     fn room(&mut self, size: f32, pre: f32, damp: f32, tone: f32, early: f32) {
         self.size = size;
@@ -303,12 +319,12 @@ impl Fx for Verb {
         for i in 0..n {
             let (mut a, mut b) = (self.cut.run(0, l[i]), self.cut.run(1, r[i]));
             for d in &mut self.disp[..self.n] { a = d.run(0, a); b = d.run(1, b) }
-            if self.up_mix > 0.0 { let u = self.up.next((a + b) * 0.35 + self.last[i] * 0.45) * self.up_mix; a += u; b += u }
+            if self.up_mix > 0.0 { let u = self.up.next((a + b) * 0.35 + self.last[(self.at + i) % CHUNK] * 0.45) * self.up_mix; a += u; b += u }
             il[i] = a; ir[i] = b;
         }
         self.d.process(&il, &ir, &mut ol, &mut or, 0, n);
         for i in 0..n {
-            self.last[i] = (ol[i] + or[i]) * 0.5;
+            self.last[self.at] = (ol[i] + or[i]) * 0.5; self.at = (self.at + 1) % CHUNK;
             self.pre.push((il[i] + ir[i]) * 0.5);
             let s = 0.4 + self.size;
             let early = |k: [f32; 4], p: &Line| k.iter().enumerate().map(|(j, ms)| p.read(ms * 48.0 * s) * [0.7, -0.55, 0.45, 0.35][j]).sum::<f32>();

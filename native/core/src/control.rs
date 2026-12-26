@@ -342,11 +342,12 @@ impl Control {
             let (fx, slots, names) = chain(&t["fx"]);
             let kind = match &*sound { Sound::None => 0, Sound::Keys(_) => 1, Sound::Drums(_) => 2, Sound::Pads(_) => 3, Sound::Loops(_) => 4 };
             let id = hash(t["id"].as_str().unwrap_or(""));
-            let shape = hash((kind, tune.map(|t| (t.style, t.algo == 1)), &names));
+            let base = hash((kind, tune.map(|t| (t.style, t.algo == 1))));
+            let shape = hash((base, &names));
             let new = all || self.shapes.get(&id) != Some(&shape);
             shapes.insert(id, shape);
             let points = |k: &str| -> Vec<(i64, f32)> { list(&t[k]).iter().filter_map(|p| Some((samples(p[0].as_f64()?), p[1].as_f64()? as f32))).collect() };
-            tracks.push(Track { id, shape, sound, pieces, hits: hits(&t["hits"]), tune, fx, blend: or(t, "blend", 1.0) as f32, vol: or(t, "vol", 0.707_945_8) as f32, pan: or(t, "pan", 0.5) as f32, silent: t["silent"] == true,
+            tracks.push(Track { id, shape, base, sound, pieces, hits: hits(&t["hits"]), tune, fx, blend: or(t, "blend", 1.0) as f32, vol: or(t, "vol", 0.707_945_8) as f32, pan: or(t, "pan", 0.5) as f32, silent: t["silent"] == true,
                 volume: points("volume"), pans: points("pans"), strip: new.then(|| Box::new(Strip::new(kind == 1, tune, slots, kind == 4))) });
         }
         let (fx, slots, names) = chain(&v["masterFx"]);
@@ -787,7 +788,7 @@ fn chain(v: &Value) -> (Vec<(Vals, bool)>, Vec<Slot>, Vec<String>) {
         let mut vals = [0.0f32; VALS];
         for (a, b) in vals.iter_mut().zip(list(&l["v"])) { *a = b.as_f64().unwrap_or(0.0) as f32 }
         let on = l["on"] != false;
-        slots.push(Slot::new(f, &vals, on)); fx.push((vals, on)); names.push(name.to_string());
+        slots.push(Slot::new(name, f, &vals, on)); fx.push((vals, on)); names.push(name.to_string());
     }
     (fx, slots, names)
 }
