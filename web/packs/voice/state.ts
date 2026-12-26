@@ -36,7 +36,9 @@ const store = makeStore<Screen>(screen0)
 export const idOf = (p: Preset) => p.mine ? `my/${p.name}` : p.name
 export const presetOf = (id: string | null) => id?.startsWith('my/') ? shelf.get().presets.find(p => p.name === id.slice(3)) : PRESETS.find(p => p.name === id)
 export const titleOf = (id: string) => id.replace(/^my\//, '')
-export const chainFor = (name: string) => presetOf(name)?.chain.map(([n, vals]) => link(n, true, vals)) ?? []
+export const chainFor = (name: string) => presetOf(name)?.chain.map(([n, vals, on]) => link(n, on !== false, vals)) ?? []
+/** A chain as a preset keeps it. An effect that is off has the third value. */
+export const kept = (chain: Link[]): OwnPreset['chain'] => chain.map(l => l.on ? [l.name, l.vals] : [l.name, l.vals, false])
 export const cover = (name: string) => { const p = presetOf(name); return p?.photo ? `center / cover url(${p.photo})` : drawn(p?.tile ? 'tile' + p.tile : titleOf(name)) }
 /** The chain without the ids of its parts: two chains with the same text sound the same. */
 const text = (c: Pick<Link, 'name' | 'on' | 'vals'>[]) => JSON.stringify(c.map(l => [l.name, l.on, Object.entries(l.vals).filter(([k, v]) => v !== standard(l.name, k)).sort()]))
@@ -80,10 +82,10 @@ export const valueAt = (p: Param, x: number) => Number((p.log ? p.min * (p.max /
 export const toggleFav = (name: string) => { const { favs } = shelf.get(); shelf.set({ favs: favs.includes(name) ? favs.filter(x => x !== name) : [name, ...favs] }) }
 /** Generated presets that are not saved yet, with the number of the version. They live until another preset comes. */
 export const drafts = makeStore<Record<string, number>>({})
-/** Puts an own preset in the place of `id`. Its name can be another one. */
+/** Puts an own preset in the place of `id`. Its name can be another one, but not the name of another own preset. */
 export function renamePreset(id: string, own: OwnPreset) {
   const to = idOf(own), { presets, favs } = shelf.get()
-  shelf.set({ presets: presets.filter(p => idOf(p) === id || p.name !== own.name).map(p => idOf(p) === id ? own : p), favs: [...new Set(favs.map(x => x === id ? to : x))] })
+  shelf.set({ presets: presets.map(p => idOf(p) === id ? own : p), favs: [...new Set(favs.map(x => x === id ? to : x))] })
   if (to !== id) for (const t of project.get().tracks) if (t.preset === id) editTrack(t.id, { preset: to, fx: t.fx === titleOf(id) ? own.name : t.fx })
 }
 /** The tracks keep its effects as their own chain. */

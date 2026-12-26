@@ -7,7 +7,7 @@ import { Icon, Pop, Slider, Toggle } from '../../ui'
 import { OUT, SLOP, drag, hold, still } from '../../feel'
 import { BANDS, FX, MS, ONE_KNOB, help, standard, type Drop, type Param } from './data'
 import { ui, type OwnPreset } from '../../store'
-import { cover, drafts, dropPreset, gesture, presetOf, renamePreset, titleOf, vx, type Link } from './state'
+import { cover, drafts, dropPreset, gesture, kept, presetOf, renamePreset, titleOf, vx, type Link } from './state'
 import { B, Choices, Full, I, Setting, T, at, clamp } from './parts'
 import { Face, Marks, TINT, dialColor } from './faces'
 
@@ -149,7 +149,7 @@ export function Editor() {
     </div>
     {v.menu && <Items onClose={() => set({ menu: false })} style={{ right: 16, top: 52, width: 210 }} items={[
       ['spark', 'Refine With Prompt', () => set({ page: 'gen', from: 'editor', refine: true, query: '' })],
-      own && v.dirty ? ['check', 'Save', () => { renamePreset(v.preset!, { ...own, chain: v.chain.map(l => [l.name, l.vals]) }); ui.set({ toast: 'Preset saved' }) }] : ['copy', 'Save as', () => set({ page: 'save', from: 'editor' })],
+      own && v.dirty && v.chain.length ? ['check', 'Save', () => { renamePreset(v.preset!, { ...own, chain: kept(v.chain) }); ui.set({ toast: 'Preset saved' }) }] : ['copy', 'Save as', () => set({ page: 'save', from: 'editor' })],
       ...(own && !v.dirty ? [['pen', 'Edit Details', () => set({ page: 'save', from: 'editor', edit: true })] as Item] : []),
       ['clear', 'Clear All', () => change([], { sel: 0 })],
       ...(own && !v.dirty ? [['trash', 'Delete', () => dropPreset(v.preset!), true] as Item] : [])]} />}

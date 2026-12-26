@@ -271,7 +271,8 @@ internal class Studio private constructor(private val context: Context) {
      * low latency through the mixer of Android, then the plain mixer. And the core hears of a new delay before the next take.
      */
     private fun care() {
-        if (!running || recording) return
+        // A take of notes makes no file, so only the core knows that it runs.
+        if (!running || recording || JSONObject(poll()).optBoolean("recording")) return
         val news = Native.news()
         if (news and 2 != 0 && (way == 0 || way == 3)) {
             val now = JSONObject(describe())
@@ -289,7 +290,7 @@ internal class Studio private constructor(private val context: Context) {
         val route = Route.now(audio, Native.outputDevice())
         send(
             JSONObject().put("cmd", "route.set").put("name", route.name).put("headphones", route.headphones)
-                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).toString()
+                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).put("input", mic).toString()
         )
     }
 

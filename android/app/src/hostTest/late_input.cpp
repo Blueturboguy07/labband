@@ -84,8 +84,9 @@ static void block(Duplex &d) {
     o.written += phone.burst;
 }
 
-/// Opens the sound, waits until `at` seconds, records for `seconds`, and does what Studio.kt does.
-static Told record(double at, double seconds) {
+/// Opens the sound, waits until `at` seconds, records `takes` takes of `seconds` with a pause of 3 s, and does what Studio.kt does.
+/// The numbers belong to the last take.
+static Told record(double at, double seconds, int takes) {
     g_bursts = 2;
     g_taking = false;
 #ifndef BEFORE
@@ -117,6 +118,13 @@ static Told record(double at, double seconds) {
         }
     };
     open();
+    for (; takes > 1; takes--, at += seconds + 3) {
+        until(at, false);
+        care();
+        g_taking = true;
+        until(at + seconds, true);
+        g_taking = false;
+    }
     until(at, false);
     care();
     g_taking = true;
@@ -159,18 +167,24 @@ static void check(bool good, const char *what) {
 #endif
 }
 
-static Told phone_with(const char *name, double at, double seconds, const std::function<void()> &fault) {
+static Told phone_with(const char *name, double at, double seconds, const std::function<void()> &fault, int takes = 1) {
     phone = {};
     phone.jitter = 20;
     dice.seed(1);
     fault();
-    const Told r = record(at, seconds);
+    const Told r = record(at, seconds, takes);
     printf("%-46s | %5d | %5.1f | %5d | %7.1f | %8.1f | %4d | %7.1f | %6.1f | %6.1f | %d\n", name, r.gaps, r.buffer / 48.0, r.holes, r.longest, r.silence, r.cuts, r.wrong, r.trip, r.after, r.way);
     return r;
 }
 static std::vector<oboe::Span> each(double from, double to, double every, double length) {
     std::vector<oboe::Span> all;
     for (double t = from; t < to; t += every) all.push_back({t * 48000, t * 48000 + length});
+    return all;
+}
+/// Stops only while a take runs: takes of `seconds` from 3 s on, with a pause of 3 s.
+static std::vector<oboe::Span> in_takes(int takes, double seconds, double every, double length) {
+    std::vector<oboe::Span> all;
+    for (int k = 0; k < takes; k++) for (auto &s : each(3 + k * (seconds + 3), 3 + k * (seconds + 3) + seconds, every, length)) all.push_back(s);
     return all;
 }
 
@@ -207,5 +221,15 @@ int main() {
     r = phone_with("a gap for each block, a buffer does not help", 5, 10, [] { phone.ghosts = true; });
     check(r.way == kShared && r.gaps == 0, "the app leaves the exclusive way before the take");
     check(r.trip < 11 && r.holes == 0 && r.wrong < 1.5, "and the delay is low again");
+
+    // In a take the buffer keeps its size, so gaps in a take say nothing about the way. The phone would keep the slow way for good.
+    r = phone_with("stops of 5 ms, 4 in 1 s, only in takes", 3, 10, [] { phone.stop = in_takes(4, 10, .25, 5 * 48); }, 4);
+    check(r.way == kFast && r.trip < 20, "the phone stays on the fast way");
+    check(r.buffer > 2 * 96 && r.gaps < 90, "the buffer grows between the takes, so the last take has no gaps");
+    check(r.holes == 0 && r.wrong < 1.5, "the take is whole and in time");
+    r = phone_with("a stop of 5 ms, 1 in 1 s, only in takes", 3, 25, [] { phone.stop = in_takes(3, 25, 1, 5 * 48); }, 3);
+    check(r.way == kFast && r.holes == 0 && r.wrong < 1.5, "the phone stays on the fast way");
+    r = phone_with("3 s of heavy load in one take", 3, 10, [] { phone.stop = each(5, 8, .1, 12 * 48); }, 2);
+    check(r.way == kFast && r.holes == 0 && r.wrong < 1.5, "the phone stays on the fast way");
     return bad ? 1 : 0;
 }

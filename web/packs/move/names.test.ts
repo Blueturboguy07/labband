@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { bare, doneSong, level, numbers, pairs, shortNames, songName, tempoIn, unnumbered } from './names.ts'
-import { cardAfter, presetName, ranked, silent, withCopy } from '../../rules.ts'
+import { cardAfter, freeName, presetName, ranked, silent, withCopy } from '../../rules.ts'
 
 const t = (names: string[], song: string, want: string[], found = '') => assert.deepEqual(shortNames(names, song), { names: want, song: found })
 t(['My Song - Vocals', 'My Song - Drums', 'My Song - Bass'], '', ['Vocals', 'Drums', 'Bass'], 'My Song')
@@ -44,6 +44,8 @@ assert.deepEqual(withCopy(three, 'a', 'b', { id: 'x', color: 4 }).map(x => [x.id
 assert.deepEqual(withCopy(three, 'c', null, { id: 'x' }).map(x => x.id), ['a', 'b', 'c', 'x'])
 // "Save as": the name in the field.
 assert.deepEqual([presetName(null, []), presetName(null, ['My preset']), presetName('Haze', []), presetName('Haze', ['Haze', 'Haze (1)']), presetName('Haze (1)', ['Haze (1)'])], ['My preset', 'My preset (1)', 'Haze (1)', 'Haze (2)', 'Haze (2)'])
+// "Edit Details" and "Save as": the name of another own preset does not delete that preset.
+assert.deepEqual([freeName('Haze', []), freeName('Haze', ['Soul']), freeName('Haze', ['Haze', 'Soul']), freeName('Haze', ['Haze', 'Haze (1)'])], ['Haze', 'Haze', 'Haze (1)', 'Haze (2)'])
 // Search: the exact name first, then the word, the letters, and other texts from A to Z.
 const list: [string, string][] = [['D-Delay +', ''], ['Filter Echo +', 'Delays the sound'], ['Compander', ''], ['D-Delay', ''], ['Echo', 'Clean delay'], ['DIGI Comp', '']], find = (q: string) => ranked(q, list, x => x[0], x => x[1]).map(x => x[0])
 assert.deepEqual(find('d-delay'), ['D-Delay', 'D-Delay +'])

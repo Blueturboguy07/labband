@@ -23,6 +23,9 @@ export function presetName(name: string | null, used: string[]) {
   for (let n = Number(last ?? 0) + 1; ; n++) { const next = `${root.slice(0, 44)} (${n})`; if (!used.includes(next)) return next }
 }
 
+/** The name that an own preset gets: a name that another own preset has gets a number, so that no preset is lost. */
+export const freeName = (name: string, used: string[]) => used.includes(name) ? presetName(name, used) : name
+
 /** Order of a search: the exact name, names with the word, names with the letters, then finds in the other texts from A to Z. */
 export function ranked<T>(q: string, list: T[], name: (x: T) => string, ...texts: ((x: T) => string)[]): T[] {
   const word = new RegExp(`(^|[^a-z0-9])${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`)

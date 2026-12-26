@@ -6,9 +6,9 @@ import { Ask, Icon, Sheet } from '../../ui'
 import { OUT, drag, still, useMotion } from '../../feel'
 import type { SlotProps } from '../../routes'
 import { Panel, closePanel, low } from '../../screens/Panel'
-import { presetName, ranked } from '../../rules'
+import { freeName, presetName, ranked } from '../../rules'
 import { ABOUT, FX, GROUPS } from './data'
-import { chainFor, cover, current, drafts, dropPreset, idOf, link, presetOf, renamePreset, titleOf, toggleFav, vx } from './state'
+import { chainFor, cover, current, drafts, dropPreset, idOf, kept, link, presetOf, renamePreset, titleOf, toggleFav, vx } from './state'
 import { B, Bar, Full, I, T, TrackHead, at } from './parts'
 import { MOST, PRESETS, PRESET_TABS, SHARED, fromWords, refine, titleFrom } from './presets'
 import { Blend, Editor, Items } from './chain'
@@ -262,10 +262,10 @@ function Save() {
   const away = () => set({ page: v.from === 'editor' ? 'editor' : 'browser', edit: false }), ok = !!name.trim() && v.chain.length > 0
   const back = () => leave || name === first.name && text === first.text && tile === first.tile && photo === first.photo ? away() : setLeave(true)
   const done = () => {
-    const own: OwnPreset = { name: name.trim(), tab: MINE, text, chain: vx.get().chain.map(l => [l.name, l.vals]), mine: true, tile, photo }
+    const was = v.edit || v.preset && drafts.get()[v.preset] ? titleOf(v.preset!) : null, others = shelf.get().presets.filter(p => p.name !== was)
+    const own: OwnPreset = { name: freeName(name.trim(), others.map(p => p.name)), tab: MINE, text, chain: kept(vx.get().chain), mine: true, tile, photo }
     if (v.edit) { renamePreset(v.preset!, own); away(); return ui.set({ toast: 'Preset saved' }) }
-    const was = v.preset && drafts.get()[v.preset] ? titleOf(v.preset) : null
-    shelf.set({ presets: [own, ...shelf.get().presets.filter(p => p.name !== own.name && p.name !== was)] })
+    shelf.set({ presets: [own, ...others] })
     if (v.preset) drafts.set({ [v.preset]: 0 })
     set({ preset: idOf(own), page: 'browser', presetTab: MINE })
     ui.set({ toast: 'Preset saved' })
@@ -308,7 +308,7 @@ function Generator() {
       if (old) {
         const chain = refine(now.chain, words, (n, vals) => link(n, true, vals)), id = now.preset, n = drafts.get()[id ?? '']
         // The next version takes the place of the old one in My Presets.
-        if (id && n) { shelf.set({ presets: shelf.get().presets.map(p => idOf(p) === id ? { ...p, chain: chain.map(l => [l.name, l.vals]) } : p) }); drafts.set({ [id]: n + 1 }) }
+        if (id && n) { shelf.set({ presets: shelf.get().presets.map(p => idOf(p) === id ? { ...p, chain: kept(chain) } : p) }); drafts.set({ [id]: n + 1 }) }
         set({ chain })
       }
       else {

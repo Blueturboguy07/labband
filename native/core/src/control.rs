@@ -78,6 +78,10 @@ struct Control {
     headphones: bool, bluetooth: bool, route: String,
     reported_ms: f64,
     measured_ms: Option<f64>,
+    /// What the phone reported when the delay was measured. The app can change the way of the sound or its buffers by itself.
+    measured_at: Option<f64>,
+    /// The microphone is on, so the report is the whole way round. Without it the report has only the output.
+    round: bool,
     measured_route: String,
     offset_ms: f64,
     notice: Option<String>,
@@ -98,7 +102,7 @@ impl Engine {
         let shared = Arc::new(Shared::default());
         let mut control = Control {
             dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), sounds: HashMap::new(), turn: 0, writer: None,
-            monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, measured_ms: None, measured_route: String::new(), offset_ms: 0.0, notice: None, recovered: None, serial: 0,
+            monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, measured_ms: None, measured_at: None, round: true, measured_route: String::new(), offset_ms: 0.0, notice: None, recovered: None, serial: 0,
         };
         control.load();
         let audio = Audio {
@@ -177,11 +181,16 @@ impl Control {
         self.send(Msg::Monitor(self.monitor));
     }
     /// Delay between the sound that the player hears and the recording of what they play.
-    fn latency(&self) -> i64 { samples((self.measured_ms.unwrap_or(self.reported_ms) + self.offset_ms) / 1000.0).max(0) }
+    fn latency(&self) -> i64 { samples((self.measured().unwrap_or(self.reported_ms) + self.offset_ms) / 1000.0).max(0) }
+    /// The measured delay, moved as far as the reported delay moved since then. The report is not the same number each time: 1.5 ms are nothing.
+    fn measured(&self) -> Option<f64> {
+        let moved = self.reported_ms - self.measured_at.unwrap_or(self.reported_ms);
+        self.measured_ms.map(|m| if self.round && moved.abs() > 1.5 { (m + moved).max(0.0) } else { m })
+    }
 
     // ---- files ----
     fn save(&self) -> Res<()> {
-        self.write("device.json", json!({"measuredMs": self.measured_ms, "measuredRoute": self.measured_route, "offsetMs": self.offset_ms}).to_string().as_bytes()).map(|_| ())
+        self.write("device.json", json!({"measuredMs": self.measured_ms, "measuredAt": self.measured_at, "measuredRoute": self.measured_route, "offsetMs": self.offset_ms}).to_string().as_bytes()).map(|_| ())
     }
     fn write(&self, name: &str, bytes: &[u8]) -> Res<PathBuf> {
         let path = self.dir.join(name);
@@ -195,6 +204,7 @@ impl Control {
     fn load(&mut self) {
         if let Some(d) = fs::read_to_string(self.dir.join("device.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
             self.measured_ms = d["measuredMs"].as_f64();
+            self.measured_at = d["measuredAt"].as_f64();
             self.measured_route = d["measuredRoute"].as_str().unwrap_or("").into();
             self.offset_ms = d["offsetMs"].as_f64().unwrap_or(0.0);
         }
@@ -388,7 +398,7 @@ impl Control {
         json!({
             "recording": self.writer.is_some(), "monitor": self.monitor,
             "route": {"name": self.route, "headphones": self.headphones, "bluetooth": self.bluetooth},
-            "latency": {"reportedMs": self.reported_ms, "measuredMs": self.measured_ms, "offsetMs": self.offset_ms, "usedMs": self.latency() as f64 * 1000.0 / SR as f64},
+            "latency": {"reportedMs": self.reported_ms, "measuredMs": self.measured(), "offsetMs": self.offset_ms, "usedMs": self.latency() as f64 * 1000.0 / SR as f64},
             "notice": self.notice.take(),
         })
     }
@@ -622,6 +632,7 @@ impl Control {
                 if name != self.measured_route { self.measured_ms = None }
                 self.route = name;
                 self.reported_ms = or(&v, "latencyMs", 0.0).clamp(0.0, 1000.0);
+                self.round = v["input"] != false;
                 if self.monitor && (!self.headphones || self.bluetooth) { self.monitor = false; self.send(Msg::Monitor(false)) }
                 // The song must not go on over the speaker when the headphones come out. A take ends in the interface, which owns the song.
                 if had && !self.headphones { self.notice = Some("headphones_removed".into()); if !busy { self.send(Msg::Stop) } }
@@ -642,6 +653,7 @@ impl Control {
                 let spread = ms[ms.len() - 1] - ms[0];
                 if spread > 5.0 { return Err("unsteady".into()) }
                 self.measured_ms = Some(ms[ms.len() / 2]);
+                self.measured_at = Some(self.reported_ms);
                 self.measured_route = self.route.clone();
                 self.save()?;
                 return Ok(json!({"runsMs": ms, "spreadMs": spread, "medianMs": self.measured_ms}));
@@ -706,6 +718,8 @@ impl Control {
         let (at, lead) = (samples(num(v, "at")?), samples(or(v, "lead", 0.0)).max(0));
         let track = hash(v["track"].as_str().unwrap_or(""));
         if v["notes"] == true { self.send(Msg::Record { pos: at - lead, from: at, track, recording: None, quiet: false }); return Ok(()) }
+        // Before 0.1.8 the file had only the measured delay. The report counts from here, because now the microphone is on.
+        if self.measured_ms.is_some() && self.measured_at.is_none() { self.measured_at = Some(self.reported_ms); let _ = self.save(); }
         let clip = self.fresh("take");
         let mut file = wav::FloatWriter::create(&self.dir.join("clips").join(format!("{clip}.wav")), 1).map_err(err)?;
         self.write("recording.json", json!({"clip": clip, "track": v["track"], "at": v["at"]}).to_string().as_bytes())?;

@@ -185,12 +185,14 @@ impl Track {
             }
         }
     }
-    /// The clips from `here` on. After a jump (start, stop, seek, cycle) the old place fades out in 5 ms, and a sound that is already loud fades in.
+    /// The clips from `here` on. After a jump (start, stop, seek, cycle) the old place fades out in 5 ms. The new place fades in only
+    /// in the middle of a loud clip: a clip that starts there keeps its attack, and a loop goes round without a seam.
     fn play(&mut self, s: &mut Strip, here: Option<i64>, l: &mut [f32], r: &mut [f32]) {
         if let Some(p) = here { self.pieces(p, l, r) }
         if s.next != here && !s.fresh {
             if s.next.is_some() { s.ghost = s.next; s.out = 1.0 }
-            s.into = if l[0].abs().max(r[0].abs()) > 0.002 { 0.0 } else { 1.0 };
+            let inside = here.is_some_and(|p| self.pieces.iter().any(|q| q.at < p && q.at + q.len > p));
+            s.into = if inside && l[0].abs().max(r[0].abs()) > 0.002 { 0.0 } else { 1.0 };
         }
         s.next = here.map(|p| p + l.len() as i64);
         if s.into < 1.0 { for (a, b) in l.iter_mut().zip(r.iter_mut()) { let w = soft(toward(&mut s.into, 1.0, RAMP * 2.0)); *a *= w; *b *= w } }

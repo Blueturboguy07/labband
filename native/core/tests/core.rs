@@ -396,6 +396,37 @@ fn files_keys_and_delay_test() {
     assert_eq!((k["result"]["root"].as_i64(), k["result"]["minor"].as_bool()), (Some(9), Some(true)));
 }
 
+/// The app changes the way of the sound by itself. The measured delay must go with it, or each take is in the wrong place.
+#[test]
+fn a_measured_delay_follows_the_phone() {
+    let mut p = Phone::new("measured", 960, 0.7, 4.0, silent());
+    let route = |p: &Phone, name: &str, ms: f64| { p.cmd(json!({"cmd": "route.set", "name": name, "latencyMs": ms})); let l = p.cmd(json!({"cmd": "state.get"}))["state"]["latency"].clone(); (l["usedMs"].as_f64().unwrap(), l["measuredMs"].as_f64()) };
+    let near = |(used, measured): (f64, Option<f64>), ms: f64| assert!((used - ms).abs() < 0.2 && (measured.unwrap() - ms).abs() < 0.2, "{used} {measured:?}, not {ms}");
+    route(&p, "speaker", 18.0);
+    p.cmd(json!({"cmd": "latency.calibrate"}));
+    near(route(&p, "speaker", 18.0), 20.0);
+    near(route(&p, "speaker", 18.9), 20.0); // the phone does not tell the same number each time
+    near(route(&p, "speaker", 100.0), 102.0);
+    near(route(&p, "speaker", 18.0), 20.0);
+    p.cmd(json!({"cmd": "route.set", "name": "speaker", "latencyMs": 7.0, "input": false})); // only the output: the microphone is not on
+    assert!((p.cmd(json!({"cmd": "state.get"}))["state"]["latency"]["measuredMs"].as_f64().unwrap() - 20.0).abs() < 0.2);
+    // The next start of the app, on the other way.
+    p.halt();
+    let p = Phone::open(p.dir.clone(), 960, 0.0, 4.0, silent());
+    near(route(&p, "speaker", 100.0), 102.0);
+    assert_eq!(route(&p, "wired", 30.0), (30.0, None));
+    // The file of an older version has no reported delay. The first take gives it.
+    let dir = std::env::temp_dir().join(format!("studio-core-{}-older", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("device.json"), r#"{"measuredMs":20.0,"measuredRoute":"speaker","offsetMs":0.0}"#).unwrap();
+    let p = Phone::open(dir, 960, 0.0, 4.0, silent());
+    near(route(&p, "speaker", 7.0), 20.0); // only the output: the microphone is not on
+    near(route(&p, "speaker", 18.0), 20.0);
+    p.song(song_of(vec![track("v", json!({}))], json!({})));
+    p.cmd(json!({"cmd": "record.start", "track": "v", "at": 0.0})); p.wait(0.5); p.cmd(json!({"cmd": "record.stop"}));
+    near(route(&p, "speaker", 100.0), 102.0);
+}
+
 /// How much of the time the sound needs, with a big song. The phone is about as fast as this computer.
 #[test]
 fn a_big_song_is_light() {

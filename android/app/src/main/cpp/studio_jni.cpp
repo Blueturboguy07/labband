@@ -38,6 +38,7 @@ constexpr int32_t kFastEnd = 2048; // the output buffer of the fast ways does no
 constexpr double kLook = 100;      // ms between two looks at the gaps of the output
 constexpr double kCalm = 10000;    // ms without a gap: the way is good
 constexpr int kGiveUp = 20;        // looks with a gap and no calm between them: a larger buffer does not help
+constexpr int kAfterTake = 2;      // the buffer grows by up to this many bursts after a take with gaps
 
 /// Bursts in the output buffer of the fast way. It only grows, and the next stream starts with it.
 std::atomic<int32_t> g_bursts{2};
@@ -246,12 +247,20 @@ private:
         looked_ = begin;
         made_ = 0;
         const int32_t count = gaps(stream);
-        if (count <= seen_.load(std::memory_order_relaxed)) { if (ago(gap_at_) > kCalm) bad_ = 0; return; }
-        seen_.store(count, std::memory_order_relaxed);
-        if (behind) return;
-        gap_at_ = begin;
-        if (++bad_ >= kGiveUp) broken_.store(true, std::memory_order_relaxed);
-        if ((way_ != kFast && way_ != kShared) || g_taking.load(std::memory_order_relaxed)) return;
+        const bool gap = count > seen_.load(std::memory_order_relaxed), taking = g_taking.load(std::memory_order_relaxed);
+        if (gap) {
+            seen_.store(count, std::memory_order_relaxed);
+            if (behind) return;
+            gap_at_ = begin;
+            // The buffer may not grow in a take, so these gaps do not say that the way is bad. The buffer grows after the take.
+            if (taking) { owed_ = std::min(owed_ + 1, kAfterTake); return; }
+            if (++bad_ >= kGiveUp) broken_.store(true, std::memory_order_relaxed);
+        } else {
+            if (ago(gap_at_) > kCalm) bad_ = 0;
+            if (taking || owed_ == 0) return;
+            owed_--;
+        }
+        if (way_ != kFast && way_ != kShared) return;
         const int32_t burst = std::max(1, stream->getFramesPerBurst()), old = stream->getBufferSizeInFrames(), size = old + burst;
         if (size > std::min(stream->getBufferCapacityInFrames(), std::max(kFastEnd, burst * 4))) return;
         auto now = stream->setBufferSizeInFrames(size);
@@ -459,6 +468,7 @@ private:
     double busiest_ = 0;
     int64_t made_ = 0; // frames since the last look
     int bad_ = 0;
+    int owed_ = 0; // bursts that the buffer grows after the take
     std::chrono::steady_clock::time_point looked_{}, gap_at_{};
     float block_[kMaxBlock] = {};
 };

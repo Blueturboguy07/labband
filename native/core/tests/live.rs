@@ -108,3 +108,35 @@ fn a_silent_track_rests_and_comes_back_clean() {
     assert!(left < 1e-4, "{left}");
     assert!(part < 0.002 || std::env::var_os("CI").is_some(), "{part}");
 }
+
+/// A loop that ends at the end of the cycle goes round without a seam, and a loud first hit keeps its attack at each start.
+#[test]
+fn a_loop_goes_round_without_a_seam() {
+    let d = Deck::new("round");
+    let import = |name: &str, f: &dyn Fn(f32) -> f32| {
+        let raw = d.dir.join("loop.f32");
+        std::fs::write(&raw, (0..96_000).flat_map(|i| f(i as f32 / 48_000.0).to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+        d.say(json!({"cmd": "clip.import", "path": raw, "rate": 48_000, "channels": 1, "name": name}))["clip"].clone()
+    };
+    let play = |clip: &Value, at: f64| {
+        let mut t = d.track("a", &json!([])); t["audio"] = json!([{"clip": clip, "at": at, "dur": 2.0 - at}]);
+        d.song(&[t], json!({"cycle": [0.0, 2.0]}));
+        d.say(json!({"cmd": "transport.play", "at": 0})); let first = d.hear(5.0);
+        d.say(json!({"cmd": "transport.stop"})); d.hear(0.1);
+        d.say(json!({"cmd": "transport.play", "at": 0})); let second = d.hear(1.0);
+        d.say(json!({"cmd": "transport.stop"})); d.hear(0.1);
+        (first, second)
+    };
+    let step = |x: &[f32]| x.windows(2).fold(0.0f32, |a, w| a.max((w[1] - w[0]).abs()));
+    let (x, _) = play(&import("Tone", &|t| (t * 210.0 * std::f32::consts::TAU).cos() * 0.4), 0.0);
+    let (still, seam) = (step(&x[48_000..90_000]), step(&x[90_000..]));
+    println!("largest step {still:.4}, with the seam {seam:.4}");
+    let hit = import("Hit", &|t| (t * 1500.0 * std::f32::consts::TAU).cos() * 0.5 * (-t * 60.0).exp());
+    let (free, _) = play(&hit, 0.5); // nothing jumps at this place
+    let (all, again) = play(&hit, 0.0);
+    let level = |x: &[f32]| { let at = x.iter().position(|s| s.abs() > 0.01).unwrap(); (x[at..at + 240].iter().map(|s| s * s).sum::<f32>() / 240.0).sqrt() };
+    let (one, round, start) = (level(&free), level(&all[72_000..]), level(&again));
+    println!("first 5 ms of a hit: {one:.4}, in the next round {round:.4}, at the next start {start:.4}");
+    assert!(seam < still * 1.2, "a click at the end of the cycle: {seam} against {still}");
+    assert!((round / one - 1.0).abs() < 0.02 && (start / one - 1.0).abs() < 0.02, "the hit is soft: {one} {round} {start}");
+}
