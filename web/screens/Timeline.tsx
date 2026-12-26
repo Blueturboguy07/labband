@@ -102,7 +102,7 @@ function onUp(e: PointerEvent) {
 export const timeline = {
   onPointerDown(e: ReactPointer) {
     if (e.button) return
-    leftOnly = !!(e.target as HTMLElement).closest('.names')
+    leftOnly = !!(e.target as HTMLElement).closest('.names, .mixlayer') // a pull to the right opens the mixer
     stopFling()
     if (!fingers.size) {
       window.addEventListener('pointermove', onMove)
