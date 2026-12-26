@@ -83,10 +83,17 @@ jobs:
           retention-days: 3
 
   emulator:
-    name: Emulator test
+    name: Emulator test (Android ${{ matrix.android }})
     needs: apk
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { android: 14, api: 34, classes: '', release: apk/app-release.apk }
+          # The web view of this image is from 2018 and cannot run the page. So only the sound runs here.
+          - { android: 9, api: 28, classes: SoundTest BadPhoneTest, release: '' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -102,7 +109,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           # Without Google services: Android stopped the app when the Play services hung.
           target: default
@@ -111,11 +118,13 @@ jobs:
           disk-size: 4096M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
-          script: scripts/android-emulator-test.sh apk/app-debug.apk apk/app-debug-androidTest.apk apk/app-release.apk
+          script: scripts/android-emulator-test.sh apk/app-debug.apk apk/app-debug-androidTest.apk ${{ matrix.release }}
+        env:
+          CLASSES: ${{ matrix.classes }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: emulator-logs
+          name: emulator-logs-${{ matrix.api }}
           path: |
             instrument.txt
             logcat.txt

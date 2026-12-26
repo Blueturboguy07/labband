@@ -3,11 +3,14 @@
 # Then it opens the release APK and checks that the first screen shows.
 # Usage: android-emulator-test.sh app-debug.apk app-debug-androidTest.apk [app-release.apk]
 set -eu
+# CLASSES="SoundTest" = only these tests.
+CLASSES=${CLASSES:-StudioTest BadPhoneTest SoundTest}
+adb shell dumpsys media.audio_policy | grep -i -E "wired|headset|headphone|speaker" | head -20 || true # TEMP
 adb install -r -t "$1"
 adb install -r -t "$2"
 adb logcat -c
 # Each class in its own process: the bad-phone tests leave the sound switched on, and then the next test misses its first start.
-for class in StudioTest BadPhoneTest; do
+for class in $CLASSES; do
   adb shell am instrument -w -r -e class com.publikhq.soundtest.$class com.publikhq.soundtest.test/androidx.test.runner.AndroidJUnitRunner > instrument-$class.txt 2>&1 || true
 done
 cat instrument-*.txt > instrument.txt
@@ -16,7 +19,7 @@ cat instrument.txt
 echo "---- values from the tests"
 grep -E "StudioTest|Studio  |FATAL|F DEBUG" logcat.txt || true
 # `am instrument` ends with 0 even when a test fails.
-for class in StudioTest BadPhoneTest; do grep -q "^OK (" instrument-$class.txt; done
+for class in $CLASSES; do grep -q "^OK (" instrument-$class.txt; done
 [ -f "${3:-}" ] || exit 0
 adb uninstall com.publikhq.soundtest
 adb install "$3"
