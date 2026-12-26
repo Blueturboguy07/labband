@@ -30,6 +30,7 @@ const KEEP: usize = 160 << 20;
 struct Warm { pieces: Mutex<Vec<(i64, i64, i64, bool, f64, Arc<Clip>)>>, cycle: Mutex<Option<i64>>, on: AtomicBool, off: AtomicBool }
 impl Warm {
     fn reach(&self, from: i64, len: i64) {
+        let (from, len) = (from - 1000, len + 1000); // a jump looks at the 20 ms before its place
         for (at, dur, first, back, speed, c) in self.pieces.lock().unwrap_or_else(|p| p.into_inner()).iter() {
             let (a, b) = ((from - at).max(0), (from + len - at).min(*dur));
             if b <= a { continue }

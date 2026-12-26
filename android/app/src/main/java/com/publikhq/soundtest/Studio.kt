@@ -135,7 +135,8 @@ internal class Studio private constructor(private val context: Context) {
 
     fun command(json: String): String {
         try { open() } catch (e: IOException) { return """{"ok":false,"error":"no_engine"}""" }
-        val starts = !recording && "\"record.start\"" in json
+        // The delay test needs the same as a take: a fresh report of the delay, and buffers that keep their size.
+        val starts = !recording && ("\"record.start\"" in json || "\"latency.calibrate\"" in json)
         if (starts) { care(); Native.taking(true) }
         val reply = String(Native.command(core, json.toByteArray()))
         val state = runCatching { JSONObject(reply).optJSONObject("state") }.getOrNull()

@@ -140,3 +140,101 @@ fn a_loop_goes_round_without_a_seam() {
     assert!(seam < still * 1.2, "a click at the end of the cycle: {seam} against {still}");
     assert!((round / one - 1.0).abs() < 0.02 && (start / one - 1.0).abs() < 0.02, "the hit is soft: {one} {round} {start}");
 }
+
+/// A song file with kicks, a repeated loop, a split take: the first hit has its full level at each start and in each round, and nothing clicks.
+#[test]
+fn a_jump_keeps_the_hits_and_does_not_click() {
+    let d = Deck::new("jump");
+    let import = |name: &str, seconds: f64, f: &dyn Fn(f64) -> f64| {
+        let raw = d.dir.join("jump.f32");
+        std::fs::write(&raw, (0..(seconds * 48_000.0) as usize).flat_map(|i| (f(i as f64 / 48_000.0) as f32).to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+        d.say(json!({"cmd": "clip.import", "path": raw, "rate": 48_000, "channels": 1, "name": name}))["clip"].clone()
+    };
+    let song = |audio: Value, more: Value, cycle: Value| {
+        let mut t = d.track("a", &json!([])); t["audio"] = audio; for (k, v) in more.as_object().unwrap() { t[k] = v.clone() }
+        d.song(&[t], if cycle.is_null() { json!({"clickGain": 0}) } else { json!({"cycle": cycle, "clickGain": 0}) });
+    };
+    let play = |at: f64, seconds: f64| { d.say(json!({"cmd": "transport.stop"})); d.hear(0.1); d.say(json!({"cmd": "transport.play", "at": at})); d.hear(seconds) };
+    let peak = |x: &[f32]| x.iter().fold(0.0f32, |a, s| a.max(s.abs()));
+    let at = |x: &[f32], s: f64, ms: f64| { let i = (s * 48_000.0).round() as usize; peak(&x[i..i + (ms * 48.0) as usize]) };
+    let mut bad = vec![];
+    let mut same = |name: String, is: f32, want: f32| { let db = 20.0 * (is / want).log10(); println!("{name:44} {db:5.1} dB"); if db.abs() > 0.5 { bad.push(name) } };
+
+    // A kick on each beat, and a deeper one on beat 1. The beat goes on after the end of the cycle.
+    let kick = |t: f64| { let (n, t) = ((t / 0.5) as usize, t % 0.5); (t * if n % 4 == 0 { 300.0 } else { 700.0 } * std::f64::consts::TAU).cos() * 0.4 * (-t * 25.0).exp() };
+    let beat = import("Beat", 8.0, &kick);
+    for (name, audio) in [("one file", json!([{"clip": beat, "at": 0, "dur": 8}])), ("a loop, 4 times", json!((0..4).map(|k| json!({"clip": beat, "at": k as f64 * 2.0, "dur": 2})).collect::<Vec<_>>()))] {
+        song(audio, json!({}), json!(null));
+        let free = play(0.0, 7.0); let (one, two) = (at(&free, 2.0, 5.0), at(&free, 2.5, 5.0));
+        for from in [0.0, 2.0, 4.0] {
+            same(format!("{name}, start at {from} s"), at(&play(from, 0.5), 0.0, 5.0), one);
+            song(if name == "one file" { json!([{"clip": beat, "at": 0, "dur": 8}]) } else { json!((0..4).map(|k| json!({"clip": beat, "at": k as f64 * 2.0, "dur": 2})).collect::<Vec<_>>()) }, json!({}), json!([from, from + 2.0]));
+            let x = play(from, 5.0);
+            same(format!("{name}, round 2 from {from} s"), at(&x, 2.0, 5.0), one); same(format!("{name}, round 3 from {from} s"), at(&x, 4.0, 5.0), one); same(format!("{name}, its second beat"), at(&x, 2.5, 5.0), two);
+            song(if name == "one file" { json!([{"clip": beat, "at": 0, "dur": 8}]) } else { json!((0..4).map(|k| json!({"clip": beat, "at": k as f64 * 2.0, "dur": 2})).collect::<Vec<_>>()) }, json!({}), json!(null));
+        }
+    }
+    // The old place goes on with another hit than the new one.
+    song(json!([{"clip": beat, "at": 0, "dur": 8}]), json!({}), json!(null));
+    let one = at(&play(0.0, 3.0), 2.0, 5.0);
+    song(json!([{"clip": beat, "at": 0, "dur": 8}]), json!({}), json!([2.0, 3.5]));
+    same("one file, a round of 3 beats".into(), at(&play(2.0, 4.0), 1.5, 5.0), one);
+    // The bars of 140 bpm are no whole number of samples: some copies end one sample after the next one begins.
+    let bar = 240.0 / 140.0;
+    let copies = json!((0..16).map(|k| json!({"clip": beat, "at": k as f64 * bar, "dur": bar})).collect::<Vec<_>>());
+    song(copies.clone(), json!({}), json!(null));
+    let want = at(&play(0.0, 0.2), 0.0, 2.0);
+    for k in 1..16 { same(format!("bar {k} at 140 bpm, start"), at(&play(k as f64 * bar, 0.2), 0.0, 2.0), want) }
+    for k in [3, 7] { song(copies.clone(), json!({}), json!([k as f64 * bar, (k + 1) as f64 * bar])); same(format!("bar {k} at 140 bpm, round 2"), at(&play(k as f64 * bar, 3.0), bar, 2.0), want) }
+
+    // The loudest part over 5 kHz against the loudest sample, from 1 ms before the jump on.
+    let click = |x: &[f32], from: f64, to: f64| {
+        let mut hp = [Bq::new(Shape::High, 5000.0, 0.54, 0.0), Bq::new(Shape::High, 5000.0, 1.3, 0.0)];
+        let y: Vec<f32> = x.iter().map(|s| { let a = hp[0].run(0, *s); hp[1].run(0, a) }).collect();
+        20.0 * (peak(&y[(from * 48_000.0) as usize..(to * 48_000.0) as usize]).max(1e-6) / peak(x)).log10()
+    };
+    let mut loud = vec![];
+    let mut clean = |name: &str, db: f32| { println!("{name:44} {db:5.1} dB over 5 kHz"); if db > -40.0 { loud.push(name.to_string()) } };
+    let tone = import("Long tone", 12.0, &|t| (t * 210.0 * std::f64::consts::TAU).sin() * 0.3);
+    let whole = json!([{"clip": tone, "at": 0, "dur": 12}]);
+    let split = json!([{"clip": tone, "at": 0, "dur": 2.0011}, {"clip": tone, "at": 2.0011, "from": 2.0011, "dur": 9.9}]);
+    for (name, audio) in [("whole", &whole), ("split at 2 s", &split)] {
+        song(audio.clone(), json!({}), json!([2.0011, 4.003]));
+        let x = play(2.0011, 5.0);
+        clean(&format!("{name}: start at 2 s"), click(&x, 0.0, 0.5)); clean(&format!("{name}: rounds from 2 s"), click(&x, 1.5, 4.9));
+        song(audio.clone(), json!({}), json!([1.0013, 2.0011]));
+        clean(&format!("{name}: rounds that end at 2 s"), click(&play(1.0013, 3.0), 0.5, 2.9));
+    }
+    // A loop of 2 s, and the cycle over its second half: the old place is at its end.
+    let short = import("Loop", 2.0, &|t| (t * 210.0 * std::f64::consts::TAU).cos() * 0.3);
+    song(json!([{"clip": short, "at": 0, "dur": 2}]), json!({}), json!([1.0, 2.0]));
+    clean("the second half of a loop", click(&play(1.0, 4.0), 0.5, 3.9));
+    // The tuner hears the sound before the start. No hole comes after it.
+    song(whole.clone(), json!({"pitch": {"key": 0, "scale": "Chromatic", "amount": 1, "effect": "Classic"}}), json!(null));
+    let mut holes = vec![];
+    for from in [0.0, 2.0] {
+        let x = play(from, 1.0);
+        clean(&format!("AutoPitch: start at {from} s"), click(&x, 0.01, 0.9));
+        let steady = at(&x, 0.5, 20.0);
+        for ms in (15..90).step_by(5) { let now = at(&x, ms as f64 / 1000.0, 5.0); if now < steady * 0.8 { println!("AutoPitch, start at {from} s: a hole at {ms} ms, {:.2} of the level", now / steady); holes.push(ms) } }
+    }
+    for at in [2.0011, 3.0037] {
+        d.say(json!({"cmd": "transport.stop"})); let mut x = d.hear(0.2);
+        d.say(json!({"cmd": "transport.play", "at": at})); x.extend(d.hear(0.5)); clean(&format!("AutoPitch: first block at {at} s"), click(&x, 0.1, 0.6));
+        let mut x = d.hear(0.3); d.say(json!({"cmd": "transport.seek", "at": at + 3.0})); x.extend(d.hear(0.5)); clean(&format!("AutoPitch: seek to {} s", at + 3.0), click(&x, 0.1, 0.7));
+        let mut x = d.hear(0.3); d.say(json!({"cmd": "transport.stop"})); x.extend(d.hear(0.5)); clean("AutoPitch: stop", click(&x, 0.1, 0.7));
+    }
+    // A take after a count-in: this track is silent until the count-in ends.
+    let count = |name: &str, clean: &mut dyn FnMut(&str, f32)| {
+        d.say(json!({"cmd": "transport.stop"})); d.hear(0.2);
+        let x = std::thread::scope(|t| { let j = t.spawn(|| d.say(json!({"cmd": "record.start", "track": "b", "at": 2.0011, "lead": 0.5, "notes": true}))); let mut x = vec![]; while !j.is_finished() || peak(&x) < 0.01 { x.extend(d.hear(0.02)); assert!(x.len() < 48_000 * 30) } x.extend(d.hear(0.5)); x });
+        d.say(json!({"cmd": "record.stop"})); d.hear(0.2);
+        clean(name, click(&x, 0.0, x.len() as f64 / 48_000.0 - 0.01));
+    };
+    count("AutoPitch: start after a count-in", &mut clean);
+    // The first start of a new track.
+    song(whole.clone(), json!({"id": "new"}), json!(null)); d.hear(0.2);
+    let mut x = d.hear(0.2); d.say(json!({"cmd": "transport.play", "at": 2.0011})); x.extend(d.hear(0.5)); clean("the first start of a track", click(&x, 0.1, 0.6));
+    count("start after a count-in", &mut clean);
+    assert!(bad.is_empty() && loud.is_empty() && holes.is_empty(), "not the level of a free run: {bad:?}\nclicks: {loud:?}\nholes: {holes:?} ms");
+}

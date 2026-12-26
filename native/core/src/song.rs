@@ -114,9 +114,32 @@ impl Live {
     }
 }
 
+/// Hides the step of a jump: the last level goes down in 5 ms, and the new sound comes up in 5 ms.
+#[derive(Clone, Copy)]
+struct Seam { last: [f32; 2], hold: [f32; 2], sink: f32, into: f32 }
+impl Default for Seam { fn default() -> Self { Self { last: [0.0; 2], hold: [0.0; 2], sink: 0.0, into: 1.0 } } }
+impl Seam {
+    /// The step from the last sample to the new sound, and the level where that begins.
+    fn step(&self, l: &[f32], r: &[f32]) -> (f32, f32) { ((l[0] - self.last[0]).abs().max((r[0] - self.last[1]).abs()), l[0].abs().max(r[0].abs())) }
+    fn cut(&mut self, hold: bool, into: bool) { self.hold = if hold { self.last } else { [0.0; 2] }; self.sink = 1.0; self.into = if into { 0.0 } else { 1.0 } }
+    /// A hit that begins here keeps its attack. The old level goes down under it only when that makes the step smaller.
+    fn jump(&mut self, hit: bool, l: &[f32], r: &[f32]) { let (step, first) = self.step(l, r); self.cut(!hit || step > first, !hit) }
+    fn rise(&mut self, l: &mut [f32], r: &mut [f32]) { if self.into < 1.0 { for (a, b) in l.iter_mut().zip(r.iter_mut()) { let w = soft(toward(&mut self.into, 1.0, RAMP * 2.0)); *a *= w; *b *= w } } }
+    fn fall(&mut self, l: &mut [f32], r: &mut [f32]) {
+        if self.hold != [0.0; 2] {
+            for (a, b) in l.iter_mut().zip(r.iter_mut()) { let w = soft(toward(&mut self.sink, 0.0, RAMP * 2.0)); *a += self.hold[0] * w; *b += self.hold[1] * w }
+            if self.sink == 0.0 { self.hold = [0.0; 2] }
+        }
+        self.last = [l[l.len() - 1], r[r.len() - 1]];
+    }
+}
+
 pub struct Strip { pub voices: Voices, pub pitch: Option<Box<Pitch>>, pub slots: Vec<Slot>, pub live: Option<Box<Live>>, tune: Option<Tune>, g: [f32; 2], blend: f32, idle: u32, fresh: bool,
     /** Sound that goes into the effects: 0 while the track is silent. */ feed: f32,
-    /** Where the clips go on, and where they went on before a jump. */ next: Option<i64>, ghost: Option<i64>, out: f32, into: f32,
+    /** Where the clips go on, and where they went on before a jump. */ next: Option<i64>, ghost: Option<i64>, out: f32,
+    /** The jumps of the clips, and those of the tuner. */ seam: Seam, tuned: Seam,
+    /** The tuner heard the clips up to here, and the next block goes on there. Then its own sound jumps. */ heard: Option<i64>, skips: bool,
+    /** The song stood still with this strip, so its first start is a jump too (an export has none). */ still: bool,
     /** The effects from before a change ring out. */ old: Option<Box<Strip>>, leave: u32, enter: f32 }
 /// The old effects ring out in 1 s.
 const LEAVE: u32 = 48_000;
@@ -125,7 +148,7 @@ const LEAVE: u32 = 48_000;
 pub struct Now { pub pos: i64, pub play: bool, pub cycle: Option<(i64, i64)>, pub free: i64 }
 impl Strip {
     pub fn new(keys: bool, pitch: Option<Tune>, slots: Vec<Slot>, live: bool) -> Self {
-        Self { voices: Voices::new(keys), pitch: pitch.map(|t| Box::new(Pitch::new(&t))), slots, live: live.then(|| Box::new(Live::new())), tune: pitch, g: [0.0; 2], blend: 1.0, idle: u32::MAX, fresh: true, feed: 1.0, next: None, ghost: None, out: 0.0, into: 1.0, old: None, leave: 0, enter: 1.0 }
+        Self { voices: Voices::new(keys), pitch: pitch.map(|t| Box::new(Pitch::new(&t))), slots, live: live.then(|| Box::new(Live::new())), tune: pitch, g: [0.0; 2], blend: 1.0, idle: u32::MAX, fresh: true, feed: 1.0, next: None, ghost: None, out: 0.0, seam: Seam::default(), tuned: Seam::default(), heard: None, skips: false, still: false, old: None, leave: 0, enter: 1.0 }
     }
     /// The time of the song has a new scale (a stretched sound with a new speed): this is no jump.
     pub fn moved(&mut self, by: i64) { if let Some(p) = &mut self.next { *p += by } }
@@ -139,7 +162,7 @@ impl Strip {
     pub fn replace(&mut self, mut old: Box<Strip>) -> Option<Box<Strip>> {
         std::mem::swap(&mut self.voices, &mut old.voices); std::mem::swap(&mut self.pitch, &mut old.pitch); std::mem::swap(&mut self.live, &mut old.live);
         (self.tune, self.g, self.blend, self.idle, self.fresh, self.feed) = (old.tune, old.g, old.blend, old.idle, old.fresh, old.feed);
-        (self.next, self.ghost, self.out, self.into) = (old.next, old.ghost, old.out, old.into);
+        (self.next, self.ghost, self.out, self.seam, self.tuned, self.heard, self.skips, self.still) = (old.next, old.ghost, old.out, old.seam, old.tuned, old.heard, old.skips, old.still);
         if old.fresh || old.idle > QUIET { return Some(old) }
         // Quick changes: four chains can ring at the same time.
         let gone = old.oldest(2);
@@ -185,17 +208,49 @@ impl Track {
             }
         }
     }
-    /// The clips from `here` on. After a jump (start, stop, seek, cycle) the old place fades out in 5 ms. The new place fades in only
-    /// in the middle of a loud clip: a clip that starts there keeps its attack, and a loop goes round without a seam.
+    /// The loudest sample of the clips in the 20 ms before `p` and in the 5 ms from `p` on, and the largest step there.
+    /// Nothing moves on: a clip that the tools stretch is read as it is in its file.
+    fn near(&self, p: i64) -> (f32, f32, f32) {
+        let (mut before, mut after, mut step) = (0.0f32, 0.0f32, 0.0f32);
+        for q in &self.pieces {
+            let (a, b) = ((q.at - p).max(-960), (q.at + q.len - p).min(240));
+            let mut was: Option<[f32; 2]> = None;
+            for i in a..b {
+                let x = p + i - q.at;
+                let mut g = q.gain;
+                if x < q.rise { g *= x as f32 / q.rise as f32 }
+                if q.len - x <= q.fall { g *= (q.len - x) as f32 / q.fall as f32 }
+                let at = if let Some(f) = &q.flow { ((q.from + x) as f64 * f.speed()) as i64 } else if q.back { q.from + q.len - 1 - x } else { q.from + x };
+                let y = q.clip.at(at).map(|s| s * g);
+                let top = y[0].abs().max(y[1].abs());
+                if i < 0 { before = before.max(top) } else {
+                    after = after.max(top);
+                    if let Some(w) = was { step = step.max((y[0] - w[0]).abs()).max((y[1] - w[1]).abs()) }
+                    was = Some(y);
+                }
+            }
+        }
+        (before, after, step)
+    }
+    /// A new sound begins at this place.
+    fn hit((before, after, _): (f32, f32, f32)) -> bool { after > before * 2.0 + 0.002 }
+    /// The clips from `here` on. After a jump (start, stop, seek, cycle) nothing may click, but a hit that begins at the new place keeps its attack,
+    /// and the old place may not play a hit that comes there next. So the old sound fades into the new one only when both go on evenly.
     fn play(&mut self, s: &mut Strip, here: Option<i64>, l: &mut [f32], r: &mut [f32]) {
         if let Some(p) = here { self.pieces(p, l, r) }
-        if s.next != here && !s.fresh {
-            if s.next.is_some() { s.ghost = s.next; s.out = 1.0 }
-            let inside = here.is_some_and(|p| self.pieces.iter().any(|q| q.at < p && q.at + q.len > p));
-            s.into = if inside && l[0].abs().max(r[0].abs()) > 0.002 { 0.0 } else { 1.0 };
+        if s.heard.take().is_some_and(|p| here == Some(p)) { // not after a count-in
+            (s.ghost, s.skips) = (None, true);
+            s.seam.cut(false, false);
+        } else if s.next != here && (!s.fresh || s.still) {
+            let (new, old) = (here.map(|p| self.near(p)), s.next.map(|p| self.near(p)));
+            let even = old.is_some_and(|o| !Self::hit(o) && o.1 > o.0 * 0.1);
+            if new.is_some_and(Self::hit) { s.ghost = None; s.seam.jump(true, l, r) }
+            else if even { (s.ghost, s.out) = (s.next, 1.0); s.seam.cut(false, true) }
+            // A loop that ends where it begins needs no fade: the step is not larger than the steps that the sound has itself.
+            else { s.ghost = None; let fade = !(old.is_some() && new.is_some_and(|n| s.seam.step(l, r).0 <= n.2 * 1.5)); s.seam.cut(fade, fade) }
         }
         s.next = here.map(|p| p + l.len() as i64);
-        if s.into < 1.0 { for (a, b) in l.iter_mut().zip(r.iter_mut()) { let w = soft(toward(&mut s.into, 1.0, RAMP * 2.0)); *a *= w; *b *= w } }
+        s.seam.rise(l, r);
         if let Some(p) = s.ghost {
             let n = l.len();
             let (mut a, mut b) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
@@ -203,6 +258,7 @@ impl Track {
             for i in 0..n { let w = soft(toward(&mut s.out, 0.0, RAMP * 2.0)); l[i] += a[i] * w; r[i] += b[i] * w }
             s.ghost = (s.out > 0.0).then_some(p + n as i64);
         }
+        s.seam.fall(l, r);
     }
     /// The detector hears the sound before the start, so that the first word is in tune.
     pub fn warm(&mut self, pos: i64) {
@@ -219,6 +275,7 @@ impl Track {
                     p.run(&l, &mut a, &mut b);
                     at += CHUNK as i64;
                 }
+                strip.heard = Some(at);
             }
         }
         self.strip = Some(strip);
@@ -243,7 +300,7 @@ impl Track {
                 for h in self.hits[first..].iter().take_while(|h| h.at < p + m as i64) { s.voices.on(&self.sound, h.note, h.vel, i + (h.at - p) as usize, h.len, false) }
                 i += m; p += m as i64;
             }
-        } else { self.play(s, None, l, r) }
+        } else { self.play(s, None, l, r); s.still = true }
         s.voices.run(&self.sound, if now.play { now.pos + late } else { now.free }, l, r);
         if let Some(mic) = mic { for i in 0..n { l[i] += mic[i]; r[i] += mic[i] } }
         if s.fresh { s.feed = g }
@@ -255,6 +312,10 @@ impl Track {
             let mut x = [0.0f32; CHUNK];
             for i in 0..n { x[i] = (l[i] + r[i]) * 0.5 }
             p.run(&x[..n], l, r);
+            // The tuner is late by its delay, so what comes out now is the sound of `now.pos`.
+            if std::mem::take(&mut s.skips) { s.tuned.jump(Self::hit(self.near(now.pos)), l, r) }
+            s.tuned.rise(l, r);
+            s.tuned.fall(l, r);
         }
         s.effects(l, r, self.blend);
         if let Some(live) = &mut s.live { live.run(l, r, beat) }

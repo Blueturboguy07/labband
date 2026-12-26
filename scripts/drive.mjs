@@ -155,9 +155,11 @@ async function serve(name, flat, sound) {
   const spot = async a => /^-?[\d.]+$/.test(a[0]?.trim() ?? '') ? [[+a[0], +a[1]], a.slice(2)] : [await find(a[0].trim()), a.slice(1)]
   const swipe = async (x1, y1, x2, y2, ms) => {
     await down(x1, y1)
-    const n = Math.max(2, Math.round(ms / 12)), t0 = Date.now()
-    for (let i = 1; i <= n; i++) { const wait = t0 + ms * i / n - Date.now(); if (wait > 0) await sleep(wait); await move(x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n) }
-    await up()
+    // A finger does not wait for the app, also when the app is slow.
+    const n = Math.max(2, Math.round(ms / 12)), t0 = Date.now(), sent = []
+    for (let i = 1; i <= n; i++) { const wait = t0 + ms * i / n - Date.now(); if (wait > 0) await sleep(wait); sent.push(move(x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n)) }
+    sent.push(up())
+    await Promise.all(sent)
   }
   const picture = async (file, height = +(process.env.HIGH ?? 700)) => {
     const { data } = await send('Page.captureScreenshot', { format: 'png' }), raw = join(tmpdir(), `drive-${name}.png`)

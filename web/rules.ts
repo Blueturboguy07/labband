@@ -16,6 +16,19 @@ export const cardAfter = (x: number, from: number, speed: number, count: number)
   return Math.max(0, Math.min(count - 1, from + 1, Math.max(from - 1, to)))
 }
 
+/** A place of the finger: time in ms, x, y. */
+export type Spot = [t: number, x: number, y: number]
+/** The speed of the finger at its end, in px per ms, over the last 90 ms. It is 0 when the finger stood still for 60 ms before it went up. */
+export function speedOf(path: Spot[], up: Spot): [number, number] {
+  let k = path.length - 1
+  while (k > 0 && up[0] - path[k][0] < 90) k--
+  const [t, x, y] = path[k], dt = Math.max(8, up[0] - t)
+  let there = up[0] // when the finger came to its last place
+  for (let i = path.length - 1; i >= 0 && path[i][1] === up[1] && path[i][2] === up[2]; i--) there = path[i][0]
+  if (up[0] - there > 60) return [0, 0]
+  return [(up[1] - x) / dt, (up[2] - y) / dt]
+}
+
 /** The name for "Save as": "My preset" for an own chain, "NAME (1)" for a copy of a preset. A name that is in use gets the next number. */
 export function presetName(name: string | null, used: string[]) {
   if (!name && !used.includes('My preset')) return 'My preset'

@@ -1,5 +1,6 @@
 // How the app feels: vibration, holds, drags, motion, the back button. All times were measured in the reference app (map/BEHAVIOR.md).
 import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointer, type RefObject } from 'react'
+import { speedOf, type Spot } from './rules'
 import { isPhone, plugin, type Haptic } from './studio'
 
 declare global { interface Window { __haptics?: [number, string][]; studioBack?: () => boolean; studioWipe?: () => void } }
@@ -23,7 +24,7 @@ window.addEventListener('pointerdown', () => { muted = false }, true)
 window.addEventListener('click', e => { if (muted) { muted = false; e.stopPropagation(); e.preventDefault() } }, true)
 export const muteClick = () => { muted = true }
 
-type Down = Pick<ReactPointer, 'clientX' | 'clientY' | 'pointerId'>
+type Down = Pick<ReactPointer, 'clientX' | 'clientY' | 'pointerId'> & { timeStamp?: number }
 /** Follows one finger. A drag starts after 8 px. With an axis, it starts only along that axis. */
 export function drag(e: Down, on: {
   axis?: 'x' | 'y'; slop?: number
@@ -33,7 +34,8 @@ export function drag(e: Down, on: {
   end?: (o: { dx: number; dy: number; vx: number; vy: number; ok: boolean }) => void
 }) {
   const { clientX: x, clientY: y, pointerId } = e, slop = on.slop ?? SLOP
-  let live = false, dead = false, path: [number, number, number][] = [[performance.now(), x, y]]
+  // The time of the finger, not of this code: a busy phone runs this late and joins many steps into one event.
+  let live = false, dead = false, path: Spot[] = [[e.timeStamp ?? performance.now(), x, y]]
   const move = (m: PointerEvent) => {
     if (m.pointerId !== pointerId || dead) return
     const dx = m.clientX - x, dy = m.clientY - y
@@ -44,8 +46,9 @@ export function drag(e: Down, on: {
       muteClick()
       on.start?.(m)
     }
-    const now = performance.now()
-    path = [...path.filter(p => now - p[0] < 90), [now, m.clientX, m.clientY]]
+    const steps = m.getCoalescedEvents?.() ?? []
+    for (const s of steps.length ? steps : [m]) path.push([s.timeStamp, s.clientX, s.clientY])
+    path = path.slice(-40)
     on.move(dx, dy, m)
   }
   const up = (m: PointerEvent) => {
@@ -54,8 +57,8 @@ export function drag(e: Down, on: {
     window.removeEventListener('pointerup', up)
     window.removeEventListener('pointercancel', up)
     if (!live) return
-    const now = performance.now(), [t, px, py] = path.find(p => now - p[0] < 90) ?? path.at(-1)!, dt = Math.max(8, now - t), idle = now - path.at(-1)![0] > 60
-    on.end?.({ dx: m.clientX - x, dy: m.clientY - y, vx: idle ? 0 : (m.clientX - px) / dt, vy: idle ? 0 : (m.clientY - py) / dt, ok: m.type === 'pointerup' })
+    const [vx, vy] = speedOf(path, [m.timeStamp, m.clientX, m.clientY])
+    on.end?.({ dx: m.clientX - x, dy: m.clientY - y, vx, vy, ok: m.type === 'pointerup' })
   }
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', up)

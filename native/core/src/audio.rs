@@ -119,7 +119,8 @@ impl Audio {
                 // A sampler pad records while the song stands still.
                 if quiet { self.playing = false; self.hush(); return }
                 self.playing = true; self.from = from; self.counting = from - pos;
-                self.jump(from); self.pos = pos;
+                // The tuners hear the song when the count-in ends. Before, 25 ms of it came out at the start of the count-in.
+                if self.counting > 0 { self.hush(); self.pos = pos } else { self.jump(from) }
             }
             Msg::Stop => { self.end_recording(); self.playing = false; self.hush() }
             Msg::Plan(mut plan) => {
@@ -250,7 +251,7 @@ impl Audio {
         else if self.playing && self.plan.click { self.master.clicks(&self.plan, self.pos, 0, left, right) }
         if self.playing {
             self.pos += n as i64;
-            if count_in { self.counting -= n as i64 }
+            if count_in { self.counting -= n as i64; if self.counting <= 0 { for t in &mut self.plan.tracks { t.warm(self.pos) } } }
             else if let Some((a, b)) = self.plan.cycle { if self.pos == b { self.pos = a; self.shared.rounds.fetch_add(1, Relaxed); } }
         }
         self.master.run(left, right);
