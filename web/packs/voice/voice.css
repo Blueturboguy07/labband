@@ -3,7 +3,7 @@
 .vx-full.bar56 { bottom: 56px; background: var(--surface-1); box-shadow: 0 -90px 0 var(--surface-1); }
 .app.typing:has(> .vx-full.bar56) > :is(.topbar, .panel), .app.typing:has(> .vx-full.bar56) > main > :not(.transport) { visibility: hidden; }
 .vx-t { display: block; white-space: nowrap; }
-.vx-m { font-weight: 500; }
+.vx-m { font-weight: 620; }
 .vx-h { text-align: center; font-size: 18px; line-height: 23px; font-weight: 600; }
 .vx-title { font-size: 18px; line-height: 23px; font-weight: 600; }
 .vx-mute { color: var(--muted); }
@@ -104,15 +104,15 @@
 .vx-grid button:nth-child(3n+1) .vx-tip2 { left: -8px; transform: none; }
 .vx-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 55px; background: var(--bg); }
 .vx-foot .vx-chip2, .vx-foot .vx-round { background: #282c31; }
-.vx-foot .badge { margin: -7px 0 0 -1px; }
+.vx-foot .badge { margin: -4.5px 0 0; padding: 0 4px; border-radius: 4px; font-size: 12px; font-weight: 620; }
 .vx-slot { position: absolute; left: 0; right: 0; bottom: 55px; height: 118px; overflow: hidden; pointer-events: none; }
 .vx-pbar { position: absolute; left: 8px; right: 8px; bottom: 7px; height: 104px; border-radius: 8px 8px 0 0; background: var(--surface-1); pointer-events: auto; }
 .vx-tip { border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 500; z-index: 3; padding: 0 16px; }
 .vx-pop { position: absolute; z-index: 21; padding: 3px; background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: 12px; }
 .vx-pop button { width: 100%; height: 48px; justify-content: flex-start; gap: 13px; padding: 0 0 0 11px; font-size: 16px; }
 .vx-pop button.danger { color: var(--danger); }
-.vx-chip2 { border-radius: 24px; background: var(--surface-2); gap: 8px; font-size: 16px; font-weight: 500; }
-.vx-save { position: absolute; right: 16px; top: 23px; min-width: 64px; height: 32px; padding: 0 10px; border-radius: 16px; background: #262a2f; font-weight: 500; }
+.vx-chip2 { border-radius: 24px; background: var(--surface-2); gap: 8px; font-size: 16px; font-weight: 620; }
+.vx-save { position: absolute; right: 16px; top: 23px; min-width: 64px; height: 32px; padding: 0 10px; border-radius: 16px; background: #262a2f; font-weight: 620; }
 .vx-save.gen { background: #fff; color: #000; } .vx-save.ref { display: inline-flex; align-items: center; gap: 4px; width: 92px; padding: 0 12px; }
 .vx-by { gap: 6px; color: var(--muted); font-size: 12px; line-height: 16px; }
 
@@ -152,6 +152,12 @@
 .vx-fx.ink .vx-cat { color: inherit; }
 .vx-fx.tint .toggle i::after { background: var(--fx); }
 .vx-fx.ink .toggle i { background: #23272d; }
+/* The plain card of the Graphic EQ: one pattern of tiles, only at its lower end. */
+.vx-fx.zigzag { background-image: none; color: #282c32; }
+.vx-fx.zigzag::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 63.2px; border-radius: 0 0 16px 16px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90.6 90.6'%3E%3Cpath d='M-2-2 92.600 92.600M90.600 0 45.300 45.300M-2 88.600l4 4M88.600-2l4 4' stroke='%239d9386' stroke-width='2.200'/%3E%3C/svg%3E") 2.1px 0 / 45.28px 45.28px; }
+.vx-fx.zigzag .vx-val, .vx-fx.zigzag .slider::before { background: #9d9386; }
+.vx-fx.zigzag .vx-val em { opacity: 1; }
+.vx-fx.zigzag .slider i, .vx-fx.zigzag .slider b, .vx-fx.zigzag .toggle i { background: #282c32; }
 .vx-one { position: relative; height: 414px; text-align: center; font-size: 16px; }
 .vx-one b { position: absolute; left: calc(50% - 64px); top: 126px; width: 128px; height: 128px; touch-action: none; cursor: ns-resize; }
 .vx-one svg { position: absolute; left: calc(50% - 100px); top: 90px; overflow: visible; }

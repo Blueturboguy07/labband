@@ -88,10 +88,10 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 .ask button { height: 48px; padding: 0 16px; font-weight: 500; }
 .ask button.danger { color: var(--danger); }
 .dialog { position: absolute; z-index: 21; left: 41px; right: 41px; top: calc(50% + (var(--sb) - var(--st)) / 2); transform: translateY(-50%); background: var(--surface-1); border-radius: 8px; padding: 24px 24px 15px; }
-.dialog h2 { margin: 0 0 16px; font-size: 18px; line-height: 24px; font-weight: 500; }
+.dialog h2 { margin: 0 0 16px; font-size: 18px; line-height: 24px; font-weight: 620; }
 .still .dialog { top: 178px; transform: none; }
 .dbuttons { display: flex; justify-content: flex-end; gap: 16px; margin-top: 16px; }
-.dbuttons button { height: 48px; font-weight: 500; }
+.dbuttons button { height: 48px; font-weight: 620; }
 .dbuttons .chip { height: 31px; padding: 0 16px; } .dbuttons .chip:not(.on) { background: #343940; } .dbuttons :disabled .chip { background: var(--surface-3); color: #454d56; }
 .field { position: relative; display: flex; align-items: center; height: 38px; border: 1px solid #384046; border-radius: 8px; background: var(--surface-3); }
 .field input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: 0; padding: 0 15px; font-size: 16px; }
