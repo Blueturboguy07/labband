@@ -148,7 +148,7 @@ impl Fx for Comp {
     }
     fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
         for b in &mut self.notch[..self.n] { b.stereo(l, r) }
-        let gates = self.gate > -199.0;
+        let (gates, top) = (self.gate > -199.0, db(self.thr + 0.2));
         for (a, b) in l.iter_mut().zip(r.iter_mut()) {
             let (x, y) = (*a * self.pre, *b * self.pre);
             let peak = if self.use_side { let m = (x + y) * 0.5; self.side.run(0, m).abs() } else { x.abs().max(y.abs()) };
@@ -173,7 +173,7 @@ impl Fx for Comp {
                 continue;
             }
             let (mut p, mut q) = (x * g, y * g);
-            if self.hard { let top = db(self.thr + 0.2); p = clip(p, top, self.soft_clip); q = clip(q, top, self.soft_clip) }
+            if self.hard { p = clip(p, top, self.soft_clip); q = clip(q, top, self.soft_clip) }
             else if self.soft_clip { p = p.tanh(); q = q.tanh() }
             *a = p * self.post; *b = q * self.post;
         }
@@ -323,13 +323,13 @@ impl Fx for Verb {
             il[i] = a; ir[i] = b;
         }
         self.d.process(&il, &ir, &mut ol, &mut or, 0, n);
+        let places = [[7.1, 13.7, 23.3, 37.9], [9.3, 17.1, 27.7, 33.1]].map(|side: [f32; 4]| side.map(|ms| self.pre.place(ms * 48.0 * (0.4 + self.size))));
         for i in 0..n {
             self.last[self.at] = (ol[i] + or[i]) * 0.5; self.at = (self.at + 1) % CHUNK;
             self.pre.push((il[i] + ir[i]) * 0.5);
-            let s = 0.4 + self.size;
-            let early = |k: [f32; 4], p: &Line| k.iter().enumerate().map(|(j, ms)| p.read(ms * 48.0 * s) * [0.7, -0.55, 0.45, 0.35][j]).sum::<f32>();
+            let early = |k: &[(usize, f32); 4], p: &Line| k.iter().zip([0.7, -0.55, 0.45, 0.35]).map(|(k, level)| p.at(*k) * level).sum::<f32>();
             let (mut a, mut b) = (ol[i], or[i]);
-            if self.early > 0.0 { a += early([7.1, 13.7, 23.3, 37.9], &self.pre) * self.early; b += early([9.3, 17.1, 27.7, 33.1], &self.pre) * self.early }
+            if self.early > 0.0 { a += early(&places[0], &self.pre) * self.early; b += early(&places[1], &self.pre) * self.early }
             a = self.tone.run(0, a); b = self.tone.run(1, b);
             if self.wide < 1.0 { let (m, d) = ((a + b) * 0.5, (a - b) * 0.5 * self.wide); a = m + d; b = m - d }
             let x = l[i].abs().max(r[i].abs());
@@ -429,12 +429,16 @@ pub struct Sweep { name: &'static str, f: Svf, lfo: Lfo, hz: f32, base: f32, q: 
 #[derive(Clone, Copy, Default)]
 pub struct Svf { z: [[f32; 2]; 2] }
 impl Svf {
-    /// Low, band, high.
+    /// The tangent costs more than the filter itself, so both sides and all samples with the same frequency share it.
     #[inline]
-    pub fn run(&mut self, c: usize, x: f32, hz: f32, q: f32) -> [f32; 3] {
+    pub fn knobs(hz: f32, q: f32) -> [f32; 3] {
         let g = (std::f32::consts::PI * (hz / FS).clamp(0.0002, 0.46)).tan();
         let k = 1.0 / q.max(0.3);
-        let a1 = 1.0 / (1.0 + g * (g + k));
+        [g, k, 1.0 / (1.0 + g * (g + k))]
+    }
+    /// Low, band, high.
+    #[inline]
+    pub fn run(&mut self, c: usize, x: f32, [g, k, a1]: [f32; 3]) -> [f32; 3] {
         let z = &mut self.z[c];
         let v3 = x - z[1];
         let v1 = a1 * z[0] + g * a1 * v3;
@@ -455,9 +459,10 @@ impl Fx for Sweep {
             self.env += (x - self.env) * if x > self.env { 0.01 } else { self.rel };
             let oct = sine(self.lfo.next(self.hz)) * self.depth + self.up * (self.env * self.sens * 4.0).min(4.0);
             let hz = (self.base * oct.exp2()).clamp(30.0, 16_000.0);
+            let knobs = Svf::knobs(hz, self.q);
             for (c, s) in [a, b].into_iter().enumerate() {
                 let x = if self.drive > 0.0 { let d = 0.5 + self.drive; (*s * d).tanh() / d.sqrt() } else { *s };
-                let o = self.f.run(c, x, hz, self.q);
+                let o = self.f.run(c, x, knobs);
                 *s = match self.mode { 0 => o[0], 1 => o[1], 2 => o[2], _ => o[0] + o[2] } * self.post;
             }
         }
@@ -526,14 +531,16 @@ impl Fx for Drive {
     }
     fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
         let n = l.len();
+        let idle = [0, 1].map(|k| self.pre[k].idle());
         for c in 0..2 {
             let mut now = self.now;
             for i in 0..n {
                 now += (self.amount - now) * 0.002;
                 let s = if c == 0 { &mut l[i] } else { &mut r[i] };
                 let dry = *s;
-                let x = self.pre[0].run(c, dry);
-                let x = self.pre[1].run(c, x) * now;
+                let mut x = dry;
+                for (b, idle) in self.pre.iter_mut().zip(idle) { if !idle { x = b.run(c, x) } }
+                let x = x * now;
                 // Twice the rate: the middle sample first, then the sample itself.
                 let mid = self.shape((x + self.last[c]) * 0.5);
                 self.last[c] = x;
@@ -582,10 +589,20 @@ impl Fx for Crush {
 }
 
 // ---- pitch ----
+/// `window` from a table: a cosine for each sample is slow on a phone. The error is under -110 dB.
+#[inline]
+fn grain(p: f32) -> f32 {
+    const N: usize = 1024;
+    static TABLE: std::sync::OnceLock<[f32; N + 1]> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| std::array::from_fn(|i| window(i as f32 / N as f32)));
+    let x = p * N as f32;
+    let i = (x as usize).min(N - 1);
+    table[i] + (table[i + 1] - table[i]) * (x - i as f32)
+}
 /// Changes the pitch of any sound: two read heads that fade into each other.
 pub struct Granular { line: Line, p: f32, step: f32, size: f32 }
 impl Granular {
-    pub fn new() -> Self { Self { line: Line::new(0.2), p: 0.0, step: 0.0, size: 2400.0 } }
+    pub fn new() -> Self { grain(0.0); Self { line: Line::new(0.2), p: 0.0, step: 0.0, size: 2400.0 } }
     pub fn set(&mut self, semis: f32) { self.step = 1.0 - (semis / 12.0).exp2(); }
     pub fn grain(&mut self, seconds: f32) { self.size = seconds * FS }
     #[inline]
@@ -594,7 +611,7 @@ impl Granular {
         self.p += self.step / self.size;
         self.p -= self.p.floor();
         let q = (self.p + 0.5).fract();
-        let g = window(self.p);
+        let g = grain(self.p);
         self.line.read(self.p * self.size + 2.0) * g + self.line.read(q * self.size + 2.0) * (1.0 - g)
     }
 }

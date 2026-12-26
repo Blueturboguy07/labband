@@ -68,27 +68,38 @@ impl Bq {
         z[1] = self.b[2] * x - self.a[1] * y;
         y as f32
     }
+    /// True = the sound goes through without a change.
+    pub fn idle(&mut self) -> bool {
+        let idle = self.flat && self.z.iter().flatten().all(|z| z.abs() < 1e-9);
+        if idle { self.z = [[0.0; 2]; 2] }
+        idle
+    }
     pub fn stereo(&mut self, l: &mut [f32], r: &mut [f32]) {
-        if self.flat && self.z.iter().flatten().all(|z| z.abs() < 1e-9) { self.z = [[0.0; 2]; 2]; return }
+        if self.idle() { return }
         // Both sides in one step: a small processor does not wait for the last number.
         for (a, b) in l.iter_mut().zip(r.iter_mut()) { *a = self.run(0, *a); *b = self.run(1, *b) }
     }
 }
 
 /// Delay memory of a power of two, with reads between the samples.
-pub struct Line { buf: Vec<f32>, at: usize }
+pub struct Line { buf: Vec<f32>, now: usize }
 impl Line {
-    pub fn new(seconds: f32) -> Self { Self { buf: vec![0.0; ((seconds * FS) as usize + 8).next_power_of_two()], at: 0 } }
+    pub fn new(seconds: f32) -> Self { Self { buf: vec![0.0; ((seconds * FS) as usize + 8).next_power_of_two()], now: 0 } }
     #[inline]
-    pub fn push(&mut self, x: f32) { self.at = (self.at + 1) & (self.buf.len() - 1); self.buf[self.at] = if x.abs() < 1e-18 { 0.0 } else { x } }
+    pub fn push(&mut self, x: f32) { self.now = (self.now + 1) & (self.buf.len() - 1); self.buf[self.now] = if x.abs() < 1e-18 { 0.0 } else { x } }
     /// `d` samples ago; 0 = the newest one.
     #[inline]
-    pub fn read(&self, d: f32) -> f32 {
+    pub fn read(&self, d: f32) -> f32 { self.at(self.place(d)) }
+    /// A place that stays the same for many samples: `at` reads there.
+    #[inline]
+    pub fn place(&self, d: f32) -> (usize, f32) {
+        let d = d.clamp(0.0, (self.buf.len() - 3) as f32);
+        (d as usize, d - d as usize as f32)
+    }
+    #[inline]
+    pub fn at(&self, (i, f): (usize, f32)) -> f32 {
         let m = self.buf.len() - 1;
-        let d = d.clamp(0.0, (m - 2) as f32);
-        let i = d as usize;
-        let f = d - i as f32;
-        self.buf[(self.at + m + 1 - i) & m] * (1.0 - f) + self.buf[(self.at + m - i) & m] * f
+        self.buf[(self.now + m + 1 - i) & m] * (1.0 - f) + self.buf[(self.now + m - i) & m] * f
     }
     pub fn max(&self) -> f32 { (self.buf.len() - 4) as f32 }
 }

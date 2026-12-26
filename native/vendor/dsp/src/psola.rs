@@ -204,7 +204,7 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     let (x, y) = (a.chunks_exact(16), b.chunks_exact(16));
     let rest: f32 = x.remainder().iter().zip(y.remainder()).map(|(p, q)| p * q).sum();
     for (p, q) in x.zip(y) {
-        for k in 0..16 {sum[k] += p[k] * q[k];}
+        for k in 0..16 {sum[k] = crate::fused(p[k], q[k], sum[k]);}
     }
     sum.iter().sum::<f32>() + rest
 }
@@ -331,6 +331,46 @@ mod tests {
         let input: alloc::vec::Vec<f32> =
             (0..frames).map(|index| 0.5 * libm::sinf(2.0 * PI * frequency_hz * index as f32 / sample_rate)).collect();
         run_input(psola, &input)
+    }
+
+    #[test]
+    fn a_voice_that_follows_is_the_same_as_one_that_listens() {
+        let input: alloc::vec::Vec<f32> = rich(180.0, 48_000.0, 24_000).iter().enumerate().map(|(i, x)| if i % 9000 < 7000 {x + ((i * 7919) % 101) as f32 * 0.0004} else {0.0}).collect();
+        let (mut lead, mut follower, mut alone) = (make(48_000.0), make(48_000.0), make(48_000.0));
+        for (index, start) in (0..input.len()).step_by(64).enumerate() {
+            let period = 266.0 + (index % 40) as f32;
+            lead.set_period(period);
+            alone.set_period(period);
+            for voice in [&mut follower, &mut alone] {voice.set_ratio_semitones(4.0); voice.set_bend(1.2);}
+            let (mut a, mut b, mut c) = ([0.0f32; 64], [0.0f32; 64], [0.0f32; 64]);
+            lead.process(&input[start..start + 64], &mut a, 0, 64);
+            follower.follow(&lead, &mut b, 0, 64);
+            alone.process(&input[start..start + 64], &mut c, 0, 64);
+            assert_eq!(b, c, "block {index}");
+        }
+    }
+
+    #[test]
+    fn the_quick_look_finds_the_same_lag_as_the_long_one() {
+        let mut psola = make(48_000.0);
+        let mut random = 1u32;
+        for index in 0..RING_SIZE {
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = (random >> 16) as f32 / 65_536.0 - 0.5;
+            // A tone, noise, a sound under the hearing, and silence.
+            psola.ear.input[index] = match index / 1024 {0 => libm::sinf(index as f32 * 0.03) * 0.5 + noise * 0.05, 1 => noise, 2 => noise * 2.0e-5, _ => 0.0};
+        }
+        for (prev, expected) in (0..220).map(|k| (k * 14, k * 14 + 300)) {
+            let ear = &psola.ear;
+            let at = |place: i64| ear.input[(place & RING_MASK) as usize] as f64;
+            let (mut best, mut best_score) = (expected, f64::NEG_INFINITY);
+            for cand in (expected - 75).max(0)..=expected + 75 {
+                let (dot, energy) = (0..300).fold((0.0, 0.0), |(dot, energy), k| (dot + at(prev + k) * at(cand + k), energy + at(cand + k) * at(cand + k)));
+                let score = if energy > 1.0e-9 {dot / libm::sqrt(energy)} else {0.0};
+                if score > best_score {(best, best_score) = (cand, score);}
+            }
+            assert_eq!(ear.refine_by_correlation(prev, expected, 300, 75), best, "place {expected}");
+        }
     }
 
     #[test]
