@@ -116,9 +116,10 @@ export const aboutPhone = async () => `LabBand ${APP_VERSION} on ${await phone.a
 /** Sends a report to the people who build LabBand. publik writes to `email` when the bug is fixed. The pictures are JPEG in base64. */
 export async function sendReport(description: string, email: string, pictures: string[]) {
   const text = (key: string, value: string) => ({ type: 'string', key, value })
-  const data = [text('appSlug', APP_SLUG), text('surface', 'in_app'), text('description', description), ...email ? [text('email', email)] : [],
+  const data = [text('appSlug', APP_SLUG), text('surface', 'in_app'), text('appVersion', APP_VERSION), text('platform', OS), text('description', description), ...email ? [text('email', email)] : [],
     ...pictures.map((value, i) => ({ type: 'base64File', key: 'screenshots', value, fileName: `screenshot-${i + 1}.jpg`, contentType: 'image/jpeg' }))]
-  const headers = { 'content-type': `multipart/form-data; boundary=labband-${crypto.randomUUID()}`, accept: 'application/json', 'user-agent': navigator.userAgent }
+  const key = (await load())?.key
+  const headers = { ...key ? { authorization: `Bearer ${key}` } : {}, 'content-type': `multipart/form-data; boundary=labband-${crypto.randomUUID()}`, accept: 'application/json', 'user-agent': navigator.userAgent }
   const r = await CapacitorHttp.request({ method: 'POST', url: `${ORIGIN}/api/report`, headers, data, dataType: 'formData', connectTimeout: 30_000, readTimeout: 60_000 }).catch(() => { throw new Unreachable(UNREACHABLE) })
   let body = r.data
   if (typeof body === 'string') { try { body = JSON.parse(body) } catch { body = null } }

@@ -31,7 +31,7 @@ export function Report() {
       <label htmlFor="rp-mail">Email (optional)</label>
       <input id="rp-mail" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" maxLength={320} value={email} onChange={e => report.set({ email: e.target.value })} placeholder="We write to you when it is fixed" />
       <small>Also sent:<br />{details()}</small>
-      <small>Your songs and recordings are not sent.</small>
+      <small>We can answer to your publik account. Your songs and recordings are not sent.</small>
     </main>}
     <footer>
       {error && <p role="alert">{error}</p>}
