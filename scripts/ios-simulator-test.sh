@@ -29,7 +29,7 @@ kill "$timer" 2>/dev/null || true
 cat "$out/selftest.txt"
 grep -q 'SELFTEST PASS' "$out/selftest.txt"
 xcrun simctl launch "$phone" "$bundle"
-sleep 12
+sleep 25 # a cold simulator is slow
 xcrun simctl io "$phone" screenshot "$out/first-page.png"
 # The app must still run after it opened.
 xcrun simctl spawn "$phone" launchctl list | grep "$bundle"

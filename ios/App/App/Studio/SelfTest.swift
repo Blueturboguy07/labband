@@ -159,7 +159,10 @@ final class SelfTest {
     // MARK: 3. JavaScript, the plugin, the queues and a real output-only RemoteIO unit (silent)
 
     private func bridge(_ beat: URL) async throws {
-        try await Task.sleep(nanoseconds: 1_000_000_000) // the page loads
+        for _ in 0..<120 { // the page loads: at once on a phone, slowly on a cold simulator
+            if (try? await js("return window.Capacitor ? 'yes' : ''")) == "yes" { break }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
         _ = try await js("""
             window.log = {live: [], state: [], stream: []};
             for (const e of ['live', 'state', 'stream']) await Capacitor.Plugins.Studio.addListener(e, d => window.log[e].push(d));
