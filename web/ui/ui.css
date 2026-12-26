@@ -107,7 +107,7 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 
 .badge { display: inline-block; height: 16px; padding: 0 2px; min-width: 12px; border-radius: 3px; background: var(--link); color: #fff; font-size: 10px; line-height: 16px; font-weight: 800; text-align: center; }
 .badge.word { padding: 0 4px; font-size: 12px; font-weight: 500; }
-.badge.midi { background: var(--surface-3); height: 12px; line-height: 12px; font-size: 9px; padding: 0 3px; }
+.badge.midi { background: var(--surface-3); width: 32px; font-size: 10.5px; }
 
 /* The reference pictures stand still. */
 .still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }

@@ -21,7 +21,6 @@ const ROWS: Row[] = [
   ['Sampler', 'Turn any sound into an instrument', 'wave', '--track-3', 'sampler', 396, 'MIDI'],
   ['Drum Machine', 'Make beats in seconds', 'drum', '--track-7', 'drumMachine', 460, 'MIDI'],
   ['Palette', 'Find matching loops', 'palette', '--pink', 'palette', 546],
-  ['SongStarter', 'Generate musical ideas', 'dice', '--track-2', 'songStarter', 610, 'AI'],
 ]
 
 function NewTrack() {
@@ -32,17 +31,17 @@ function NewTrack() {
     'Virtual Instruments': () => ui.set({ slot: 'newInstrument' }), Looper: () => ui.set({ slot: 'newLooper' }),
   }
   const pick = (name: string, slot: SlotId | null) => { close(); bx.reset(); if (MAKE[name]) MAKE[name](); else ui.set({ slot, mixer: false, trackView: null }) }
-  return <Sheet top={65} onClose={close}>
-    <span className="t" style={at(38, 24, { fontSize: 20, lineHeight: '27px', fontWeight: 500, width: 268 })}>New Track</span>
-    <span className="t" style={at(524, 24, { fontSize: 16, lineHeight: '22px', fontWeight: 500 })}>Discover</span>
+  return <Sheet top={153} onClose={close}>
+    <span className="t" style={at(39, 24, { fontSize: 20, lineHeight: '27px', fontWeight: 500, width: 268 })}>New Track</span>
+    <span className="t" style={at(525, 24, { fontSize: 16, lineHeight: '22px', fontWeight: 500, letterSpacing: 0 })}>Discover</span>
     {ROWS.map(([name, sub, icon, color, slot, top, badge]) =>
       <button key={name} style={at(top, 24, { right: 48, height: 56 })} onClick={() => pick(name, slot)}>
-        <span className="abs" style={{ left: 0, top: 9, width: 38, height: 38, borderRadius: 19, background: `var(${color})`, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={25} /></span>
-        <span className="abs" style={{ left: 56, top: 10, display: 'flex', gap: 8, alignItems: 'center' }}><span className="t" style={{ fontWeight: 500 }}>{name}</span>{badge && <Badge kind={badge} />}</span>
-        <span className="t" style={at(29, 56, { fontSize: 12, lineHeight: '16px', color: 'var(--muted)' })}>{sub}</span>
+        <span className="abs" style={{ left: 0, top: 8, width: 40, height: 40, borderRadius: 20, background: `var(${color})`, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={25} /></span>
+        <span className="abs" style={{ left: 56, top: 11, display: 'flex', gap: 5, alignItems: 'center' }}><span className="t" style={{ fontWeight: 500 }}>{name}</span>{badge && <Badge kind={badge} />}</span>
+        <span className="t" style={at(29, 56, { fontSize: 12, lineHeight: '16px', letterSpacing: 0, color: 'var(--muted)' })}>{sub}</span>
       </button>)}
     {([['Import', 'import', 'import', 24, 113], ['Sounds', 'sounds', 'sounds', 145, 112], ['Beats', 'beats', 'beats', 265, 113]] as const).map(([label, icon, slot, left, width]) =>
-      <button key={label} style={{ position: 'absolute', top: 690, left: `${left / 4.02}%`, width: `${width / 4.02}%`, height: 71, borderRadius: 8, background: 'var(--surface-3)', flexDirection: 'column' }} onClick={() => pick(label, slot)}>
+      <button key={label} style={{ position: 'absolute', top: 626, left: `${left / 4.02}%`, width: `${width / 4.02}%`, height: 71, borderRadius: 8, background: 'var(--surface-3)', flexDirection: 'column' }} onClick={() => pick(label, slot)}>
         <Icon name={icon} size={28} /><span className="t" style={{ marginTop: 3, marginBottom: 1, fontWeight: 500 }}>{label}</span></button>)}
   </Sheet>
 }
