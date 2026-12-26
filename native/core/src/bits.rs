@@ -24,6 +24,9 @@ pub fn toward(value: &mut f32, target: f32, step: f32) -> f32 {
     *value = if *value < target { (*value + step).min(target) } else { (*value - step).max(target) };
     *value
 }
+/// A ramp 0..1 without corners.
+#[inline]
+pub fn soft(w: f32) -> f32 { w * w * (3.0 - 2.0 * w) }
 /// Ramp step of 10 ms from 0 to 1.
 pub const RAMP: f32 = 1.0 / 480.0;
 
@@ -32,7 +35,7 @@ pub enum Shape { Low, High, Band, Notch, Peak, LowShelf, HighShelf, All }
 
 /// Stereo biquad.
 #[derive(Clone, Copy, Default)]
-pub struct Bq { b: [f64; 3], a: [f64; 2], z: [[f64; 2]; 2] }
+pub struct Bq { b: [f64; 3], a: [f64; 2], z: [[f64; 2]; 2], /** 0 dB: the sound stays as it is. */ flat: bool }
 impl Bq {
     pub fn new(shape: Shape, hz: f32, q: f32, gain: f32) -> Self { let mut b = Self::default(); b.set(shape, hz, q, gain); b }
     pub fn set(&mut self, shape: Shape, hz: f32, q: f32, gain: f32) {
@@ -55,6 +58,7 @@ impl Bq {
         };
         self.b = [b0 / a0, b1 / a0, b2 / a0];
         self.a = [a1 / a0, a2 / a0];
+        self.flat = g == 1.0 && matches!(shape, Shape::Peak | Shape::LowShelf | Shape::HighShelf);
     }
     #[inline]
     pub fn run(&mut self, ch: usize, x: f32) -> f32 {
@@ -65,8 +69,9 @@ impl Bq {
         y as f32
     }
     pub fn stereo(&mut self, l: &mut [f32], r: &mut [f32]) {
-        for s in l.iter_mut() { *s = self.run(0, *s) }
-        for s in r.iter_mut() { *s = self.run(1, *s) }
+        if self.flat && self.z.iter().flatten().all(|z| z.abs() < 1e-9) { self.z = [[0.0; 2]; 2]; return }
+        // Both sides in one step: a small processor does not wait for the last number.
+        for (a, b) in l.iter_mut().zip(r.iter_mut()) { *a = self.run(0, *a); *b = self.run(1, *b) }
     }
 }
 

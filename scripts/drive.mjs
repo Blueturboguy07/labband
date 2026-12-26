@@ -20,6 +20,8 @@
 //   film(NAME,ms,...actions without ";": use "|")   contact sheet of what moves during the actions
 //   tree or tree(text)                visible texts and controls: x1 y1 x2 y2 C=button|name
 //   eval(js)                          prints a value
+//   slow(6)                           a processor that is 6 times slower (1 = normal)
+//   fps(NAME,...actions with "|")      frames over 33 ms and the time from each touch to the next picture (ms) during the actions
 //   with --sound:  hear(s)            level and pitch of the last s seconds of the loudspeaker    hear(s,FILE.wav)  keeps them
 //                  mic(sing|off|loop|FILE.wav)   what the microphone hears      cable(in|out)   wired headphones
 //                  file(PATH.wav)     the file that the next file picker gives      core(json)   one command to the sound core
@@ -200,6 +202,16 @@ async function serve(name, flat, sound) {
       case 'cable': return void await evaluate(`window.__route(${JSON.stringify(await core.say(JSON.stringify({ cmd: 'route.set', name: inner === 'in' ? 'Headphones' : 'Speaker', headphones: inner === 'in', bluetooth: false, latencyMs: 0 })))})`)
       case 'core': return `= ${(await core.say(inner)).slice(0, 1500)}`
       case 'fresh': if (core) for (const f of ['session.json', 'library.json', 'prefs.json', 'shelf.json']) await core.say(JSON.stringify({ cmd: 'file.write', name: f, text: null })); await evaluate('window.studioWipe?.()'); await send('Storage.clearDataForOrigin', { origin: base.slice(0, -1), storageTypes: 'all' }); return load(base + '?' + Date.now())
+      case 'slow': return void await send('Emulation.setCPUThrottlingRate', { rate: +inner || 1 })
+      case 'fps': {
+        await evaluate(`(() => { const m = window.__fps = { gaps: [], taps: new Map, run: true }; let last = performance.now()
+          const step = t => { m.gaps.push(t - last); last = t; if (m.run) requestAnimationFrame(step) }; requestAnimationFrame(t => { last = t; requestAnimationFrame(step) })
+          m.seen = new PerformanceObserver(l => { for (const e of l.getEntries()) if (/^(touch|pointer)(start|down|up|end)$|^click$/.test(e.name)) { const k = Math.round(e.startTime); m.taps.set(k, Math.max(m.taps.get(k) ?? 0, e.duration)) } }); m.seen.observe({ type: 'event', durationThreshold: 16 }) })()`)
+        for (const x of a.slice(1).join(',').split('|').filter(Boolean)) await act(x)
+        await sleep(150)
+        return evaluate(`(() => { const m = window.__fps; m.run = false; m.seen.disconnect(); const g = m.gaps, t = [...m.taps.values()]
+          return ${JSON.stringify(a[0])} + ': ' + g.length + ' frames, ' + g.filter(x => x > 34).length + ' over 33 ms, ' + g.filter(x => x > 100).length + ' over 100 ms, longest ' + Math.round(Math.max(0, ...g)) + ' ms; touch to picture: ' + (t.join(' ') || 'under 16') + ' ms' })()`)
+      }
       case 'eval': return `= ${JSON.stringify(await evaluate(inner))}`
       case 'tree': return tree(inner || undefined)
       case 'shot': {

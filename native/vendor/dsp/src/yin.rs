@@ -45,6 +45,21 @@ impl<const LAGS: usize> Yin<LAGS> {
         work
     }
 
+    /// The same as `advance` over all lags and `estimate` up to `max_lag - 1`, but it stops at the first dip.
+    pub fn find(&mut self, samples: &[f32], window: usize, min: usize, max_lag: usize, threshold: f64) -> (f64, f64) {
+        self.reset();
+        for lag in 1..=max_lag {
+            let sum = distance(&samples[..window], &samples[lag..lag + window]);
+            self.running += sum;
+            self.difference[lag] = if self.running > 0.0 { sum * lag as f64 / self.running } else { 1.0 };
+            let d = &self.difference;
+            if lag > min && d[lag - 1] < threshold && d[lag - 1] <= d[lag - 2] && d[lag - 1] <= d[lag] {
+                return self.estimate(lag - 1, lag - 1, threshold);
+            }
+        }
+        self.estimate(min, max_lag - 1, threshold)
+    }
+
     /// Reports whether every requested lag has been normalized.
     pub fn complete(&self, max_lag: usize) -> bool {
         self.lag > max_lag
@@ -84,9 +99,37 @@ impl<const LAGS: usize> Yin<LAGS> {
     }
 }
 
+/// Sum of the squared differences, in eight parts so that the processor can work on several at a time.
+fn distance(a: &[f32], b: &[f32]) -> f64 {
+    let mut sum = [0.0f64; 8];
+    let (x, y) = (a.chunks_exact(8), b.chunks_exact(8));
+    let rest: f64 = x.remainder().iter().zip(y.remainder()).map(|(p, q)| *p as f64 - *q as f64).map(|delta| delta * delta).sum();
+    for (p, q) in x.zip(y) {
+        for k in 0..8 {
+            let delta = p[k] as f64 - q[k] as f64;
+            sum[k] += delta * delta;
+        }
+    }
+    sum.iter().sum::<f64>() + rest
+}
+
 #[cfg(test)]
 mod tests {
     use super::Yin;
+
+    #[test]
+    fn find_gives_the_same_result_as_the_full_analysis() {
+        for step in 0..200 {
+            let rate = 0.02 + step as f32 * 0.004;
+            let samples: [f32; 200] = core::array::from_fn(|i| (i as f32 * rate).sin() + 0.3 * (i as f32 * rate * 2.0 + 1.0).sin() + ((i * 7919 + step) % 13) as f32 * 0.004 * (step % 5) as f32);
+            let mut full: Yin<131> = unsafe { core::mem::zeroed() };
+            let mut quick: Yin<131> = unsafe { core::mem::zeroed() };
+            full.reset();
+            full.advance(&samples, 70, 130, usize::MAX);
+            let (a, b) = (full.estimate(6, 129, 0.15), quick.find(&samples, 70, 6, 130, 0.15));
+            assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9, "{step}: {a:?} {b:?}");
+        }
+    }
 
     #[test]
     fn chunked_analysis_is_identical_and_respects_its_budget() {
