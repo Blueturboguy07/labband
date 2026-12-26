@@ -132,7 +132,7 @@ const RULES: [RegExp, number, string][] = [
   [/presence|upfront|enhanc|sparkl/, 2, 'Vocal Enhancer:Mix=68'],
   [/punch|loud|trap|hip ?hop|drill|rap|cut|balanced|release|mix/, 3, 'DIGI Comp:Threshold=-22,Ratio=5'],
   [/close|intimate|whisper|even|level/, 3, 'TecLab BA-2A:Gain=66,Squeeze=78'],
-  [/(?<!high )octave|monster|demon|deep voice/, 4, 'Pitch Shifter:Shift=-12,Mix=40'],
+  [/^(?!.*high octave).*octave|monster|demon|deep voice/, 4, 'Pitch Shifter:Shift=-12,Mix=40'],
   [/high (?:voice|pitch|octave)|higher|angel|chipmunk|choir|harmon/, 4, 'Pitch Shifter:Shift=12,Mix=30'],
   [/robot|digital|8 ?bit|game|crush/, 5, 'Bitcrusher:Bits=6,Intensity=60,Mix=70'],
   [/tape|vintage|retro|analog|lo-?fi|worn/, 5, 'Tape Simulator:Drive=52,Flutter=18,Volume=0'],
