@@ -499,3 +499,11 @@ fn stretches_while_it_plays() {
     drop(engine);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Report 92d6f814: the wave has the real top and the real bottom of each small part.
+#[test]
+fn a_wave_shows_its_top_and_bottom() {
+    let c = synth::Clip { audio: (0..4_800).map(|i| if i < 2_400 { 0.0 } else if i % 2 == 0 { 0.8 } else { -0.25 }).collect::<Vec<f32>>().into(), stereo: false };
+    assert_eq!(clip::ends(&c, 0.0, 4_800.0, 4), [128, 128, 128, 128, 230, 96, 230, 96]);
+    assert_eq!(clip::ends(&c, 4_800.0, 9_600.0, 1), [128, 128]);
+}

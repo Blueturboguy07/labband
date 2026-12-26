@@ -193,7 +193,7 @@ const Chunk = memo(function Chunk({ curve, r, k, lod, secs, px }: { curve: { rat
   const from = k * secs, n = Math.min(CHUNK, Math.ceil((r.dur - from) * lod)), speed = r.speed ?? 1, off = r.offset ?? 0
   // One part more than the width, so that two pieces meet.
   const place = (s: number) => off + (r.reversed ? r.dur - s : s) * speed, a = place(from), b = place(from + (n + 1) / lod)
-  const real = useEnds(r.clip!, Math.min(a, b), Math.max(a, b), n + 1, lod / speed > curve.rate)
+  const real = useEnds(r.clip!, Math.min(a, b), Math.max(a, b), n + 1, lod / speed >= 20) // far out, the short list of `peaks` is enough
   const d = useMemo(() => {
     if (real) { if (!r.reversed) return shapeOf(real); const back = new Float32Array(real.length); for (let i = 0; i <= n; i++) { back[i * 2] = real[(n - i) * 2]; back[i * 2 + 1] = real[(n - i) * 2 + 1] } return shapeOf(back) }
     const at = (s: number) => Math.floor((off + (r.reversed ? r.dur - s : s) * speed) * curve.rate)
