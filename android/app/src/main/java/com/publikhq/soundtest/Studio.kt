@@ -160,7 +160,7 @@ internal class Studio private constructor(private val context: Context) {
         val now = JSONObject(describe())
         val part = { name: String -> now.optJSONObject(name)?.run { "$name ${optString("api")} ${optString("sharing")} ${optString("performance")} ${optInt("burst")}/${optInt("buffer")}" } ?: "no $name" }
         return listOf("way ${now.opt("way") ?: "none"}${if (safe) " (safe mode)" else ""}", part("output"), part("input"),
-            "load ${now.optInt("load")}%", "gaps ${now.optInt("xruns")}", "input holes ${now.optInt("holes")}$left", if (fault.isEmpty()) "no faults" else "fault $fault").joinToString(", ")
+            "load ${now.optInt("load")}%", "gaps ${now.optInt("xruns")}", "input holes ${now.optInt("holes")}$left", "left out ${now.optInt("leftOut")} ms", if (fault.isEmpty()) "no faults" else "fault $fault").joinToString(", ")
     }
 
     // ---- called from any thread ----

@@ -206,6 +206,7 @@ public:
         return "{\"way\":" + std::to_string(way_) + ",\"output\":" + part(*out) + ",\"input\":" + (in ? part(*in) : std::string("null")) +
                ",\"inputLevel\":" + std::to_string(normal_.load()) + ",\"xruns\":" + std::to_string(seen_.load()) +
                ",\"holes\":" + std::to_string(holes_.load()) +
+               ",\"leftOut\":" + std::to_string(left_out_.load() * 1000 / kRate) +
                ",\"load\":" + std::to_string(load_.load()) + "}";
     }
 
@@ -225,7 +226,7 @@ public:
         for (int32_t done = 0; done < frames;) {
             int32_t n = std::min(frames - done, kMaxBlock);
             if (have_input) n = fill(n);
-            if (silent) sc_hear(engine_, block_, static_cast<uint32_t>(n));
+            if (silent) hear(n);
             else if (!have_input) sc_process(engine_, nullptr, output + done * 2, static_cast<uint32_t>(n));
             else for (int32_t k = 0; k < n; k += kPiece) {
                 sc_process(engine_, block_ + k, output + (done + k) * 2, static_cast<uint32_t>(std::min(kPiece, n - k)));
@@ -346,12 +347,16 @@ private:
     }
     /// Frames that wait in the output. Under 0 = the sound chip did not wait for the app, and the app must catch up.
     int32_t ready() { return static_cast<int32_t>(std::clamp<int64_t>(out->getFramesWritten() - out->getFramesRead(), -kStore, kStore)); }
+    void hear(int32_t frames) {
+        sc_hear(engine_, block_, static_cast<uint32_t>(frames));
+        left_out_.fetch_add(frames, std::memory_order_relaxed);
+    }
     /// The take gets `frames` of input, and the song goes on without a sound.
     void leap(int32_t frames) {
         while (frames > 0) {
             const int32_t got = read(block_, std::min(frames, kMaxBlock));
             if (got <= 0) return;
-            sc_hear(engine_, block_, static_cast<uint32_t>(got));
+            hear(got);
             frames -= got;
         }
     }
@@ -515,6 +520,7 @@ private:
     std::atomic<int32_t> normal_{0};
     std::atomic<int32_t> seen_{0}; // empty buffers of the output
     std::atomic<int32_t> holes_{0}; // moments when the input was empty
+    std::atomic<int64_t> left_out_{0}; // frames of the song that a take left out, because the phone was too slow
     std::atomic<bool> moved_{false}, broken_{false};
     std::atomic<bool> waits_{false}; // the next blocks change the round trip
     std::atomic<int32_t> load_{0}; // the slowest block of the last window, in percent of its length
