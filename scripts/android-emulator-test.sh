@@ -8,18 +8,12 @@ CLASSES=${CLASSES:-StudioTest BadPhoneTest SoundTest}
 adb install -r -t "$1"
 adb install -r -t "$2"
 adb logcat -c
-if command -v parecord > /dev/null; then parecord -d phone.monitor --file-format=wav phone.wav & LISTEN=$!; fi
 # Each class in its own process: the bad-phone tests leave the sound switched on, and then the next test misses its first start.
 for class in $CLASSES; do
   adb shell am instrument -w -r -e class com.publikhq.soundtest.$class com.publikhq.soundtest.test/androidx.test.runner.AndroidJUnitRunner > instrument-$class.txt 2>&1 || true
 done
 cat instrument-*.txt > instrument.txt
 adb logcat -d > logcat.txt
-# The sound that the computer of the emulator got: the fast way of Android 9 does not pass the meter of the phone.
-if [ -n "${LISTEN:-}" ]; then
-  kill -INT $LISTEN; sleep 1
-  ffmpeg -hide_banner -nostats -i phone.wav -af silencedetect=n=-45dB:d=0.4,volumedetect -f null - 2>&1 | grep -E "Duration|silence_(start|end)|_volume" | tee phone.txt
-fi
 cat instrument.txt
 echo "---- values from the tests"
 grep -E "StudioTest|Studio  |FATAL|F DEBUG" logcat.txt || true

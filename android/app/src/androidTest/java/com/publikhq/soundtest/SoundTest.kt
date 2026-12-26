@@ -1,7 +1,10 @@
 package com.publikhq.soundtest
 
 import android.Manifest
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.audiofx.Visualizer
 import android.os.Build
 import android.util.Log
@@ -11,6 +14,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.math.PI
+import kotlin.math.sin
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -45,6 +51,21 @@ class SoundTest {
         return loud to core
     }
 
+    /** The loudness of a tone that Android itself plays on its fast way, without our core and without Oboe. */
+    private fun fastTone(ear: Visualizer): Double {
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(48_000).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
+            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build()
+        track.play()
+        val writer = thread { val x = FloatArray(48_000 * 3) { .3f * sin(it / 2 * 2 * PI * 440 / 48_000).toFloat() }; track.write(x, 0, x.size, AudioTrack.WRITE_BLOCKING) }
+        val loud = heard(ear).first
+        log("a tone of Android on mode ${track.performanceMode} (1 = fast): $loud dB, ${track.playbackHeadPosition} frames played")
+        writer.join(5_000)
+        track.release()
+        return loud
+    }
+
     @Test fun everySoundLeavesThePhone() = ActivityScenario.launch(MainActivity::class.java).use {
         Thread.sleep(2_000)
         val audio = context.getSystemService(AudioManager::class.java)
@@ -58,6 +79,7 @@ class SoundTest {
             command(song)
             log("$name: ${studio.facts()}, route ${command("""{"cmd":"state.get"}""").getJSONObject("state").getJSONObject("route")}")
             val ear = Visualizer(0).apply { scalingMode = Visualizer.SCALING_MODE_AS_PLAYED; measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS; enabled = true }
+            val tone = fastTone(ear)
             fun check(what: String, start: List<String>, stop: List<String>) {
                 Thread.sleep(700)
                 val before = heard(ear).first
@@ -65,9 +87,9 @@ class SoundTest {
                 val (loud, core) = heard(ear)
                 stop.forEach { command(it) }
                 log("$name, $what: core peak $core, phone $before -> $loud dB")
-                // The fast mixer of Android 9 passes the meter by. There phone.txt of the emulator test shows the sound.
-                val meter = !studio.facts().contains("LowLatency")
-                if (core < .02 || meter && loud < -50) quiet += "$name, $what: core $core, phone $loud dB"
+                // Where the meter does not hear a fast tone of Android itself, it says nothing about our fast sound.
+                val deaf = tone < -50 && studio.facts().contains("LowLatency")
+                if (core < .02 || !deaf && loud < -50) quiet += "$name, $what: core $core, phone $loud dB"
             }
             val key = """{"cmd":"live.touch","track":"k","note":60,"vel":"""
             fun all(when_: String) {
