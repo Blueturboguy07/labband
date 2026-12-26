@@ -61,5 +61,6 @@ export function read<T = unknown>(text: string): { result: T; state: State } {
   return reply
 }
 export async function run<T = unknown>(cmd: string, args: object = {}) {
-  return read<T>((await plugin.command({ json: JSON.stringify({ cmd, ...args }) })).reply)
+  const { reply } = await plugin.command({ json: JSON.stringify({ cmd, ...args }) })
+  try { return read<T>(reply) } catch (e) { throw Object.assign(e as Error, { cmd }) }
 }

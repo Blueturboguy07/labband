@@ -1,7 +1,7 @@
 // Projects on the phone. The open project is written after each change, so a restart opens the Studio where you left it.
 // Text files live in the app folder (Rust core); a browser uses localStorage.
 import { useEffect } from 'react'
-import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, type Project, type Shelf } from './store'
+import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, type Project, type Shelf, type Track } from './store'
 import { isPhone, run } from './studio'
 import { clipsIn } from './spec'
 
@@ -88,9 +88,16 @@ export async function duplicateProject(id: string) {
   if (picture) await keepPicture(copy, picture)
 }
 /** Puts a song on the desk. The page stays. */
+/** Up to version 0.1.7, Shift moved the sound and not the region. Now the region is where its sound is. The few ms of a harmony stay. */
+const settled = (t: Track): Track => !t.regions.some(r => r.clip && Math.abs(r.shift ?? 0) > 25) ? t : { ...t, regions: t.regions.map(r => {
+  if (!r.clip || Math.abs(r.shift ?? 0) <= 25) return r
+  const at = r.start + r.shift! / 1000, cut = Math.max(0, -at)
+  const skip = r.reversed ? 0 : cut * (r.speed ?? 1), from = <L extends { offset?: number }>(l: L): L => ({ ...l, offset: (l.offset ?? 0) + skip })
+  return { ...from(r), start: at + cut, dur: r.dur - cut, shift: undefined, ...r.takes && { takes: r.takes.map(from) } }
+}) }
 export function load(song: Partial<Song>) {
   const p = project.get()
-  project.set({ ...emptyProject, ...prefsOf(p), ...song, selectedTrack: song.tracks?.[0]?.id ?? null })
+  project.set({ ...emptyProject, ...prefsOf(p), ...song, ...song.tracks && { tracks: song.tracks.map(settled) }, selectedTrack: song.tracks?.[0]?.id ?? null })
   clock.set(0)
 }
 const page = () => ui.get().slot === 'library' ? 'library' : null

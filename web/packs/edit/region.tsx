@@ -30,13 +30,19 @@ function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void 
   // "4" = the region sounds four times. The tile "Unloop" is there only for a region that had a loop already.
   const [looped] = useState(!!r.loop), times = !r.loop ? null : r.loop < 0 ? -1 : Math.round(loopSeconds(project.get(), r) / r.dur * 100) / 100
   const repeatAll = (v: number) => edit({ tracks: project.get().tracks.map(t => t.regions.some(q => all.includes(q.id)) ? { ...t, regions: t.regions.map(q => all.includes(q.id) ? { ...q, loop: v > 0 ? v * q.dur / barSeconds(project.get()) : v || undefined } : q) } : t) })
-  const gain = r.gain ?? 0, semi = r.transpose ?? 0, shift = r.shift ?? 0, speed = r.speed ?? 1
+  const gain = r.gain ?? 0, semi = r.transpose ?? 0, speed = r.speed ?? 1
+  // Shift moves the regions themselves. It counts from the place where they were when the tool opened, and bar 1 is the border.
+  const [places] = useState(() => new Map(project.get().tracks.flatMap(t => t.regions).filter(q => all.includes(q.id)).map(q => [q.id, q.start])))
+  const [moved, setMoved] = useState(0), placed = (id: string, ms: number) => Math.max(0, places.get(id)! + ms / 1000)
+  // Undo puts the region back without the slider.
+  const shift = !places.has(r.id) || Math.abs(placed(r.id, moved) - r.start) < .0005 ? moved : Math.round((r.start - places.get(r.id)!) * 1000)
+  const shiftAll = (ms: number) => { setMoved(ms); edit({ tracks: project.get().tracks.map(t => t.regions.some(q => places.has(q.id)) ? { ...t, regions: t.regions.map(q => places.has(q.id) ? { ...q, start: placed(q.id, ms) } : q) } : t) }) }
   return <>
     {kind === 'timestretch' && <span className="ed-tip" style={at(227, 311, { right: 16, height: 36, textAlign: 'center', padding: 0 })}>Drag to adjust speed</span>}
     <div className="ed-panel" style={{ height }}>
       {kind === 'gain' && <>{value(15, gain ? n(gain, 'dB', 1) : '+0.0 dB')}<Range label="Gain" values={[(gain + 24) / 48]} from={0} style={slider} onChange={([v]) => editRegion(r.id, { gain: Math.round((v * 48 - 24) * 10) / 10 })} /></>}
       {kind === 'transpose' && <>{value(15, n(semi, 'Semitones'))}<Range label="Transpose" ticks values={[(semi + 12) / 24]} style={slider} onChange={([v]) => editRegion(r.id, { transpose: Math.round(v * 24 - 12) || undefined })} /></>}
-      {kind === 'shift' && <>{value(15, n(shift, 'ms'))}<Range label="Shift" values={[(shift + 500) / 1000]} from={.5} style={slider} onChange={([v]) => editRegion(r.id, { shift: Math.round(v * 1000 - 500) })} /></>}
+      {kind === 'shift' && <>{value(15, n(shift, 'ms'))}<Range label="Shift" values={[(shift + 300) / 600]} from={.5} style={slider} onChange={([v]) => shiftAll(Math.round(v * 600 - 300))} /></>}
       {kind === 'fade' && <Range label="Fade" from="pair" values={[(r.fadeIn ?? 0) / r.dur, 1 - (r.fadeOut ?? 0) / r.dur]} style={{ position: 'absolute', left: 22, right: 22, top: 13 }} onChange={([a, b]) => editRegion(r.id, { fadeIn: a * r.dur, fadeOut: (1 - b) * r.dur })} />}
       {kind === 'loop' && <div style={at(8, 7, { right: 8, height: 48, borderRadius: 8, background: 'var(--surface-2)', display: 'flex' })}>
         {([...(looped ? [['Unloop', 0, 'unloop']] : []), ['4', 4], ['8', 8], ['16', 16], ['Loop Until Next', -1, 'next']] as [string, number, IconName?][]).map(([label, v, icon]) =>

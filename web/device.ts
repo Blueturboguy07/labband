@@ -51,8 +51,9 @@ const TEXT: Record<string, string> = {
   too_long: 'This song is too long for so many tracks. Choose fewer tracks',
 }
 export const say = (e: unknown) => {
-  const x = e as { code?: string; message?: string }, k = /os error 28|No space/i.test(x?.message ?? '') ? 'phone_full' : x?.code ?? x?.message ?? String(e)
-  faults.push([k, x?.code && x.message !== k && x.message, k === 'mic_failed' && device.get().fault].filter(Boolean).join(': ').slice(0, 160))
+  const x = e as { code?: string; message?: string; cmd?: string }, k = /os error 28|No space/i.test(x?.message ?? '') ? 'phone_full' : x?.code ?? x?.message ?? String(e)
+  // "No such file" says nothing without the command that looked for it.
+  faults.push([/os error/.test(k) && x.cmd, k, x?.code && x.message !== k && x.message, k === 'mic_failed' && device.get().fault].filter(Boolean).join(': ').slice(0, 160))
   if (faults.length > 5) faults.shift()
   return TEXT[k] ?? `Something went wrong (${k})`
 }
