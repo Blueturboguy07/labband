@@ -1,0 +1,120 @@
+// A phone made of numbers, with the names of Oboe. The time is `phone.now`, in frames of the output (48000 = 1 s).
+//
+// The output is the exclusive way of AAudio (AudioStreamInternalPlay.cpp of Android 13): the sound chip reads on, also
+// when the app is late. Each write that comes too late adds 1 to the gaps, so one long stop adds one for each block
+// until the app has caught up. The buffer ends one burst before the end of its space.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace oboe {
+enum class Result { OK, ErrorInvalidFormat, ErrorClosed };
+enum class PerformanceMode { None, LowLatency };
+enum class SharingMode { Exclusive, Shared };
+enum class AudioApi { Unspecified, OpenSLES, AAudio };
+enum class Direction { Output, Input };
+enum class AudioFormat { Float };
+enum class SampleRateConversionQuality { None };
+enum class Usage { Media };
+enum class ContentType { Music };
+enum class InputPreset { VoicePerformance, VoiceRecognition };
+enum class DataCallbackResult { Continue };
+template <typename T> const char *convertToText(T) { return "fake"; }
+template <typename T> struct ResultWithValue {
+    T v;
+    explicit operator bool() const { return true; }
+    bool operator!() const { return false; }
+    T value() const { return v; }
+};
+
+struct Span { double from, to; };
+/// The phone and its faults. All numbers are frames.
+struct Phone {
+    double now = 0;
+    int32_t burst = 96, space = 6144;
+    double load = .2;           // the time of one block, as a part of its length
+    double jitter = 0;          // the callback comes up to so much later
+    double drift = 0;           // the microphone runs faster (+) or slower (-), 1e-6 = one millionth
+    std::vector<Span> hold;     // the microphone gives nothing in this time, then all at once
+    std::vector<Span> stop;     // the app gets no time to work
+    bool ghosts = false;        // the exclusive way counts a gap for each block, although none is there
+};
+inline Phone phone;
+
+class AudioStream;
+struct AudioStreamDataCallback { virtual ~AudioStreamDataCallback() = default; virtual DataCallbackResult onAudioReady(AudioStream *, void *, int32_t) = 0; };
+struct AudioStreamErrorCallback { virtual ~AudioStreamErrorCallback() = default; virtual void onErrorAfterClose(AudioStream *, Result) {} };
+
+class AudioStream {
+public:
+    Direction direction{}; SharingMode sharing{}; PerformanceMode speed{};
+    int32_t channels = 1, buffer = 0, gaps = 0;
+    int64_t written = 0, taken = 0; // output: written by the app. input: read by the app
+    double begin = 0;
+
+    int32_t getFramesPerBurst() const { return phone.burst; }
+    int32_t getBufferSizeInFrames() const { return buffer; }
+    int32_t getBufferCapacityInFrames() const { return phone.space; }
+    ResultWithValue<int32_t> setBufferSizeInFrames(int32_t n) {
+        n = (n + phone.burst - 1) / phone.burst * phone.burst;
+        return {buffer = std::clamp(n, phone.burst, phone.space - phone.burst)};
+    }
+    ResultWithValue<int32_t> getXRunCount() const { return {gaps}; }
+    int32_t getSampleRate() const { return 48000; }
+    int32_t getChannelCount() const { return channels; }
+    AudioFormat getFormat() const { return AudioFormat::Float; }
+    AudioApi getAudioApi() const { return AudioApi::AAudio; }
+    SharingMode getSharingMode() const { return sharing; }
+    PerformanceMode getPerformanceMode() const { return speed; }
+    int32_t getDeviceId() const { return 0; }
+    Result requestStart() { begin = phone.now; written = static_cast<int64_t>(phone.now) + phone.burst; return Result::OK; }
+    void stop() {}
+    void close() {}
+
+    /// Input: all that the microphone heard until now, and what of it the app can read.
+    double heard(double at) const { return (at - begin) * (1 + phone.drift * 1e-6); }
+    int64_t given() const {
+        double at = phone.now;
+        for (auto &h : phone.hold) if (at >= h.from && at < h.to) at = h.from;
+        return static_cast<int64_t>(std::max(0.0, heard(at)) / phone.burst) * phone.burst;
+    }
+    ResultWithValue<int32_t> getAvailableFrames() { return {static_cast<int32_t>(std::max<int64_t>(0, given() - taken))}; }
+    /// Each sample says which one it is: 1, 2, 3 ... So a test sees each hole and each cut.
+    ResultWithValue<int32_t> read(float *to, int32_t frames, int64_t) {
+        const int64_t have = given();
+        if (have - taken > phone.space) { taken = have - phone.space; gaps++; }
+        const auto n = static_cast<int32_t>(std::clamp<int64_t>(have - taken, 0, frames));
+        for (int32_t i = 0; i < n; i++) to[i] = static_cast<float>(++taken);
+        return {n};
+    }
+    ResultWithValue<double> calculateLatencyMillis() const {
+        return {(direction == Direction::Output ? written - phone.now : heard(phone.now) - taken) / 48.0};
+    }
+};
+
+class AudioStreamBuilder {
+    AudioStream s;
+public:
+    AudioStreamBuilder *setDirection(Direction d) { s.direction = d; return this; }
+    AudioStreamBuilder *setChannelCount(int n) { s.channels = n; return this; }
+    AudioStreamBuilder *setPerformanceMode(PerformanceMode m) { s.speed = m; return this; }
+    AudioStreamBuilder *setSharingMode(SharingMode m) { s.sharing = m; return this; }
+    AudioStreamBuilder *setFormat(AudioFormat) { return this; }
+    AudioStreamBuilder *setFormatConversionAllowed(bool) { return this; }
+    AudioStreamBuilder *setSampleRate(int) { return this; }
+    AudioStreamBuilder *setSampleRateConversionQuality(SampleRateConversionQuality) { return this; }
+    AudioStreamBuilder *setAudioApi(AudioApi) { return this; }
+    AudioStreamBuilder *setUsage(Usage) { return this; }
+    AudioStreamBuilder *setContentType(ContentType) { return this; }
+    AudioStreamBuilder *setInputPreset(InputPreset) { return this; }
+    AudioStreamBuilder *setBufferCapacityInFrames(int) { return this; }
+    AudioStreamBuilder *setFramesPerDataCallback(int) { return this; }
+    AudioStreamBuilder *setDataCallback(std::shared_ptr<AudioStreamDataCallback>) { return this; }
+    AudioStreamBuilder *setErrorCallback(std::shared_ptr<AudioStreamErrorCallback>) { return this; }
+    static bool isAAudioRecommended() { return true; }
+    Result openStream(std::shared_ptr<AudioStream> &to) { to = std::make_shared<AudioStream>(s); to->buffer = phone.space - phone.burst; return Result::OK; }
+};
+} // namespace oboe

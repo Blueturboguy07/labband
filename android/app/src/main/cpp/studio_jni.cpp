@@ -25,21 +25,34 @@ constexpr int kWindow = 16;     // callbacks per look at the input level
 constexpr int kDrain = 20;      // callbacks that empty the input at the start (the FullDuplexStream method)
 constexpr int kSettle = 32;     // callbacks that measure the normal input level
 constexpr int kDebtWindows = 4; // after this many windows, late input is lost input
+constexpr int kRepeated = 3;    // from this late moment on, the input cushion grows for good
+constexpr int32_t kCushionEnd = 1536; // so much can it grow (32 ms); the input has space for 4096 frames
 
 /// The ways to open the streams. A phone that gives no sound on one way gets the next one (Studio.kt).
 /// Fast: low latency. Safe: the plain mixer of Android with large buffers. Old: the same with OpenSL ES, without AAudio.
-enum Way { kFast = 0, kSafe = 1, kOld = 2 };
+/// Shared: like fast, but Android writes to the sound chip and not the app. For phones whose exclusive way breaks the sound.
+enum Way { kFast = 0, kSafe = 1, kOld = 2, kShared = 3 };
 constexpr int32_t kSafeBuffer = 4096;
 constexpr int32_t kSafeBlock = 960; // without it one block is half of the buffer, and the start needs 5 s
+constexpr int32_t kFastEnd = 2048; // the output buffer of the fast ways does not grow over this, or over 4 bursts
+constexpr double kLook = 100;      // ms between two looks at the gaps of the output
+constexpr double kCalm = 10000;    // ms without a gap: the way is good
+constexpr int kGiveUp = 20;        // looks with a gap and no calm between them: a larger buffer does not help
 
 /// Bursts in the output buffer of the fast way. It only grows, and the next stream starts with it.
 std::atomic<int32_t> g_bursts{2};
-/// A take runs: the buffer keeps its size, so the take keeps its place in the song.
+/// Frames that the input cushion grew, because the input came late again and again. The next stream starts with it.
+std::atomic<int32_t> g_cushion{0};
+/// The way of the last stream. Another way starts with small buffers.
+std::atomic<int> g_way{kFast};
+/// A take runs: the output buffer keeps its size, so the take keeps its place in the song.
 std::atomic<bool> g_taking{false};
 
 #ifndef NDEBUG
 // Tests only: the microphone gives nothing on the first `g_deaf` ways, and each 25th block comes `g_stall` ms late.
-std::atomic<int> g_deaf{0}, g_stall{0};
+// For 10 of 50 blocks the newest `g_hold` frames of the microphone are not there yet. The fast way counts a gap for each block.
+std::atomic<int> g_deaf{0}, g_stall{0}, g_hold{0};
+std::atomic<bool> g_ghosts{false};
 #endif
 
 // One guard for all sessions: sc_process allows one thread at a time.
@@ -49,7 +62,8 @@ std::atomic_flag g_in_core = ATOMIC_FLAG_INIT;
 ///
 /// The round trip stays steady because each output frame uses up exactly one input frame. The input that waits after a
 /// read (the level) shows a shift between the two streams. The lowest level of a window is free of burst noise:
-/// - input came too late: silence goes in, and the same number of late frames is thrown away when they come;
+/// - input came too late: silence goes in, and the same number of late frames is thrown away when they come. In a take,
+///   and when it happens again and again, the late frames stay: the level grows, and the silence is not in the take;
 /// - the level stays more than one burst over or under normal: the difference is thrown away or filled with silence.
 /// Each of these adds 1 to the xruns.
 class Duplex : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
@@ -64,10 +78,11 @@ public:
 
     /// Without `mic` only the output opens: no permission is needed and the core hears silence.
     static oboe::Result open(const std::shared_ptr<Duplex> &self, bool mic, int way) {
-        const bool fast = way == kFast;
+        const bool fast = way == kFast || way == kShared;
+        if (g_way.exchange(way) != way) { g_bursts.store(2); g_cushion.store(0); }
         const auto speed = fast ? oboe::PerformanceMode::LowLatency : oboe::PerformanceMode::None;
         // Oboe falls back to Shared by itself.
-        const auto sharing = fast ? oboe::SharingMode::Exclusive : oboe::SharingMode::Shared;
+        const auto sharing = way == kFast ? oboe::SharingMode::Exclusive : oboe::SharingMode::Shared;
         const auto api = way == kOld ? oboe::AudioApi::OpenSLES : oboe::AudioApi::Unspecified;
         self->way_ = way;
         oboe::AudioStreamBuilder output;
@@ -125,6 +140,8 @@ public:
             return oboe::Result::ErrorInvalidFormat;
         }
         self->input_burst_ = std::max(1, self->in->getFramesPerBurst());
+        self->end_ = std::clamp(self->in->getBufferCapacityInFrames() / 2 - self->input_burst_, 0, kCushionEnd);
+        self->grown_ = self->base_ = std::min(g_cushion.load(), self->end_);
         result = self->in->requestStart();
         if (result != oboe::Result::OK) return result;
         return self->out->requestStart();
@@ -138,8 +155,12 @@ public:
         in.reset();
     }
 
+    /// 1: the round trip is not the same as at the last `latency`. 2: the output has gaps again and again, and a larger buffer does not help.
+    int news() { return (moved_.load() ? 1 : 0) | (broken_.load() ? 2 : 0); }
+
     /// The round trip in ms. Both parts are read at the same moment, so the place inside a block cancels out.
     double latency() {
+        moved_.store(waits_.load()); // then measure again a little later
         if (!out) return 0;
         if (!in) {
             auto o = out->calculateLatencyMillis();
@@ -174,6 +195,7 @@ public:
         };
         return "{\"way\":" + std::to_string(way_) + ",\"output\":" + part(*out) + ",\"input\":" + (in ? part(*in) : std::string("null")) +
                ",\"inputLevel\":" + std::to_string(normal_.load()) + ",\"xruns\":" + std::to_string(seen_.load()) +
+               ",\"holes\":" + std::to_string(holes_.load()) +
                ",\"load\":" + std::to_string(load_.load()) + "}";
     }
 
@@ -189,14 +211,15 @@ public:
 #endif
         const bool have_input = align(frames);
         for (int32_t done = 0; done < frames;) {
-            const int32_t n = std::min(frames - done, kMaxBlock);
-            if (have_input) fill(n);
+            int32_t n = std::min(frames - done, kMaxBlock);
+            if (have_input) n = fill(n);
             sc_process(engine_, have_input ? block_ : nullptr, output + done * 2, static_cast<uint32_t>(n));
             done += n;
         }
-        if (have_input) watch(stream);
+        if (have_input) watch(stream, begin, frames);
         if (phase_ == Phase::Listen) steady.store(true);
         tune(stream, begin, frames);
+        waits_.store(gap_ > 0 || pad_ > 0 || late_ > 0, std::memory_order_relaxed);
         g_in_core.clear(std::memory_order_release);
         callbacks.fetch_add(1, std::memory_order_relaxed);
         return oboe::DataCallbackResult::Continue;
@@ -207,25 +230,51 @@ public:
 private:
     /// A buffer that ran empty grows by one burst, up to its end (the method of oboe::LatencyTuner). Before, a phone that
     /// came late now and then broke the sound for the whole song.
+    /// After one long stop, each block counts as a gap until the app has caught up. That is not a reason for a larger buffer.
     void tune(oboe::AudioStream *stream, std::chrono::steady_clock::time_point begin, int32_t frames) {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
         busiest_ = std::max(busiest_, ms * kRate / 10.0 / std::max(1, frames)); // percent of the time that the block lasts
+        made_ += frames;
         if (++tunes_ < kWindow) return;
         tunes_ = 0;
         load_.store(static_cast<int32_t>(busiest_), std::memory_order_relaxed);
         busiest_ = 0;
-        auto count = stream->getXRunCount();
-        if (!count || count.value() <= seen_.load(std::memory_order_relaxed)) return;
-        seen_.store(count.value(), std::memory_order_relaxed);
-        if (way_ != kFast || g_taking.load(std::memory_order_relaxed)) return;
-        const int32_t burst = std::max(1, stream->getFramesPerBurst()), size = stream->getBufferSizeInFrames() + burst;
-        if (size > stream->getBufferCapacityInFrames()) return;
-        stream->setBufferSizeInFrames(size);
+        auto ago = [&](std::chrono::steady_clock::time_point then) { return std::chrono::duration<double, std::milli>(begin - then).count(); };
+        const double since = ago(looked_);
+        if (since < kLook) return;
+        const bool behind = made_ * 1000.0 / kRate > since * 1.5; // the blocks come faster than the time goes
+        looked_ = begin;
+        made_ = 0;
+        const int32_t count = gaps(stream);
+        if (count <= seen_.load(std::memory_order_relaxed)) { if (ago(gap_at_) > kCalm) bad_ = 0; return; }
+        seen_.store(count, std::memory_order_relaxed);
+        if (behind) return;
+        gap_at_ = begin;
+        if (++bad_ >= kGiveUp) broken_.store(true, std::memory_order_relaxed);
+        if ((way_ != kFast && way_ != kShared) || g_taking.load(std::memory_order_relaxed)) return;
+        const int32_t burst = std::max(1, stream->getFramesPerBurst()), old = stream->getBufferSizeInFrames(), size = old + burst;
+        if (size > std::min(stream->getBufferCapacityInFrames(), std::max(kFastEnd, burst * 4))) return;
+        auto now = stream->setBufferSizeInFrames(size);
+        if (!now || now.value() <= old) return;
         g_bursts.store(size / burst, std::memory_order_relaxed);
+        // The larger buffer takes its first filling out of the input cushion. Give it back.
+        if (phase_ == Phase::Settle || phase_ == Phase::Run) gap_ += now.value() - old;
+        moved_.store(true, std::memory_order_relaxed);
     }
+    int32_t gaps(oboe::AudioStream *stream) {
+        auto count = stream->getXRunCount();
+        int32_t all = count ? count.value() : 0;
+#ifndef NDEBUG
+        if (g_ghosts.load() && way_ == kFast) all += static_cast<int32_t>(callbacks.load());
+#endif
+        return all;
+    }
+#ifndef NDEBUG
+#endif
     int32_t read(float *to, int32_t frames) {
 #ifndef NDEBUG
         if (way_ < g_deaf.load()) return 0;
+        if (g_hold.load() > 0 && (frames = std::min(frames, available())) <= 0) return 0;
 #endif
         auto result = in->read(to, frames, 0);
         if (!result) { dead.store(true, std::memory_order_relaxed); return 0; }
@@ -233,7 +282,11 @@ private:
     }
     int32_t available() {
         auto result = in->getAvailableFrames();
-        return result ? std::max(0, result.value()) : 0;
+        const int32_t all = result ? std::max(0, result.value()) : 0;
+#ifndef NDEBUG
+        if (phase_ == Phase::Run && callbacks.load() % 50 < 10) return std::max(0, all - g_hold.load());
+#endif
+        return all;
     }
     int32_t drop(int32_t frames) {
         int32_t dropped = 0;
@@ -256,46 +309,82 @@ private:
             if (drained_ >= kDrain) phase_ = Phase::Fill;
             return false;
         }
-        if (available() < frames + input_burst_) return false;
+        if (available() < frames + input_burst_ + base_) return false;
         phase_ = Phase::Settle;
         lowest_ = INT32_MAX;
         turns_ = 0;
         return true;
     }
 
-    /// Exactly `frames` of input in `block_`.
-    void fill(int32_t frames) {
-        int32_t have = std::min(pad_, frames);
-        std::memset(block_, 0, sizeof(float) * static_cast<size_t>(have));
-        pad_ -= have;
-        while (have < frames) {
-            const int32_t got = read(block_ + have, frames - have);
-            if (got <= 0) break;
-            have += got;
+    /// Up to `frames` of input in `block_`: sound, or silence. Returns how many.
+    int32_t fill(int32_t frames) {
+        if (late_ > 0 && available() >= frames + normal_.load(std::memory_order_relaxed) + late_) { // the late frames came
+            drop(late_);
+            late_ = 0;
         }
-        if (have < frames) {
-            const int32_t missing = frames - have;
-            std::memset(block_ + have, 0, sizeof(float) * static_cast<size_t>(missing));
-            late_ += missing;
-            late_windows_ = 0;
-            // The level is empty now. That says nothing about the shift, so measure again later.
-            skip_ = 4;
-            sc_add_xruns(engine_, 1);
+        if (gap_ == 0 && pad_ == 0) {
+            int32_t have = 0;
+            while (have < frames) {
+                const int32_t got = read(block_ + have, frames - have);
+                if (got <= 0) break;
+                have += got;
+            }
+            if (have > 0) return have;
+            late(frames);
         }
+        // `gap_` makes the cushion larger: the sound after it comes later, so this silence is not in the take.
+        // `pad_` stands for sound that is lost: it is in the take, and the sound after it stays in time.
+        int32_t &rest = gap_ > 0 ? gap_ : pad_;
+        const int32_t n = std::min(rest, frames);
+        std::memset(block_, 0, sizeof(float) * static_cast<size_t>(n));
+        if (&rest == &gap_) sc_skip_input(engine_, static_cast<uint32_t>(n));
+        rest -= n;
+        return n;
     }
 
-    void watch(oboe::AudioStream *stream) {
-        if (skip_ > 0) { skip_--; turns_ = 0; lowest_ = INT32_MAX; return; }
-        lowest_ = std::min(lowest_, available());
+    /// The input is empty, and `missing` frames of silence must go in.
+    void late(int32_t missing) {
+        const bool again = skip_ > 0; // the same moment as in the last blocks
+        // The level is empty now. That says nothing about the shift, so measure again later.
+        skip_ = 4;
+        sc_add_xruns(engine_, 1);
+        if (!again) holes_.fetch_add(1, std::memory_order_relaxed);
+        if (phase_ == Phase::Settle) { gap_ = missing; return; } // the measurement comes after it
+        if (!again) moments_++;
+        int32_t more = 0;
+        if (moments_ >= kRepeated || g_taking.load(std::memory_order_relaxed)) {
+            more = std::min((missing + input_burst_ - 1) / input_burst_ * input_burst_, end_ - grown_);
+            grown_ += more;
+            normal_.fetch_add(more, std::memory_order_relaxed);
+            top_ += more;
+            if (moments_ >= kRepeated) g_cushion.store(grown_, std::memory_order_relaxed);
+            if (more > 0) moved_.store(true, std::memory_order_relaxed);
+        }
+        gap_ = more;
+        pad_ = std::max(0, missing - more);
+        late_ += pad_;
+        late_windows_ = 0;
+    }
+
+    void watch(oboe::AudioStream *stream, std::chrono::steady_clock::time_point begin, int32_t frames) {
+        if (skip_ > 0) { skip_--; turns_ = 0; lowest_ = INT32_MAX; highest_ = 0; return; }
+        if (turns_ == 0) { window_ = begin; heard_ = 0; }
+        heard_ += frames;
+        const int32_t level = available();
+        lowest_ = std::min(lowest_, level);
+        highest_ = std::max(highest_, level);
         if (++turns_ < (phase_ == Phase::Settle ? kSettle : kWindow)) return;
-        const int32_t lowest = lowest_;
+        // After a stop the app catches up: the blocks come fast and the level is high. It goes down by itself, so look longer.
+        if (std::chrono::duration<double>(begin - window_).count() * kRate < heard_ * .75) return;
+        const int32_t lowest = lowest_, highest = highest_;
         lowest_ = INT32_MAX;
+        highest_ = 0;
         turns_ = 0;
-        auto count = stream->getXRunCount();
-        const int32_t xruns = count ? count.value() : 0;
+        const int32_t xruns = gaps(stream);
         if (phase_ == Phase::Settle) {
             phase_ = Phase::Run;
             normal_.store(lowest, std::memory_order_relaxed);
+            top_ = highest;
             late_ = 0;
             output_xruns_ = xruns;
             steady.store(true);
@@ -304,7 +393,22 @@ private:
         if (xruns > output_xruns_) sc_add_xruns(engine_, static_cast<uint32_t>(xruns - output_xruns_));
         output_xruns_ = xruns;
 
+        // One or two late moments in a take: the cushion of them goes again.
+        if (grown_ > base_ && moments_ < kRepeated && !g_taking.load(std::memory_order_relaxed)) {
+            const int32_t less = grown_ - base_;
+            drop(less);
+            grown_ = base_;
+            normal_.fetch_sub(less, std::memory_order_relaxed);
+            top_ -= less;
+            moved_.store(true, std::memory_order_relaxed);
+            return;
+        }
+
         const int32_t extra = lowest - normal_.load(std::memory_order_relaxed);
+        // Input that comes in uneven groups makes only the lowest level low. Lost input makes the highest level low too.
+        const int32_t lost = std::min(-extra, top_ - highest);
+        if (lost > input_burst_) { lost_ = std::min(lost_, lost); lost_windows_++; }
+        else { lost_ = INT32_MAX; lost_windows_ = 0; }
         if (late_ > 0 && extra * 2 >= late_) { // the late frames came
             drop(late_); // counted when it was missing
             late_ = 0;
@@ -312,9 +416,11 @@ private:
             drop(extra);
             late_ = 0;
             sc_add_xruns(engine_, 1);
-        } else if (extra < -input_burst_) {
-            pad_ = -extra;
+        } else if (lost_windows_ >= kDebtWindows) {
+            pad_ = lost_;
             late_ = 0;
+            lost_windows_ = 0;
+            lost_ = INT32_MAX;
             sc_add_xruns(engine_, 1);
         } else if (late_ > 0 && ++late_windows_ >= kDebtWindows) {
             late_ = 0;
@@ -328,6 +434,9 @@ private:
     int32_t input_burst_ = 1;
     std::atomic<int32_t> normal_{0};
     std::atomic<int32_t> seen_{0}; // empty buffers of the output
+    std::atomic<int32_t> holes_{0}; // moments when the input was empty
+    std::atomic<bool> moved_{false}, broken_{false};
+    std::atomic<bool> waits_{false}; // the next blocks change the round trip
     std::atomic<int32_t> load_{0}; // the slowest block of the last window, in percent of its length
     // Only the callback uses the rest.
     Phase phase_ = Phase::Drain;
@@ -336,11 +445,21 @@ private:
     int late_windows_ = 0;
     int skip_ = 0;
     int32_t lowest_ = INT32_MAX;
+    std::chrono::steady_clock::time_point window_{};
+    int64_t heard_ = 0;                            // frames of this window
+    int32_t highest_ = 0, top_ = 0;                // the highest level of a window, and its normal value
+    int32_t lost_ = INT32_MAX;
+    int lost_windows_ = 0;
     int32_t late_ = 0;
-    int32_t pad_ = 0;
+    int32_t gap_ = 0, pad_ = 0;                    // silence that goes in next
+    int32_t grown_ = 0, base_ = 0, end_ = 0;       // the input cushion grew by so much; at the start; at most
+    int moments_ = 0;
     int32_t output_xruns_ = 0;
     int tunes_ = 0;
     double busiest_ = 0;
+    int64_t made_ = 0; // frames since the last look
+    int bad_ = 0;
+    std::chrono::steady_clock::time_point looked_{}, gap_at_{};
     float block_[kMaxBlock] = {};
 };
 
@@ -426,6 +545,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_set(JNIEnv 
     g_stall.store(stall);
     g_bursts.store(bursts);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_late(JNIEnv *, jclass, jint hold, jboolean ghosts) {
+    g_hold.store(hold);
+    g_ghosts.store(ghosts);
+}
 #endif
 STUDIO(void, close)(JNIEnv *, jclass) { close_current(); }
 
@@ -434,6 +557,10 @@ STUDIO(jlong, health)(JNIEnv *, jclass) {
     auto duplex = current();
     if (!duplex || duplex->dead.load()) return -1;
     return duplex->callbacks.load();
+}
+STUDIO(jint, news)(JNIEnv *, jclass) {
+    auto duplex = current();
+    return duplex ? duplex->news() : 0;
 }
 STUDIO(jdouble, latency)(JNIEnv *, jclass) {
     auto duplex = current();

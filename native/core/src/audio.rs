@@ -19,6 +19,8 @@ pub struct Shared {
     /// How often the song went around in the cycle.
     pub rounds: AtomicU32,
     pub xruns: AtomicU32,
+    /// So many frames of the next input are silence that makes the delay of the phone larger. A take leaves them out.
+    pub padded: AtomicU32,
     pub callbacks: AtomicU64,
     pub frames_max: AtomicU32,
     pub input_peak: AtomicU32,
@@ -167,6 +169,8 @@ impl Audio {
 
     pub fn process(&mut self, input: Option<&[f32]>, output: &mut [f32]) {
         while let Ok(msg) = self.inbox.pop() { self.handle(msg) }
+        let padded = self.shared.padded.swap(0, Relaxed);
+        if let Some(r) = self.recording.as_mut() { r.skip += padded as i64 }
         self.shared.frames_max.fetch_max((output.len() / 2) as u32, Relaxed);
         let (mut at, total) = (0, output.len() / 2);
         while at < total {

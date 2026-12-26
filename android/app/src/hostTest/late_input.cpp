@@ -1,0 +1,211 @@
+// Runs studio_jni.cpp on a computer with a fake phone (fake/oboe/Oboe.h) and records takes on phones with bad sound
+// (reports 0ca9f173 and 6675adce). From the main folder:
+//   T=android/app/src/hostTest; c++ -std=c++17 -O1 -I$T/fake -Inative/core/include $T/late_input.cpp -o /tmp/late_input && /tmp/late_input
+// The numbers of an older version: add -DBEFORE -DSOURCE='"/path/to/the/old/studio_jni.cpp"'. Then nothing is checked.
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <climits>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <random>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "oboe/Oboe.h"
+
+namespace std::chrono {
+struct phone_clock { // the time of the fake phone
+    using duration = nanoseconds; using rep = duration::rep; using period = duration::period; using time_point = chrono::time_point<phone_clock>;
+    static constexpr bool is_steady = true;
+    static time_point now() { return time_point(duration(static_cast<rep>(oboe::phone.now / 48000 * 1e9))); }
+};
+}
+namespace std::phone_thread { template <typename T> void sleep_for(T) {} }
+#define steady_clock phone_clock
+#define this_thread phone_thread
+#define private public
+#ifndef SOURCE
+#define SOURCE "../main/cpp/studio_jni.cpp"
+#endif
+#include SOURCE
+#undef private
+#ifdef BEFORE
+constexpr int kShared = 3;
+#endif
+
+using oboe::phone;
+
+// ---- the core: only the part of audio.rs that records ----
+struct Take { bool asked = false, on = false; int64_t skip = 0, from = 0; std::vector<float> sound; };
+static Take take;
+static int64_t place = 0; // the sound chip plays the next frame of the core at this time
+static int64_t moved = 0; // sc_skip_input
+extern "C" {
+void sc_process(ScEngine *, const float *in, float *out, uint32_t n) {
+    if (take.asked) { take.asked = false; take.on = true; take.from = place; }
+    if (take.on) {
+        take.skip += moved;
+        for (uint32_t i = 0; i < n; i++) if (take.skip > 0) take.skip--; else take.sound.push_back(in ? in[i] : 0);
+    }
+    moved = 0;
+    std::fill(out, out + n * 2, 0.f);
+    place += n;
+    phone.now += phone.load * n;
+}
+void sc_skip_input(ScEngine *, uint32_t n) { moved += n; }
+void sc_add_xruns(ScEngine *, uint32_t) {}
+ScEngine *sc_create(const char *) { return nullptr; }
+char *sc_command(ScEngine *, const char *) { return nullptr; }
+char *sc_poll(ScEngine *) { return nullptr; }
+void sc_string_free(char *) {}
+}
+
+struct Told {
+    int gaps = 0, buffer = 0, cushion = 0, holes = 0, cuts = 0, way = 0;
+    double longest = 0, silence = 0, wrong = 0, trip = 0, after = 0; // ms
+};
+
+static std::mt19937 dice;
+static float speaker[8192];
+
+/// One block of the output, like the callback loop of AAudio.
+static void block(Duplex &d) {
+    oboe::AudioStream &o = *d.out;
+    phone.now = std::max(phone.now, static_cast<double>(o.written - o.buffer)) + phone.jitter * std::uniform_real_distribution<>(0, 1)(dice);
+    for (auto &s : phone.stop) if (phone.now >= s.from && phone.now < s.to) phone.now = s.to;
+    place = o.written;
+    d.onAudioReady(&o, speaker, phone.burst);
+    if (phone.now > o.written || (phone.ghosts && o.sharing == oboe::SharingMode::Exclusive)) o.gaps++;
+    o.written += phone.burst;
+}
+
+/// Opens the sound, waits until `at` seconds, records for `seconds`, and does what Studio.kt does.
+static Told record(double at, double seconds) {
+    g_bursts = 2;
+    g_taking = false;
+#ifndef BEFORE
+    g_cushion = 0;
+#endif
+    take = {};
+    moved = 0;
+    int way = kFast;
+    double told = 0, looked = 0; // the delay that the core knows
+    std::shared_ptr<Duplex> d;
+    auto open = [&] {
+        d = std::make_shared<Duplex>(nullptr);
+        Duplex::open(d, true, way);
+        while (!d->steady) block(*d);
+        told = d->latency();
+    };
+    auto trip = [&] { return (d->out->written - phone.now + d->in->heard(phone.now) - d->in->taken) / 48; };
+    auto care = [&] {
+#ifndef BEFORE
+        const int news = d->news();
+        if (news & 2 && way != kSafe) { way = kShared; open(); }
+        else if (news & 1) told = d->latency();
+#endif
+    };
+    auto until = [&](double end, bool taking) {
+        while (phone.now < end * 48000) {
+            block(*d);
+            if (!taking && phone.now - looked > 24000) { looked = phone.now; care(); }
+        }
+    };
+    open();
+    until(at, false);
+    care();
+    g_taking = true;
+    take.skip = static_cast<int64_t>(told * 48 + .5);
+    take.asked = true;
+    until(at + seconds, true);
+    const auto microphone = d->in;
+    Told r;
+    r.way = way;
+    r.trip = trip();
+    r.gaps = d->out->gaps;
+    take.on = false;
+    g_taking = false;
+    until(at + seconds + 3, false);
+    r.after = trip();
+    r.buffer = d->out->buffer;
+    r.cushion = d->normal_;
+
+    int hole = 0;
+    double last = 0;
+    for (size_t k = 0; k <= take.sound.size(); k++) {
+        const double s = k < take.sound.size() ? take.sound[k] : 0;
+        if (k < take.sound.size() && s == 0) { hole++; continue; }
+        if (hole) { r.holes++; r.longest = std::max(r.longest, hole / 48.0); r.silence += hole / 48.0; hole = 0; }
+        if (k == take.sound.size()) break;
+        if (last && s != last + 1) r.cuts++;
+        last = s;
+        // The singer heard this place of the song at `from + k`. What the microphone heard then must be here.
+        r.wrong = std::max(r.wrong, std::abs(s - 1 - microphone->heard(static_cast<double>(take.from + k))) / 48);
+    }
+    return r;
+}
+
+static int bad = 0;
+static void check(bool good, const char *what) {
+#ifndef BEFORE
+    if (!good) { printf("   WRONG: %s\n", what); bad++; }
+#else
+    (void) good, (void) what;
+#endif
+}
+
+static Told phone_with(const char *name, double at, double seconds, const std::function<void()> &fault) {
+    phone = {};
+    phone.jitter = 20;
+    dice.seed(1);
+    fault();
+    const Told r = record(at, seconds);
+    printf("%-46s | %5d | %5.1f | %5d | %7.1f | %8.1f | %4d | %7.1f | %6.1f | %6.1f | %d\n", name, r.gaps, r.buffer / 48.0, r.holes, r.longest, r.silence, r.cuts, r.wrong, r.trip, r.after, r.way);
+    return r;
+}
+static std::vector<oboe::Span> each(double from, double to, double every, double length) {
+    std::vector<oboe::Span> all;
+    for (double t = from; t < to; t += every) all.push_back({t * 48000, t * 48000 + length});
+    return all;
+}
+
+int main() {
+    printf("%-46s |  gaps | buff. | holes | longest | silence  | cuts | off by  | delay  | later  | way\n", "ms; the take: 10 s");
+    const Told good = phone_with("a good phone", 3, 10, [] {});
+    check(good.holes == 0 && good.cuts == 0 && good.wrong < 1.5, "a good phone has a good take");
+    check(good.trip < 11, "a good phone keeps its low delay");
+
+    Told r = phone_with("late input: 6 blocks, 2 times in 1 s", 3, 10, [] { phone.hold = each(1, 16, .5, 6 * 96); });
+    check(r.holes == 0 && r.cuts == 0 && r.wrong < 1.5, "the take is whole and in time");
+    r = phone_with("the same, but it starts in the take", 3, 10, [] { phone.hold = each(4, 16, .5, 6 * 96); });
+    check(r.holes == 0 && r.cuts == 0 && r.wrong < 1.5, "the take is whole and in time");
+    r = phone_with("late input: 6 blocks, all the time", 3, 10, [] { phone.hold = each(1, 16, 7 * 96 / 48000.0, 6 * 96); });
+    check(r.holes == 0 && r.cuts == 0 && r.wrong < 1.5, "the take is whole and in time");
+    r = phone_with("late input: only once, in the take", 3, 10, [] { phone.hold = each(5, 6, 9, 6 * 96); });
+    check(r.holes == 0 && r.cuts == 0 && r.wrong < 1.5, "the take is whole and in time");
+    check(std::abs(r.after - good.after) < 2.1, "one late moment does not change the delay for ever");
+    r = phone_with("late input: 80 ms, 2 times in 1 s", 3, 10, [] { phone.hold = each(1, 16, .5, 80 * 48); });
+    check(r.wrong < 3.5, "too late for each cushion: the take has holes, but it stays in time");
+
+    r = phone_with("microphone 0.01 % slower, 60 s", 3, 60, [] { phone.drift = -100; });
+    check(r.holes <= 4 && r.wrong < 5, "the take stays in time");
+    r = phone_with("microphone 0.01 % faster, 60 s", 3, 60, [] { phone.drift = 100; });
+    check(r.holes == 0 && r.wrong < 5, "the take stays in time");
+
+    r = phone_with("the app stops once for 2 s before the take", 5, 10, [] { phone.stop = each(1, 2, 9, 96000); });
+    check(r.buffer <= 5 * 96 && r.way == kFast, "one long stop is not a reason for a large buffer");
+    check(r.holes == 0 && r.wrong < 1.5, "the take is whole and in time");
+    r = phone_with("the app stops for 8 ms, 4 times in 1 s", 5, 10, [] { phone.stop = each(1, 18, .25, 8 * 48); });
+    check(r.gaps < 12 && r.way == kFast && r.holes == 0 && r.wrong < 1.5, "a slow phone gets a larger buffer and stays on the fast way");
+    r = phone_with("the app stops for 60 ms, 1 time in 1 s", 5, 10, [] { phone.stop = each(1, 18, 1, 60 * 48); });
+    check(r.holes == 0 && r.cuts == 0 && r.wrong < 1.5, "the song has gaps, but the take is whole and in time");
+    r = phone_with("a gap for each block, a buffer does not help", 5, 10, [] { phone.ghosts = true; });
+    check(r.way == kShared && r.gaps == 0, "the app leaves the exclusive way before the take");
+    check(r.trip < 11 && r.holes == 0 && r.wrong < 1.5, "and the delay is low again");
+    return bad ? 1 : 0;
+}

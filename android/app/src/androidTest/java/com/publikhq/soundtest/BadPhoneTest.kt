@@ -107,6 +107,43 @@ class BadPhoneTest {
         }
     }
 
+    /** Report 0ca9f173: the microphone comes late again and again. The app then waits a little longer for it, and the holes end. */
+    @Test fun aLateMicrophoneGetsMoreTime() {
+        phone {
+            on("start") { studio.start(true) }
+            val before = JSONObject(studio.describe())
+            Faults.late(before.getInt("inputLevel") + 700, false) // later than the cushion lasts
+            val holes = (1..4).map { Thread.sleep(3_000); JSONObject(studio.describe()).getInt("holes") }
+            val after = JSONObject(studio.describe())
+            log("holes after each 3 s: $holes, cushion ${before.getInt("inputLevel")} -> ${after.getInt("inputLevel")}, ${studio.facts()}")
+            assertTrue("no holes at the start: $holes", holes[0] > 0)
+            assertTrue("the input gets no more time", after.getInt("inputLevel") > before.getInt("inputLevel"))
+            assertTrue("the holes go on: $holes", holes[3] - holes[1] <= 2)
+            records()
+        }
+    }
+
+    /** Report 0ca9f173: 6299 gaps on the fast way, also with the largest buffer. The app leaves this way and does not come back to it. */
+    @Test fun aWayThatBreaksTheSoundIsLeft() {
+        Faults.late(0, true)
+        phone {
+            on("start") { studio.start(true) }
+            log(studio.facts())
+            // While the new way opens, there is no way.
+            for (i in 1..50) if (JSONObject(studio.describe()).optInt("way") == 0) Thread.sleep(500)
+            on("${studio.facts()}") {}
+            assertEquals(1, way())
+            records()
+            val saved = InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("sound", 0)
+            assertEquals("the phone forgets the way", 1, saved.getInt("way", 0))
+            // The switch in the settings gives the fast way another chance.
+            Faults.none()
+            on("safe") { studio.start(true, true) }
+            on("normal") { studio.start(true, false) }
+            assertEquals(0, way())
+        }
+    }
+
     @Test fun safeModeOpensThePlainWay() {
         phone {
             on("start") { studio.start(true) }

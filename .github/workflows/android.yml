@@ -27,6 +27,8 @@ jobs:
           restore-keys: core-
       - run: cargo test --release --locked
         working-directory: native/core
+      - name: Takes on phones with bad sound
+        run: c++ -std=c++17 -O1 -Iandroid/app/src/hostTest/fake -Inative/core/include android/app/src/hostTest/late_input.cpp -o late_input && ./late_input
 
   apk:
     name: APK

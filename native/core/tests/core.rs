@@ -134,6 +134,37 @@ fn records_in_time_with_count_in_and_delay() {
     assert!(!p.dir.join("recording.json").exists());
 }
 
+/// Reports 0ca9f173 and 6675adce: the input comes late in a take. The silence that fills the time is not in the take.
+#[test]
+fn late_input_makes_no_hole_in_a_take() {
+    let dir = std::env::temp_dir().join(format!("studio-core-{}-late", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let engine = Engine::open(&dir).unwrap();
+    let ask = |v: Value| -> Value { let r: Value = serde_json::from_str(&engine.command(&v.to_string())).unwrap(); assert_eq!(r["ok"], true, "{v} -> {r}"); r };
+    let mut out = vec![0.0f32; 192];
+    let mut next = 0u32;
+    // Each sample of the microphone says which one it is.
+    let mut block = |silence: usize| {
+        let mic: Vec<f32> = (0..96).map(|i| if i < silence { 0.0 } else { next += 1; next as f32 }).collect();
+        engine.shared.padded.fetch_add(silence as u32, Relaxed); // sc_skip_input
+        engine.process(Some(&mic), &mut out);
+    };
+    std::thread::scope(|s| {
+        // `record.start` waits for a callback.
+        let ready = s.spawn(|| { ask(json!({"cmd": "route.set", "name": "Speaker", "latencyMs": 10.0})); ask(json!({"cmd": "record.start", "track": "v", "at": 0.0})) });
+        while !ready.is_finished() { block(0); std::thread::sleep(std::time::Duration::from_millis(1)) }
+    });
+    for k in 0..200 { block(match k { 1 => 40, 100..=104 => 96, 105 => 7, _ => 0 }) }
+    let stop = std::thread::scope(|s| {
+        let end = s.spawn(|| ask(json!({"cmd": "record.stop"})));
+        while !end.is_finished() { block(0); std::thread::sleep(std::time::Duration::from_millis(1)) }
+        end.join().unwrap()
+    });
+    let take = wav::read_float(&dir.join(format!("clips/{}.wav", stop["result"]["clip"].as_str().unwrap()))).unwrap().0;
+    assert!(take.len() > 100 * 96, "{}", take.len());
+    assert!(take.windows(2).all(|w| w[1] == w[0] + 1.0), "the take has a hole or a cut");
+}
+
 #[test]
 fn open_take_comes_back_after_a_crash() {
     let p = Phone::new("crash", 480, 0.0, 1.0, Box::new(sine(220.0)));
