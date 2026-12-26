@@ -1,4 +1,5 @@
 // The pages outside the Studio that share the bottom bar: Home, Feed, Create.
+import { NewVersion } from './NewVersion'
 import { useSyncExternalStore, type CSSProperties } from 'react'
 import { Badge, BugButton, Icon, type IconName } from '../ui'
 import { Cover } from './Crop'
@@ -75,6 +76,7 @@ export function Create() {
           </button>)}
       </div>
     </div>
+    <NewVersion />
     <Nav on="Create" />
   </div>
 }

@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "sync": "npm run build && cap sync",
-    "test": "node web/packs/move/names.test.ts"
+    "test": "node web/packs/move/names.test.ts && node web/newer.test.ts"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.1",

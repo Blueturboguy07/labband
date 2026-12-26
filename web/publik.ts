@@ -102,6 +102,13 @@ export async function ensureSignedIn(show: Show): Promise<void> {
 /** Forgets the sign-in of this phone. The songs stay. */
 export async function signOut() { clearInterval(timer); await set(INSTALL, null) }
 
+/** The newest version that publik has for this phone, as "0.1.9". The answer is the same for everybody, so no key goes with it. */
+export async function newestVersion(): Promise<string | null> {
+  const { body } = await call('GET', `/api/iris/apps?platform=${OS}`)
+  const tag = (body.apps as Json[] | undefined)?.find(a => a.slug === APP_SLUG)?.latestReleaseTag
+  return typeof tag === 'string' ? /\d+(\.\d+)+/.exec(tag)?.[0] ?? null : null
+}
+
 // ---- bug reports ----
 /** The version of the app, the phone and its system, and the size of the page. */
 export const aboutPhone = async () => `LabBand ${APP_VERSION} on ${await phone.about().then(r => r.name, () => OS)}, ${innerWidth} x ${innerHeight}`
