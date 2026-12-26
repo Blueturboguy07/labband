@@ -178,6 +178,54 @@ class StudioTest {
         }
     }
 
+    /** From the finger to the block with its sound: the plugin and its queue, and the short way. A new song for the core holds the queue. */
+    @Test fun aFingerDoesNotWaitForTheQueue() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { web = it.bridge.webView }
+            waitFor("the bridge") { js("typeof window.Capacitor?.nativePromise") == "\"function\"" }
+            val studio = Studio.get(context)
+            ok(call("start", JSONObject().put("mic", false)))
+            log("fingers: ${studio.facts()}, to the loudspeaker ${Native.playLatency()} ms")
+            js(
+                """window.pads = (...packs) => Capacitor.nativePromise('Studio', 'command', {json: JSON.stringify({cmd: 'session.set', song: {beat: .5, beats: 4, master: .75, end: 4, tracks: [
+                    {id: 'pads', vol: .75, pan: .5, sound: {k: 'drums', kit: '808'}}, ...packs.map(p => ({id: p, vol: .75, pan: .5, sound: {k: 'loops', pack: p, tempo: 90, key: 'A Minor', genre: 'Trap'}}))]}})});
+                window.hits = []; window.told = '';
+                const now = () => performance.timeOrigin + performance.now(), wait = ms => new Promise(r => setTimeout(r, ms));
+                const long = () => Capacitor.nativePromise('Studio', 'command', {json: '{"cmd":"live.touch","track":"pads","note":6,"vel":0.9}'}), short = () => { if (!studioFingers.touch('pads', 6, .9)) window.told = 'not taken' };
+                window.play = async () => {
+                    await pads(); await wait(500);
+                    for (let i = 0; i < 40; i++) { hits.push([i % 2 ? 'short' : 'long', now()]); (i % 2 ? short : long)(); await wait(400 + i % 7) }
+                    for (let i = 0; i < 8; i++) { pads('One ' + i, 'Two ' + i, 'Three ' + i); await wait(20); hits.push([i % 2 ? 'short, busy' : 'long, busy', now()]); (i % 2 ? short : long)(); await wait(3000) }
+                    window.told ||= 'done'
+                }; 1"""
+            )
+            // A read clears the meter, and the timer of the app reads it too: then the next block shows the same sound.
+            val starts = ArrayList<Double>()
+            js("play(); 1")
+            val end = System.nanoTime() + 60_000_000_000
+            var quiet = 0L
+            var look = 0
+            while (System.nanoTime() < end && (++look % 2000 != 0 || js("told") == "\"\"")) {
+                val loud = JSONObject(studio.poll()).getDouble("left") > 0.01
+                val at = System.nanoTime()
+                if (loud) { if (at - quiet > 120_000_000) starts += System.currentTimeMillis().toDouble(); quiet = at }
+                Thread.sleep(1)
+            }
+            assertEquals("\"done\"", js("told"))
+            val hits = org.json.JSONArray(js("hits"))
+            val late = HashMap<String, ArrayList<Double>>()
+            for (i in 0 until hits.length()) {
+                val (way, at) = hits.getJSONArray(i).let { it.getString(0) to it.getDouble(1) }
+                late.getOrPut(way) { ArrayList() } += (starts.firstOrNull { it > at - 1 } ?: (at + 9999)) - at
+            }
+            val middle = late.mapValues { (way, all) ->
+                log("finger to block, $way: middle ${all.sorted()[all.size / 2].toInt()} ms, worst ${all.max().toInt()} ms, ${all.map { it.toInt() }}")
+                all.sorted()[all.size / 2]
+            }
+            assertTrue("the short way waits: $late", middle["short, busy"]!! * 2 < middle["long, busy"]!! && middle["short"]!! < middle["long"]!! + 5)
+        }
+    }
+
     // ---- helpers ----
 
     private fun ok(reply: String): JSONObject = JSONObject(reply).also { assertTrue(reply, it.getBoolean("ok")) }

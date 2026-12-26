@@ -97,15 +97,15 @@ export function useStarter(t: Track, n: number) {
 }
 export const newDrums = () => { addTrack('Drum Machine', 'drums', { data: { ...DRUMS } }); ui.set({ screen: 'studio', slot: 'drumMachine', trackView: null, mixer: false }) }
 
-// Notes: a finger on a key or pad sounds at once. While the song records, it is also written down.
+// Notes: a finger on a key or pad sounds at once. While the song records, it is also written down, at the place that the person heard when the finger came down.
 const down = new Map<string, number>()
-export function touchNote(t: Track, m: number, v: number) {
+export function touchNote(t: Track, m: number, v: number, when = performance.now()) {
   engine.touch(t.id, m, v)
-  const k = `${t.id}:${m}`, rec = project.get().transport === 'recording' && lastTake.track === t.id
-  if (v > 0) { if (rec) down.set(k, lastTake.notes.push({ t: (clock.get() - lastTake.start) / beatSeconds(project.get()), d: 0, m, v }) - 1); return }
+  const k = `${t.id}:${m}`, rec = project.get().transport === 'recording' && lastTake.track === t.id, at = () => Math.max(0, engine.heardAt(when) - lastTake.start) / beatSeconds(project.get())
+  if (v > 0) { if (rec) down.set(k, lastTake.notes.push({ t: at(), d: 0, m, v }) - 1); return }
   const i = down.get(k), n = i === undefined ? undefined : lastTake.notes[i]
   down.delete(k)
-  if (n) n.d = Math.max(.05, (clock.get() - lastTake.start) / beatSeconds(project.get()) - n.t)
+  if (n) n.d = Math.max(.05, at() - n.t)
 }
 
 // Virtual instrument

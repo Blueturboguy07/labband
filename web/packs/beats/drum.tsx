@@ -49,8 +49,8 @@ function Grid({ t, d, n, page, vel }: { t: Track; d: Drums; n: number; page: num
   const tap = (e: React.MouseEvent) => {
     const { r, c, up } = place(e.clientX, e.clientY), was = read(r, c)
     if (vel) { if (was !== '0') { write([[r, c]], strength(up)); hear(r, strength(up)) } return }
+    if (was === '0') hear(r) // first the sound, then the work
     write([[r, c]], was === '0' ? HIT : '0')
-    if (was === '0') hear(r)
   }
   const down = (e: ReactPointer) => {
     if (e.button) return

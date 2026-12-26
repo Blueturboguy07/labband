@@ -9,6 +9,9 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub struct Shared {
+    pub fingers: Fingers,
+    /// Nobody looks at the note of the microphone, so its detector rests.
+    pub deaf: AtomicBool,
     pub position: AtomicI64,
     pub playing: AtomicBool,
     pub recording: AtomicBool,
@@ -38,6 +41,31 @@ impl Shared {
     fn raise(cell: &AtomicU32, value: f32) {
         // The audio thread is the only writer of larger values; `poll` swaps in 0. A lost race costs one meter frame.
         if value > f32::from_bits(cell.load(Relaxed)) { cell.store(value.to_bits(), Relaxed) }
+    }
+}
+
+/// Touches of pads and keys on their short way. They wait for no command: a new song can hold the control side for a second.
+#[derive(Default)]
+pub struct Fingers { gate: std::sync::Mutex<()>, slots: [(AtomicU64, AtomicU64); 32], head: AtomicU64, tail: AtomicU64 }
+impl Fingers {
+    /// False = no space, because no sound runs.
+    pub fn push(&self, track: u64, note: i32, vel: f32) -> bool {
+        // Only other fingers use this lock, never the audio thread.
+        let _one = self.gate.lock().unwrap_or_else(|p| p.into_inner());
+        let h = self.head.load(Relaxed);
+        if h - self.tail.load(Acquire) >= self.slots.len() as u64 { return false }
+        let slot = &self.slots[h as usize % self.slots.len()];
+        slot.0.store(track, Relaxed); slot.1.store((note as u32 as u64) << 32 | vel.to_bits() as u64, Relaxed);
+        self.head.store(h + 1, Release);
+        true
+    }
+    fn pop(&self) -> Option<Msg> {
+        let t = self.tail.load(Relaxed);
+        if t == self.head.load(Acquire) { return None }
+        let slot = &self.slots[t as usize % self.slots.len()];
+        let (track, x) = (slot.0.load(Relaxed), slot.1.load(Relaxed));
+        self.tail.store(t + 1, Release);
+        Some(Msg::Touch { track, note: (x >> 32) as u32 as i32, vel: f32::from_bits(x as u32) })
     }
 }
 
@@ -183,6 +211,7 @@ impl Audio {
 
     pub fn process(&mut self, input: Option<&[f32]>, output: &mut [f32]) {
         while let Ok(msg) = self.inbox.pop() { self.handle(msg) }
+        while let Some(msg) = self.shared.fingers.pop() { self.handle(msg) }
         let padded = self.shared.padded.swap(0, Relaxed);
         if let Some(r) = self.recording.as_mut() { r.skip += padded as i64 }
         if let Some(c) = self.calibration.as_mut() { c.skip += padded as usize }
@@ -222,8 +251,8 @@ impl Audio {
         }
         let (mut left, mut right) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
         let (left, right) = (&mut left[..n], &mut right[..n]);
-        // The tuner page and the note display hear the mic all the time.
-        let (sung, target, voiced) = self.ear.hear(mic);
+        // The detector of the tuner page. It was 5/6 of the load of a page with pads.
+        let (sung, target, voiced) = if self.shared.deaf.load(Relaxed) { (0.0, 0.0, false) } else { self.ear.hear(mic) };
         self.shared.sung.store(sung.to_bits(), Relaxed); self.shared.target.store(target.to_bits(), Relaxed); self.shared.voiced.store(voiced, Relaxed);
 
         let count_in = self.playing && self.counting > 0;

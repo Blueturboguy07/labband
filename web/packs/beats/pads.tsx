@@ -111,8 +111,8 @@ function PadButton({ t, i, pad, small, sel }: { t: Track; i: number; pad: Pad | 
     if (e.button || !pad || dim) return
     const id = e.pointerId
     ref.current!.classList.add('lit')
-    touchNote(t, NOTE + i, .8)
-    const up = (m: PointerEvent) => { if (m.pointerId !== id) return; touchNote(t, NOTE + i, 0); setTimeout(() => ref.current?.classList.remove('lit'), pad.trig === 'Gate' ? 0 : 350); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
+    touchNote(t, NOTE + i, .8, e.timeStamp)
+    const up = (m: PointerEvent) => { if (m.pointerId !== id) return; touchNote(t, NOTE + i, 0, m.timeStamp); setTimeout(() => ref.current?.classList.remove('lit'), pad.trig === 'Gate' ? 0 : 350); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
     window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
     if (small) lift(e)
   }
@@ -271,10 +271,11 @@ export function Looper() {
   useEffect(() => () => { const now = selected(); if (now && looping.get().on.length) { for (const k of looping.get().on) touchNote(now, NOTE + k, 0); looping.set({ track: null, on: [] }) } }, [id])
   if (!t) return null
   const on = live.track === t.id ? live.on : [], bar = 240 / tempo
-  const tap = (k: number) => {
+  // A loop starts when the finger comes down. A click without a finger (detail 0) comes from a screen reader.
+  const tap = (k: number, when: number) => {
     const same = on.filter(x => Math.floor(x / 4) === Math.floor(k / 4)), rest = on.filter(x => !same.includes(x))
-    for (const x of same) touchNote(t, NOTE + x, 0)
-    if (!same.includes(k)) touchNote(t, NOTE + k, .8)
+    for (const x of same) touchNote(t, NOTE + x, 0, when)
+    if (!same.includes(k)) touchNote(t, NOTE + k, .8, when)
     looping.set({ track: t.id, on: same.includes(k) ? rest : [...rest, k] })
     if (!same.includes(k) && k % 4 === 3 && k >= 20) setTimeout(() => { if (looping.get().on.includes(k)) { touchNote(t, NOTE + k, 0); looping.set({ on: looping.get().on.filter(x => x !== k) }) } }, bar * 1000) // a one-shot
   }
@@ -284,7 +285,7 @@ export function Looper() {
         <svg className={on.length ? 'bx-ring spin' : 'bx-ring'} style={{ animationDuration: `${bar * 4}s` }} width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d={ring(4, .16)} /><path className="red" d={`M12 3A9 9 0 0 1 21 12`} pathLength="1" strokeDasharray=".84 1" /></svg>
       </Head>
       {s.fx === 'pads' ? <div className="bx-loops">{ROWS.flatMap(([l, c], r) => [0, 1, 2, 3].map(k => { const n = r * 4 + k, lit = on.includes(n), once = n === 23
-        return <button key={n} className={lit ? 'bx-loop lit' : 'bx-loop'} style={{ '--c': `var(${c})`, '--len': `${bar * 4}s` } as CSSProperties} aria-label={`${l} ${k + 1}`} aria-pressed={lit} onClick={() => tap(n)}>
+        return <button key={n} className={lit ? 'bx-loop lit' : 'bx-loop'} style={{ '--c': `var(${c})`, '--len': `${bar * 4}s` } as CSSProperties} aria-label={`${l} ${k + 1}`} aria-pressed={lit} onPointerDown={e => { if (!e.button) tap(n, e.timeStamp) }} onClick={e => { if (!e.detail) tap(n, e.timeStamp) }}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.600" aria-hidden>{once ? <path d="M7 12h10" strokeLinecap="round" /> : lit ? <><circle cx="12" cy="12" r="9" opacity=".35" /><circle className="turn" cx="12" cy="12" r="9" pathLength="1" strokeDasharray="1 1" transform="rotate(-90 12 12)" /></> : <path d={ring(16, .32)} />}</svg><span className="t">{l}</span></button> }))}</div>
         : <><div className="bx-fields"><XY t={t} name="Filter" color="--track-2" x="Cutoff" y="Resonance" /><XY t={t} name="Gater" color="--track-3" x="Depth" y="Rate" /></div><Rates t={t} /></>}
     </div></Panel>

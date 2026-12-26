@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.webkit.JavascriptInterface
 import androidx.activity.result.ActivityResult
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
@@ -34,7 +35,14 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     override fun load() {
         studio.listener = this
         studio.setFront(true)
+        bridge.webView.addJavascriptInterface(Fingers(), "studioFingers")
         shared(activity.intent)
+    }
+
+    /** The short way for pads and keys: from the page to the core without the main thread, the plugin thread and the queue. */
+    private inner class Fingers {
+        @JavascriptInterface
+        fun touch(track: String, note: Int, vel: Double): Boolean = studio.touch(track, note, vel.toFloat())
     }
 
     override fun handleOnNewIntent(intent: Intent) = shared(intent)

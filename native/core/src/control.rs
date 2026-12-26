@@ -78,6 +78,8 @@ struct Control {
     monitor: bool,
     headphones: bool, bluetooth: bool, route: String,
     reported_ms: f64,
+    /// The part of it from the core to the loudspeaker.
+    out_ms: Option<f64>,
     measured_ms: Option<f64>,
     /// What the phone reported when the delay was measured. The app can change the way of the sound or its buffers by itself.
     measured_at: Option<f64>,
@@ -103,7 +105,7 @@ impl Engine {
         let shared = Arc::new(Shared::default());
         let mut control = Control {
             dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), sounds: HashMap::new(), turn: 0, writer: None,
-            monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, measured_ms: None, measured_at: None, round: true, measured_route: String::new(), offset_ms: 0.0, notice: None, recovered: None, serial: 0,
+            monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, out_ms: None, measured_ms: None, measured_at: None, round: true, measured_route: String::new(), offset_ms: 0.0, notice: None, recovered: None, serial: 0,
         };
         control.load();
         let audio = Audio::new(inbox, trash, shared.clone());
@@ -143,6 +145,9 @@ impl Engine {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(old)));
         self.shared.panicked.store(false, Release);
     }
+
+    /// A finger on a pad or key, past the queue of the commands. The track must be in the song that the core has. False = use `live.touch`.
+    pub fn touch(&self, track: &str, note: i32, vel: f32) -> bool { self.shared.fingers.push(hash(track), note, vel) }
 
     pub fn poll(&self) -> String {
         let s = &self.shared;
@@ -409,7 +414,8 @@ impl Control {
         json!({
             "recording": self.writer.is_some(), "monitor": self.monitor,
             "route": {"name": self.route, "headphones": self.headphones, "bluetooth": self.bluetooth},
-            "latency": {"reportedMs": self.reported_ms, "measuredMs": self.measured(), "offsetMs": self.offset_ms, "usedMs": self.latency() as f64 * 1000.0 / SR as f64},
+            "latency": {"reportedMs": self.reported_ms, "measuredMs": self.measured(), "offsetMs": self.offset_ms, "usedMs": self.latency() as f64 * 1000.0 / SR as f64,
+                "outMs": self.out_ms.unwrap_or(if self.round { self.reported_ms / 2.0 } else { self.reported_ms })},
             "notice": self.notice.take(),
         })
     }
@@ -436,6 +442,7 @@ impl Control {
                 self.send(Msg::Monitor(on));
             }
             "live.touch" => self.send(Msg::Touch { track: id(&v), note: num(&v, "note")? as i32, vel: num(&v, "vel")? as f32 }),
+            "ear.set" => shared.deaf.store(v["on"] == false, Relaxed),
             "live.loop" => { let len = samples(or(&v, "seconds", 0.0)); let jam = (len > 480).then(|| Box::new(Jam { track: id(&v), len, hits: hits(&v["hits"]), pos: 0 })); self.send(Msg::Jam(jam)) }
             "live.fx" => { let which = match text(&v, "name")? { "Filter" => 0, "Gater" => 1, "Repeat" => 2, _ => 3 }; let at = v["x"].as_f64().map(|x| (x as f32, or(&v, "y", 0.0) as f32)); self.send(Msg::Live { track: id(&v), which, at }) }
             "live.preview" => { let c = match v["clip"].as_str() { Some(c) => Some(self.clip(c)?), None => None }; let seconds = c.as_ref().map(|c| c.frames() as f64 / SR as f64); self.send(Msg::Preview(c, v["clip"].as_str().is_some_and(|n| n.starts_with("click:")))); self.turn += 1; self.tidy_after_preview(); return Ok(json!({"seconds": seconds})) }
@@ -643,6 +650,7 @@ impl Control {
                 if name != self.measured_route { self.measured_ms = None }
                 self.route = name;
                 self.reported_ms = or(&v, "latencyMs", 0.0).clamp(0.0, 1000.0);
+                self.out_ms = v["outMs"].as_f64().map(|x| x.clamp(0.0, 1000.0));
                 self.round = v["input"] != false;
                 if self.monitor && (!self.headphones || self.bluetooth) { self.monitor = false; self.send(Msg::Monitor(false)) }
                 // The song must not go on over the speaker when the headphones come out. A take ends in the interface, which owns the song.

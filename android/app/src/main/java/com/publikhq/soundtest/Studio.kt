@@ -224,6 +224,9 @@ internal class Studio private constructor(private val context: Context) {
     /** The media volume of the phone: 0 = the user hears nothing. */
     fun volume(): Int = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
 
+    /** A finger on a pad does not wait for `queue`: a new song or the measuring of the delay can hold it for a second. */
+    fun touch(track: String, note: Int, vel: Float): Boolean = running && Native.touch(core, track.toByteArray(), note, vel)
+
     fun poll(): String = if (core == 0L) "{}" else String(Native.poll(core))
 
     fun setFront(value: Boolean) = post {
@@ -376,7 +379,7 @@ internal class Studio private constructor(private val context: Context) {
         send(
             // Another microphone has another delay, so a measured delay belongs to both.
             JSONObject().put("cmd", "route.set").put("name", route.name + (input?.let { ", ${it.key}" } ?: "")).put("headphones", route.headphones)
-                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).put("input", mic).toString()
+                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).put("outMs", Native.playLatency()).put("input", mic).toString()
         )
     }
 

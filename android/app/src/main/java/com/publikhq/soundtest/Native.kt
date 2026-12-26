@@ -6,6 +6,8 @@ internal object Native {
 
     @JvmStatic external fun create(dir: ByteArray): Long
     @JvmStatic external fun command(core: Long, json: ByteArray): ByteArray
+    /** A finger on a pad: from any thread, without waiting. False = not taken. */
+    @JvmStatic external fun touch(core: Long, track: ByteArray, note: Int, vel: Float): Boolean
     @JvmStatic external fun poll(core: Long): ByteArray
     /**
      * Opens and starts the output, and the input with `mic`. Waits until they are steady. Returns null, or the reason of a failure.
@@ -17,6 +19,8 @@ internal object Native {
     /** The callback count of the stream, or -1 when the stream is dead or closed. */
     @JvmStatic external fun health(): Long
     @JvmStatic external fun latency(): Double
+    /** The part of [latency] from the core to the loudspeaker. */
+    @JvmStatic external fun playLatency(): Double
     /** 1: the delay is not the same as at the last [latency]. 2: the sound breaks again and again on this way. 3: both. */
     @JvmStatic external fun news(): Int
     @JvmStatic external fun outputDevice(): Int

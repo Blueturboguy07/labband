@@ -1,5 +1,6 @@
 #ifndef STUDIO_CORE_H
 #define STUDIO_CORE_H
+#include <stdbool.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
@@ -15,6 +16,9 @@ void sc_destroy(ScEngine *engine);
    It can block for seconds (export, calibrate). Never call it on the UI thread or the audio thread.
    Free the result with sc_string_free. */
 char *sc_command(ScEngine *engine, const char *json);
+/* A finger on a pad or key (`vel` 0 = up), without the queue of the commands. It plays in the next block. Never blocks: call it from
+   any thread but the audio thread. False = not taken: send the command "live.touch". */
+bool sc_touch(ScEngine *engine, const char *track, int32_t note, float vel);
 /* Live state as JSON. Cheap and lock-free. Call it from any thread but the audio thread, 30 Hz or less. */
 char *sc_poll(ScEngine *engine);
 void sc_string_free(char *text);

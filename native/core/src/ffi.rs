@@ -35,6 +35,14 @@ pub unsafe extern "C" fn sc_command(engine: *mut Engine, json: *const c_char) ->
 }
 
 /// # Safety
+/// `engine` came from `sc_create`. `track` is a valid C string.
+#[no_mangle]
+pub unsafe extern "C" fn sc_touch(engine: *mut Engine, track: *const c_char, note: i32, vel: f32) -> bool {
+    if engine.is_null() || track.is_null() { return false }
+    (*engine).touch(&CStr::from_ptr(track).to_string_lossy(), note, vel)
+}
+
+/// # Safety
 /// `engine` came from `sc_create`.
 #[no_mangle]
 pub unsafe extern "C" fn sc_poll(engine: *mut Engine) -> *mut c_char {

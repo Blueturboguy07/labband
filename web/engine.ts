@@ -36,6 +36,8 @@ export interface Sound {
   ends(clip: string, from: number, to: number, count: number): Promise<Float32Array | null>
   /** A finger plays a drum, a key or a pad: `v` 0..1 = how hard, 0 = up. */
   touch(track: string, note: number, v: number): void
+  /** The place in the song that the person heard at this moment (the time of an event). */
+  heardAt(when: number): number
   /** Plays one drum pattern again and again, without the song. null = stop. */
   loop(track: string, pattern: number | null): void
   /** Live effects of the looper: a field with two values 0..1, or no values = off. */
@@ -108,6 +110,7 @@ class Silent implements Sound {
   private run(at: number) { cancelAnimationFrame(this.frame); this.at = at; this.last = performance.now(); this.frame = requestAnimationFrame(this.tick) }
   sync() {}
   touch() {}
+  heardAt() { return this.at }
   loop() {}
   live() {}
   preview() {}
@@ -150,5 +153,5 @@ export const engine: Sound & { on: (l: Listener) => void; tell: () => Listener }
   on: l => { to = l }, tell: () => to,
   sync: p => sound.sync(p), play: at => sound.play(at), seek: at => sound.seek(at), retime: k => sound.retime(k), ready: () => sound.ready(), record: (t, at, lead) => sound.record(t, at, lead), stop: was => sound.stop(was),
   sample: on => sound.sample(on), pick: f => sound.pick(f), peaks: c => sound.peaks(c), ends: (c, a, b, n) => sound.ends(c, a, b, n), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t) => sound.share(n, m, t), delay: () => sound.delay(), setDelay: ms => sound.setDelay(ms),
-  touch: (t, n, v) => sound.touch(t, n, v), loop: (t, n) => sound.loop(t, n), preview: n => sound.preview(n), live: (t, e, x, y) => sound.live(t, e, x, y),
+  touch: (t, n, v) => sound.touch(t, n, v), heardAt: when => sound.heardAt(when), loop: (t, n) => sound.loop(t, n), preview: n => sound.preview(n), live: (t, e, x, y) => sound.live(t, e, x, y),
 }

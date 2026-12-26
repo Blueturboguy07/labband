@@ -264,6 +264,7 @@ final class StudioAudio {
             "headphones": bluetooth || wired,
             "bluetooth": bluetooth,
             "latencyMs": (seconds * 10_000).rounded() / 10,
+            "outMs": ((session.outputLatency + session.ioBufferDuration) * 10_000).rounded() / 10,
         ])
         // The system sends several notices for one change.
         let key = "\(outputs.map { "\($0.portType.rawValue) \($0.uid)" }) \((seconds * 10_000).rounded())"
