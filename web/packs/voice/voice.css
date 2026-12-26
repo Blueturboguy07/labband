@@ -1,6 +1,7 @@
 /* AutoPitch and effects. Children of a Panel use the screen y of the 874 px design. */
-.vx-full { position: absolute; inset: 0; z-index: 24; overflow: hidden; background: var(--bg); box-shadow: 0 -90px 0 var(--bg), 0 90px 0 var(--bg); clip-path: inset(-90px 0 -90px 0); }
-.vx-full.bar56 { bottom: 56px; background: var(--surface-1); box-shadow: 0 -90px 0 var(--surface-1); clip-path: inset(-90px 0 0 0); }
+.vx-full { position: absolute; inset: 0; z-index: 24; overflow: hidden; background: var(--bg); box-shadow: 0 -90px 0 var(--bg), 0 90px 0 var(--bg); }
+.vx-full.bar56 { bottom: 56px; background: var(--surface-1); box-shadow: 0 -90px 0 var(--surface-1); }
+.app.typing:has(> .vx-full.bar56) > :is(.topbar, .panel), .app.typing:has(> .vx-full.bar56) > main > :not(.transport) { visibility: hidden; }
 .vx-t { display: block; white-space: nowrap; }
 .vx-m { font-weight: 500; }
 .vx-h { text-align: center; font-size: 18px; line-height: 23px; font-weight: 600; }

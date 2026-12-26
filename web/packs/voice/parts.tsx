@@ -92,7 +92,7 @@ export function Setting({ of, p, title, value, onChange, onUnit, info, dim, extr
     </span>
     <Slider label={p.n} value={place(p, value)} style={at({ x: 22, r: 22, y: 51.7 })} onChange={x => onChange(valueAt(p, x))} />
     {info && <T x={24} y={81} h={15} cls="vx-help">{info}</T>}
-    {open && <NumberDialog title={p.n} value={Number(value.toFixed(p.dec))} unit={p.u} min={p.min} max={p.max} onSave={n => { gesture.start(); onChange(Number(n.toFixed(p.dec))); gesture.end() }} onClose={() => vx.set({ number: null })} />}
+    {open && <NumberDialog title={p.n} value={valueText(p, value)} unit={p.u} min={p.min} max={p.max} onSave={n => { gesture.start(); onChange(Number(n.toFixed(p.dec))); gesture.end() }} onClose={() => vx.set({ number: null })} />}
   </div>
 }
 
