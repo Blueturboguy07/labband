@@ -106,8 +106,8 @@ function Pages({ chain, sel, wait, near, pick }: { chain: Link[]; sel: number; w
         const m = Math.min(end, Math.max(0, Math.round(x)))
         if (m !== mid) near(mid = m)
       },
-      end: ({ vx: speed, ok }) => {
-        const to = ok ? cardAfter(x, sel, speed, chain.length) : sel
+      end: ({ dx, vx: speed, ok }) => {
+        const to = ok ? cardAfter(x, sel, dx, speed, chain.length, w) : sel
         wait.current = to === sel ? 0 : MOVE
         node.style.transform = at(to)
         if (Math.abs(to - x) > .001) run.current = node.animate([{ transform: at(x) }, { transform: at(to) }], { duration: MOVE, easing: OUT })
