@@ -108,6 +108,10 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     @PluginMethod
     fun facts(call: PluginCall) = call.resolve(JSObject().put("text", studio.facts()))
 
+    /** The media volume of the phone. */
+    @PluginMethod
+    fun volume(call: PluginCall) = call.resolve(JSObject().put("volume", studio.volume()))
+
     /** The microphones, and the key of the chosen one ("" = the phone decides). */
     @PluginMethod
     fun inputs(call: PluginCall) = studio.post { call.resolve(microphones()) }

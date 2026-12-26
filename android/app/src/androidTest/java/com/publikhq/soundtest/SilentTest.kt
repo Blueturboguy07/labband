@@ -59,8 +59,8 @@ class SilentTest {
         try { test(ear) } finally { ear.release() }
     }
     @After fun good() {
+        Faults.none()
         shell("cmd notification set_dnd off")
-        shell("cmd appops set ${context.packageName} RECORD_AUDIO allow")
         if (Build.VERSION.SDK_INT >= 31) shell("cmd sensor_privacy disable 0 microphone")
         audio.isMicrophoneMute = false
         audio.mode = AudioManager.MODE_NORMAL
@@ -120,7 +120,7 @@ class SilentTest {
 
     /** A take while the phone gives us no microphone. */
     @Test fun microphoneIsOff() = phone(true) { ear ->
-        fun take(name: String) {
+        fun take(name: String): Double {
             Thread.sleep(700)
             studio.poll()
             val said = command("""{"cmd":"record.start","track":"v","at":0,"lead":0}""").opt("error")
@@ -129,24 +129,48 @@ class SilentTest {
             val off = if (Build.VERSION.SDK_INT >= 29) audio.activeRecordingConfigurations.joinToString { "source ${it.clientAudioSource} silenced ${it.isClientSilenced}" } else "?"
             val take = command("""{"cmd":"record.stop"}""")
             log("microphone $name: peak $loud, start ${said ?: "ok"}, take ${take.opt("result")}, notice ${take.optJSONObject("state")?.opt("notice")}, $off, mute ${audio.isMicrophoneMute}, ${studio.facts()}")
+            return loud
         }
-        take("normal")
-        log("appops: ${shell("cmd appops set ${context.packageName} RECORD_AUDIO ignore")}")
-        take("denied by the settings of the phone")
-        shell("cmd appops set ${context.packageName} RECORD_AUDIO allow")
+        val normal = take("normal")
         if (Build.VERSION.SDK_INT >= 31) {
             log("privacy: ${shell("cmd sensor_privacy enable 0 microphone")}")
-            take("switched off for all apps")
+            val off = take("switched off for all apps")
+            assertTrue("no word about it: ${studio.facts()}", off > 0 || "microphone blocked" in studio.facts())
             shell("cmd sensor_privacy disable 0 microphone")
         }
         audio.isMicrophoneMute = true
-        take("muted")
+        val muted = take("muted by another app")
+        audio.isMicrophoneMute = true
         on { studio.setFront(false) }
         on { studio.setFront(true) }
-        take("muted, new stream")
-        audio.isMicrophoneMute = false
-        take("normal again")
+        val again = take("muted by another app, new stream")
         plays("after the takes", ear)
+        assertTrue("normal $normal, muted $muted, new stream $again", normal > 0 && muted > 0 && again > 0)
+    }
+
+    /** Both streams run, but the microphone gives only zeros on the fast way. The take after that takes another way. */
+    @Test fun aWayOfZerosIsLeft() {
+        Faults.mute(1)
+        phone(true) {
+            fun take(): Double {
+                Thread.sleep(700)
+                studio.poll()
+                assertTrue(command("""{"cmd":"record.start","track":"v","at":0,"lead":0}""").getBoolean("ok"))
+                var loud = 0.0
+                for (i in 0 until 40) { Thread.sleep(40); loud = maxOf(loud, JSONObject(studio.poll()).optDouble("input", 0.0)) }
+                command("""{"cmd":"record.stop"}""")
+                on {}
+                return loud
+            }
+            val first = take()
+            log("zeros, first take: peak $first, ${studio.facts()}")
+            val second = take()
+            log("zeros, second take: peak $second, ${studio.facts()}")
+            val saved = context.getSharedPreferences("sound", 0)
+            val kept = saved.getInt("way", 0)
+            saved.edit().remove("way").remove("android").apply()
+            assertTrue("first $first, second $second, kept way $kept", first == 0.0 && second > 0 && kept == 1)
+        }
     }
 
     /** Reports f94321ec and 91a5b6bd: the phone has little space and empties the caches, also of an app that is open. */

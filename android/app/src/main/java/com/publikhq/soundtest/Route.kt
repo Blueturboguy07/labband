@@ -31,6 +31,12 @@ internal data class Route(val name: String, val headphones: Boolean, val bluetoo
         private val wiredTypes = setOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
         private val headphoneTypes = bluetoothTypes + usbTypes + wiredTypes
 
+        /** Name and kind of a device, for a bug report. The name of a Bluetooth headset can hold the name of its owner, so it stays out. */
+        fun label(d: AudioDeviceInfo): String = when (d.type) {
+            in bluetoothTypes -> "bluetooth (${d.type})"
+            else -> "${d.productName} (${if (d.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) "speaker" else if (d.type in wiredTypes) "wired" else if (d.type in usbTypes) "usb" else if (d.type == AudioDeviceInfo.TYPE_BUILTIN_MIC) "built-in" else "type ${d.type}"})"
+        }
+
         /** The headsets that are connected now. A change of this set moves the sound. */
         fun headsets(audio: AudioManager): Set<Int> =
             audio.getDevices(AudioManager.GET_DEVICES_ALL).filter { it.type in headphoneTypes }.map { it.id }.toSet()

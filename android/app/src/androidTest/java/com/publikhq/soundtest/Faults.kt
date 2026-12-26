@@ -6,5 +6,7 @@ internal object Faults {
     @JvmStatic external fun set(deaf: Int, stall: Int, bursts: Int)
     /** For 10 of 50 blocks the newest `hold` frames of the microphone are not there yet. With `gaps`, the fast way has a gap for each block. */
     @JvmStatic external fun late(hold: Int, gaps: Boolean)
-    fun none() { set(0, 0, 2); late(0, false) }
+    /** The microphone gives only zeros on the first `ways` ways. */
+    @JvmStatic external fun mute(ways: Int)
+    fun none() { set(0, 0, 2); late(0, false); mute(0) }
 }
