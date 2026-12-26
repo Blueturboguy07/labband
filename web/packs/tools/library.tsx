@@ -6,6 +6,7 @@ import { useBack } from '../../feel'
 import { ui } from '../../store'
 import { keepPicture, deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, library, newProject, openSaved, type Saved } from '../../keep'
 import { Nav, ago } from '../../screens/Create'
+import { Account } from '../../screens/Account'
 import type { SlotProps } from '../../routes'
 import { at, B, Box, c, Head, Ic, Para, T, Tri, pc, tx, type P } from './parts'
 import { lang, locale, own, t } from '../../lang'
@@ -72,7 +73,7 @@ function List({ open }: { open: (o: Opened) => void }) {
       <Box x={0} y={ly - 16} w={402} h={nothing ? 246 : projects ? 67 + Math.max(1, list.length) * 72 : { Albums: 274, Playlists: 274, Bands: 437, Communities: 290 }[tab]!} style={{ ...card, borderRadius: 16 }} />
       <button aria-label="Filter" className="abs" onClick={e => open({ kind: 'filter', at: box(e) })} style={{ left: 8, top: ly - 8, height: 48, justifyContent: 'flex-start', padding: '0 8px', gap: 6, fontSize: 14 }}><span className="t">{s.filter}</span><span style={{ color: c('muted'), display: 'flex' }}><Ic n="down" s={18} w={2} /></span></button>
       {projects && <button className="abs" aria-label="Sort by" onClick={e => open({ kind: 'sort', at: box(e) })} style={{ ...at(264, ly, 31, 31), borderRadius: 16, color: c('muted') }}><Ic n="sort" s={20} /></button>}
-      <B x={303} y={ly} w={83} h={31} label="New" run={() => { if (projects) { newProject(); ui.set({ sheet: 'new' }) } else say(`${tab} need an account server`) }} style={{ ...dark, borderRadius: 16, gap: 8, fontSize: 14, fontWeight: 600 }}><Plus />New</B>
+      <B x={303} y={ly} w={83} h={31} label="New" run={() => { if (projects) { newProject(); ui.set({ sheet: 'new' }) } else say(`${tab} are not ready`) }} style={{ ...dark, borderRadius: 16, gap: 8, fontSize: 14, fontWeight: 600 }}><Plus />New</B>
       {projects && list.map((p, i) => <div key={p.id} style={at(0, ly + 43 + i * 72, 402, 72)}>
         <button aria-label={own(p.name)} className="abs" style={{ left: 0, width: at(0, 0, 340).width, top: 0, height: 72, justifyContent: 'flex-start', gap: 11, paddingLeft: 15, textAlign: 'left' }} onClick={() => tx.set({ page: 'project', id: p.id })}>
           <Cover p={p} style={{ width: 50, height: 48, borderRadius: 4, flex: 'none' }} />
@@ -90,7 +91,7 @@ function List({ open }: { open: (o: Opened) => void }) {
         <Box x={16} y={221} w={370} h={138} style={{ background: 'radial-gradient(circle at 55% 40%, var(--warn), var(--track-7) 35%, var(--track-3) 100%)', borderRadius: '8px 8px 0 0', clipPath: 'polygon(0 0,100% 0,100% 72%,50% 100%,0 72%)' }} />
         <T center y={371} h={27} s={20} w={600}>Ready to start your Bands journey?</T>
         <Para y={412} s={16} h={24}>{'Collaborate with bandmates, expand your\ncreativity, and grow your audience through a\ncombined fanbase.'}</Para>
-        <B x={32} y={505} w={338} h={38} label="Create" run={() => say('Bands need an account server')} style={{ ...dark, borderRadius: 19, gap: 10, fontSize: 16, fontWeight: 600 }}><Plus s={16} />Create</B>
+        <B x={32} y={505} w={338} h={38} label="Create" run={() => say('Bands are not ready')} style={{ ...dark, borderRadius: 19, gap: 10, fontSize: 16, fontWeight: 600 }}><Plus s={16} />Create</B>
       </>}
     </div></div>
     <Box x={0} y={-100} w={402} h={230} style={card} />
@@ -98,7 +99,7 @@ function List({ open }: { open: (o: Opened) => void }) {
       <T x={16} y={37} h={30} s={24} w={600}>Library</T>
       <BugButton style={{ right: pc(102) }} />
       <B x={302} y={28} label="Search" run={() => tx.set({ find: '' })}><Ic n="search" /></B>
-      <B x={350} y={28} label="My Profile" run={() => say('Profiles need an account server')}><i style={{ width: 32, height: 32, borderRadius: 16, background: ME }} /></B>
+      <B x={350} y={28} label="My Profile" run={() => tx.set({ page: 'me' })}><i style={{ width: 32, height: 32, borderRadius: 16, background: ME }} /></B>
     </>}
     {TABS.map(([label, ...place], i) => [label, ...PLACES[lang()]?.[i] ?? place] as const).map(([label, x, w]) => <div key={label}>
       <B x={x + shift - 12} y={83} w={w + 24} h={47} label={label} on={tab === label} role="tab" run={() => tx.set({ tab: label })} />
@@ -137,6 +138,14 @@ function Folder({ name, open, back }: { name: string; open: (o: Opened) => void;
     <Nav on="Library" />
   </>
 }
+
+/** BandLab shows the public page of the user here. LabBand has no public pages, so this has the rows of the publik account. */
+const Me = ({ back }: { back: () => void }) => <>
+  <div className="tx-scroll tx-me" style={{ top: 80, bottom: 50, padding: '0 16px' }}><Account /></div>
+  <Box x={0} y={-100} w={402} h={180} style={card} />
+  <Head title="My Profile" back light onBack={back} />
+  <Nav on="Library" />
+</>
 
 function Settings({ p, back }: { p: Saved; back: () => void }) {
   const [first] = useState(() => t(own(p.name))), [name, setName] = useState(first), [about, setAbout] = useState(p.about ?? ''), [forks, setForks] = useState(!!p.forks), [extra, setExtra] = useState(tx.get().extra), [picture, setPicture] = useState<string>(), cover = useCover(p, picture)
@@ -181,7 +190,7 @@ function ProjectPage({ p, open, back }: { p: Saved; open: (o: Opened) => void; b
       <T x={16} y={200} w={620}>Collaborators</T>
       {thumb(16, 230, 48, 24, ME)}
       <T x={16} y={294} h={16} s={12} color={c('muted')} style={{ whiteSpace: 'pre' }}>Anyone with this link can edit this project. <b style={{ color: c('light-text') }}>View{'\n'}permissions</b></T>
-      <B x={290} y={295} w={96} h={31} label="Copy Link" run={() => say('Links need an account server')} style={{ borderRadius: 16, background: c('muted', 14), fontSize: 14, fontWeight: 600 }}>Copy Link</B>
+      <B x={290} y={295} w={96} h={31} label="Copy Link" run={() => say('Links are not ready')} style={{ borderRadius: 16, background: c('muted', 14), fontSize: 14, fontWeight: 600 }}>Copy Link</B>
       <Box x={0} y={375} w={402} h={1} style={{ background: c('muted', 30) }} />
       <T x={16} y={396} w={620}>Current Version</T>
       {version(438, p.revs[0])}
@@ -210,7 +219,7 @@ export function Library(_: SlotProps) {
   const pick = (key: 'filter' | 'sort', list: string[]): Item[] => list.map(l => ({ label: l, check: s[key] === l, run: () => tx.set({ [key]: l }) }))
   const dialog = (children: ReactNode) => <Fade onClose={shut}><div role="dialog" className="ask light" style={{ padding: 24, fontWeight: 450 }}>{children}</div></Fade>
   return <div className="page light bar24 library" data-top={s.page === 'project' ? undefined : 'card'}>
-    {s.page === 'folder' && s.id ? <Folder name={s.id} open={open} back={up} /> : s.page === 'project' && p ? <ProjectPage p={p} open={open} back={up} /> : s.page === 'settings' && p ? <Settings p={p} back={up} /> : <List open={open} />}
+    {s.page === 'me' ? <Me back={up} /> : s.page === 'folder' && s.id ? <Folder name={s.id} open={open} back={up} /> : s.page === 'project' && p ? <ProjectPage p={p} open={open} back={up} /> : s.page === 'settings' && p ? <Settings p={p} back={up} /> : <List open={open} />}
     {menu && <Drop at={menu.at} w={menu.kind === 'sort' ? 175 : menu.kind === 'filter' ? 160 : menu.kind === 'project' ? 213 : 177} onClose={() => open(null)} items={
       menu.kind === 'filter' ? pick('filter', ['All', 'Public', 'Private', 'Forked']) : menu.kind === 'sort' ? pick('sort', ['Date Modified', 'Name', 'Date Created'])
         : menu.kind === 'deleted' ? [{ label: 'Restore', icon: 'history', run: () => { restoreProject(menu.id!).then(() => say('Project restored')) } }, { label: 'Delete Forever', icon: 'trash', danger: true, run: () => setKill(menu.id!) }]

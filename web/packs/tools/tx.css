@@ -29,6 +29,8 @@
 .tx-light .toggle[aria-checked=false] i::after { background: var(--light-card); top: 6px; width: 18px; height: 18px; border-radius: 9px; }
 .tx-light .toggle[aria-checked=true] i { background: var(--light-text); }
 .tx-light .toggle[aria-checked=true] i::after { background: var(--light-card); }
+/* The dark rows of Settings on the light page of the profile. */
+.tx-me { --surface-1: var(--light-card); --surface-3: color-mix(in srgb, var(--muted) 30%, var(--light-bg)); --line: var(--light-bg); --text: var(--light-text); --ink: var(--light-card); }
 .tx-screen, .tx-screen .tx-p { font-weight: 430; }
 .tx-screen span.t { font-weight: 455; }
 .tx-scroll { position: absolute; left: 0; right: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: contain; }

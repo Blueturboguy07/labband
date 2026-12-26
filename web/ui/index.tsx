@@ -272,7 +272,7 @@ export function ListRow({ title, sub, value, note, chevron, right, height, disab
     {right}
   </>
   const cls = disabled ? 'row disabled' : 'row'
-  return onClick && !right ? <button className={cls} style={{ height }} onClick={onClick}>{body}</button> : <div className={cls} style={{ height }}>{body}</div>
+  return onClick && !right ? <button className={cls} style={{ height }} onClick={onClick}>{body}</button> : <div className={cls} style={{ minHeight: height, paddingTop: 6, paddingBottom: 6 }}>{body}</div>
 }
 
 /** Text of the newest toast stays readable: a new one goes above an old one. */

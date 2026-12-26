@@ -71,9 +71,11 @@ function Toasts() {
   const u = ui.use(u => ({ toast: u.toast, screen: u.screen, slot: u.slot, open: openPanel(u) })), shown = u.toast, some = project.use(p => p.tracks.length > 0)
   // 8 px above the lowest bar that shows: page bar, transport, chip bar or voice tools.
   const base = u.slot === 'move' ? 80 : u.screen === 'create' ? 58 : u.open === 'track' ? 163 : u.screen === 'studio' && some ? 116 : 64
+  // The light pages keep 24 px free below their bar (see .bar24).
+  const at = (px: number) => u.screen === 'create' ? `calc(${px}px + max(0px, 24px - var(--sb)))` : px
   return <>
-    {shown && still() && <Toast text={shown} bottom={base} onClose={() => ui.set({ toast: null })} />}
-    {list.map((t, i) => <Toast key={t.id} dark={u.screen === 'create' && !u.slot} text={t.text} bottom={base + i * 50} ms={TOAST_MS} onClose={() => drop(t.id)} />)}
+    {shown && still() && <Toast text={shown} bottom={at(base)} onClose={() => ui.set({ toast: null })} />}
+    {list.map((t, i) => <Toast key={t.id} dark={u.screen === 'create' && !u.slot} text={t.text} bottom={at(base + i * 50)} ms={TOAST_MS} onClose={() => drop(t.id)} />)}
   </>
 }
 

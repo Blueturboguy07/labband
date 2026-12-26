@@ -193,10 +193,9 @@ Search... | Buscar... | Buscar...
 Search | Buscar | Buscar
 Filter | Filtrar | Filtrar
 Sort by | Ordenar por | Ordenar por
-* need an account server | *: necesita un servidor de cuentas | *: precisa de um servidor de contas
-Bands need an account server | Las bandas necesitan un servidor de cuentas | As bandas precisam de um servidor de contas
-Profiles need an account server | Los perfiles necesitan un servidor de cuentas | Os perfis precisam de um servidor de contas
-Links need an account server | Los enlaces necesitan un servidor de cuentas | Os links precisam de um servidor de contas
+* are not ready | *: aún no está listo | *: ainda não está pronto
+Bands are not ready | Las bandas aún no están listas | As bandas ainda não estão prontas
+Links are not ready | Los enlaces aún no están listos | Os links ainda não estão prontos
 You | Tú | Você
 No results found | Sin resultados | Nada encontrado
 No projects in this filter | No hay proyectos con este filtro | Nenhum projeto neste filtro
@@ -381,7 +380,6 @@ Report a Problem | Reportar un problema | Relatar um problema
 Getting Started | Primeros pasos | Primeiros passos
 *: not available yet | *: aún no disponible | *: ainda não disponível
 * is not available yet | *: aún no disponible | *: ainda não disponível
-Home need an account server | Inicio necesita un servidor de cuentas | Início precisa de um servidor de contas
 This screen is not built yet. | Esta pantalla todavía no está hecha. | Esta tela ainda não foi feita.
 Project Actions | Acciones del proyecto | Ações do projeto
 Region toolbar | Barra de la región | Barra da região
