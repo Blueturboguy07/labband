@@ -82,7 +82,10 @@ async function take(files: Incoming[], off: () => boolean) {
     try {
       const file = await j.get(), more = find(j.song)!.rows.find(r => r.id === j.row)!.kind === 'notes' ? await notes(file) : await sound(file)
       if (off() || !there()) { trash.push(...(more.parts ?? []).map(p => p.clip)); if (off()) return } else patchRow(j.song, j.row, { ...more, state: 'ok' })
-    } catch (e) { patchRow(j.song, j.row, { state: 'bad', error: say(e) }) }
+    } catch (e) {
+      if (off()) return // the user stopped the import, so its files are gone
+      patchRow(j.song, j.row, { state: 'bad', error: say(e) })
+    }
     move.set({ part: ++done / jobs.length })
   }
   for (const id of touched) if (!off() && find(id)) await check(id)

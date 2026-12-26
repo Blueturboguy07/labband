@@ -12,6 +12,14 @@ const PACE = 40
 const tell = (e: unknown) => ui.set({ toast: say(e) })
 const NOTES = new Set(['instrument', 'sampler', 'looper', 'drums'])
 
+let hushed = isIphone
+/** Once for each start of the app: the user plays, and the phone is silent. */
+const hush = async () => {
+  if (hushed) return
+  const { volume } = await plugin.volume().catch(() => ({ volume: 1 }))
+  if (volume === 0 && !hushed) { hushed = true; ui.set({ toast: 'Your phone’s media volume is 0' }) }
+}
+
 class Phone implements Sound {
   private sent: unknown[] = []
   private text = ''
@@ -69,8 +77,10 @@ class Phone implements Sound {
   play(at: number) {
     this.go(at)
     this.jam = null
-    this.push().then(() => run('transport.play', { at })).catch(e => { tell(e); engine.tell().stopped() })
+    this.push().then(() => run('transport.play', { at })).then(hush).catch(e => { tell(e); engine.tell().stopped() })
   }
+  /** The sound came back after another app had it. Its first reports still show the old state. */
+  woke() { this.trust = performance.now() + 250 }
   private scale = 1
   /** The new speed and the new place come in one command, so the sound goes on without a jump. */
   retime(k: number) {
@@ -152,7 +162,7 @@ class Phone implements Sound {
   loop(track: string, pattern: number | null) {
     if (pattern === null) { if (this.jam) run('live.loop', { track }).catch(() => {}); this.jam = null; return }
     this.jam = { track, pattern, text: '' }
-    this.push().then(() => this.loopAgain())
+    this.push().then(() => this.loopAgain()).then(hush)
   }
   /** An edit of the pattern is heard in the running loop. */
   private loopAgain() {
@@ -225,6 +235,8 @@ class Phone implements Sound {
     if (project.get().transport !== 'recording' || this.counting) return
     if (l.rounds !== this.rounds) { this.rounds = l.rounds; levels.round = Math.max(1, levels.take.length); const p = project.get(), bar = barSeconds(p); levels.since = p.cycleTo * bar - lastTake.start + (l.rounds - 1) * (p.cycleTo - p.cycleFrom) * bar }
     levels.take.push(Math.min(1, l.input))
+    // A microphone that works is never exactly 0 for a second. The phone gives zeros when another app has it or the user switched it off.
+    if (levels.take.length === 30 && !levels.take.some(x => x > 0) && !NOTES.has(project.get().tracks.find(t => t.id === lastTake.track)?.kind ?? '')) tell('mic_silent')
     this.look()
   }
   state(s: State) {
@@ -242,6 +254,7 @@ const listen = async () => {
   await plugin.addListener('state', d => { try { const r = read<Take | null>(d.reply); phone.state(r.state); if (r.result && 'clip' in r.result) phone.ended(r.result) } catch { /* the core is not open */ } })
   await plugin.addListener('stream', d => {
     device.set({ on: d.running, ...(d.running && d.mic === false && device.get().mic ? { mic: false } : {}) })
+    if (d.running) phone.woke()
     if (d.running || d.reason === 'microphone') return
     if (d.reason === 'audio_failed') tell(d.reason)
     if (project.get().transport === 'playing') engine.tell().stopped()

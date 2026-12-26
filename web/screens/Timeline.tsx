@@ -5,6 +5,7 @@ import { Icon } from '../ui'
 import { LETTERS, drums, patternSeconds } from '../packs/beats/song'
 import { drag, fling, muteClick, SLOP, still } from '../feel'
 import { engine, levels } from '../engine'
+import { say } from '../device'
 import { grid, LINE } from '../grid'
 import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, play, project, pulled, reach, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
 
@@ -161,13 +162,15 @@ export function Ruler({ automation }: { automation?: boolean }) {
 
 // Loudness curves of sound files, asked once from the core.
 const curves = new Map<string, { rate: number; values: Uint8Array } | null>(), asked = new Set<string>(), waiting = new Set<() => void>()
+/** A region without its file is silent. One message is enough for all of them. */
+let lost = false
 export function useCurve(clip?: string) {
   const [, draw] = useState(0)
   useEffect(() => {
     if (!clip || curves.has(clip)) return
     const f = () => draw(n => n + 1)
     waiting.add(f)
-    if (!asked.has(clip)) { asked.add(clip); engine.peaks(clip).then(c => { curves.set(clip, c); waiting.forEach(w => w()) }, () => asked.delete(clip)) }
+    if (!asked.has(clip)) { asked.add(clip); engine.peaks(clip).then(c => { curves.set(clip, c); waiting.forEach(w => w()) }, e => { asked.delete(clip); if (e?.message === 'clip_missing' && !lost) { lost = true; ui.set({ toast: say(e) }) } }) }
     return () => { waiting.delete(f) }
   }, [clip])
   return clip ? curves.get(clip) ?? null : null

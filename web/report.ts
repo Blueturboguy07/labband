@@ -25,7 +25,7 @@ export const details = () => [report.get().phone, report.get().sound && `Sound: 
 export function openReport() {
   report.set({ open: true, error: '', state: '' })
   aboutPhone().then(phone => report.set({ phone }))
-  if (isPhone) plugin.facts().then(r => report.set({ sound: r.text.slice(0, 300) }), () => { /* the iPhone does not tell */ })
+  if (isPhone) plugin.facts().then(r => report.set({ sound: r.text.slice(0, 500) }), () => { /* the iPhone does not tell */ })
 }
 export const closeReport = () => report.set({ open: false })
 
