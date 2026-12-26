@@ -7,7 +7,7 @@ import { Icon, Pop, Slider, Toggle } from '../../ui'
 import { OUT, SLOP, drag, hold, still } from '../../feel'
 import { BANDS, FX, MS, ONE_KNOB, help, standard, type Drop, type Param } from './data'
 import { ui, type OwnPreset } from '../../store'
-import { cover, drafts, dropPreset, gesture, kept, presetOf, renamePreset, titleOf, vx, type Link } from './state'
+import { cover, drafts, dropPreset, gesture, kept, letGo, presetOf, renamePreset, titleOf, vx, type Link } from './state'
 import { B, Choices, Full, I, Setting, T, at, clamp } from './parts'
 import { Face, Marks, TINT, dialColor } from './faces'
 
@@ -125,7 +125,8 @@ export function Editor() {
   const loaded = presetOf(v.preset), draft = drafts.use()[v.preset ?? ''], own = loaded?.mine && !draft ? loaded as OwnPreset : null
   const change = (chain: Link[], more = {}) => set({ chain, ...more })
   const hear = device.use(d => d.monitor)
-  const back = () => set({ page: 'browser', fxInfo: false, menu: false, presetTab: v.chain.length && (!v.preset || v.dirty) ? 'My Presets' : v.presetTab })
+  const back = () => { set({ page: 'browser', fxInfo: false, menu: false, presetTab: v.chain.length && (!v.preset || v.dirty) ? 'My Presets' : v.presetTab }); letGo() }
+  useLayoutEffect(() => { if (!still()) letGo() }, []) // Undo in the song can bring back a changed preset
   const add = () => set({ page: 'picker', from: 'editor', group: '', query: '', searching: false })
   return <Full back={back} bar>
     <B x={4} y={4} w={48} h={48} label="Go Back" onClick={back}><I n="back" /></B>

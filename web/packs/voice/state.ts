@@ -82,6 +82,11 @@ export const valueAt = (p: Param, x: number) => Number((p.log ? p.min * (p.max /
 export const toggleFav = (name: string) => { const { favs } = shelf.get(); shelf.set({ favs: favs.includes(name) ? favs.filter(x => x !== name) : [name, ...favs] }) }
 /** Generated presets that are not saved yet, with the number of the version. They live until another preset comes. */
 export const drafts = makeStore<Record<string, number>>({})
+/** A changed preset that nobody saved is only "Custom" when its page closes. This is no step for Undo. */
+export function letGo() {
+  const v = vx.get(), t = current()
+  if (t && v.dirty && !drafts.get()[v.preset!]) project.set({ tracks: project.get().tracks.map(x => x.id === t.id ? { ...x, preset: null } : x) })
+}
 /** Puts an own preset in the place of `id`. Its name can be another one, but not the name of another own preset. */
 export function renamePreset(id: string, own: OwnPreset) {
   const to = idOf(own), { presets, favs } = shelf.get()
