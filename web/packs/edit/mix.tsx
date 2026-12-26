@@ -6,7 +6,7 @@ import { shelf } from '../../store'
 import { colorVar } from '../../screens/Timeline'
 import { TrackIcon } from '../../screens/Mixer'
 import { GENRES, IDEAS, autoMix, mixed } from './automix'
-import { own } from '../../lang'
+import { own, t } from '../../lang'
 
 const MOST = 2000
 /** The last choice stays for the next mix. */
@@ -20,7 +20,7 @@ export function AutoMix({ close }: SlotProps) {
     <div className="mx-row" style={{ top: 107 }}>{GENRES.map((g, i) => <button key={g.name} aria-pressed={i === genre} onClick={() => setGenre(i)}><Icon name={g.icon} size={20} /><span className="t">{g.name}</span></button>)}</div>
     <span className="t mx-label" style={{ top: 170 }}>Instructions</span><span className="t mx-label more" style={{ top: 171 }}>Optional</span>
     <div className="mx-text"><textarea aria-label="Instructions" maxLength={MOST} placeholder="Describe the mix you want" value={text} onChange={e => setText(e.target.value)} /><small>{text.length}/{MOST}</small></div>
-    <div className="mx-row idea" style={{ top: 315 }}>{IDEAS.map(s => <button key={s} onClick={() => setText(s)}><span className="t">{s}</span></button>)}</div>
+    <div className="mx-row idea" style={{ top: 315 }}>{IDEAS.map(s => <button key={s} onClick={() => setText(t(s))}><span className="t">{s}</span></button>)}</div>
     <button className="ai-apply" onClick={go}><Icon name="automix" size={22} /><span className="t" style={{ marginLeft: 6 }}>Mix Project</span></button>
   </Sheet>
 }

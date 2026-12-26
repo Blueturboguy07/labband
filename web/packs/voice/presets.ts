@@ -1,6 +1,7 @@
 // Our own effect presets. One line each: name | text | effects with the values that differ from their defaults.
 import type { OwnPreset } from '../../store'
 import { FX } from './data'
+import { SOUND, english } from '../../lang/words'
 
 export type Preset = OwnPreset
 /** Tabs with presets of other people: their bar shows the author and a Save button. */
@@ -148,7 +149,7 @@ const RULES: [RegExp, number, string][] = [
 /** The effects that the words ask for, in the order of a good chain. */
 const wanted = (words: string) => { const seen = new Set<string>(); return RULES.filter(([r]) => r.test(words)).sort((a, b) => a[1] - b[1]).map(r => ({ at: r[1], fx: chainOf(r[2])[0] })).filter(({ fx: [n] }) => !seen.has(n) && seen.add(n)) }
 export function fromWords(prompt: string): Preset['chain'] {
-  const hits = wanted(prompt.toLowerCase()).map(x => x.fx)
+  const hits = wanted(english(prompt, SOUND)).map(x => x.fx)
   return hits.length ? hits.slice(0, 6) : chainOf('EQ3-M:Low=-3,High=3; FBK Compressor:Threshold=4,Ratio=4; Studio Reverb:Mix=18')
 }
 const WET = ['Reverb', 'Delay'], GONE = /\b(?:no|without|remove|drop|delete|kill)\s+(?:the\s+|any\s+|all\s+)?([\w-]+)/g, LESS = /\b(?:less|reduce|lower|softer|fewer|not so|not too)\s+(?:of\s+)?(?:the\s+)?([\w-]+)/g
@@ -160,7 +161,7 @@ const toward = (name: string, key: string, at: number, goal: number) => {
 }
 /** Changes a chain with words: "less" and "no" come first, then each wanted effect moves nearer to its goal or comes in new. */
 export function refine<L extends Part>(chain: L[], prompt: string, make: (name: string, vals: Part['vals']) => L): L[] {
-  const p = prompt.toLowerCase(), names = (r: RegExp) => [...p.matchAll(r)].map(m => m[1].replace(/s$/, '')), gone = names(GONE), less = names(LESS), dry = /\bdry|\bdrier|upfront|up front|closer/.test(p)
+  const p = english(prompt, SOUND), names = (r: RegExp) => [...p.matchAll(r)].map(m => m[1].replace(/s$/, '')), gone = names(GONE), less = names(LESS), dry = /\bdry|\bdrier|upfront|up front|closer/.test(p)
   const is = (l: L, words: string[]) => words.some(w => w.length > 1 && (l.name.toLowerCase().includes(w) || (FX[l.name]?.cat ?? '').toLowerCase().includes(w) || wanted(w).some(x => x.fx[0] === l.name)))
   const now = (l: L, k: string) => Number(l.vals[k] ?? FX[l.name]?.params.find(q => q.n === k)?.d ?? 0), wet = (l: L) => WET.some(w => (FX[l.name]?.cat ?? '').includes(w))
   let out = chain.filter(l => !is(l, gone)).map(l => (is(l, less) || dry && wet(l)) && FX[l.name]?.params.some(q => q.n === 'Mix') ? { ...l, vals: { ...l.vals, Mix: Math.round(now(l, 'Mix') / 2) } } : l)
@@ -178,7 +179,7 @@ export const MOST = 20
 const SKIP = new Set('a an the and or for of to in on with that this my me i it is be as at by so very more most make give want get sound sounds sounding like ready through cuts cut bring out up get tone feel quality high track'.split(' ')), NOUN = /^(vocals?|voices?|guitars?|drums?|bass|keys|piano|intro|chorus|verse|hook|echo|reverb)$/
 /** A short title from the words: "Make my vocals sound crisp, balanced" gives "Crisp Balanced Vocals". */
 export function titleFrom(prompt: string, taken: string[]) {
-  const words = [...new Set(prompt.toLowerCase().match(/[a-z][a-z'-]+/g) ?? [])].filter(w => !SKIP.has(w)), noun = words.find(w => NOUN.test(w)), kind = words.filter(w => !NOUN.test(w)).slice(0, noun ? 2 : 3)
+  const words = [...new Set(english(prompt, SOUND).match(/[a-z][a-z'-]+/g) ?? [])].filter(w => !SKIP.has(w)), noun = words.find(w => NOUN.test(w)), kind = words.filter(w => !NOUN.test(w)).slice(0, noun ? 2 : 3)
   const base = [...kind, noun].filter(Boolean).map(w => w![0].toUpperCase() + w!.slice(1)).join(' ').slice(0, 40) || 'New Preset'
   let name = base
   for (let n = 2; taken.includes(name); n++) name = `${base} (${n})`

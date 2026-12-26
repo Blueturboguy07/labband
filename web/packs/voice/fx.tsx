@@ -342,7 +342,7 @@ function Generator() {
     <textarea autoFocus={!still()} className="vx-prompt" aria-label="Prompt" maxLength={260} placeholder={old ? 'Describe the changes you want to make' : 'Describe the sound you want to get'} style={at({ x: 16, r: 16, y: 84, h: 116 })} value={v.query} onChange={e => set({ query: e.target.value })} />
     {old && <div className="vx-used" style={at({ x: 16, r: 80, y: 202, h: 19 })}><i style={{ background: cover(v.preset ?? 'Custom') }} /><b>{v.preset ? asIs(titleOf(v.preset)) : 'Custom'}</b> <span>used as reference</span></div>}
     <T r={16} y={204} h={15} cls="vx-help">{v.query.length}/260</T>
-    <div className="vx-scroll-x vx-ideas">{(old ? TWEAKS : IDEAS).map(s => <button key={s} className="vx-sugg" onClick={() => set({ query: s })}><span>{s}</span></button>)}</div>
+    <div className="vx-scroll-x vx-ideas">{(old ? TWEAKS : IDEAS).map(s => <button key={s} className="vx-sugg" onClick={() => set({ query: t(s) })}><span>{s}</span></button>)}</div>
     <B x={16} r={16} y={308} h={48} cls={`vx-wide ${v.query.trim() && !busy ? 'go' : 'vx-mute'}`} off={!v.query.trim() || busy} onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); setBusy(true) }}>{busy ? <i className="vx-spin" style={{ width: 20, height: 20 }} /> : <><I n="spark" size={20} /><span style={{ marginLeft: 8 }}>{word}</span></>}</B>
   </Sheet>
 }

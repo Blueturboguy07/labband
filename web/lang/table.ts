@@ -393,7 +393,7 @@ Set Key | Elegir tonalidad | Escolher tom
 Welcome | Bienvenida | Boas-vindas
 
 # Regions, project, AutoMix, mastering
-Drag to adjust speed | Ajusta la velocidad | Ajuste a velocidade
+Drag to adjust speed | Arrastra aquí | Arraste aqui
 Gain | Ganancia | Ganho
 Semitones | Semitonos | Semitons
 Transpose | Transponer | Transpor
@@ -476,8 +476,8 @@ Play reference | Reproducir referencia | Tocar referência
 Match | Igualar | Igualar
 Other | Otro | Outro
 Soften the mix | Suaviza la mezcla | Suavize a mix
-Louder bass | Más bajo | Mais baixo
-Louder drums | Más batería | Mais bateria
+Louder bass | Sube el bajo | Aumente o baixo
+Louder drums | Sube la batería | Aumente a bateria
 Make it brighter | Más brillo | Mais brilho
 More prominent vocals | La voz más adelante | Voz mais na frente
 Less crowded | Menos cargada | Menos carregada
@@ -1107,11 +1107,11 @@ Describe your preset in a few words… | Describe tu preset en pocas palabras…
 Photo | Foto | Foto
 Tile # | Diseño # | Desenho #
 Make my vocals sound crisp, balanced, and ready for a high–quality release | Haz que mi voz suene nítida, equilibrada y lista para publicar | Deixe minha voz nítida, equilibrada e pronta para lançar
-Deep, punchy vocal tone that cuts through a hard trap or hip hop track | Voz grave y con pegada que se destaque en un trap o hip hop duro | Voz grave e com punch que se destaque em um trap ou hip hop pesado
+Deep, punchy vocal tone that cuts through a hard trap or hip hop track | Voz profunda y con pegada que se destaque en un trap o hip hop duro | Voz profunda e com punch que se destaque em um trap ou hip hop pesado
 Dreamy, wide voice with a long echo | Voz amplia y soñadora con un eco largo | Voz aberta e sonhadora com um eco longo
 Old radio voice for an intro | Voz de radio vieja para una intro | Voz de rádio antigo para uma intro
 More spacious and atmospheric, push the depth and room around it | Más espacioso y atmosférico, con más profundidad y ambiente | Mais espaçoso e atmosférico, com mais profundidade e ambiente
-Brighter and more open, bring out the airy top end | Más brillante y abierto, con más aire arriba | Mais brilhante e aberto, com mais ar em cima
+Brighter and more open, bring out the airy top end | Más brillante, con mucho más aire arriba | Mais brilhante, com bem mais ar em cima
 Punchier and more upfront, increase perceived loudness and presence | Más pegada y más adelante, con más volumen y presencia | Mais punch e mais na frente, com mais volume e presença
 FX Preset Generator | Generador de presets FX | Gerador de presets FX
 Prompt | Texto | Texto
