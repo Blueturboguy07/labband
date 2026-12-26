@@ -167,7 +167,7 @@ pub struct Strip { pub voices: Voices, pub pitch: Option<Box<Pitch>>, pub slots:
     /** The jumps of the clips, and those of the tuner. */ seam: Seam, tuned: Seam,
     /** The tuner heard the clips before the start. So its own sound jumps in the next block. */ skips: bool,
     /** Samples in the tuner that nobody may hear, because the count-in still runs or stopped. */ deaf: i64,
-    /** The effects from before a change ring out. */ old: Option<Box<Strip>>, leave: u32, enter: f32 }
+    haste: u32, /** The effects from before a change ring out. */ old: Option<Box<Strip>>, leave: u32, enter: f32 }
 /// The old effects ring out in 1 s.
 const LEAVE: u32 = 48_000;
 /// Position of the song for one block.
@@ -181,7 +181,7 @@ impl Now {
 }
 impl Strip {
     pub fn new(keys: bool, pitch: Option<Tune>, slots: Vec<Slot>, live: bool) -> Self {
-        Self { voices: Voices::new(keys), pitch: pitch.map(|t| Box::new(Pitch::new(&t))), slots, live: live.then(|| Box::new(Live::new())), tune: pitch, g: [0.0; 2], blend: 1.0, idle: u32::MAX, fresh: true, feed: 1.0, next: None, ghost: None, out: 0.0, seam: Seam::default(), tuned: Seam::default(), skips: false, deaf: 0, old: None, leave: 0, enter: 1.0 }
+        Self { voices: Voices::new(keys), pitch: pitch.map(|t| Box::new(Pitch::new(&t))), slots, live: live.then(|| Box::new(Live::new())), tune: pitch, g: [0.0; 2], blend: 1.0, idle: u32::MAX, fresh: true, feed: 1.0, next: None, ghost: None, out: 0.0, seam: Seam::default(), tuned: Seam::default(), skips: false, deaf: 0, haste: 0, old: None, leave: 0, enter: 1.0 }
     }
     /// The time of the song has a new scale (a stretched sound with a new speed): this is no jump.
     pub fn moved(&mut self, by: i64) { if let Some(p) = &mut self.next { *p += by } }
@@ -201,6 +201,13 @@ impl Strip {
         let gone = old.oldest(2);
         old.leave = LEAVE; self.enter = 0.0; self.old = Some(old);
         gone
+    }
+    /// Another tuner or instrument on the same track: the first sound comes out of the level that the old one had.
+    pub fn after(&mut self, old: &Strip) {
+        if old.fresh || old.idle > QUIET { return }
+        let last = Seam { w: 0.0, ..if old.pitch.is_some() { old.tuned } else { old.seam } };
+        if self.pitch.is_some() { self.tuned = last } else { self.seam = last }
+        (self.g, self.feed, self.fresh) = (old.g, old.feed, false);
     }
     /// Nobody hears the next sounds: the tuner gets ready with the clips from `at` on.
     fn begin(&mut self, at: i64) { (self.next, self.ghost, self.seam, self.skips, self.idle) = (Some(at), None, Seam::default(), true, 0) }
@@ -284,6 +291,7 @@ impl Track {
         if let Some(p) = here { self.pieces(p, l, r) }
         if s.next != here && (live || !s.fresh) {
             let (new, old) = (here.map_or(Near::default(), |p| self.near(p)), s.next.map(|p| self.near(p)));
+            if live && new.hit() { s.haste = 48 }
             let even = old.is_some_and(|o| o.lasts && !o.hit()) && !new.hit() && s.ghost.is_none() && s.seam.w == 0.0;
             // A loop that ends where it begins needs no fade.
             if even && s.seam.far(l, r) > new.step * 0.5 { (s.ghost, s.out) = (s.next, 1.0) } else { s.ghost = None; s.seam.jump(new, l, r) }
@@ -302,6 +310,7 @@ impl Track {
     pub fn warm(&mut self, pos: i64, cycle: Option<(i64, i64)>) {
         let Some(mut strip) = self.strip.take() else { return };
         let s = &mut *strip;
+        if self.silent && s.deaf <= 0 { self.strip = Some(strip); return }
         let end = pos + s.delay();
         // After a stop in a count-in, the tuner still holds sound that nobody may hear.
         if s.pitch.is_some() && (s.deaf > 0 || self.sounds(pos, end, cycle)) {
@@ -351,7 +360,7 @@ impl Track {
                 i += m; p += m as i64;
             }
         } else {
-            if s.deaf > 0 && s.skips { (s.next, s.ghost, s.seam, s.skips) = (None, None, Seam::default(), false) }
+            if s.skips { if !now.play { s.deaf = WARMUP } (s.next, s.ghost, s.seam, s.skips) = (None, None, Seam::default(), false) }
             self.play(s, None, now.live, l, r);
         }
         if now.play { s.deaf = 0 }
@@ -361,8 +370,11 @@ impl Track {
         // The effects of a silent track hear nothing, so they are clean when the track comes back.
         if s.feed != 1.0 || g != 1.0 { for i in 0..n { let w = soft(toward(&mut s.feed, g, RAMP)); l[i] *= w; r[i] *= w } }
         if l.iter().chain(r.iter()).all(|x| *x == 0.0) { s.idle = s.idle.saturating_add(n as u32) } else { s.idle = 0 }
-        if s.idle > QUIET { if g == 0.0 { s.g = [0.0; 2] } self.strip = Some(strip); return }
+        let (v, pn) = (fader(along(&self.volume, now.pos, self.vol)) * g, along(&self.pans, now.pos, self.pan));
+        let want = [v * (2.0 - 2.0 * pn).min(1.0), v * (2.0 * pn).min(1.0)];
+        if s.idle > QUIET { s.g = want; self.strip = Some(strip); return }
         if s.pitch.is_some() {
+            if let Some(p) = &mut s.pitch { p.plain = s.deaf > 0 }
             s.tune(l, r);
             if s.deaf > 0 { s.deaf -= n as i64; l.fill(0.0); r.fill(0.0) }
             // The tuner is late by its delay, so what comes out now is the sound of `now.pos`.
@@ -371,11 +383,10 @@ impl Track {
         }
         s.effects(l, r, self.blend);
         if let Some(live) = &mut s.live { live.run(l, r, beat) }
-        let (v, p) = (fader(along(&self.volume, now.pos, self.vol)) * g, along(&self.pans, now.pos, self.pan));
-        let want = [v * (2.0 - 2.0 * p).min(1.0), v * (2.0 * p).min(1.0)];
         if s.fresh { s.g = want; s.fresh = false; s.blend = self.blend }
         for i in 0..n {
-            for c in 0..2 { s.g[c] += (want[c] - s.g[c]) * 0.004; if (want[c] - s.g[c]).abs() < 1e-5 { s.g[c] = want[c] } }
+            let k = if s.haste > 0 { s.haste -= 1; 0.1 } else { 0.004 };
+            for c in 0..2 { s.g[c] += (want[c] - s.g[c]) * k; if (want[c] - s.g[c]).abs() < 1e-5 { s.g[c] = want[c] } }
             let (x, y) = (l[i] * s.g[0], r[i] * s.g[1]);
             if x.is_finite() && y.is_finite() { out_l[i] += x; out_r[i] += y }
         }

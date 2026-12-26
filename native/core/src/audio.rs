@@ -147,7 +147,9 @@ impl Audio {
                             if let Some(gone) = s.replace(was) { if let Err(rtrb::PushError::Full(x)) = self.trash.push(Trash::Strip(gone)) { std::mem::forget(x) } }
                             s.follow(t); t.strip = Some(s);
                         }
-                    } else if self.playing && self.counting < WARMUP && self.taking != Some(t.id) { t.warm(self.pos, plan.cycle) }
+                    } else {
+                      if let (Some(s), Some(o)) = (&mut t.strip, self.plan.tracks.iter().find(|o| o.id == t.id).and_then(|o| o.strip.as_ref())) { s.after(o) }
+                      if self.playing && self.counting < WARMUP && self.taking != Some(t.id) { t.warm(self.pos, plan.cycle) } }
                 }
                 for t in plan.tracks.iter_mut().filter(|t| t.pieces.iter().any(|q| q.flow.is_some())) { if let Some(s) = &mut t.strip { s.moved(self.pos - was) } }
                 let old = std::mem::replace(&mut self.plan, plan);

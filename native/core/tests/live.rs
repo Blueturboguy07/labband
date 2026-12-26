@@ -299,3 +299,65 @@ fn a_jump_keeps_the_hits_and_does_not_click() {
     println!("AutoPitch: a seek into a bright sound: {:.1} x its usual peak", most / usual);
     assert!(most < usual * 1.6, "{most} against {usual}");
 }
+
+/// AutoPitch hears the song before a start. Nobody may hear that: not in an echo, not after a stop in the count-in, not in the time that a silent track costs.
+#[test]
+fn autopitch_keeps_its_warm_up_for_itself() {
+    let d = Deck::new("warm");
+    let raw = d.dir.join("voice.f32");
+    let voice = |t: f64| { let p = 180.0 * t + 0.8 * (t * 5.0 * std::f64::consts::TAU).sin(); (1..9).map(|k| (p * k as f64 * std::f64::consts::TAU).sin() / (k as f64).powf(1.2)).sum::<f64>() * 0.12 };
+    std::fs::write(&raw, (0..48_000 * 8).flat_map(|i| (voice(i as f64 / 48_000.0) as f32).to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+    let clip = d.say(json!({"cmd": "clip.import", "path": raw, "rate": 48_000, "channels": 1, "name": "Voice"}))["clip"].clone();
+    let peak = |x: &[f32]| x.iter().fold(0.0f32, |a, s| a.max(s.abs()));
+    let rms = |x: &[f32]| (x.iter().map(|s| s * s).sum::<f32>() / x.len() as f32).sqrt();
+    let track = |id: &str, style: &str, silent: bool, fx: Value, audio: Value| { let mut t = d.track(id, &fx); t["pitch"] = json!({"key": 0, "scale": "Chromatic", "amount": 1, "effect": style, "algo": "Original"}); t["silent"] = json!(silent); t["audio"] = audio; t };
+    let none = json!({"clickGain": 0});
+
+    // A silent track with a reverb. The song jumps, then the track comes back at an empty place.
+    let gap = |silent: bool| track("a", "Classic", silent, json!([{"name": "Studio Reverb", "v": [50, 90, 80]}]), json!([{"clip": clip, "at": 0, "dur": 2}, {"clip": clip, "at": 9, "dur": 2}]));
+    d.song(&[gap(true)], none.clone()); d.hear(0.1);
+    d.say(json!({"cmd": "transport.play", "at": 3.1})); d.hear(0.1);
+    for _ in 0..4 { d.say(json!({"cmd": "transport.seek", "at": 1.25})); d.hear(0.1); }
+    d.say(json!({"cmd": "transport.seek", "at": 3.1})); d.hear(0.02);
+    d.song(&[gap(false)], none.clone());
+    let ghost = peak(&d.hear(1.0)); println!("ghost of a silent track {ghost}"); assert!(ghost < 1e-4, "{ghost}");
+
+    // Silent tracks cost the same after a start as later.
+    let many: Vec<Value> = (0..12).map(|k| track(&format!("t{k}"), "Big Harmony", true, json!([]), json!([{"clip": clip, "at": 0, "dur": 8}]))).collect();
+    d.say(json!({"cmd": "transport.stop"})); d.hear(0.1); d.song(&many, none.clone()); d.say(json!({"cmd": "transport.play", "at": 0})); d.hear(0.1);
+    let t = std::time::Instant::now(); d.hear(2.0); let part = t.elapsed().as_secs_f64() / 2.0;
+    println!("12 silent AutoPitch tracks use {:.2} %", part * 100.0); assert!(part < 0.02 || std::env::var_os("CI").is_some(), "{part}");
+
+    // Another style while the song plays.
+    let one = |style: &str| track("a", style, false, json!([]), json!([{"clip": clip, "at": 0, "dur": 8}]));
+    let step = |x: &[f32]| x.windows(2).fold(0.0f32, |a, w| a.max((w[1] - w[0]).abs()));
+    for k in 0..6 {
+        d.say(json!({"cmd": "transport.stop"})); d.hear(0.1); d.song(&[one("Classic")], none.clone()); d.say(json!({"cmd": "transport.play", "at": 0.5 + k as f64 * 0.317})); d.hear(0.2);
+        let mut x = d.hear(0.3 + k as f64 * 0.004); let at = x.len(); d.song(&[one("Natural")], none.clone()); x.extend(d.hear(0.3));
+        let (new, usual) = (step(&x[at - 10..at + 1000]), step(&x[..at - 10]).max(step(&x[at + 4800..])));
+        println!("another style: step {:.2} x of the usual", new / usual); assert!(new < usual * 1.5, "{new} {usual}");
+    }
+
+    // A stop in the count-in, with a style that has a reverb.
+    for style in ["Halo", "Ocean"] {
+        d.say(json!({"cmd": "transport.stop"})); d.hear(0.1); d.song(&[one(style)], none.clone()); d.hear(8.0);
+        // The command waits for the sound thread. The song must not move meanwhile: the stop comes 12 ms before the end of the count-in.
+        std::thread::scope(|s| { let j = s.spawn(|| d.say(json!({"cmd": "record.start", "track": "none", "at": 2.0, "lead": 0.5, "notes": true}))); while !j.is_finished() { d.engine.shared.callbacks.fetch_add(1, std::sync::atomic::Ordering::Relaxed); std::thread::sleep(std::time::Duration::from_millis(1)) } j.join().unwrap() });
+        d.hear(0.488); d.say(json!({"cmd": "transport.stop"}));
+        let y = d.hear(0.6); d.hear(3.0);
+        d.say(json!({"cmd": "transport.play", "at": 2.0})); let full = rms(&d.hear(0.5));
+        let db = 20.0 * (rms(&y).max(1e-7) / full).log10(); println!("{style}: {db:.0} dB after a stop in the count-in"); assert!(db < -50.0, "{style} {db}");
+    }
+}
+
+/// A fader that moves while the song stands still is in its place at the first hit, also after a long rest.
+#[test]
+fn a_fader_that_moved_in_a_rest_counts_at_once() {
+    let d = Deck::new("rest-fader");
+    let make = |vol: f64| { let mut t = d.track("a", &json!([])); t["vol"] = json!(vol); t };
+    let start = |d: &Deck| { d.say(json!({"cmd": "transport.play", "at": 2.0})); let x = d.hear(0.1); d.say(json!({"cmd": "transport.stop"})); x[..480].iter().fold(0.0f32, |a, s| a.max(s.abs())) };
+    d.song(&[make(0.126)], json!({})); d.hear(0.2); start(&d); d.hear(0.2); let want = start(&d);
+    d.song(&[make(0.708)], json!({})); start(&d); d.hear(12.0);
+    d.song(&[make(0.126)], json!({})); d.hear(0.3); let is = start(&d);
+    println!("first 10 ms {is}, right {want}"); assert!((is / want - 1.0).abs() < 0.05, "{is} {want}");
+}

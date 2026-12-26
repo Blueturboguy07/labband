@@ -57,7 +57,7 @@ pub fn mask(scale: &str) -> u32 {
 
 pub struct Voicer { core: Autotune, sh: [Psola; 4], phase: usize, set: Tune, wet: f32 }
 /// The colors need their own memory, so they stay outside of the zeroed block.
-pub struct Pitch { v: Box<Voicer>, color: Vec<Box<dyn Fx>>, dry: Line }
+pub struct Pitch { v: Box<Voicer>, color: Vec<Box<dyn Fx>>, dry: Line, pub plain: bool }
 
 /// So many steps of the scale up or down, in semitones.
 fn degree(target: f32, key: i32, mask: u32, steps: i32) -> f32 {
@@ -75,7 +75,7 @@ impl Pitch {
         v.core.prepare(FS);
         for s in &mut v.sh { s.prepare(FS); if set.algo == 1 { s.set_reach(NEAR as u32) } }
         let color = STYLES[set.style].color.iter().filter_map(|(n, p)| { let mut f = make(n)?; let mut w = [0.0; VALS]; w[..p.len()].copy_from_slice(p); f.set(&w); Some(f) }).collect();
-        let mut p = Self { v, color, dry: Line::new(0.2) };
+        let mut p = Self { v, color, dry: Line::new(0.2), plain: false };
         p.set(set);
         p
     }
@@ -134,7 +134,7 @@ impl Pitch {
             }
             l[i] = a * g; r[i] = b * g;
         }
-        for c in &mut self.color { c.run(&mut l[..n], &mut r[..n]) }
+        if !self.plain { for c in &mut self.color { c.run(&mut l[..n], &mut r[..n]) } }
         let late = if v.set.algo == 1 { 2 * NEAR } else { DELAY } as f32;
         for i in 0..n {
             self.dry.push(x[i]);
