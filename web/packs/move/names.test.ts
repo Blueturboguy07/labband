@@ -35,11 +35,18 @@ assert.deepEqual(phone.map(doneSong).filter(Boolean), ['My test'])
 // Effect chain: the card after a swipe. x = place of the row in cards, then the card before, the speed in px per ms, the number of cards.
 for (const [x, from, speed, count, want] of [[.6, 0, 0, 5, 1], [.4, 0, 0, 5, 0], [.1, 0, -.8, 5, 1], [1.9, 2, .8, 5, 1], [.3, 0, .8, 5, 0], [4.1, 4, -.9, 5, 4], [-.1, 0, .9, 5, 0], [2.6, 1, -.9, 5, 2], [2.4, 2, 0, 5, 2]]) assert.equal(cardAfter(x, from, speed, count), want, `${x} ${from} ${speed}`)
 // The speed of the finger. A busy phone gives one late step for a whole swipe, or many steps at once.
-assert.deepEqual(speedOf([[0, 0, 0], [140, -140, 0]], [150, -140, 0]).map(v => +v.toFixed(2)), [-.93, 0])
+assert.deepEqual(speedOf([[0, 0, 0], [140, -140, 0]], [150, -140, 0]).map(v => +v.toFixed(2)), [-1.75, 0]) // one step for the whole swipe
 assert.deepEqual(speedOf([0, 20, 40, 60, 80, 100].map(t => [t, t * 2, t]), [110, 200, 100]).map(v => +v.toFixed(1)), [1.8, .9])
 assert.deepEqual(speedOf([[0, 0, 0], [50, 100, 0], [100, 200, 0]], [300, 200, 0]), [0, 0]) // the finger stood still
 assert.deepEqual(speedOf([[0, 0, 0], [50, 100, 0], [100, 200, 0], [250, 200, 0]], [260, 200, 0]), [0, 0]) // still, with steps of the same place
 assert.deepEqual(speedOf([[0, 5, 5]], [20, 5, 5]), [0, 0])
+// A finger that rests and then swipes: the rest does not count. The steps of the swipe are 12 ms apart.
+const swipe = (rest: number, x = 0): [number, number, number][] => [[rest + 12, x - 20, 0], [rest + 24, x - 45, 0], [rest + 36, x - 70, 0]]
+for (const rest of [0, 100, 150, 300, 500]) assert.ok(speedOf([[0, 0, 0], ...swipe(rest)], [rest + 40, -70, 0])[0] < -1.4, `rest ${rest}`)
+assert.ok(speedOf([[0, 0, 0], [200, -20, 0], [400, -40, 0], ...swipe(800, -40)], [840, -110, 0])[0] < -1.4) // slow, a stop, then a swipe
+assert.ok(speedOf([[0, 0, 0], [100, -1, 0], [200, 0, 0], [280, -1, 0], ...swipe(300)], [340, -70, 0])[0] < -.8) // a finger that shakes at rest
+// A finger that stops for 75 ms and moves 1 px when it goes up gives no speed.
+assert.deepEqual(speedOf([[0, 0, 0], [12, -20, 0], [24, -45, 0], [36, -70, 0], [48, -95, 0], [60, -120, 0]], [135, -121, 0]), [0, 0])
 // A muted track and a track next to a solo track give no sound.
 const tk = (id: string, muted = false, solo = false) => ({ id, name: `Track ${id}`, color: 1, muted, solo })
 assert.deepEqual([tk('a'), tk('b', true)].map((x, _, all) => silent(x, all)), [false, true])

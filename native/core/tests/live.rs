@@ -232,6 +232,47 @@ fn a_jump_keeps_the_hits_and_does_not_click() {
         clean(name, click(&x, 0.0, x.len() as f64 / 48_000.0 - 0.01));
     };
     count("AutoPitch: start after a count-in", &mut clean);
+    // The tuner gets ready while the count-in runs. Nobody may hear that: not in the count-in, not after a stop just before its end, not in a new take of the same track.
+    let tuned = json!({"pitch": {"key": 0, "scale": "Chromatic", "amount": 1, "effect": "Classic"}});
+    let mut leaks = vec![];
+    for (name, track, stop, seconds) in [("another track", "b", None, 0.6), ("a stop at the end", "b", Some(0.425), 0.5), ("a new take of this track", "a", None, 0.7), ("no count-in, a new take", "a", None, 0.0)] {
+        song(whole.clone(), tuned.clone(), json!(null));
+        play(1.0, 0.5); d.say(json!({"cmd": "transport.stop"})); d.hear(0.2);
+        let lead = if name.starts_with("no") { 0.0 } else { 0.5 };
+        let mut x = std::thread::scope(|t| { let j = t.spawn(|| d.say(json!({"cmd": "record.start", "track": track, "at": 2.0, "lead": lead, "notes": true}))); let mut x = vec![]; while !j.is_finished() { x.extend(d.hear(0.004)); std::thread::sleep(std::time::Duration::from_millis(1)); assert!(x.len() < 48_000 * 30) } x });
+        let begun = x.len();
+        if let Some(at) = stop { x.extend(d.hear((at - x.len() as f64 / 48_000.0f64).max(0.0))) } else { x.extend(d.hear(seconds)) }
+        std::thread::scope(|t| { let j = t.spawn(|| d.say(json!({"cmd": "record.stop"}))); while !j.is_finished() { let y = d.hear(0.004); if stop.is_some() { x.extend(y) } std::thread::sleep(std::time::Duration::from_millis(1)) } });
+        if stop.is_some() {
+            // A busy computer stops too late, and then the song starts in time.
+            if !(19_904..24_000).contains(&x.len()) { println!("count-in, {name}: not tested, stopped at {}", x.len()); continue }
+            x.extend(d.hear(0.2))
+        }
+        let silent = if track == "b" && stop.is_none() { peak(&x[..23_800.min(x.len())]) } else { peak(&x) };
+        println!("count-in, {name:30} {silent:.4} (the command took {begun} samples)");
+        if silent > 0.0005 { leaks.push(name) }
+        if track == "b" && stop.is_none() { assert!(peak(&x[24_000..]) > 0.1, "the song does not start") }
+    }
+    assert!(leaks.is_empty(), "the song comes out too early: {leaks:?}");
+    // A cycle with AutoPitch that starts just before its end, and a second jump in the blend of the first one.
+    song(whole.clone(), tuned.clone(), json!([1.0013, 2.0011]));
+    for ms in [2.0, 10.0, 26.0] { let mut x = vec![0.0; 4800]; x.extend(play(2.0011 - ms / 1000.0, 0.5)); clean(&format!("AutoPitch: start {ms} ms before the end of the cycle"), click(&x, 0.1, 0.5)) }
+    song(whole.clone(), json!({}), json!(null));
+    let mut x = play(1.0, 0.5); d.say(json!({"cmd": "transport.seek", "at": 4.0011})); x.extend(d.hear(0.004)); d.say(json!({"cmd": "transport.seek", "at": 7.0023})); x.extend(d.hear(0.5));
+    let steady = x.windows(2).take(20_000).fold(0.0f32, |a, w| a.max((w[1] - w[0]).abs()));
+    let most = x.windows(2).fold(0.0f32, |a, w| a.max((w[1] - w[0]).abs()));
+    println!("two seeks in 4 ms: largest step {:.1} x the steps of the tone", most / steady);
+    assert!(most < steady * 6.0);
+    // A loop whose end is as loud as its first hit.
+    let ends = import("Loud end", 1.0, &|t| { let kick = |t: f64| if t < 0.0 { 0.0 } else { (t * 420.0 * std::f64::consts::TAU).sin() * 0.45 * (-t * 14.0).exp() }; kick(t) + kick(t - 0.95) });
+    let copies = json!((0..6).map(|k| json!({"clip": ends, "at": k, "dur": 1})).collect::<Vec<_>>());
+    song(copies.clone(), json!({}), json!(null));
+    let want = at(&play(0.0, 3.5), 3.0, 5.0);
+    let mut soft: Vec<&str> = vec![];
+    for (name, x) in [("start", play(3.0, 0.2)), ("round 2", { song(copies.clone(), json!({}), json!([3.0, 4.0])); play(3.0, 1.3)[48_000..].to_vec() })] {
+        let db = 20.0 * (at(&x, 0.0, 5.0) / want).log10(); println!("a loop with a loud end, {name}: {db:.1} dB"); if db.abs() > 0.5 { soft.push(name) }
+    }
+    assert!(soft.is_empty(), "{soft:?}");
     // The first start of a new track.
     song(whole.clone(), json!({"id": "new"}), json!(null)); d.hear(0.2);
     let mut x = d.hear(0.2); d.say(json!({"cmd": "transport.play", "at": 2.0011})); x.extend(d.hear(0.5)); clean("the first start of a track", click(&x, 0.1, 0.6));

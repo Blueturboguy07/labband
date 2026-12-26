@@ -550,9 +550,9 @@ impl Control {
                     let mut audio = vec![];
                     for i in 0..busy.len().min(8) {
                         let from = busy[i * busy.len() / busy.len().min(8)];
-                        t.warm(from);
+                        t.warm(from, None);
                         let mut pos = from;
-                        while pos < from + PART { let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); t.render(Now { pos, play: true, cycle: None, free: 0 }, false, None, 24_000.0, &mut l, &mut r); for i in 0..CHUNK { audio.push(l[i]); audio.push(r[i]) } pos += CHUNK as i64 }
+                        while pos < from + PART { let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); t.render(Now::file(pos), false, None, 24_000.0, &mut l, &mut r); for i in 0..CHUNK { audio.push(l[i]); audio.push(r[i]) } pos += CHUNK as i64 }
                     }
                     let mut o = look(&lab::measure(&Clip { audio: audio.into(), stereo: true }));
                     o["track"] = json!(names.get(&t.id));
@@ -563,9 +563,9 @@ impl Control {
                     let parts = (end / PART + 1).min(12);
                     for i in 0..parts {
                         let from = (end / PART + 1) * i / parts * PART;
-                        for t in &mut plan.tracks { t.warm(from) }
+                        for t in &mut plan.tracks { t.warm(from, None) }
                         let mut pos = from;
-                        while pos < (from + PART).min(end) { let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); plan.mix(Now { pos, play: true, cycle: None, free: 0 }, &mut l, &mut r); for i in 0..CHUNK { audio.push(l[i]); audio.push(r[i]) } pos += CHUNK as i64 }
+                        while pos < (from + PART).min(end) { let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); plan.mix(Now::file(pos), &mut l, &mut r); for i in 0..CHUNK { audio.push(l[i]); audio.push(r[i]) } pos += CHUNK as i64 }
                         shared.progress.store((i * 100 / parts) as u32, Relaxed);
                     }
                     shared.progress.store(100, Relaxed);
@@ -591,7 +591,7 @@ impl Control {
                 t.strip = Some(Box::new(Strip::new(matches!(*t.sound, Sound::Keys(_)), None, vec![], false)));
                 let mut mono = Vec::with_capacity(end as usize);
                 let mut pos = 0;
-                while pos < end { let n = CHUNK.min((end - pos) as usize); let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); t.render(Now { pos, play: true, cycle: None, free: 0 }, false, None, 24_000.0, &mut l[..n], &mut r[..n]); for i in 0..n { mono.push((l[i] + r[i]) * 0.5) } pos += n as i64 }
+                while pos < end { let n = CHUNK.min((end - pos) as usize); let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); t.render(Now::file(pos), false, None, 24_000.0, &mut l[..n], &mut r[..n]); for i in 0..n { mono.push((l[i] + r[i]) * 0.5) } pos += n as i64 }
                 if cmd == "clip.notes" { return Ok(json!(clip::notes(&mono))) }
                 if cmd == "clip.midi" {
                     // Drums have hits but almost no steady tones.
@@ -788,14 +788,14 @@ impl Control {
         fs::create_dir_all(self.dir.join("files/export")).map_err(err)?;
         let path = self.dir.join("files/export").join(format!("{name}.wav"));
         let mut out = wav::Pcm24Writer::create(&path, 2).map_err(err)?;
-        for t in &mut plan.tracks { t.warm(from) }
+        for t in &mut plan.tracks { t.warm(from, None) }
         let (mut pos, mut peak, mut still) = (from, 0.0f32, 0i64);
         let mut curve = vec![];
         let mut top = 0.0f32;
         while pos < end + tail && still < SR / 2 {
             let n = CHUNK.min((end + tail - pos) as usize);
             let (mut l, mut r) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
-            plan.mix(Now { pos, play: true, cycle: None, free: 0 }, &mut l[..n], &mut r[..n]);
+            plan.mix(Now::file(pos), &mut l[..n], &mut r[..n]);
             master.run(&mut l[..n], &mut r[..n]);
             let mut loud = 0.0f32;
             for i in 0..n { loud = loud.max(l[i].abs()).max(r[i].abs()); out.push(l[i]).map_err(err)?; out.push(r[i]).map_err(err)?; }

@@ -20,13 +20,17 @@ export const cardAfter = (x: number, from: number, speed: number, count: number)
 export type Spot = [t: number, x: number, y: number]
 /** The speed of the finger at its end, in px per ms, over the last 90 ms. It is 0 when the finger stood still for 60 ms before it went up. */
 export function speedOf(path: Spot[], up: Spot): [number, number] {
+  // When the finger came to its last place. A finger that goes up often moves 1 or 2 px.
+  let there = up[0]
+  for (let i = path.length - 1; i >= 0 && Math.hypot(path[i][1] - up[1], path[i][2] - up[2]) <= 2; i--) there = path[i][0]
+  if (up[0] - there > 60) return [0, 0]
   let k = path.length - 1
   while (k > 0 && up[0] - path[k][0] < 90) k--
-  const [t, x, y] = path[k], dt = Math.max(8, up[0] - t)
-  let there = up[0] // when the finger came to its last place
-  for (let i = path.length - 1; i >= 0 && path[i][1] === up[1] && path[i][2] === up[2]; i--) there = path[i][0]
-  if (up[0] - there > 60) return [0, 0]
-  return [(up[1] - x) / dt, (up[2] - y) / dt]
+  const [t, x, y] = path[k], [nt, nx, ny] = path[k + 1] ?? up
+  // A phone gives a place each 4 to 16 ms while the finger moves. So after a longer time without one, the finger rested and began to move just before the next place.
+  // A busy phone can also give one place for a whole swipe. No finger is much faster than 2 px per ms, so a long step gets the time that it needs.
+  const from = nt - t > 60 ? Math.max(t, nt - Math.max(16, Math.hypot(nx - x, ny - y) / 2)) : t
+  return [(up[1] - x) / Math.max(8, up[0] - from), (up[2] - y) / Math.max(8, up[0] - from)]
 }
 
 /** The name for "Save as": "My preset" for an own chain, "NAME (1)" for a copy of a preset. A name that is in use gets the next number. */

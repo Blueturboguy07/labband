@@ -44,7 +44,7 @@ pub struct Recording { pub sink: Producer<f32>, pub flags: Arc<RecFlags>, /** Sa
 #[derive(Default)]
 pub struct RecFlags { pub done: AtomicBool, pub dropped: AtomicU64, pub written: AtomicI64, /** Top and bottom of each 5 ms of the take, for the screen. The audio thread does not touch it. */ pub wave: std::sync::Mutex<Vec<u8>> }
 
-pub struct Calibration { pub probe: Vec<f32>, pub every: usize, pub capture: Vec<f32>, pub at: usize }
+pub struct Calibration { pub probe: Vec<f32>, pub every: usize, pub capture: Vec<f32>, pub at: usize, /** Samples that went out, and samples of silence to drop: the phone puts them in when its microphone is late. */ pub out: usize, pub skip: usize }
 /// One pattern that goes round without the song.
 pub struct Jam { pub track: u64, pub len: i64, pub hits: Vec<Hit>, pub pos: i64 }
 
@@ -107,7 +107,12 @@ impl Audio {
     }
     fn end_jam(&mut self) { if let Some(j) = self.jam.take() { self.hush(); self.discard(Trash::Jam(j)) } }
     fn hush(&mut self) { for t in &mut self.plan.tracks { if let Some(s) = &mut t.strip { s.voices.quiet() } } }
-    fn jump(&mut self, pos: i64) { self.hush(); self.pos = pos; if self.playing { for t in &mut self.plan.tracks { t.warm(pos) } } }
+    fn jump(&mut self, pos: i64) {
+        self.hush(); self.pos = pos;
+        // The old sound of the track that records is off.
+        let (taking, cycle) = (self.taking, self.plan.cycle);
+        if self.playing { for t in self.plan.tracks.iter_mut().filter(|t| taking != Some(t.id)) { t.warm(pos, cycle) } }
+    }
     fn handle(&mut self, msg: Msg) {
         match msg {
             Msg::Play { pos } => { self.end_recording(); self.end_jam(); self.playing = true; self.jump(pos) }
@@ -119,7 +124,7 @@ impl Audio {
                 // A sampler pad records while the song stands still.
                 if quiet { self.playing = false; self.hush(); return }
                 self.playing = true; self.from = from; self.counting = from - pos;
-                // The tuners hear the song when the count-in ends. Before, 25 ms of it came out at the start of the count-in.
+                // The tuners hear the song at the end of the count-in (see `render`).
                 if self.counting > 0 { self.hush(); self.pos = pos } else { self.jump(from) }
             }
             Msg::Stop => { self.end_recording(); self.playing = false; self.hush() }
@@ -142,7 +147,7 @@ impl Audio {
                             if let Some(gone) = s.replace(was) { if let Err(rtrb::PushError::Full(x)) = self.trash.push(Trash::Strip(gone)) { std::mem::forget(x) } }
                             s.follow(t); t.strip = Some(s);
                         }
-                    } else if self.playing { t.warm(self.pos) }
+                    } else if self.playing && self.counting <= 0 && self.taking != Some(t.id) { t.warm(self.pos, plan.cycle) }
                 }
                 for t in plan.tracks.iter_mut().filter(|t| t.pieces.iter().any(|q| q.flow.is_some())) { if let Some(s) = &mut t.strip { s.moved(self.pos - was) } }
                 let old = std::mem::replace(&mut self.plan, plan);
@@ -172,6 +177,7 @@ impl Audio {
         while let Ok(msg) = self.inbox.pop() { self.handle(msg) }
         let padded = self.shared.padded.swap(0, Relaxed);
         if let Some(r) = self.recording.as_mut() { r.skip += padded as i64 }
+        if let Some(c) = self.calibration.as_mut() { c.skip += padded as usize }
         self.shared.frames_max.fetch_max((output.len() / 2) as u32, Relaxed);
         let (mut at, total) = (0, output.len() / 2);
         while at < total {
@@ -213,7 +219,7 @@ impl Audio {
         self.shared.sung.store(sung.to_bits(), Relaxed); self.shared.target.store(target.to_bits(), Relaxed); self.shared.voiced.store(voiced, Relaxed);
 
         let count_in = self.playing && self.counting > 0;
-        let now = Now { pos: self.pos, play: self.playing && !count_in, cycle: self.plan.cycle, free: self.free };
+        let now = Now { pos: self.pos, play: self.playing && !count_in, cycle: self.plan.cycle, free: self.free, lead: if count_in { self.counting } else { 0 }, live: true };
         let mut wet = [0.0f32; CHUNK];
         let want = if self.monitor { 1.0 } else { 0.0 };
         let hear = self.monitor || self.monitor_gain > 0.0;
@@ -251,7 +257,7 @@ impl Audio {
         else if self.playing && self.plan.click { self.master.clicks(&self.plan, self.pos, 0, left, right) }
         if self.playing {
             self.pos += n as i64;
-            if count_in { self.counting -= n as i64; if self.counting <= 0 { for t in &mut self.plan.tracks { t.warm(self.pos) } } }
+            if count_in { self.counting -= n as i64 }
             else if let Some((a, b)) = self.plan.cycle { if self.pos == b { self.pos = a; self.shared.rounds.fetch_add(1, Relaxed); } }
         }
         self.master.run(left, right);
@@ -266,11 +272,12 @@ impl Audio {
     fn calibrate(&mut self, mic: &[f32], out: &mut [f32]) {
         let Some(c) = self.calibration.as_mut() else { return };
         for (i, s) in mic.iter().enumerate() {
-            let phase = c.at % c.every;
-            let probe = if phase < c.probe.len() && c.at + c.every <= c.capture.len() { c.probe[phase] } else { 0.0 };
+            let phase = c.out % c.every;
+            let probe = if phase < c.probe.len() && c.out + c.every <= c.capture.len() { c.probe[phase] } else { 0.0 };
             out[i * 2] = probe;
             out[i * 2 + 1] = probe;
-            if c.at < c.capture.len() { c.capture[c.at] = *s; c.at += 1; }
+            c.out += 1;
+            if c.skip > 0 { c.skip -= 1 } else if c.at < c.capture.len() { c.capture[c.at] = *s; c.at += 1 }
         }
         if c.at >= c.capture.len() { if let Some(c) = self.calibration.take() { self.discard(Trash::Calibration(c)) } }
     }

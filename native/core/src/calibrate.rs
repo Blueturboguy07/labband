@@ -14,7 +14,7 @@ pub fn new() -> Calibration {
         let window = (std::f64::consts::PI * i as f64 / PROBE as f64).sin();
         (phase.sin() * window * 0.5) as f32
     }).collect();
-    Calibration { probe, every: EVERY, capture: vec![0.0; EVERY * COUNT], at: 0 }
+    Calibration { probe, every: EVERY, capture: vec![0.0; EVERY * COUNT], at: 0, out: 0, skip: 0 }
 }
 
 /// Delay of each sweep in samples. An error means that the mic did not hear the sweeps clearly.
