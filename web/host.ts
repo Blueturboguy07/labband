@@ -26,6 +26,7 @@ class Host extends WebPlugin {
   private input = ''
   async inputs() { return { list: [{ key: '15', name: 'Test Phone', kind: 'Built–in' }, { key: '3', name: 'Test Phone', kind: 'Wired Headset' }], chosen: this.input } }
   async setInput({ key }: { key: string }) { this.input = key; return this.inputs() }
+  async volume() { return { volume: (window as { __volume?: number }).__volume ?? 7 } }
   async haptic() {}
 }
 export const host = new Host() as unknown as StudioPlugin

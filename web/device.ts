@@ -23,11 +23,12 @@ export const ear = { voiced: false, sung: 0, target: 0 }
 /** Texts for the codes of the core and the connector. */
 const TEXT: Record<string, string> = {
   mic_denied: 'Allow the microphone in the phone settings to record',
+  mic_silent: 'The microphone gives no sound. Turn on microphone access in the phone settings, or close other apps that use it',
   mic_failed: 'The microphone did not start. Close other apps that use it and try again',
   audio_failed: 'The phone did not start the sound. Close other sound apps',
   audio_not_running: 'The sound does not run. Open the app again',
   monitor_needs_headphones: 'Connect headphones to enable monitoring',
-  monitor_bluetooth: 'Use wired headphones to enable monitoring',
+  monitor_bluetooth: 'Monitoring needs wired headphones. Recording also works with Bluetooth',
   not_heard: 'No beeps heard. Turn the volume up, or use Advanced Settings',
   unsteady: 'The results were not steady. Find a quiet place',
   take_has_gaps: 'This recording has gaps. The phone was too slow',
@@ -40,7 +41,7 @@ const TEXT: Record<string, string> = {
   encode_failed: 'The file could not be made',
   no_notes: 'No notes found in this sound',
   no_sound: 'There is no sound to mix yet',
-  clip_missing: 'The sound file is missing',
+  clip_missing: 'A sound file of this song is missing, so its part is silent',
   zip_damaged: 'This ZIP is damaged. Download it again',
   zip_locked: 'This ZIP has a password. Unpack it first',
   zip_method: 'LabBand cannot unpack this ZIP. Unpack it first',
@@ -51,9 +52,9 @@ const TEXT: Record<string, string> = {
   too_long: 'This song is too long for so many tracks. Choose fewer tracks',
 }
 export const say = (e: unknown) => {
-  const x = e as { code?: string; message?: string; cmd?: string }, k = /os error 28|No space/i.test(x?.message ?? '') ? 'phone_full' : x?.code ?? x?.message ?? String(e)
+  const x = e as { code?: string; message?: string; cmd?: string }, k = /os error 28|No space/i.test(x?.message ?? '') ? 'phone_full' : /os error 2\b/.test(x?.message ?? '') ? 'not_found' : x?.code ?? x?.message ?? String(e)
   // "No such file" says nothing without the command that looked for it.
-  faults.push([/os error/.test(k) && x.cmd, k, x?.code && x.message !== k && x.message, k === 'mic_failed' && device.get().fault].filter(Boolean).join(': ').slice(0, 160))
+  faults.push([/os error/.test(x?.message ?? '') && x.cmd, k, (x?.code || k === 'not_found') && x.message !== k && x.message, k === 'mic_failed' && device.get().fault].filter(Boolean).join(': ').slice(0, 160))
   if (faults.length > 5) faults.shift()
   return TEXT[k] ?? `Something went wrong (${k})`
 }

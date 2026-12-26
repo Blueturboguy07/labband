@@ -1,11 +1,15 @@
 package com.publikhq.soundtest
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -17,6 +21,8 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import kotlin.math.log10
+import kotlin.math.roundToInt
 import org.json.JSONObject
 
 /**
@@ -66,6 +72,8 @@ internal class Studio private constructor(private val context: Context) {
     private val first get() = if (safe) 1 else if (saved.getString("android", "") == Build.FINGERPRINT) saved.getInt("way", 0) else 0
     private var way = first         // the way that worked last
     @Volatile private var left = "" // the ways that broke the sound, for bug reports
+    private val zeros = HashSet<Int>() // the ways that gave only zeros from the microphone
+    private var failed = 0L         // when the sound last did not start
     private var reopen: ScheduledFuture<*>? = null
     private var ticking = false
 
@@ -87,6 +95,8 @@ internal class Studio private constructor(private val context: Context) {
         .build()
 
     init {
+        // An import that the end of the app stopped.
+        File(projectDir, "import").listFiles { f -> f.name.startsWith("beat") }?.forEach { it.delete() }
         audio.registerAudioDeviceCallback(object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(devices: Array<AudioDeviceInfo>) = devicesChanged()
             override fun onAudioDevicesRemoved(devices: Array<AudioDeviceInfo>) = devicesChanged()
@@ -136,14 +146,52 @@ internal class Studio private constructor(private val context: Context) {
 
     fun command(json: String): String {
         try { open() } catch (e: IOException) { return """{"ok":false,"error":"no_engine"}""" }
+        // Another app took the sound for good, or the stream did not come back: a sound that the user asks for opens it again.
+        if (!running && wanted && front && sounds(json)) {
+            if (interrupted) hasFocus = false // ask again: the other app can still be there
+            interrupted = false
+            val error = if (System.nanoTime() - failed < 3_000_000_000) "again" else startStream("play")
+            if (error != null) return """{"ok":false,"error":"audio_failed"}"""
+        }
         // The delay test needs the same as a take: a fresh report of the delay, and buffers that keep their size.
         val starts = !recording && ("\"record.start\"" in json || "\"latency.calibrate\"" in json)
-        if (starts) { care(); Native.taking(true) }
+        if (starts) { care(); unmute(); Native.taking(true) }
         val reply = String(Native.command(core, json.toByteArray()))
-        val state = runCatching { JSONObject(reply).optJSONObject("state") }.getOrNull()
+        val answer = runCatching { JSONObject(reply) }.getOrNull()
+        val state = answer?.optJSONObject("state")
+        val took = recording && (answer?.optJSONObject("result")?.optDouble("seconds", 0.0) ?: 0.0) >= 1
         if (state != null) recording = state.optBoolean("recording")
         if (starts) Native.taking(recording)
+        if (took && !recording && running && mic) post { listened() }
         return reply
+    }
+    /** A command that must be heard. The end of a sound is not one. */
+    private fun sounds(json: String) = json.startsWith("""{"cmd":"transport.play""") || json.startsWith("""{"cmd":"record.start""") ||
+        json.startsWith("""{"cmd":"live.touch""") && !json.endsWith(":0}") || json.startsWith("""{"cmd":"live.loop""") && "\"hits\"" in json ||
+        json.startsWith("""{"cmd":"live.preview""") && !json.endsWith(":null}")
+
+    /** Another app can leave the microphone of the phone muted, and then a take has only zeros. In a call the mute belongs to the call. */
+    private fun unmute() { if (mic && audio.isMicrophoneMute && audio.mode == AudioManager.MODE_NORMAL) audio.isMicrophoneMute = false }
+
+    /** After a take: on some phones the microphone gives only zeros on one way. Then the next take gets the next way. */
+    private fun listened() {
+        if (!running || !mic || recording) return
+        if (JSONObject(describe()).optBoolean("heard")) {
+            if (zeros.isNotEmpty()) saved.edit().putInt("way", way).putString("android", Build.FINGERPRINT).apply()
+            zeros.clear()
+            return
+        }
+        if (blocked()) return // no way helps
+        zeros += way
+        left += ", way $way gave only zeros"
+        way = listOf(0, 1, 2).firstOrNull { it !in zeros && (it > 0 || first == 0) } ?: first.also { zeros.clear() }
+        stopStream("microphone")
+        startStream("microphone")
+    }
+    /** The phone gives us silence and not the microphone: another app uses it, or the user switched it off for all apps. */
+    private fun blocked() = audio.isMicrophoneMute || Build.VERSION.SDK_INT >= 29 && mic && audio.activeRecordingConfigurations.any {
+        // The list also holds the recordings of other apps, without names.
+        it.isClientSilenced && it.clientAudioSource == if (way == 1 || way == 2) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.VOICE_PERFORMANCE
     }
 
     /** Runs `clip.import` for a decoded file. */
@@ -159,11 +207,22 @@ internal class Studio private constructor(private val context: Context) {
     fun facts(): String {
         val now = JSONObject(describe())
         val part = { name: String -> now.optJSONObject(name)?.run { "$name ${optString("api")} ${optString("sharing")} ${optString("performance")} ${optInt("burst")}/${optInt("buffer")}" } ?: "no $name" }
+        val device = { name: String, flag: Int -> now.optJSONObject(name)?.optInt("device")?.let { id -> audio.getDevices(flag).firstOrNull { it.id == id } }?.let { Route.label(it) } ?: "unknown" }
+        val peak = { name: String -> now.optJSONArray(name)?.run { listOf(0, 1).joinToString("/") { i -> optDouble(i).let { if (it > 0) (20 * log10(it)).roundToInt().toString() else "none" } } + " dB" } ?: "-" }
+        val quiet = context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
+        val allowed = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         return listOf("way ${now.opt("way") ?: "none"}${if (safe) " (safe mode)" else ""}", part("output"), part("input"),
+            "volume ${volume()}/${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}${if (quiet > 1) " (do not disturb $quiet)" else ""}${if (audio.mode != 0) " (call mode ${audio.mode})" else ""}",
+            // The loudest sample of the last seconds, and since the app started.
+            "to ${device("output", AudioManager.GET_DEVICES_OUTPUTS)} ${peak("loudOut")}", "from ${device("input", AudioManager.GET_DEVICES_INPUTS)} ${peak("loudIn")}",
+            "microphone ${if (!allowed) "not allowed" else if (blocked()) "blocked" else "allowed"}${JSONObject(poll()).optInt("revived").let { if (it > 0) ", core started again $it" else "" }}",
             "load ${now.optInt("load")}%", "gaps ${now.optInt("xruns")}", "input holes ${now.optInt("holes")}$left", if (fault.isEmpty()) "no faults" else "fault $fault").joinToString(", ")
     }
 
     // ---- called from any thread ----
+
+    /** The media volume of the phone: 0 = the user hears nothing. */
+    fun volume(): Int = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
 
     fun poll(): String = if (core == 0L) "{}" else String(Native.poll(core))
 
@@ -183,7 +242,8 @@ internal class Studio private constructor(private val context: Context) {
 
     /** Decodes on the thread of the caller. Returns the reply of `clip.import`. */
     fun importAudio(uri: Uri, done: (Result<String>) -> Unit) {
-        val raw = File.createTempFile("beat", ".f32", context.cacheDir)
+        // Not in the cache: a phone with little space empties it, also while the app is open. `bring.end` empties this folder.
+        val raw = File.createTempFile("beat", ".f32", File(projectDir, "import").apply { mkdirs() })
         val format = try {
             BeatDecoder.decode(context, uri, raw)
         } catch (e: Exception) {
@@ -218,6 +278,7 @@ internal class Studio private constructor(private val context: Context) {
         }
         // Another headset can need another way.
         Route.headsets(audio).let { if (it != headsets) { headsets = it; way = first } }
+        unmute()
         var error = openStream()
         micFault = if (mic) error else null
         if (error != null && mic) {
@@ -226,6 +287,7 @@ internal class Studio private constructor(private val context: Context) {
             way = first
             error = openStream()
         }
+        failed = if (error != null) System.nanoTime() else 0
         if (error != null) {
             listener?.stream(false, "audio_failed", false)
             return error
@@ -333,7 +395,7 @@ internal class Studio private constructor(private val context: Context) {
             }
             AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 interrupted = true
-                // After a full loss Android sends no gain. The next start or return to the app asks again.
+                // After a full loss Android sends no gain. The next sound, start or return to the app asks again.
                 if (change == AudioManager.AUDIOFOCUS_LOSS) hasFocus = false
                 stopStream("interruption")
             }

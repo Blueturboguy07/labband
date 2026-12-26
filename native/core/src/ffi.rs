@@ -1,7 +1,7 @@
 use crate::Engine;
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::Ordering::*;
 
 fn give(text: String) -> *mut c_char { CString::new(text).map_or(std::ptr::null_mut(), CString::into_raw) }
 
@@ -59,9 +59,9 @@ pub unsafe extern "C" fn sc_process(engine: *mut Engine, input: *const f32, outp
     if engine.is_null() { return }
     let input = if input.is_null() { None } else { Some(std::slice::from_raw_parts(input, frames as usize)) };
     let engine = &*engine;
-    if engine.shared.panicked.load(Relaxed) { return }
+    if engine.shared.panicked.load(Acquire) { return }
     if catch_unwind(AssertUnwindSafe(|| engine.process(input, out))).is_err() {
-        engine.shared.panicked.store(true, Relaxed);
+        engine.shared.panicked.store(true, Release);
         out.fill(0.0);
     }
 }

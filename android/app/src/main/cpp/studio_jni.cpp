@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -49,10 +50,26 @@ std::atomic<int> g_way{kFast};
 /// A take runs: the output buffer keeps its size, so the take keeps its place in the song.
 std::atomic<bool> g_taking{false};
 
+/// The loudest sample of the last 10 to 20 s, and since the start of the app. For bug reports: only the callback writes.
+struct Loud {
+    std::atomic<float> now{0}, before{0}, ever{0};
+    float hear(const float *samples, int32_t count) {
+        float top = 0;
+        for (int32_t i = 0; i < count; i++) top = std::max(top, std::fabs(samples[i]));
+        now.store(std::max(now.load(std::memory_order_relaxed), top), std::memory_order_relaxed);
+        ever.store(std::max(ever.load(std::memory_order_relaxed), top), std::memory_order_relaxed);
+        return top;
+    }
+    void turn() { before.store(now.exchange(0)); }
+    std::string json() const { return "[" + std::to_string(std::max(now.load(), before.load())) + "," + std::to_string(ever.load()) + "]"; }
+};
+Loud g_out, g_in;
+
 #ifndef NDEBUG
 // Tests only: the microphone gives nothing on the first `g_deaf` ways, and each 25th block comes `g_stall` ms late.
+// The microphone gives only zeros on the first `g_mute` ways.
 // For 10 of 50 blocks the newest `g_hold` frames of the microphone are not there yet. The fast way counts a gap for each block.
-std::atomic<int> g_deaf{0}, g_stall{0}, g_hold{0};
+std::atomic<int> g_deaf{0}, g_stall{0}, g_hold{0}, g_mute{0};
 std::atomic<bool> g_ghosts{false};
 #endif
 
@@ -199,7 +216,8 @@ public:
         return "{\"way\":" + std::to_string(way_) + ",\"output\":" + part(*out) + ",\"input\":" + (in ? part(*in) : std::string("null")) +
                ",\"inputLevel\":" + std::to_string(normal_.load()) + ",\"xruns\":" + std::to_string(seen_.load()) +
                ",\"holes\":" + std::to_string(holes_.load()) +
-               ",\"load\":" + std::to_string(load_.load()) + "}";
+               ",\"load\":" + std::to_string(load_.load()) +
+               ",\"heard\":" + (sound_.load() ? "true" : "false") + ",\"loudOut\":" + g_out.json() + ",\"loudIn\":" + g_in.json() + "}";
     }
 
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream *stream, void *data, int32_t frames) override {
@@ -216,9 +234,15 @@ public:
         for (int32_t done = 0; done < frames;) {
             int32_t n = std::min(frames - done, kMaxBlock);
             if (have_input) n = fill(n);
+#ifndef NDEBUG
+            if (have_input && way_ < g_mute.load()) std::memset(block_, 0, sizeof(float) * static_cast<size_t>(n));
+#endif
             sc_process(engine_, have_input ? block_ : nullptr, output + done * 2, static_cast<uint32_t>(n));
+            g_out.hear(output + done * 2, n * 2);
+            if (have_input && g_in.hear(block_, n) > 0) sound_.store(true, std::memory_order_relaxed);
             done += n;
         }
+        if ((played_ += frames) >= 10 * kRate) { played_ = 0; g_out.turn(); g_in.turn(); }
         if (have_input) watch(stream, begin, frames);
         if (phase_ == Phase::Listen) steady.store(true);
         tune(stream, begin, frames);
@@ -446,6 +470,7 @@ private:
     std::atomic<int32_t> normal_{0};
     std::atomic<int32_t> seen_{0}; // empty buffers of the output
     std::atomic<int32_t> holes_{0}; // moments when the input was empty
+    std::atomic<bool> sound_{false}; // the microphone gave more than zeros
     std::atomic<bool> moved_{false}, broken_{false};
     std::atomic<bool> waits_{false}; // the next blocks change the round trip
     std::atomic<int32_t> load_{0}; // the slowest block of the last window, in percent of its length
@@ -469,6 +494,7 @@ private:
     int tunes_ = 0;
     double busiest_ = 0;
     int64_t made_ = 0; // frames since the last look
+    int64_t played_ = 0; // frames since the last turn of the loudness
     int bad_ = 0;
     int owed_ = 0; // bursts that the buffer grows after the take
     std::chrono::steady_clock::time_point looked_{}, gap_at_{};
@@ -557,6 +583,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_set(JNIEnv 
     g_stall.store(stall);
     g_bursts.store(bursts);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_mute(JNIEnv *, jclass, jint ways) { g_mute.store(ways); }
 extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_late(JNIEnv *, jclass, jint hold, jboolean ghosts) {
     g_hold.store(hold);
     g_ghosts.store(ghosts);

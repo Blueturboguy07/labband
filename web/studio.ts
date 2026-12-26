@@ -37,6 +37,8 @@ export interface StudioPlugin {
   setInput(options: { key: string }): Promise<Inputs>
   /** Android: one line about the sound, for a bug report. */
   facts(): Promise<{ text: string }>
+  /** Android: the media volume of the phone. 0 = nobody hears the song. */
+  volume(): Promise<{ volume: number }>
   haptic(options: { kind: Haptic }): Promise<void>
   addListener(event: 'live', cb: (data: { json: string }) => void): Promise<PluginListenerHandle>
   addListener(event: 'state', cb: (data: { reply: string }) => void): Promise<PluginListenerHandle>

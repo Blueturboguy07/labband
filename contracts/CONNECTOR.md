@@ -14,7 +14,8 @@ The C interface of the core is `native/core/include/studio_core.h`. The commands
 | `decode` | `{file: "import/…"}` | For a file that the core does not read (M4A, MP3, FLAC …): makes raw interleaved float32 next to it and deletes the file. Returns `{file, rate, channels}` for `bring.sound`. Rejects with `decode_failed` or `not_found` |
 | `inputs` | none | `{list: [{key, name, kind}], chosen}`: the microphones of the phone, without Bluetooth. `chosen` = the key of the one that the user chose, or `""` when the phone decides |
 | `setInput` | `{key}` | Takes this microphone now and at each start, as long as it is connected. `""` = the phone decides. Same result as `inputs`. Android rejects with `recording` in a take |
-| `facts` | none | Android: `{text}` = one line about the open streams, the load and the newest failure, for a bug report |
+| `facts` | none | Android: `{text}` = one line for a bug report: the open streams, the media volume, the kind and name of both devices (a Bluetooth device without its name), the loudest sample of the last seconds and since the start of the app, the permission of the microphone, the load and the newest failure |
+| `volume` | none | Android: `{volume}` = the media volume of the phone. `0` = nobody hears the song |
 | `share` | `{path: string, m4a?: boolean}` | System share sheet for a file in the project folder. With `m4a` the connector first makes an AAC copy (256 kbit/s) of the WAV file. Rejects with `not_found` or `encode_failed` |
 | `haptic` | `{kind: "hold" \| "switch"}` | `hold`: one strong click (iPhone: heavy impact, Android: `EFFECT_HEAVY_CLICK`). `switch`: one light impact on the iPhone, nothing on Android |
 
