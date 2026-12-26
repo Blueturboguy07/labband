@@ -10,8 +10,9 @@ mkdir -p "$out" "$derived"
 [ -f dist/index.html ] || { echo "No dist/index.html. Run: npm run build" >&2; exit 1; }
 scripts/ios-core.sh aarch64-apple-ios-sim
 npx cap copy ios
+# Signed without an account ("-"). Without a signature the Keychain refuses the app (-34018), and the first page shows only that.
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build >"$out/build.log" 2>&1 \
+  -derivedDataPath "$derived" CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO build >"$out/build.log" 2>&1 \
   || { grep -E 'error: ' "$out/build.log" | sort -u >&2; exit 1; }
 app="$derived/Build/Products/Debug-iphonesimulator/App.app"
 bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
