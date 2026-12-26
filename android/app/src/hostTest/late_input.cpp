@@ -62,6 +62,7 @@ void sc_add_xruns(ScEngine *, uint32_t) {}
 ScEngine *sc_create(const char *) { return nullptr; }
 char *sc_command(ScEngine *, const char *) { return nullptr; }
 char *sc_poll(ScEngine *) { return nullptr; }
+bool sc_touch(ScEngine *, const char *, int32_t, float) { return false; }
 void sc_string_free(char *) {}
 }
 
