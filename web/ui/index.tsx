@@ -199,29 +199,65 @@ export function Ask({ title, text, buttons, light, onClose }: { title?: string; 
     <div>{buttons.map(([label, run, danger]) => <button key={label} className={danger ? 'danger' : ''} onClick={run}><span className="t">{label}</span></button>)}</div>
   </div></Fade>
 }
+let rest = 0
+/** The keyboard makes the page small and big again. The song under a full page is not drawn in that time: a phone that draws both shows the new size a second too late. */
+function useTyping() {
+  useEffect(() => {
+    const app = document.querySelector('.app')
+    clearTimeout(rest)
+    rest = window.setTimeout(() => app?.classList.add('typing'), 150)
+    return () => { clearTimeout(rest); rest = window.setTimeout(() => app?.classList.remove('typing'), 700) }
+  }, [])
+}
+/** It stands in the middle of the free part of the screen. When the keyboard comes or goes, the box moves with it. */
 export function Dialog({ title, onClose, children, style }: { title: string; onClose: () => void; children: ReactNode; style?: CSSProperties }) {
-  return <Fade onClose={onClose}><div className="dialog" role="dialog" aria-label={title} style={style}><h2><span className="t">{title}</span></h2>{children}</div></Fade>
+  const ref = useRef<HTMLDivElement>(null), keys = useKeyboard(), last = useRef(0)
+  useTyping()
+  useLayoutEffect(() => {
+    const node = ref.current!
+    const follow = () => {
+      const by = last.current - node.offsetTop
+      last.current = node.offsetTop
+      if (by && !still()) node.animate([{ transform: `translateY(calc(-50% + ${by}px))` }, { transform: 'translateY(-50%)' }], { duration: 220, easing: OUT })
+    }
+    if (last.current) follow()
+    else last.current = node.offsetTop
+    window.addEventListener('resize', follow)
+    return () => window.removeEventListener('resize', follow)
+  }, [keys])
+  return <Fade onClose={onClose}><div ref={ref} className="dialog" role="dialog" aria-label={title} style={{ ...(keys ? { marginTop: -keys / 2 } : {}), ...style }}><h2><span className="t">{title}</span></h2>{children}</div></Fade>
 }
 /** The two buttons at the bottom right of a dialog. */
-export function DialogButtons({ yes, onYes, onNo, danger, no = 'Cancel' }: { yes: string; no?: string; danger?: boolean; onYes: () => void; onNo: () => void }) {
+export function DialogButtons({ yes, onYes, onNo, danger, off, no = 'Cancel' }: { yes: string; no?: string; danger?: boolean; off?: boolean; onYes: () => void; onNo: () => void }) {
   return <div className="dbuttons">
     <button onClick={onNo}><span className="chip">{no}</span></button>
-    <button onClick={onYes}><span className="chip on" style={danger ? { background: 'var(--danger)', color: '#fff' } : undefined}>{yes}</span></button>
+    <button disabled={off} onClick={onYes}><span className="chip on" style={danger ? { background: 'var(--danger)', color: '#fff' } : undefined}>{yes}</span></button>
   </div>
 }
-/** One line of text with a clear button. The unit stands directly after the text. */
-export function Field({ label, value, unit, onChange, onEnter, numeric }: { label: string; value: string; unit?: string; numeric?: boolean; onChange: (v: string) => void; onEnter: () => void }) {
+/** One line of text with a clear button. The unit stands directly after the text. An empty line has no unit and no button. */
+export function Field({ label, value, unit, onChange, onEnter }: { label: string; value: string; unit?: string; onChange: (v: string) => void; onEnter: () => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  // First the dialog shows, then the keyboard comes. A phone that is busy would show the keyboard first.
+  useEffect(() => {
+    if (still()) return
+    let timer = 0
+    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => input.current?.focus(), 200) })
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer) }
+  }, [])
   return <div className="field">
-    <input aria-label={label} value={value} autoFocus inputMode={numeric ? 'decimal' : undefined} onFocus={e => e.currentTarget.setSelectionRange(value.length, value.length)} onChange={e => onChange(e.target.value)} onKeyDown={e => e.key === 'Enter' && onEnter()} />
-    {unit && <span><i>{value}</i> {unit}</span>}
-    <button aria-label="Clear" onClick={() => onChange('')}><Icon name="close" size={18} /></button>
+    <input ref={input} aria-label={label} value={value} autoFocus={still()} enterKeyHint="done" autoComplete="off" autoCapitalize={unit ? 'off' : undefined} onFocus={e => e.currentTarget.setSelectionRange(value.length, value.length)} onChange={e => onChange(e.target.value)} onKeyDown={e => e.key === 'Enter' && onEnter()} />
+    {value && <>
+      {unit && <span><i>{value}</i> {unit}</span>}
+      {/* The line keeps the focus, so that the keyboard stays. */}
+      <button aria-label="Clear" onMouseDown={e => e.preventDefault()} onClick={() => { onChange(''); input.current?.focus() }}><Icon name="close" size={18} /></button>
+    </>}
   </div>
 }
-/** Opens on a tap on a value box. */
-export function NumberDialog({ title, value, unit, min, max, onSave, onClose }: { title: string; value: number; unit?: string; min: number; max: number; onSave: (v: number) => void; onClose: () => void }) {
+/** Opens on a tap on a value box. `value` is the text of that box. The keyboard has letters, but only a number can be saved. */
+export function NumberDialog({ title, value, unit, min, max, onSave, onClose }: { title: string; value: number | string; unit?: string; min: number; max: number; onSave: (v: number) => void; onClose: () => void }) {
   const [text, setText] = useState(String(value))
-  const save = () => { const n = parseFloat(text.replace(',', '.')); if (Number.isFinite(n)) onSave(Math.min(max, Math.max(min, n))); onClose() }
-  return <Dialog title={title} onClose={onClose}><Field label={title} value={text} unit={unit} numeric onChange={setText} onEnter={save} /><DialogButtons yes="Save" onYes={save} onNo={onClose} /></Dialog>
+  const save = () => { const n = Number(text.trim().replace(',', '.')); if (!Number.isFinite(n)) return; onSave(Math.min(max, Math.max(min, n))); onClose() }
+  return <Dialog title={title} onClose={onClose}><Field label={title} value={text} unit={unit} onChange={setText} onEnter={save} /><DialogButtons yes="Save" off={!text.trim()} onYes={save} onNo={onClose} /></Dialog>
 }
 
 export function ListRow({ title, sub, value, note, chevron, right, height, disabled, onClick }: { title: string; sub?: ReactNode; value?: string; note?: string; chevron?: boolean; right?: ReactNode; height: number; disabled?: boolean; onClick?: () => void }) {

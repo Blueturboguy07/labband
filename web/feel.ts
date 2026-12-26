@@ -17,11 +17,17 @@ export const still = () => location.hash.startsWith('#/ref/')
 
 export const SLOP = 8
 export const HOLD = 400
+const FAR = 24
 
-// A drag or a hold must not also count as a tap.
-let muted = false
-window.addEventListener('pointerdown', () => { muted = false }, true)
-window.addEventListener('click', e => { if (muted) { muted = false; e.stopPropagation(); e.preventDefault() } }, true)
+// A drag or a hold must not also count as a tap. A finger that goes up far from its first place makes no tap either: a busy phone can lose the moves between.
+let muted = false, from = [0, 0], upAt = 0
+window.addEventListener('pointerdown', e => { muted = false; from = [e.clientX, e.clientY] }, true)
+window.addEventListener('pointerup', e => { upAt = e.timeStamp; if (e.isPrimary && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > FAR) muted = true }, true)
+window.addEventListener('click', e => {
+  // A key (detail 0) or a screen reader clicks without a finger: that click always counts.
+  if (muted && e.detail && e.timeStamp - upAt < 500) { e.stopPropagation(); e.preventDefault() }
+  muted = false
+}, true)
 export const muteClick = () => { muted = true }
 
 type Down = Pick<ReactPointer, 'clientX' | 'clientY' | 'pointerId'> & { timeStamp?: number }
@@ -56,6 +62,7 @@ export function drag(e: Down, on: {
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', up)
     window.removeEventListener('pointercancel', up)
+    if (!live && m.type === 'pointerup' && Math.hypot(m.clientX - x, m.clientY - y) > FAR) move(m) // all moves were lost
     if (!live) return
     const [vx, vy] = speedOf(path, [m.timeStamp, m.clientX, m.clientY])
     on.end?.({ dx: m.clientX - x, dy: m.clientY - y, vx, vy, ok: m.type === 'pointerup' })

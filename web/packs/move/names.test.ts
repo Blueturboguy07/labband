@@ -32,8 +32,10 @@ const phone = ['2-beat120 2026-12-25 05_55.m4a', '1-Voice_Audio 2026-12-25 05_56
 assert.deepEqual(phone.map(bare), ['2-beat120', '1-Voice_Audio', 'Drum Machine', 'My test', 'Take 2026-12-25', 'Song - 90 BPM - Bass'])
 assert.deepEqual(phone.map(doneSong).filter(Boolean), ['My test'])
 
-// Effect chain: the card after a swipe. x = place of the row in cards, then the card before, the speed in px per ms, the number of cards.
-for (const [x, from, speed, count, want] of [[.6, 0, 0, 5, 1], [.4, 0, 0, 5, 0], [.1, 0, -.8, 5, 1], [1.9, 2, .8, 5, 1], [.3, 0, .8, 5, 0], [4.1, 4, -.9, 5, 4], [-.1, 0, .9, 5, 0], [2.6, 1, -.9, 5, 2], [2.4, 2, 0, 5, 2]]) assert.equal(cardAfter(x, from, speed, count), want, `${x} ${from} ${speed}`)
+// Effect chain: the card after a swipe. x = place of the row in cards, then the card before, the way of the finger, its speed in px per ms, the number of cards.
+for (const [x, from, dx, speed, count, want] of [[.6, 0, -249, 0, 5, 1], [.4, 0, -169, 0, 5, 0], [.1, 0, -48, -.8, 5, 1], [1.9, 2, 48, .8, 5, 1], [.3, 0, 60, .8, 5, 0], [4.1, 4, -90, -.9, 5, 4], [-.1, 0, 90, .9, 5, 0], [2.6, 1, -90, -.9, 5, 2], [2.4, 2, -169, 0, 5, 2]]) assert.equal(cardAfter(x, from, dx, speed, count, 402), want, `${x} ${from} ${speed}`)
+// The borders of the reference app: a slow finger over half of a card (185 px on a row of 402), a fast finger over 25 px. The row follows after 8 px.
+for (const [dx, speed, w, want] of [[-184, 0, 402, 1], [-186, 0, 402, 2], [186, 0, 402, 0], [-163, 0, 360, 1], [-165, 0, 360, 2], [-24, -.8, 402, 1], [-26, -.8, 402, 2], [26, .8, 402, 0], [-100, -.4, 402, 1]]) assert.equal(cardAfter(1 - (dx - Math.sign(dx) * 8) / w, 1, dx, speed, 3, w), want, `${dx} ${speed} ${w}`)
 // The speed of the finger. A busy phone gives one late step for a whole swipe, or many steps at once.
 assert.deepEqual(speedOf([[0, 0, 0], [140, -140, 0]], [150, -140, 0]).map(v => +v.toFixed(2)), [-1.75, 0]) // one step for the whole swipe
 assert.deepEqual(speedOf([0, 20, 40, 60, 80, 100].map(t => [t, t * 2, t]), [110, 200, 100]).map(v => +v.toFixed(1)), [1.8, .9])

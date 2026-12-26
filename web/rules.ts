@@ -9,10 +9,11 @@ export function withCopy<T extends { id: string; name: string }>(tracks: T[], id
   return t ? [...tracks.slice(0, k), { ...t, name: `${t.name} Copy`, ...own }, ...tracks.slice(k)] : tracks
 }
 
-/** The card after a swipe. `x` = the place of the row in cards, `from` = the card before the swipe, `speed` in px per ms (below 0 = to the left).
- *  A fast swipe goes one card on, a slow one goes to the nearest card. One swipe never goes over a card. */
-export const cardAfter = (x: number, from: number, speed: number, count: number) => {
-  const to = Math.abs(speed) > .4 ? speed < 0 ? Math.floor(x) + 1 : Math.ceil(x) - 1 : Math.round(x)
+/** The card after a swipe. `x` = the place of the row in cards, `from` = the card before the swipe, `dx` = the way of the finger, `speed` in px per ms (below 0 = to the left), `w` = the width of the row.
+ *  A fast swipe of 25 px or more goes one card on, a slow one only when the finger moved over half of a card (a card is 32 px smaller than the row, and the row follows after 8 px). One swipe never goes over a card. */
+export const cardAfter = (x: number, from: number, dx: number, speed: number, count: number, w: number) => {
+  const half = (w - 32) / 2 / w - 8 / w, fast = Math.abs(speed) > .4 && Math.abs(dx) >= 25
+  const to = fast ? speed < 0 ? Math.floor(x) + 1 : Math.ceil(x) - 1 : x > from + half ? from + 1 : x < from - half ? from - 1 : from
   return Math.max(0, Math.min(count - 1, from + 1, Math.max(from - 1, to)))
 }
 

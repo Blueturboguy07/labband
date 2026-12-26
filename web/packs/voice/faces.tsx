@@ -6,7 +6,7 @@ import { FX, ONE_KNOB } from './data'
 export const TINT: Record<string, { bg: string; ink?: boolean }> = {
   Brighter: { bg: 'var(--track-5)', ink: true }, Echo: { bg: 'var(--track-2)', ink: true }, Punchy: { bg: 'var(--danger)', ink: true }, Room: { bg: 'var(--track-4)', ink: true },
   Bassy: { bg: 'var(--track-3)', ink: true }, Leveller: { bg: 'var(--track-7)', ink: true }, Dirty: { bg: '#33260a' }, Toasty: { bg: '#331808' },
-  'GTR Squeeze': { bg: '#4a5062' }, 'Graphic EQ': { bg: '#b0a899', ink: true }, 'Chorus Ensemble': { bg: '#8cbdcc', ink: true }, 'Little Rock': { bg: '#7a3429' }, 'Phase 72': { bg: '#b25c16' },
+  'GTR Squeeze': { bg: '#4a5062' }, 'Graphic EQ': { bg: '#aea69b', ink: true }, 'Chorus Ensemble': { bg: '#8cbdcc', ink: true }, 'Little Rock': { bg: '#7a3429' }, 'Phase 72': { bg: '#b25c16' },
   VibeToo: { bg: '#0a0838' }, 'Buzz Face': { bg: '#872a2c' }, 'Delta Driver': { bg: '#20366c' }, 'Distortion++': { bg: '#dfa850', ink: true }, 'House of Metal': { bg: '#1c1b1a' }, 'Mouse Pro': { bg: '#141a1e' }, 'Puff Pie': { bg: '#b8c3ce', ink: true }, 'Valve Screamer': { bg: '#0b5940' },
 }
 const spot = (a: number, r: number, x = 0, y = 0) => `${(x + Math.sin(a) * r).toFixed(1)} ${(y - Math.cos(a) * r).toFixed(1)}`

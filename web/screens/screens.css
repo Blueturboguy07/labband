@@ -129,7 +129,7 @@
 .tv .area .mid { position: absolute; top: 51.1%; height: 1px; left: 0; width: 100000px; background: color-mix(in srgb, var(--c) 50%, #000); }
 .tv .warn { flex: none; height: 93px; position: relative; border-top: 1px solid var(--line); background: var(--bg); }
 .tv .chips { flex: none; height: 47px; position: relative; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.tv .chips .chip { position: absolute; top: 8px; height: 31px; font-weight: 500; letter-spacing: 0; }
+.tv .chips .chip { position: absolute; top: 8px; height: 31px; font-weight: 620; letter-spacing: 0; }
 
 .bar { position: absolute; left: 0; right: 0; z-index: 4; }
 .chipsbar { bottom: 56px; height: 52px; border-radius: 12px 12px 0 0; background: var(--bg); }

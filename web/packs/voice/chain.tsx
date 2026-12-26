@@ -7,7 +7,7 @@ import { Icon, Pop, Slider, Toggle } from '../../ui'
 import { OUT, SLOP, drag, hold, still } from '../../feel'
 import { BANDS, FX, MS, ONE_KNOB, help, standard, type Drop, type Param } from './data'
 import { ui, type OwnPreset } from '../../store'
-import { cover, drafts, dropPreset, gesture, kept, presetOf, renamePreset, titleOf, vx, type Link } from './state'
+import { cover, drafts, dropPreset, gesture, kept, letGo, presetOf, renamePreset, titleOf, vx, type Link } from './state'
 import { B, Choices, Full, I, Setting, T, at, clamp } from './parts'
 import { Face, Marks, TINT, dialColor } from './faces'
 
@@ -106,8 +106,8 @@ function Pages({ chain, sel, wait, near, pick }: { chain: Link[]; sel: number; w
         const m = Math.min(end, Math.max(0, Math.round(x)))
         if (m !== mid) near(mid = m)
       },
-      end: ({ vx: speed, ok }) => {
-        const to = ok ? cardAfter(x, sel, speed, chain.length) : sel
+      end: ({ dx, vx: speed, ok }) => {
+        const to = ok ? cardAfter(x, sel, dx, speed, chain.length, w) : sel
         wait.current = to === sel ? 0 : MOVE
         node.style.transform = at(to)
         if (Math.abs(to - x) > .001) run.current = node.animate([{ transform: at(x) }, { transform: at(to) }], { duration: MOVE, easing: OUT })
@@ -125,7 +125,8 @@ export function Editor() {
   const loaded = presetOf(v.preset), draft = drafts.use()[v.preset ?? ''], own = loaded?.mine && !draft ? loaded as OwnPreset : null
   const change = (chain: Link[], more = {}) => set({ chain, ...more })
   const hear = device.use(d => d.monitor)
-  const back = () => set({ page: 'browser', fxInfo: false, menu: false, presetTab: v.chain.length && (!v.preset || v.dirty) ? 'My Presets' : v.presetTab })
+  const back = () => { set({ page: 'browser', fxInfo: false, menu: false, presetTab: v.chain.length && (!v.preset || v.dirty) ? 'My Presets' : v.presetTab }); letGo() }
+  useLayoutEffect(() => { if (!still()) letGo() }, []) // Undo in the song can bring back a changed preset
   const add = () => set({ page: 'picker', from: 'editor', group: '', query: '', searching: false })
   return <Full back={back} bar>
     <B x={4} y={4} w={48} h={48} label="Go Back" onClick={back}><I n="back" /></B>
@@ -158,14 +159,14 @@ export function Editor() {
 
 type Get = (k: string) => number | string
 const Effect = memo(function Effect({ l }: { l: Link }) {
-  const v = vx.view(s => ({ fxInfo: s.fxInfo, drop: s.drop && vx.isOpen(l.uid) ? s.drop : null })), f = FX[l.name], tint = TINT[l.name], one = ONE_KNOB.has(l.name), [band, setBand] = useState(1), many = !!BANDS[l.name]
+  const v = vx.view(s => ({ fxInfo: s.fxInfo, drop: s.drop && vx.isOpen(l.uid) ? s.drop : null })), f = FX[l.name], tint = TINT[l.name], one = ONE_KNOB.has(l.name), [band, setBand] = useState(1), many = !!BANDS[l.name], zigzag = l.name === 'Graphic EQ'
   const patch = (q: Partial<Link>) => set({ chain: vx.get().chain.map(x => x.uid === l.uid ? { ...x, ...q } : x) })
   const remove = () => { const { chain } = vx.get(), i = chain.findIndex(x => x.uid === l.uid); set({ chain: chain.filter(x => x.uid !== l.uid), sel: Math.max(0, i - 1) }) }
   const get: Get = k => l.vals[k] ?? standard(l.name, k) ?? 0
   const put = (vals: Link['vals']) => patch({ vals: { ...vx.get().chain.find(c => c.uid === l.uid)!.vals, ...vals } })
   const rows: { y: number; p?: Param; d?: Drop }[] = [...f.params.map(p => ({ y: p.y, p: /^1: /.test(p.n) && band > 1 ? { ...p, n: p.n.replace('1', String(band)) } : p })), ...f.drops.map(d => ({ y: d.y, d }))].sort((a, b) => a.y - b.y)
   const drop = v.drop ? f.drops.find(d => d.n === v.drop) ?? (v.drop.endsWith(': Type') ? { n: v.drop, d: '', y: 0, o: ['Lowshelf', 'Peak', 'Highshelf', 'Lowpass', 'Highpass', 'Notch'].map(x => [x, '']) } : null) : null
-  return <section className={`vx-fx ${tint ? 'tint' : ''} ${tint?.ink ? 'ink' : ''} ${l.on ? '' : 'off'}`} style={tint ? { '--fx': tint.bg, minHeight: one ? 502 : 470 } as React.CSSProperties : undefined}>
+  return <section className={`vx-fx ${tint ? 'tint' : ''} ${tint?.ink ? 'ink' : ''} ${zigzag ? 'zigzag' : ''} ${l.on ? '' : 'off'}`} style={tint ? { '--fx': tint.bg, minHeight: one ? 502 : 470 } as React.CSSProperties : undefined}>
     <Toggle label={`${l.name} enabled`} checked={l.on} onChange={on => patch({ on })} />
     <B x={48} y={2} w={48} h={48} label="Effect info" onClick={() => set({ fxInfo: !v.fxInfo })}><Icon name="info" size={22} /></B>
     <B r={2} y={1} w={48} h={48} label="Delete effect" onClick={remove}><I n="trash" size={20} /></B>
@@ -173,7 +174,7 @@ const Effect = memo(function Effect({ l }: { l: Link }) {
       <T x={97} r={97} y={17.5} h={22} style={{ textAlign: 'center', fontSize: 16, fontWeight: 600, letterSpacing: 0 }}>{l.name}</T>
       <span className="vx-cat" style={{ top: 42 }}>{f.cat}</span>
       {v.fxInfo && <T x={16} r={16} y={64} h={15} cls="vx-help" style={{ textAlign: 'center' }}>{f.desc}</T>}
-      <div style={{ paddingTop: 74 + (v.fxInfo ? 24 : 0), paddingBottom: 12 }}>
+      <div style={{ paddingTop: 74 + (v.fxInfo ? 24 : 0), paddingBottom: zigzag ? 61 : 12 }}>
         {one && <OneKnob name={l.name} value={Number(get('amount'))} onChange={amount => put({ amount })} />}
         <Special name={l.name} get={get} put={put} band={band} setBand={setBand} />
         {rows.map(({ p, d }) => d ? <Row key={d.n} d={d} value={String(get(d.n))} pick={o => put({ [d.n]: o })} info={v.fxInfo} />
