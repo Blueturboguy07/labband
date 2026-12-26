@@ -30,6 +30,7 @@ constexpr int kDebtWindows = 4; // after this many windows, late input is lost i
 /// Fast: low latency. Safe: the plain mixer of Android with large buffers. Old: the same with OpenSL ES, without AAudio.
 enum Way { kFast = 0, kSafe = 1, kOld = 2 };
 constexpr int32_t kSafeBuffer = 4096;
+constexpr int32_t kSafeBlock = 960; // without it one block is half of the buffer, and the start needs 5 s
 
 /// Bursts in the output buffer of the fast way. It only grows, and the next stream starts with it.
 std::atomic<int32_t> g_bursts{2};
@@ -85,6 +86,7 @@ public:
             ->setDataCallback(std::static_pointer_cast<oboe::AudioStreamDataCallback>(self))
             ->setErrorCallback(std::static_pointer_cast<oboe::AudioStreamErrorCallback>(self));
         if (!fast) output.setBufferCapacityInFrames(kSafeBuffer * 2);
+        if (way == kSafe) output.setFramesPerDataCallback(kSafeBlock); // OpenSL ES takes short blocks by itself
         oboe::Result result = output.openStream(self->out);
         if (result != oboe::Result::OK) return result;
         const int32_t burst = std::max(1, self->out->getFramesPerBurst());

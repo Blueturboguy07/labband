@@ -95,8 +95,8 @@ class BadPhoneTest {
             on("start") { studio.start(false) }
             val before = JSONObject(studio.describe())
             val burst = before.getJSONObject("output").getInt("burst")
-            // Longer than one burst: a buffer with two of them runs empty.
-            Faults.set(0, burst * 1500 / 48_000, 2)
+            // Longer than the whole buffer: it runs empty.
+            Faults.set(0, (before.getJSONObject("output").getInt("buffer") + burst / 2) / 48, 2)
             assertTrue(command("""{"cmd":"transport.play","at":0}""").getBoolean("ok"))
             val gaps = (1..6).map { Thread.sleep(3_000); JSONObject(studio.describe()).getInt("xruns") }
             val after = JSONObject(studio.describe()).getJSONObject("output")

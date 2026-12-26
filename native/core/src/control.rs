@@ -685,9 +685,12 @@ impl Control {
 
     // ---- recording ----
     fn start_recording(&mut self, v: &Value, shared: &Shared) -> Res<()> {
-        let before = shared.callbacks.load(Relaxed);
-        std::thread::sleep(Duration::from_millis(40));
-        if shared.callbacks.load(Relaxed) == before { return Err("audio_not_running".into()) }
+        // Bluetooth and the plain mixer of Android come only a few times a second.
+        let (before, limit) = (shared.callbacks.load(Relaxed), Instant::now() + Duration::from_millis(400));
+        while shared.callbacks.load(Relaxed) == before {
+            if Instant::now() > limit { return Err("audio_not_running".into()) }
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let (at, lead) = (samples(num(v, "at")?), samples(or(v, "lead", 0.0)).max(0));
         let track = hash(v["track"].as_str().unwrap_or(""));
         if v["notes"] == true { self.send(Msg::Record { pos: at - lead, from: at, track, recording: None, quiet: false }); return Ok(()) }
