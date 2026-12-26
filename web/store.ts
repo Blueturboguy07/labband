@@ -1,6 +1,7 @@
 // The song (what you can undo), the view state, and the clock. Sound comes from engine.ts.
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { engine, levels, setSong } from './engine'
+import { withCopy } from './rules'
 
 export type Wave = 'silent' | 'beat' | 'melody' | 'loud'
 export type Note = { t: number; d: number; m: number; v: number }   // beats from the region start, beats, MIDI number, 0..1
@@ -201,9 +202,10 @@ let made = 0
 export const nextColor = () => (Math.max(1, made++) - 1) % 7 + 1
 export const countTracks = (n: number) => { made = Math.max(made, n) }
 export function duplicateTrack(id: string) {
-  const t = project.get().tracks
-  const i = t.findIndex(x => x.id === id), copy = freshId()
-  edit({ tracks: [...t.slice(0, i + 1), { ...t[i], id: copy, regions: t[i].regions.map(r => ({ ...r, id: freshId() })) }, ...t.slice(i + 1)] })
+  const { tracks, selectedTrack } = project.get(), t = tracks.find(x => x.id === id), copy = freshId()
+  if (!t) return
+  edit({ tracks: withCopy(tracks, id, selectedTrack, { id: copy, color: nextColor(), regions: t.regions.map(r => ({ ...r, id: freshId() })) }) })
+  project.set({ selectedTrack: copy, selectedRegion: null })
 }
 export function moveTrack(id: string, by: number) {
   const t = [...project.get().tracks]
@@ -310,6 +312,9 @@ export function play() {
   const p = project.get()
   if (p.transport !== 'stopped') return
   playFrom = now
+  // The tools of a region go away. The region stays chosen. An open panel (volume, pitch) stays: you hear its change.
+  const u = ui.get()
+  if (u.slot === 'regionToolbar' && (!u.panel || u.panel === 'menu' || u.panel === 'paste')) ui.set({ slot: null, panel: null })
   project.set({ transport: 'playing' })
   engine.play(now)
 }

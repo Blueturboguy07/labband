@@ -104,8 +104,8 @@ export function Save({ close }: SlotProps) {
   // A project that is in the Library already gets a new version at once.
   const again = () => { const p = project.get(); if (!p.file) return ui.set({ panel: 'form' }); shut(); save(p.name ?? 'Untitled') }
   const rows: [string, IconName, () => void][] = [['Save', 'save', again], ['Publish', 'globe', () => ui.set({ panel: 'publish' })], ['Record Video', 'target', () => ui.set({ slot: 'videoMix', panel: null })]]
-  return <Fade onClose={shut}><div className="ask" role="dialog" aria-label="Project Actions" style={{ height: 252, padding: 0, borderRadius: 16 }}>
-    <T x={16} y={16} size={18} line={25} weight={500}>Project Actions</T>
+  return <Fade onClose={shut}><div className="ask" role="dialog" aria-label="Project Actions" style={{ height: 251, padding: 0, borderRadius: 8 }}>
+    <T x={16} y={18} size={20} line={25} weight={400}>Project Actions</T>
     {rows.map(([label, icon, run], k) => <button key={label} style={at(0, 61 + k * 63.5, { right: 0, height: 63.5, borderTop: '1px solid var(--line-strong)', justifyContent: 'flex-start', paddingLeft: 48, fontSize: 16, fontWeight: 400 })} onClick={run}>
       <span style={at(16, 21, { color: 'var(--muted)', display: 'flex' })}><Icon name={icon} size={20} /></span><span className="t">{label}</span></button>)}
   </div></Fade>

@@ -9,18 +9,18 @@
 
 /* children of .arr use screen y minus 56 */
 .arr { position: absolute; inset: 0; overflow: hidden; }
-.clock { left: 4px; top: 4px; font-size: 12px; line-height: 16px; height: 16px; z-index: 3; font-variant-numeric: tabular-nums; }
-.clock em { font-style: normal; color: var(--muted); }
+.clock { left: 0; top: 0; min-width: 56px; height: 24px; padding: 4px 0 0 4px; font-size: 12px; line-height: 16px; letter-spacing: 0; z-index: 3; background: var(--bg); font-variant-numeric: tabular-nums; }
+.clock em { font-style: normal; color: #808080; }
 .ruler { left: 0; right: 0; top: 0; height: 24px; overflow: hidden; touch-action: none; }
-.ruler i { position: absolute; bottom: 0; width: 1px; height: 8px; background: var(--tick); }
-.ruler i.bar { height: 24px; background: var(--tick-bar); opacity: .8; }
+.ruler i { position: absolute; bottom: 0; width: 1px; height: 8px; background: #5e6875; }
+.ruler i.bar { height: 24px; background: var(--tick-bar); }
 .ruler i.bar small { position: absolute; left: 2px; top: 1px; font: 500 9px/11px 'Albert Sans'; color: var(--muted); }
 .ruler button.band { position: absolute; top: 0; height: 24px; background: var(--brand-band); }
 .ruler button.band.on { background: var(--brand-band-on); }
 .ruler .grab { position: absolute; top: 0; bottom: 0; width: 24px; }
 .mark { position: absolute; left: 50%; top: 0; bottom: 108px; width: 0; z-index: 2; pointer-events: none; }
 .mark div { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255, 255, 255, .11); }
-.tool { position: absolute; top: 0; width: 40px; height: 24px; z-index: 3; }
+.tool { position: absolute; top: 0; width: 40px; height: 24px; z-index: 3; background: var(--bg); }
 .tool span { width: 32px; height: 20px; border-radius: 10px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
 .lanes { position: absolute; left: 0; right: 0; top: 24px; bottom: 0; overflow-x: hidden; overflow-y: auto; touch-action: pan-y; scrollbar-width: none; overscroll-behavior: contain; }
 .content { position: relative; }
@@ -29,27 +29,25 @@
 .clip .song { left: calc(50% - 28px); }
 .row0 { left: 0; height: 0; }
 .lane.sel { background: color-mix(in srgb, var(--c) 20%, #000); }
-.region { position: absolute; top: 1px; height: 82px; touch-action: pan-y; border-radius: 6px; background: color-mix(in srgb, var(--c) 50%, #000); overflow: hidden; display: block; }
+.region { position: absolute; top: 1px; height: 82px; touch-action: pan-y; border-radius: 6px; background: color-mix(in srgb, var(--c) 50%, transparent); overflow: hidden; display: block; }
 .region svg, .tk svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; fill: var(--c); }
 .region u { position: absolute; border-radius: 1px; background: color-mix(in srgb, var(--c) 80%, #fff); }
 .region.live { background: color-mix(in srgb, var(--c) 50%, #000); overflow: hidden; }
 .region.live.full { background: var(--c); }
 .region.live > i { background: color-mix(in srgb, var(--c) 60%, #fff); z-index: 1; }
-.region > i { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--c) 75%, #000); }
+.region > i { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--c) 60%, transparent); }
 .region.sel { background: color-mix(in srgb, var(--c) 62%, #000); border: 2px solid var(--text); }
 .region.sel svg { fill: color-mix(in srgb, var(--c) 82%, #000); }
 .region .wave, .tk .wave { position: absolute; inset: 0; }
-.region .wave > i, .tk .wave > i { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--c) 75%, #000); }
+.region .wave > i, .tk .wave > i { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--c) 60%, transparent); }
 .region svg.fade { fill: none; stroke: var(--text); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .region.ghost { opacity: .5; }
 .region.ghost .copy { position: absolute; top: 0; bottom: 0; overflow: hidden; border-left: 1px solid color-mix(in srgb, var(--c) 30%, #000); }
 /* A looped region and its copies have one outline. */
 .region.sel.loops { border-color: transparent; }
 .loopline { position: absolute; top: 0; border: 2px solid var(--text); border-radius: 4px; pointer-events: none; z-index: 1; }
-.fxmark { position: absolute; left: 6px; bottom: 3px; display: none; width: 17px; height: 13px; border-radius: 7px; background: color-mix(in srgb, var(--c) 55%, #000); font: italic 500 9px/13px 'Albert Sans'; text-align: center; }
+.fxmark { position: absolute; left: 4px; bottom: 4px; display: none; width: 20px; height: 16px; border-radius: 8px; background: color-mix(in srgb, var(--c) 50%, transparent); color: var(--ink); font: italic 500 13px/16px 'Albert Sans'; letter-spacing: 0; text-align: center; }
 .automark { position: absolute; right: 4px; bottom: 5px; display: flex; }
-.tcard.off .body { --tint: var(--card-off); }
-.tcard.off .side { color: var(--faint); }
 .tcard .chip { line-height: 16px; } .tcard .chip > .t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .tcard .chip > i { flex: none; }
 .handle { position: absolute; width: 20px; height: 40px; }
 .handle.end { width: 16px; height: 32px; }
@@ -60,10 +58,11 @@
 .takes { position: absolute; top: 5px; transform: translateX(-100%); height: 18px; padding: 0 7px 0 6px; gap: 4px; border-radius: 9px; background: rgba(0,0,0,.75); font-size: 11px; font-weight: 500; z-index: 2; }
 .far:not(.open) .fxmark { display: block; }
 .names > div { position: absolute; left: max(-145px, 56px - 50vw); width: min(142px, 50vw - 59px); color: var(--c); touch-action: pan-y; }
-.names .name { position: absolute; left: 8px; top: 21px; font-size: 16px; line-height: 22px; color: var(--c); font-weight: 500; justify-content: flex-start; max-width: calc(100% - 8px); overflow: hidden; } .names .name .t { width: auto; overflow: hidden; text-overflow: ellipsis; }
+.names .name { position: absolute; left: 8px; top: 22px; font-size: 16px; line-height: 22px; color: var(--c); font-weight: 500; justify-content: flex-start; max-width: calc(100% - 8px); overflow: hidden; } .names .name .t { width: auto; overflow: hidden; text-overflow: ellipsis; }
 .names .low .name { top: 5px; }
-.names .fx { position: absolute; left: 8px; top: 45px; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); height: 20px; padding: 0 8px; border-radius: 10px; background: var(--surface-2); font-size: 11px; font-style: italic; font-weight: 500; line-height: 20px; display: block; text-align: left; }
-.names .fx.custom { background: color-mix(in srgb, var(--c) 55%, #000); }
+.names .fx { position: absolute; left: 8px; top: 46px; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); height: 20px; padding: 0 10px; border-radius: 10px; background: rgba(160, 175, 195, .155); font-size: 13px; font-style: italic; font-weight: 500; line-height: 20px; display: block; text-align: left; }
+.names .fx b { font-size: 12px; font-style: normal; font-weight: 400; }
+.names .fx.custom { color: var(--ink); background: color-mix(in srgb, var(--c) 50%, transparent); }
 .addtrack { position: absolute; right: 4px; width: 48px; height: 48px; border-radius: 8px; background: var(--surface-2); }
 .fab { position: absolute; left: calc(100% - 64px); width: 48px; height: 48px; border-radius: 24px; background: var(--surface-2); z-index: 3; transition: opacity .15s; }
 .fab.gone { opacity: 0; }
@@ -75,21 +74,23 @@
 .mixlayer { position: absolute; left: 0; top: 0; width: 100%; z-index: 3; background: linear-gradient(90deg, var(--bg) 0 0); will-change: transform; touch-action: pan-y; }
 .tcard { position: relative; height: 84px; }
 .tcard.collapsed { height: 32px; }
-.tcard .body { position: absolute; left: 0; width: calc(100% - 56px); top: 1px; bottom: 1px; border-radius: 4px; --tint: var(--c); background: var(--tint); }
+.tcard .body { position: absolute; left: 0; width: calc(100% - 56px); top: 1px; bottom: 1px; border-radius: 4px; --tint: var(--c); background: linear-gradient(var(--tint) 0 0) 0 0 / calc(100% - 1px) 100% no-repeat; }
 .tcard .side { position: absolute; right: 0; width: 56px; top: 0; bottom: 0; color: var(--c); touch-action: pan-y; }
 .tcard.sel .side { background: color-mix(in srgb, var(--c) 20%, #000); }
 .tcard .num { position: absolute; left: 0; top: 0; width: 22px; height: 26px; font-size: 12px; }
-.tcard .name { position: absolute; left: 26px; top: 7px; font-weight: 500; justify-content: flex-start; max-width: 148px; overflow: hidden; }
+.tcard .head { position: absolute; left: 26px; right: 122px; height: 19px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 500; }
+.tcard .head > .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tcard .chip { position: absolute; top: 8px; height: 20px; gap: 0; border-radius: 10px; background: rgba(255,255,255,.2); font-size: 11px; font-weight: 500; }
-.tcard button.chip { padding: 0 6px; overflow: hidden; }
-.tcard .ms { position: absolute; top: 0; height: 26px; font-size: 12px; font-weight: 500; padding-top: 8px; align-items: flex-start; z-index: 1; }
+.tcard button.chip { position: static; margin-top: -1px; flex: none; min-width: 42px; max-width: 98px; padding: 0 9px; overflow: hidden; }
+.tcard button.chip.custom { padding: 0 8px; background: rgba(0, 0, 0, .2); font-weight: 400; }
+.tcard .ms { position: absolute; top: 0; height: 26px; font-size: 12px; font-weight: 500; padding-top: 9px; align-items: flex-start; z-index: 1; }
 .tcard .chip b { flex: 1; align-self: stretch; } .tcard .chip b:first-child { border-radius: 10px 0 0 10px; } .tcard .chip b:last-child { border-radius: 0 10px 10px 0; } .tcard .chip b.on { background: var(--text); }
-.tcard .ms[aria-pressed=true] { color: var(--ink); }
+.tcard .ms[aria-pressed=true] { color: var(--ink); } .tcard.off .ms[aria-pressed=true] { color: #676e79; }
 .tcard .more { position: absolute; left: calc(100% - 101px); top: 0; width: 45px; height: 32px; }
 .tcard .slider::before { background: rgba(0,0,0,.4); }
 .tcard .slider b { box-shadow: 0 0 0 2px var(--tint); }
 .tcard span.chip b:first-child { border-right: 1px solid rgba(255,255,255,.12); }
-.tcard .lr { position: absolute; top: 59px; font-size: 10px; line-height: 13px; }
+.tcard .lr { position: absolute; top: 60.5px; font-size: 10px; line-height: 13px; }
 .strip { position: absolute; left: 0; width: calc(100% - 56px); border-radius: 8px; background: var(--surface-2); }
 .strip span.t { position: absolute; }
 .newdot { position: absolute; width: 5px; height: 5px; border-radius: 3px; background: var(--link); }
@@ -116,7 +117,7 @@
 .tk-nums b { position: absolute; right: 17px; width: 22px; height: 17px; border-radius: 9px; background: var(--c); color: #000; font-size: 11px; font-weight: 600; line-height: 17px; text-align: center; }
 .tk-bar { position: absolute; right: 8px; z-index: 2; display: flex; gap: 10px; } .tk-bar button { height: 28px; min-width: 28px; border-radius: 14px; background: var(--surface-2); font-weight: 500; }
 .tk-bar button:first-child { gap: 7px; padding: 0 11px; color: var(--text); } .tk-bar .t { font-size: 13px; }
-.tv .area .region { height: 49%; top: 27%; }
+.tv .area .region { height: 48.8%; top: 26.7%; }
 .tv header .chip.on { background: var(--text); color: var(--ink); }
 .tv .song:has(> div > [role=menu]) { z-index: 9; }
 .takes-pages { position: absolute; inset: 28px 0 132px; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; touch-action: pan-x; }
@@ -125,13 +126,14 @@
 .takes-dots { position: absolute; left: 0; right: 0; bottom: 104px; display: flex; justify-content: center; gap: 8px; } .takes-dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--surface-3); } .takes-dots i.on { background: var(--text); }
 .takes-next { position: absolute; left: 24px; right: 24px; bottom: 44px; height: 40px; border-radius: 20px; background: var(--text); color: var(--ink); font-size: 16px; font-weight: 600; }
 .takes-next.pill { left: 50%; right: auto; transform: translateX(-50%); height: 45px; padding: 0 20px; border-radius: 23px; }
-.tv .area .mid { position: absolute; top: 50%; height: 1px; left: 0; width: 100000px; background: color-mix(in srgb, var(--c) 50%, #000); }
+.tv .area .mid { position: absolute; top: 51.1%; height: 1px; left: 0; width: 100000px; background: color-mix(in srgb, var(--c) 50%, #000); }
 .tv .warn { flex: none; height: 93px; position: relative; border-top: 1px solid var(--line); background: var(--bg); }
 .tv .chips { flex: none; height: 47px; position: relative; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.tv .chips .chip { position: absolute; top: 8px; height: 31px; font-weight: 500; }
+.tv .chips .chip { position: absolute; top: 8px; height: 31px; font-weight: 500; letter-spacing: 0; }
 
 .bar { position: absolute; left: 0; right: 0; z-index: 4; }
-.chipsbar { bottom: 56px; height: 52px; background: var(--bg); }
+.chipsbar { bottom: 56px; height: 52px; border-radius: 12px 12px 0 0; background: var(--bg); }
+.chipsbar.flat { border-radius: 0; }
 .chipsbar .pill { position: absolute; left: 8px; top: 8px; width: 199px; height: 36px; border-radius: 18px; background: var(--surface-2); }
 .chipsbar .pill.lit { background: var(--text); transition: left .2s cubic-bezier(.3, .1, .2, 1), width .2s cubic-bezier(.3, .1, .2, 1); }
 .chipsbar button { position: absolute; top: 2px; width: 48px; height: 48px; transition: color .15s; }

@@ -7,7 +7,7 @@
 .vx-title { font-size: 18px; line-height: 23px; font-weight: 600; }
 .vx-mute { color: var(--muted); }
 .vx-help { font-size: 12px; line-height: 15px; color: var(--muted); }
-.vx-grab { position: absolute; left: calc(50% - 16px); top: 86px; width: 32px; height: 4px; border-radius: 2px; background: var(--grip); }
+.vx-grab { position: absolute; left: calc(50% - 17px); top: 85px; width: 34px; height: 4px; border-radius: 2px; background: var(--grip); }
 .vx-scroll-x { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior: contain; }
 .vx-scroll-y { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: contain; }
 .vx-round { border-radius: 50%; background: var(--surface-2); }
@@ -50,8 +50,8 @@
 .vx-root.dim { color: var(--faint); }
 
 /* Settings of an effect */
-.vx-val { display: flex; align-items: center; justify-content: center; gap: 3px; height: 28px; min-width: 32px; padding: 0 8px; border-radius: 6px; background: var(--bg); font-size: 12px; white-space: nowrap; }
-.vx-val em { font-style: normal; color: var(--muted); }
+.vx-val { display: flex; align-items: center; justify-content: center; gap: 3px; height: 28px; min-width: 32px; padding: 0 8px; border-radius: 4px; background: var(--bg); font-size: 12px; white-space: nowrap; }
+.vx-val em { font-style: normal; margin-left: 2px; color: var(--muted); }
 .vx-vals { display: flex; align-items: center; height: 28px; }
 .vx-vals .vx-val + .vx-val { border-radius: 0 6px 6px 0; margin-left: 1px; }
 .vx-vals .vx-val:has(+ .vx-val) { border-radius: 6px 0 0 6px; }
@@ -84,46 +84,52 @@
 .vx-ptabs, .vx-groups { display: flex; }
 .vx-ptabs button { flex: none; height: 48px; padding: 0 12px; position: relative; font-size: 16px; font-weight: 500; color: var(--muted); white-space: nowrap; transition: color .15s; }
 .vx-ptabs button:last-child { margin-right: 4px; }
+.vx-ptabs { -webkit-mask-image: linear-gradient(90deg, transparent, #000 20px calc(100% - 20px), transparent); mask-image: linear-gradient(90deg, transparent, #000 20px calc(100% - 20px), transparent); }
 .vx-ptabs button.sel { color: var(--text); }
 .vx-ptabs button.sel::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--text); }
-.vx-ptabs sup, .vx-groups sup { position: absolute; right: 4px; top: 11px; width: 6px; height: 6px; border-radius: 3px; background: var(--link); }
+.vx-ptabs sup, .vx-groups sup { position: absolute; right: 1.5px; top: 16px; width: 6px; height: 6px; border-radius: 3px; background: var(--link); }
 .vx-pager { position: absolute; left: 0; right: 0; top: 217px; bottom: 0; overflow: hidden; touch-action: pan-y; }
 .vx-pager > div { position: absolute; inset: 0; }
 .vx-page { position: absolute; top: 0; bottom: 0; width: 100%; touch-action: pan-y; }
-.vx-grid { display: grid; grid-template-columns: repeat(3, 112px); justify-content: space-between; row-gap: 16px; padding: 16px; }
+.vx-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 16px; }
 .vx-grid button { position: relative; display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; text-align: left; padding-bottom: 1px; min-height: 136px; }
-.vx-grid i { position: relative; width: 112px; height: 112px; flex: none; border-radius: 8px; margin-bottom: 8px; }
+.vx-grid i { position: relative; width: 100%; aspect-ratio: 1; flex: none; border-radius: 8px; margin-bottom: 9px; }
 .vx-grid button.sel i, .vx-card i.sel { box-shadow: inset 0 0 0 2px var(--text), inset 0 0 0 4px var(--bg); }
-.vx-grid b, .vx-card u { position: absolute; right: 8px; top: 9px; height: 15px; padding: 0 4px; border-radius: 4px; background: var(--link); font: 500 11px/15px 'Albert Sans'; }
+.vx-grid b, .vx-card u { position: absolute; right: 8px; top: 8px; height: 17px; padding: 0 6px; border-radius: 9px; background: var(--link); font: 500 11px/17px 'Albert Sans'; }
 .vx-grid span { font-size: 12px; line-height: 15.5px; color: var(--muted); }
 .vx-grid span svg { display: inline-block; vertical-align: -1.5px; margin-right: 3px; }
 .vx-tip2 { position: absolute; z-index: 3; left: 50%; top: 124px; transform: translateX(-50%); width: 230px; padding: 9px 12px; border-radius: 10px; background: var(--text); color: var(--ink); font-style: normal; font-weight: 400; line-height: 20px; white-space: normal; }
 .vx-grid button:nth-child(3n) .vx-tip2 { left: auto; right: -8px; transform: none; }
 .vx-grid button:nth-child(3n+1) .vx-tip2 { left: -8px; transform: none; }
 .vx-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 55px; background: var(--bg); }
+.vx-foot .vx-chip2, .vx-foot .vx-round { background: #282c31; }
+.vx-foot .badge { margin: -7px 0 0 -1px; }
 .vx-slot { position: absolute; left: 0; right: 0; bottom: 55px; height: 118px; overflow: hidden; pointer-events: none; }
-.vx-pbar { position: absolute; left: 8px; right: 8px; bottom: 6px; height: 102px; border-radius: 8px; background: var(--surface-1); pointer-events: auto; }
+.vx-pbar { position: absolute; left: 8px; right: 8px; bottom: 7px; height: 104px; border-radius: 8px 8px 0 0; background: var(--surface-1); pointer-events: auto; }
 .vx-tip { border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 500; z-index: 3; padding: 0 16px; }
 .vx-pop { position: absolute; z-index: 21; padding: 3px; background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: 12px; }
 .vx-pop button { width: 100%; height: 48px; justify-content: flex-start; gap: 13px; padding: 0 0 0 11px; font-size: 16px; }
 .vx-pop button.danger { color: var(--danger); }
 .vx-chip2 { border-radius: 24px; background: var(--surface-2); gap: 8px; font-size: 16px; font-weight: 500; }
-.vx-save { position: absolute; right: 16px; top: 23px; min-width: 64px; height: 32px; padding: 0 10px; border-radius: 16px; background: var(--surface-3); font-weight: 500; }
+.vx-save { position: absolute; right: 16px; top: 23px; min-width: 64px; height: 32px; padding: 0 10px; border-radius: 16px; background: #262a2f; font-weight: 500; }
 .vx-save.gen { background: #fff; color: #000; } .vx-save.ref { display: inline-flex; align-items: center; gap: 4px; width: 92px; padding: 0 12px; }
 .vx-by { gap: 6px; color: var(--muted); font-size: 12px; line-height: 16px; }
 
 /* Chain editor */
-.vx-board { position: absolute; left: 0; right: 0; bottom: 0; background: var(--bg); border-radius: 12px 12px 0 0; }
-.vx-cards { position: absolute; left: 0; right: 64px; top: 14px; height: 68px; padding: 6px 0; }
+.vx-board { position: absolute; left: 0; right: 0; bottom: 0; background: var(--bg); border-radius: 17px 17px 0 0; }
+.vx-cards { position: absolute; left: 0; right: 56px; top: 16px; height: 68px; padding: 6px 0; }
 .vx-add { background: var(--surface-1); border-radius: 4px; }
+.vx-add::before { content: ''; position: absolute; left: -16px; top: 0; bottom: 0; width: 16px; background: linear-gradient(90deg, transparent, var(--bg)); pointer-events: none; }
 .vx-thumb { border-radius: 4px; overflow: hidden; -webkit-touch-callout: none; }
 .vx-thumb::after { content: ''; position: absolute; inset: 0; border-radius: 4px; }
 .vx-thumb.sel::after { box-shadow: inset 0 0 0 2px var(--text); }
 .vx-thumb.held { z-index: 2; filter: brightness(1.35); transition: filter .12s; }
 .vx-thumb.off svg { opacity: .4; }
 .vx-face { display: block; border-radius: 4px; }
-.vx-open { position: absolute; left: 16px; right: 16px; top: 106px; bottom: 0; animation: vx-in .15s linear; }
-.vx-fx { position: relative; min-height: 120px; border-radius: 12px; background: var(--card, #181b1f); }
+.vx-pages { position: absolute; left: 0; right: 0; top: 106px; bottom: 16px; overflow: hidden; touch-action: pan-y; }
+.vx-pages > div { position: absolute; inset: 0; will-change: transform; }
+.vx-open { position: absolute; top: 0; bottom: 0; width: 100%; padding: 0 16px; touch-action: pan-y; }
+.vx-fx { position: relative; min-height: 120px; border-radius: 16px; background: var(--card, #181b1f); }
 .vx-fx > .toggle { position: absolute; left: 5px; top: 3px; }
 .vx-fx .toggle i { width: 30px; height: 20px; border-radius: 10px; background: var(--text); }
 .vx-fx .toggle i::after { left: 2px; top: 2px; background: #181b1f; }
@@ -131,8 +137,10 @@
 .vx-fx > .toggle[aria-checked=false] i { opacity: .45; }
 .vx-fx.off .vx-off { opacity: .4; }
 .vx-off { transition: opacity .15s; }
-.vx-cat { position: absolute; left: 50%; transform: translateX(-50%); height: 17px; padding: 0 8px; border-radius: 9px; background: var(--surface-3); color: #c4ccd6; font-size: 12px; line-height: 17px; white-space: nowrap; }
+.vx-cat { position: absolute; left: 50%; transform: translateX(-50%); height: 16px; padding: 0 8px; border-radius: 8px; background: #252a30; font-size: 12px; line-height: 16px; letter-spacing: 0; white-space: nowrap; }
 .vx-fx .slider::before { background: var(--bg); }
+.vx-full .slider b, .vx-pbar .slider b { box-shadow: 0 0 0 2px var(--fx, var(--behind, var(--surface-1))); }
+.vx-fx { --behind: #181b1f; }
 .vx-fx.tint { background: var(--fx); background-image: radial-gradient(circle at 50% 0, transparent 9px, rgba(0,0,0,.10) 9px 10px, transparent 10px), radial-gradient(circle at 50% 100%, transparent 9px, rgba(255,255,255,.05) 9px 10px, transparent 10px); background-size: 100% 100%, 28px 28px, 28px 28px; }
 .vx-fx.tint .vx-val, .vx-fx.tint .vx-select, .vx-fx.tint .vx-two, .vx-fx.tint .vx-cat { background: rgba(0, 0, 0, .2); }
 .vx-fx.tint .slider::before { background: rgba(0, 0, 0, .3); }
@@ -143,7 +151,8 @@
 .vx-fx.ink .vx-cat { color: inherit; }
 .vx-fx.tint .toggle i::after { background: var(--fx); }
 .vx-fx.ink .toggle i { background: #23272d; }
-.vx-one { position: relative; height: 414px; touch-action: none; cursor: ns-resize; text-align: center; font-size: 16px; }
+.vx-one { position: relative; height: 414px; text-align: center; font-size: 16px; }
+.vx-one b { position: absolute; left: calc(50% - 64px); top: 126px; width: 128px; height: 128px; touch-action: none; cursor: ns-resize; }
 .vx-one svg { position: absolute; left: calc(50% - 100px); top: 90px; overflow: visible; }
 .vx-one span { position: absolute; left: 0; right: 0; top: 282px; opacity: .8; }
 
@@ -152,18 +161,18 @@
 .vx-groups button:first-child { margin-left: 16px; }
 .vx-groups button:last-child { margin-right: 16px; }
 .vx-groups button.sel { background: var(--surface-2); color: var(--text); }
-.vx-groups button.pill { width: 51px; border-radius: 22px; margin-right: 8px; }
+.vx-groups button.pill { width: 52px; height: 40px; border-radius: 20px; margin-right: 8px; }
 .vx-groups button.round { width: 40px; height: 40px; padding: 0; border-radius: 20px; background: var(--surface-2); color: var(--text); margin-right: 8px; }
 .vx-groups sup { right: 5px; top: 6px; }
 .vx-sec { position: sticky; top: 0; z-index: 2; margin: 0; padding: 24px 16px 16px; background: var(--bg); font-size: 14px; line-height: 19px; font-weight: 600; }
 .vx-sec small { display: block; margin: 4px 0 4px; font-size: 12px; line-height: 15.5px; font-weight: 400; color: var(--muted); }
 .vx-item, .vx-card { content-visibility: auto; contain-intrinsic-size: auto 100px; }
 .vx-item { position: relative; margin: 0 16px 8.5px; background: #181b1f; border-radius: 8px; }
-.vx-pick { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; width: 100%; min-height: 91px; padding: 17px 8px 15px 78px; text-align: left; position: relative; }
+.vx-pick { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; width: 100%; min-height: 91px; padding: 18px 8px 15px 78px; text-align: left; position: relative; }
 .vx-pick i { position: absolute; left: 16px; top: 0; bottom: 0; width: 46px; display: flex; align-items: center; justify-content: center; }
-.vx-cat2 { height: 16px; padding: 0 4px; border-radius: 8px; background: var(--surface-3); color: var(--muted); font-size: 12px; line-height: 15px; }
-.vx-name { font-size: 16px; line-height: 22px; font-weight: 500; }
-.vx-desc { max-width: 280px; margin-top: 5px; font-size: 12px; line-height: 15.5px; color: var(--muted); }
+.vx-cat2 { height: 16px; padding: 0 4px; border-radius: 8px; background: #252a30; color: var(--muted); font-size: 12px; line-height: 15px; }
+.vx-name { margin-top: 1.5px; font-size: 16px; line-height: 22px; font-weight: 500; }
+.vx-desc { max-width: 280px; margin-top: 3px; font-size: 12px; line-height: 15.5px; color: var(--muted); }
 .vx-star { position: absolute; right: 4px; top: 4px; width: 48px; height: 48px; color: var(--tick); }
 .vx-star[aria-pressed=true] { color: var(--text); }
 .vx-search { position: absolute; left: 52px; right: 56px; top: 14px; height: 28px; background: none; border: 0; outline: 0; font-size: 16px; }

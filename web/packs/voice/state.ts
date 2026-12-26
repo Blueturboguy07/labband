@@ -1,5 +1,5 @@
 // The vocal and effects screens. AutoPitch and the effect chain belong to a track, so undo and save include them. The rest is view state.
-import { editTrack, gesture, makeStore, project, shelf, ui, type Link, type Pitch, type Track } from '../../store'
+import { editTrack, gesture, makeStore, project, shelf, ui, type Link, type OwnPreset, type Pitch, type Track } from '../../store'
 import { art as drawn } from '../../ui/art'
 import { FX, standard, type Param } from './data'
 import { PRESETS, type Preset } from './presets'
@@ -11,7 +11,8 @@ type Screen = {
   presetTab: string; presetMenu: boolean; tooltip: boolean
   sel: number; fxInfo: boolean; menu: boolean; drop: string | null; number: string | null
   group: string; searching: boolean; query: string; refine: boolean; presetInfo: string | null
-  saveName: string; saveDesc: string; saveTile: number
+  /** The page "Preset Details" changes the loaded own preset and makes no new one. */
+  edit: boolean
 }
 type Sound = Pitch & { preset: string | null; chain: Link[]; blend: number }
 export type View = Screen & Sound & { dirty: boolean }
@@ -22,7 +23,7 @@ const screen0: Screen = {
   keyMenu: false, detect: false, adv: false, info: false,
   page: 'browser', from: 'browser', presetTab: 'New', presetMenu: false, tooltip: false,
   sel: 0, fxInfo: false, menu: false, drop: null, number: null,
-  group: '', searching: false, query: '', refine: false, presetInfo: null, saveName: '', saveDesc: '', saveTile: 1,
+  group: '', searching: false, query: '', refine: false, presetInfo: null, edit: false,
 }
 /** Every note of the custom scale is free. */
 export const ALL = '111111111111'
@@ -62,6 +63,10 @@ export const vx = {
     if (t && Object.entries(patch).some(([k, v]) => JSON.stringify((t as never)[k] ?? null) !== JSON.stringify(v ?? null))) editTrack(t.id, patch)
   },
   use: (): View => { store.use(); shelf.use(); project.use(p => p.tracks); ui.use(u => u.trackView); project.use(p => p.selectedTrack); return vx.get() },
+  /** Only the view part. It draws again only when the picked values change. */
+  view: store.use,
+  /** Is this effect the open one? */
+  isOpen: (uid: number) => { const c = current()?.chain ?? []; return c[Math.min(store.get().sel, c.length - 1)]?.uid === uid },
   /** For the reference pictures: the view part here, the sound part into the track. */
   reset: (p: Partial<View> = {}) => { const s = { ...screen0 } as Record<string, unknown>; for (const k in screen0) if (k in p) s[k] = p[k as keyof View]; store.set(s) },
 }
@@ -73,4 +78,18 @@ export const soundPart = (p: Partial<View>): Partial<Track> => {
 export const place = (p: Param, n: number) => Math.min(1, Math.max(0, p.log ? Math.log(n / p.min) / Math.log(p.max / p.min) : (n - p.min) / (p.max - p.min || 1)))
 export const valueAt = (p: Param, x: number) => Number((p.log ? p.min * (p.max / p.min) ** x : p.min + x * (p.max - p.min)).toFixed(p.dec))
 export const toggleFav = (name: string) => { const { favs } = shelf.get(); shelf.set({ favs: favs.includes(name) ? favs.filter(x => x !== name) : [name, ...favs] }) }
+/** Generated presets that are not saved yet, with the number of the version. They live until another preset comes. */
+export const drafts = makeStore<Record<string, number>>({})
+/** Puts an own preset in the place of `id`. Its name can be another one. */
+export function renamePreset(id: string, own: OwnPreset) {
+  const to = idOf(own), { presets, favs } = shelf.get()
+  shelf.set({ presets: presets.filter(p => idOf(p) === id || p.name !== own.name).map(p => idOf(p) === id ? own : p), favs: [...new Set(favs.map(x => x === id ? to : x))] })
+  if (to !== id) for (const t of project.get().tracks) if (t.preset === id) editTrack(t.id, { preset: to, fx: t.fx === titleOf(id) ? own.name : t.fx })
+}
+/** The tracks keep its effects as their own chain. */
+export function dropPreset(id: string) {
+  const { presets, favs } = shelf.get()
+  shelf.set({ presets: presets.filter(p => idOf(p) !== id), favs: favs.filter(x => x !== id) })
+  for (const t of project.get().tracks) if (t.preset === id) editTrack(t.id, { preset: null, fx: t.fx && 'Custom' })
+}
 export { gesture, type Preset }

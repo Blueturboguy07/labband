@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { bare, doneSong, level, numbers, pairs, shortNames, songName, tempoIn, unnumbered } from './names.ts'
+import { cardAfter, presetName, ranked, silent, withCopy } from '../../rules.ts'
 
 const t = (names: string[], song: string, want: string[], found = '') => assert.deepEqual(shortNames(names, song), { names: want, song: found })
 t(['My Song - Vocals', 'My Song - Drums', 'My Song - Bass'], '', ['Vocals', 'Drums', 'Bass'], 'My Song')
@@ -30,4 +31,23 @@ assert.deepEqual(pairs(['Voice/Audio', 'Drum Machine', 'Bass', 'Drum Machine'], 
 const phone = ['2-beat120 2026-12-25 05_55.m4a', '1-Voice_Audio 2026-12-25 05_56 (1).wav', 'Drum Machine 2026-12-25 05_56.mid', 'Some Person - My test - 1798166547734 2026-12-24 18_42.m4a', 'Take 2026-12-25.wav', 'Song - 90 BPM - Bass.wav']
 assert.deepEqual(phone.map(bare), ['2-beat120', '1-Voice_Audio', 'Drum Machine', 'My test', 'Take 2026-12-25', 'Song - 90 BPM - Bass'])
 assert.deepEqual(phone.map(doneSong).filter(Boolean), ['My test'])
+
+// Effect chain: the card after a swipe. x = place of the row in cards, then the card before, the speed in px per ms, the number of cards.
+for (const [x, from, speed, count, want] of [[.6, 0, 0, 5, 1], [.4, 0, 0, 5, 0], [.1, 0, -.8, 5, 1], [1.9, 2, .8, 5, 1], [.3, 0, .8, 5, 0], [4.1, 4, -.9, 5, 4], [-.1, 0, .9, 5, 0], [2.6, 1, -.9, 5, 2], [2.4, 2, 0, 5, 2]]) assert.equal(cardAfter(x, from, speed, count), want, `${x} ${from} ${speed}`)
+// A muted track and a track next to a solo track give no sound.
+const tk = (id: string, muted = false, solo = false) => ({ id, name: `Track ${id}`, color: 1, muted, solo })
+assert.deepEqual([tk('a'), tk('b', true)].map((x, _, all) => silent(x, all)), [false, true])
+assert.deepEqual([tk('a'), tk('b', false, true), tk('c', true, true)].map((x, _, all) => silent(x, all)), [true, false, true])
+// A duplicate goes under the selected track, has "Copy" in its name and keeps mute.
+const three = [tk('a', true), tk('b'), tk('c')]
+assert.deepEqual(withCopy(three, 'a', 'b', { id: 'x', color: 4 }).map(x => [x.id, x.name, x.muted, x.color]), [['a', 'Track a', true, 1], ['b', 'Track b', false, 1], ['x', 'Track a Copy', true, 4], ['c', 'Track c', false, 1]])
+assert.deepEqual(withCopy(three, 'c', null, { id: 'x' }).map(x => x.id), ['a', 'b', 'c', 'x'])
+// "Save as": the name in the field.
+assert.deepEqual([presetName(null, []), presetName(null, ['My preset']), presetName('Haze', []), presetName('Haze', ['Haze', 'Haze (1)']), presetName('Haze (1)', ['Haze (1)'])], ['My preset', 'My preset (1)', 'Haze (1)', 'Haze (2)', 'Haze (2)'])
+// Search: the exact name first, then the word, the letters, and other texts from A to Z.
+const list: [string, string][] = [['D-Delay +', ''], ['Filter Echo +', 'Delays the sound'], ['Compander', ''], ['D-Delay', ''], ['Echo', 'Clean delay'], ['DIGI Comp', '']], find = (q: string) => ranked(q, list, x => x[0], x => x[1]).map(x => x[0])
+assert.deepEqual(find('d-delay'), ['D-Delay', 'D-Delay +'])
+assert.deepEqual(find('delay'), ['D-Delay +', 'D-Delay', 'Echo', 'Filter Echo +'])
+assert.deepEqual(find('comp'), ['DIGI Comp', 'Compander'])
+assert.deepEqual(find('+ ('), [])
 console.log('names ok')

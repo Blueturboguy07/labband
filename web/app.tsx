@@ -2,7 +2,7 @@
 import { exportMidi } from './midi'
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core'
+import { Capacitor, SystemBarType, SystemBars, SystemBarsStyle } from '@capacitor/core'
 import './theme.css'
 import './ui/ui.css'
 import './screens/screens.css'
@@ -105,6 +105,9 @@ function Studio() {
 function App() {
   const u = ui.use(u => ({ screen: u.screen, slot: u.slot, menu: u.menu, rename: u.rename })), reporting = report.use(r => r.open)
   useEffect(() => { window.dispatchEvent(new Event('studio-ready')) }, [])
+  // On Android the Studio takes the whole screen. The clock of the phone shows on the Create page only.
+  const full = u.screen !== 'create'
+  useEffect(() => { if (Capacitor.getPlatform() === 'android') SystemBars[full ? 'hide' : 'show']({ bar: SystemBarType.StatusBar }).catch(() => {}) }, [full])
   return <div className="app">
     {u.screen === 'create' ? <Create /> : <Studio />}
     <Sheets />
@@ -143,7 +146,6 @@ function watchStatusBar() {
 window.studioBack = () => {
   if (goBack()) return true
   const u = ui.get()
-  if (u.mixer) { ui.set({ mixer: false }); return true }
   if (u.screen === 'lyrics' || u.screen === 'settings') { openTab('studio'); return true }
   if (u.screen === 'studio') { exit(); return true }
   return false

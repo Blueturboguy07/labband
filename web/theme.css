@@ -26,7 +26,6 @@
   --warn: #ffaf13;
   --scrim: rgba(0, 0, 0, .65);
   --frozen: #9b9b9b;
-  --card-off: #45403f;
 
   /* Track colors, in picker order. Track 1 replaces the reference red. */
   --track-1: #6c5cff;
@@ -36,6 +35,14 @@
   --track-5: #ffaf13;
   --track-6: #00c6d1;
   --track-7: #ff6a10;
+  /* The same colors for a track without sound: 2 % of the color is left. */
+  --mute-1: #3e3d43;
+  --mute-2: #3d4043;
+  --mute-3: #413d43;
+  --mute-4: #3d4341;
+  --mute-5: #43413d;
+  --mute-6: #3d4343;
+  --mute-7: #433f3d;
   --pink: #fa42c4;
 
   /* Light theme (Create tab) */
