@@ -32,17 +32,17 @@ function NewTrack() {
   }
   const pick = (name: string, slot: SlotId | null) => { close(); bx.reset(); if (MAKE[name]) MAKE[name](); else ui.set({ slot, mixer: false, trackView: null }) }
   return <Sheet top={153} onClose={close}>
-    <span className="t" style={at(39, 24, { fontSize: 20, lineHeight: '27px', fontWeight: 500, width: 268 })}>New Track</span>
-    <span className="t" style={at(525, 24, { fontSize: 16, lineHeight: '22px', fontWeight: 500, letterSpacing: 0 })}>Discover</span>
+    <span className="t" style={at(39, 24, { fontSize: 20, lineHeight: '27px', fontWeight: 620, width: 268 })}>New Track</span>
+    <span className="t" style={at(525, 24, { fontSize: 16, lineHeight: '22px', fontWeight: 620, letterSpacing: 0 })}>Discover</span>
     {ROWS.map(([name, sub, icon, color, slot, top, badge]) =>
       <button key={name} style={at(top, 24, { right: 48, height: 56 })} onClick={() => pick(name, slot)}>
         <span className="abs" style={{ left: 0, top: 8, width: 40, height: 40, borderRadius: 20, background: `var(${color})`, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={25} /></span>
-        <span className="abs" style={{ left: 56, top: 11, display: 'flex', gap: 5, alignItems: 'center' }}><span className="t" style={{ fontWeight: 500 }}>{name}</span>{badge && <Badge kind={badge} />}</span>
+        <span className="abs" style={{ left: 56, top: 11, display: 'flex', gap: 5, alignItems: 'center' }}><span className="t" style={{ fontWeight: 620 }}>{name}</span>{badge && <Badge kind={badge} />}</span>
         <span className="t" style={at(29, 56, { fontSize: 12, lineHeight: '16px', letterSpacing: 0, color: 'var(--muted)' })}>{sub}</span>
       </button>)}
     {([['Import', 'import', 'import', 24, 113], ['Sounds', 'sounds', 'sounds', 145, 112], ['Beats', 'beats', 'beats', 265, 113]] as const).map(([label, icon, slot, left, width]) =>
       <button key={label} style={{ position: 'absolute', top: 626, left: `${left / 4.02}%`, width: `${width / 4.02}%`, height: 71, borderRadius: 8, background: 'var(--surface-3)', flexDirection: 'column' }} onClick={() => pick(label, slot)}>
-        <Icon name={icon} size={28} /><span className="t" style={{ marginTop: 3, marginBottom: 1, fontWeight: 500 }}>{label}</span></button>)}
+        <Icon name={icon} size={28} /><span className="t" style={{ marginTop: 3, marginBottom: 1, fontWeight: 620 }}>{label}</span></button>)}
   </Sheet>
 }
 
@@ -69,8 +69,8 @@ function TimeSig() {
     <div style={at(147, 32, { right: 32 })}><Stepper label="Beats per bar" value={beats} min={1} max={6} onChange={setBeats} /></div>
     {text(267, 'Note Value')}
     <div style={at(314, 32, { right: 32 })}><Stepper label="Note Value" value={note} min={1} max={8} onChange={v => setNote(notes[notes.indexOf(note) + (v > note ? 1 : -1)])} /></div>
-    <button style={at(405, 40, { width: 83, height: 48, fontWeight: 500, fontSize: 16 })} onClick={close}><span className="t" style={{ lineHeight: '22px' }}>Cancel</span></button>
-    <button style={{ position: 'absolute', top: 405, right: 40, width: 56, height: 48, fontWeight: 500, fontSize: 16 }} onClick={() => { edit({ beats, note }); close() }}><span className="t" style={{ lineHeight: '22px' }}>OK</span></button>
+    <button style={at(405, 40, { width: 83, height: 48, fontWeight: 620, fontSize: 16 })} onClick={close}><span className="t" style={{ lineHeight: '22px' }}>Cancel</span></button>
+    <button style={{ position: 'absolute', top: 405, right: 40, width: 56, height: 48, fontWeight: 620, fontSize: 16 }} onClick={() => { edit({ beats, note }); close() }}><span className="t" style={{ lineHeight: '22px' }}>OK</span></button>
   </Sheet>
 }
 

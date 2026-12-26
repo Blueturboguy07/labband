@@ -42,8 +42,8 @@ export function TrackView({ id }: { id: string }) {
     <span className="grab" />
     <header>
       <span className="abs" style={{ left: 8, top: 30, color: 'var(--c)', transform: 'scale(1.2)', transformOrigin: '0 0' }}><TrackIcon t={{ kind: t.kind, frozen: false }} /></span>
-      <span className="t abs" style={{ left: 40, maxWidth: `calc(100% - ${takes && !busy ? 220 : 100}px)`, top: 34, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</span>
-      {takes && !busy && <><button className="chip abs" style={{ right: 80, top: 27, width: 90, fontWeight: 500 }} onClick={() => { closePanel(); showTakes(t.id, true) }}><Icon name="lines" size={16} /><span className="t">Takes</span></button>
+      <span className="t abs" style={{ left: 40, maxWidth: `calc(100% - ${takes && !busy ? 220 : 100}px)`, top: 34, fontWeight: 620, overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</span>
+      {takes && !busy && <><button className="chip abs" style={{ right: 80, top: 27, width: 90, fontWeight: 620 }} onClick={() => { closePanel(); showTakes(t.id, true) }}><Icon name="lines" size={16} /><span className="t">Takes</span></button>
         <button className="abs" aria-label="Info" style={{ right: 48, top: 30, width: 26, height: 26, borderRadius: 13, background: 'var(--surface-2)' }} onClick={() => ui.set({ slot: 'takes' })}><Icon name="info" size={16} /></button></>}
       <button className="abs" aria-label="Close" style={{ left: 'calc(100% - 51px)', top: 19, width: 48, height: 48 }} onClick={closePanel}><Icon name="close" /></button>
     </header>
@@ -51,7 +51,7 @@ export function TrackView({ id }: { id: string }) {
     {warning && <div className="warn" style={{ opacity: transport === 'countin' ? .5 : 1 }}>
       <span className="abs" style={{ left: 14, top: 39, color: 'var(--muted)' }}><Icon name="warn" size={20} /></span>
       <span className="abs" style={{ left: 48, top: 22, width: 250, color: 'var(--muted)' }}>Connect headphones to prevent unwanted audio being recorded from other tracks in your project</span>
-      <button className="abs" style={{ right: 16, top: 31, height: 36, color: 'var(--link)', fontWeight: 500 }} onClick={() => ui.set({ warning: false })}>Got It</button>
+      <button className="abs" style={{ right: 16, top: 31, height: 36, color: 'var(--link)', fontWeight: 620 }} onClick={() => ui.set({ warning: false })}>Got It</button>
     </div>}
     {t.kind !== 'voice' ? <div className="chips" style={{ opacity: transport !== 'stopped' ? .3 : 1 }}><button className="chip" style={{ left: 8, width: 148 }} disabled={transport !== 'stopped'} onClick={() => t.regions.length ? toNotes(t.id) : ui.set({ toast: 'Record something first' })}><Icon name="retune" size={16} /><span className="t">Audio-to-MIDI</span></button></div> : <div className="chips" style={{ opacity: transport !== 'stopped' ? .3 : 1 }}>
       {CHIPS.map(c => <button key={c.label} className="chip" style={{ left: c.left, width: c.width }} disabled={transport !== 'stopped'} onClick={() => ui.set({ slot: c.slot })}><Icon name={c.icon} size={16} /><span className="t">{c.label}</span></button>)}

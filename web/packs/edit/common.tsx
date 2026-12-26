@@ -6,7 +6,7 @@ import './pack.css'
 /** x in the 402 px wide design, scaled to the real width. */
 export const pc = (n: number) => `${n / 4.02}%`
 export const at = (left: number, top: number, more?: CSSProperties): CSSProperties => ({ position: 'absolute', left, top, ...more })
-export const T = ({ x, y, size = 14, line = 19, weight = 400, color, children, style }: { x: number; y: number; size?: number; line?: number; weight?: number; color?: string; children: ReactNode; style?: CSSProperties }) =>
+export const T = ({ x, y, size = 14, line = 19, weight = 450, color, children, style }: { x: number; y: number; size?: number; line?: number; weight?: number; color?: string; children: ReactNode; style?: CSSProperties }) =>
   <span className="t" style={{ position: 'absolute', left: x, top: y, fontSize: size, lineHeight: `${line}px`, fontWeight: weight, color, ...style }}>{children}</span>
 
 /** A slider with one or two thumbs; values are 0..1. Like every slider: a tap does nothing, a drag moves the nearest thumb, one drag is one undo step. */

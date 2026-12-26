@@ -38,7 +38,7 @@ export function Mastering({ close }: SlotProps) {
       <ImportCard y={134} h={609} color={c('track-3')} accent={c('link')} title="Import Your Track" sub="" cy={400} r={48} run={load} />
       <T center y={475} h={24} s={20} w={600} style={{ pointerEvents: 'none' }}>Import Your Track</T>
       <T center y={507} h={19} s={14} style={{ pointerEvents: 'none' }}>Select any audio or video file</T>
-      <T center y={766} h={19} s={14} color={c('muted')}>Learn More</T>
+      <T center y={766} h={19} s={14} w={620} color={c('muted')}>Learn More</T>
     </> : <>
       <B x={302} y={28} label="Volume" on={!s.master} run={() => tx.set({ master: !s.master })}><Ic n="vol" /></B>
       <Reference style={{ position: 'absolute', left: 16, top: 88, right: 16 }} onOpen={setOpen} playing={d.playing} quiet={pause} own={() => d.file ? engine.measure(d.file.clip) : engine.mix(true)}
@@ -61,7 +61,7 @@ export function Mastering({ close }: SlotProps) {
         {['Low', 'Mid', 'High'].map((n, i) => <div key={n}><div style={{ position: 'absolute', left: `calc(50% + ${(i - 1) * 80}px - 28px)`, top: 470 }}><Knob label={n} size={56} arc={c(pc)} value={s.knobs[i]} onChange={v => tx.set({ knobs: s.knobs.map((k, j) => j === i ? v : k) })} /></div><T center x={(i - 1) * 80} y={522} h={16} s={12}>{n}</T></div>)}
       </>}
       <Box x={16} y={574} w={370} h={94} style={card} />
-      <T x={32} y={586} h={19} s={14}>Intensity</T><Box x={354} y={587} w={16} h={16}><Ic n="down" s={16} w={2} /></Box>
+      <T x={32} y={586} h={19} s={14} w={620}>Intensity</T><Box x={354} y={587} w={16} h={16}><Ic n="down" s={16} w={2} /></Box>
       {Array.from({ length: 11 }, (_, i) => <B key={i} x={35 + i * 33.2 - 8} y={618} w={32} h={24} label={`Intensity ${i}`} run={() => tx.set({ intensity: i })}>
         <i style={{ width: i === s.intensity ? 4 : 2, height: i === s.intensity ? 12 : 6, background: i === s.intensity ? c(pc) : c('tick') }} /></B>)}
       <Box x={35} y={630} w={332} h={1} style={{ background: c('tick'), pointerEvents: 'none' }} />

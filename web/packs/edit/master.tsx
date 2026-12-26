@@ -37,7 +37,7 @@ export function Mastering({ close }: SlotProps) {
   const tall = on && eqOn, tuned = level !== .5 || eq.some(x => x !== .5)
   return <div className="page ed-page" style={{ ...tint(PRESETS[preset][0]), ...(on ? {} : { '--lc': 'var(--text)' }) } as React.CSSProperties}>
     <button aria-label="Close" style={at(4, 4, { width: 48, height: 48 })} onClick={() => changed ? setAsk(true) : close()}><Icon name="close" /></button>
-    <T x={52} y={16} size={18} line={24} weight={500}>Mastering</T>
+    <T x={52} y={16} size={18} line={24} weight={620}>Mastering</T>
     <button aria-label="Bypass" style={{ position: 'absolute', right: 52, top: 4, width: 48, height: 48 }} onClick={() => { setOn(!on); setChanged(true) }}><Icon name="speaker" /></button>
     <button aria-label="More" style={{ position: 'absolute', right: 4, top: 4, width: 48, height: 48 }} onClick={() => setMenu(true)}><Icon name="dots" /></button>
 
@@ -48,11 +48,11 @@ export function Mastering({ close }: SlotProps) {
       <div className="ed-card" style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <div style={at(8, 8)}><Toggle small label="Mastering on" checked={on} onChange={v => { setOn(v); setChanged(true) }} /></div>
         <T x={66} y={21} size={16} line={22}>Mastering</T>
-        <button disabled={!on || !tuned} style={{ position: 'absolute', right: 107, top: 23, color: on && tuned ? undefined : 'var(--faint)', fontWeight: 500 }} onClick={reset}><span className="t">Reset</span></button>
-        <button aria-pressed={eqOn} disabled={!on} style={{ position: 'absolute', right: 8, top: 17, width: 70, height: 31, borderRadius: 16, gap: 6, background: on && eqOn ? 'color-mix(in srgb, var(--pc) 25%, var(--bg))' : 'var(--surface-2)', color: !on ? 'var(--faint)' : eqOn ? 'var(--pc)' : undefined, fontWeight: 500 }} onClick={() => { setEq(!eqOn); setChanged(true) }}><Icon name="dial" size={18} /><span className="t">EQ</span></button>
+        <button disabled={!on || !tuned} style={{ position: 'absolute', right: 107, top: 23, color: on && tuned ? undefined : 'var(--faint)', fontWeight: 620 }} onClick={reset}><span className="t">Reset</span></button>
+        <button aria-pressed={eqOn} disabled={!on} style={{ position: 'absolute', right: 8, top: 17, width: 70, height: 31, borderRadius: 16, gap: 6, background: on && eqOn ? 'color-mix(in srgb, var(--pc) 25%, var(--bg))' : 'var(--surface-2)', color: !on ? 'var(--faint)' : eqOn ? 'var(--pc)' : undefined, fontWeight: 620 }} onClick={() => { setEq(!eqOn); setChanged(true) }}><Icon name="dial" size={18} /><span className="t">EQ</span></button>
         <div className={['ed-presets', tall && 'tall', tall && tight && 'tight'].filter(Boolean).join(' ')} >
           {PRESETS.map(([name, icon], k) => <button key={name} className="ed-preset" aria-pressed={preset === k} data-off={!on || undefined} onClick={() => { setPreset(k); touch() }}>
-            <span style={{ color: on ? `var(${TINT[name]})` : 'var(--muted)', display: 'flex', marginBottom: tall ? tight ? 2 : 8 : 6 }}><Icon name={icon} size={tall ? 32 : 48} stroke={tall ? 1.4 : 1.2} /></span><span className="t" style={{ fontSize: 12, lineHeight: '16px', fontWeight: 500 }}>{name}</span>
+            <span style={{ color: on ? `var(${TINT[name]})` : 'var(--muted)', display: 'flex', marginBottom: tall ? tight ? 2 : 8 : 6 }}><Icon name={icon} size={tall ? 32 : 48} stroke={tall ? 1.4 : 1.2} /></span><span className="t" style={{ fontSize: 12, lineHeight: '16px', fontWeight: 620 }}>{name}</span>
             {preset === k && on && tuned && <i style={{ position: 'absolute', right: 7, top: 7, width: 4, height: 4, borderRadius: 2, background: 'var(--pc)' }} />}</button>)}
         </div>
         {tall && <div className="ed-card" style={{ left: 16, right: 16, bottom: 16, height: 132, background: 'var(--surface-2)' }}>
@@ -64,7 +64,7 @@ export function Mastering({ close }: SlotProps) {
         </div>}
       </div>
       <div className="ed-card" style={{ position: 'relative', flex: 'none', height: open ? 93 : 44 }}>
-        <button style={at(0, 0, { right: 0, height: 44, justifyContent: 'space-between', padding: '0 16px', fontWeight: 500 })} onClick={() => setOpen(!open)}><span className="t">Intensity{!open && <span style={{ color: 'var(--muted)', fontWeight: 400 }}> {Math.round(level * 100)}</span>}</span><Icon name={open ? 'down' : 'up'} size={16} /></button>
+        <button style={at(0, 0, { right: 0, height: 44, justifyContent: 'space-between', padding: '0 16px', fontWeight: 620 })} onClick={() => setOpen(!open)}><span className="t">Intensity{!open && <span style={{ color: 'var(--muted)', fontWeight: 450 }}> {Math.round(level * 100)}</span>}</span><Icon name={open ? 'down' : 'up'} size={16} /></button>
         {open && <><Level dim={!on} value={level} onChange={v => { setLevel(v); setChanged(true) }} />
           {['Light', 'Normal', 'Heavy'].map((l, k) => <T key={l} x={0} y={66} size={12} line={16} color="var(--muted)" style={k === 0 ? { left: 16 } : k === 1 ? { left: '50%', transform: 'translateX(-50%)' } : { left: 'auto', right: 16 }}>{l}</T>)}</>}
       </div>

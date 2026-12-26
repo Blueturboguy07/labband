@@ -137,9 +137,9 @@ export function Browser({ close, pick, start }: { close: () => void; pick?: (n: 
         </div>)}
       </div>}
       {tab !== 'Browse' && <div className="bx-block" style={{ position: 'relative', minHeight: '100%', height: tab === 'Packs' ? 56 + packs.length * 88 : 56 + samples.length * 64 }}>
-        <T x={16} y={15} h={19} style={{ fontWeight: 600 }}>{tab === 'Packs' ? 'All Packs' : 'All Samples'}</T>
+        <T x={16} y={15} h={19} style={{ fontWeight: 700 }}>{tab === 'Packs' ? 'All Packs' : 'All Samples'}</T>
         <button style={right(238, 8, 32, 32)} aria-label="Filters" onClick={() => pop('filters')}><I n="sliders" s={24} /></button><i style={{ ...right(278, 12, 1, 24), background: 'var(--line-strong)' }} />
-        <button style={{ ...right(290, 15, 96, 19), justifyContent: 'flex-start', gap: 8, fontWeight: 600 }} aria-label={tab === 'Packs' ? 'Newest' : s.sort} onClick={() => pop('sort')}>{tab === 'Packs' ? (s.sort === 'Random' ? 'Newest' : s.sort) : s.sort}<I n={s.pop === 'sort' ? 'up' : 'down'} s={18} /></button>
+        <button style={{ ...right(290, 15, 96, 19), justifyContent: 'flex-start', gap: 8, fontWeight: 700 }} aria-label={tab === 'Packs' ? 'Newest' : s.sort} onClick={() => pop('sort')}>{tab === 'Packs' ? (s.sort === 'Random' ? 'Newest' : s.sort) : s.sort}<I n={s.pop === 'sort' ? 'up' : 'down'} s={18} /></button>
         {tab === 'Samples' ? samples.map((n, i) => <SoundRow key={n} n={n} i={i} y={48 + i * 64} add={() => add(n)} />)
           : packs.map(([n, m], i) => { const two = n.includes('\n'); return <div key={n} role="button" aria-label={n.replace('\n', ' ')} style={wide(0, 48 + i * 88, 88)} onClick={() => { bx.set({ tab: 'Samples' }); setQ(''); setOn(SOUND_GENRES.filter(g => has(g, m))) }}>
             <span style={{ ...at(16, 8, 72, 72), background: art(i + 1), borderRadius: 4 }} />
@@ -334,7 +334,7 @@ export function Palette({ close }: { close: () => void }) {
     </> : <>
       {drop('genre', 16, 118, GENRES)}{drop('bpm', 142, 118, ['70 BPM', '84 BPM', '120 BPM', '140 BPM'])}{drop('pkey', 268, 118, ['C Major', 'G♯ Minor', 'A Minor', 'F Major'])}
       {loops.map((n, i) => <div key={n} className="bx-loopcard" style={wide(16, 148 + i * 88, 80)}><span style={{ ...at(16, 16, 48, 48), background: art(i + 2), borderRadius: 6 }} /><T x={80} y={17} h={19} s={15}>{n}</T><div style={at(80, 43, 218, 23)}><Wave seed={i + 4} n={48} w={218} h={22} c="var(--ink)" /></div><button style={right(328, 24, 32, 32)} aria-label={`Remove ${n}`} onClick={() => { setOff([...off, n]); setMore(more - 1) }}><I n="close" s={20} /></button></div>)}
-      <button className="bx-loopcard" style={{ ...wide(16, 148 + loops.length * 88, 80), gap: 8, fontWeight: 500 }} onClick={() => { if (off.length && loops.length + off.length >= all.length) setOff(off.slice(1)); setMore(Math.min(all.length, loops.length + 1)) }}><I n="plus" />Add Instrument</button>
+      <button className="bx-loopcard" style={{ ...wide(16, 148 + loops.length * 88, 80), gap: 8, fontWeight: 620 }} onClick={() => { if (off.length && loops.length + off.length >= all.length) setOff(off.slice(1)); setMore(Math.min(all.length, loops.length + 1)) }}><I n="plus" />Add Instrument</button>
       <Play id="all" size={48} style={{ position: 'absolute', left: 16, bottom: 8, width: 48, height: 48, background: 'var(--light-bg)', color: 'var(--ink)', border: 0 }} />
       <button className="bx-round light" style={{ position: 'absolute', left: 80, bottom: 8, width: 48, height: 48 }} aria-label="Sliders" onClick={() => bx.set({ chosen: false })}><I n="sliders" /></button>
       <button className="bx-dark-pill" style={{ position: 'absolute', right: 16, bottom: 8, width: 192, height: 48 }} disabled={!loops.length} onClick={send}>Add to Studio</button>

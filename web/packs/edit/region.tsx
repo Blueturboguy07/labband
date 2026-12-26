@@ -59,7 +59,7 @@ function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void 
       </div>}
       <button aria-label={playing ? 'Pause' : 'Play'} style={at(2, rowY, { width: 48, height: kind === 'loop' ? 0 : tall, overflow: 'hidden', visibility: kind === 'loop' ? 'hidden' : 'visible' })} onClick={() => playing ? stop() : play()}><Solid name={playing ? 'pause' : 'play'} size={22} /></button>
       {kind === 'timestretch' && <button style={at(54, rowY + 15, { height: 19 })} onClick={() => editRegion(r.id, { speed: 1, dur: r.dur * speed })}><span className="t">{`${speed.toFixed(2)}x`}</span></button>}
-      <span className="t" style={at(0, rowY + 15, { ...middle, fontWeight: 500, pointerEvents: 'none' })}>{title}</span>
+      <span className="t" style={at(0, rowY + 15, { ...middle, pointerEvents: 'none' })}>{title}</span>
       <button aria-label="Done" style={{ position: 'absolute', right: 2, top: rowY, width: 48, height: tall }} onClick={close}><Icon name="check" size={20} /></button>
     </div>
   </>
@@ -164,7 +164,7 @@ export function RegionTools({ close }: SlotProps) {
     {open && <><OnBack run={() => set(null)} /><div className="cover" onClick={() => set(null)} /></>}
     <div ref={place} className="ed-beside" style={{ width: all }}>
       {panel !== 'ai' && <div className="ed-bar" style={{ left: 0, top: 0, width: bar }}>
-        {icons.map(([label, icon, run], k) => <button key={label} style={{ left: xOf(k), width: k === letter ? 53 : 40 }} onClick={run}><span aria-label={label} style={{ display: 'flex', padding: 2, gap: 4, alignItems: 'center' }}><Icon name={icon} size={20} />{k === letter && <span className="t" style={{ fontWeight: 500 }}>{LETTERS[r.pattern!]}</span>}</span></button>)}
+        {icons.map(([label, icon, run], k) => <button key={label} style={{ left: xOf(k), width: k === letter ? 53 : 40 }} onClick={run}><span aria-label={label} style={{ display: 'flex', padding: 2, gap: 4, alignItems: 'center' }}><Icon name={icon} size={20} />{k === letter && <span className="t" style={{ fontWeight: 620 }}>{LETTERS[r.pattern!]}</span>}</span></button>)}
       </div>}
       <div className="ed-bar" style={{ right: 0, top: 0, width: 40 }}><button aria-label={open ? 'Less' : 'View More'} onClick={() => set(open ? null : 'menu')}><Icon name={open ? 'up' : 'dots'} size={20} /></button></div>
       {open && <div className="ed-pop" role="menu" style={{ right: 0, top: 48, width: 235 }}>

@@ -60,7 +60,7 @@ export const I = ({ n, s = 24, w = 1.8, fill }: { n: string; s?: number; w?: num
 /** Absolute box in screen px. */
 export const at = (x: number, y: number, w?: number, h?: number): CSSProperties => ({ position: 'absolute', left: x, top: y, width: w, height: h })
 export const T = ({ x, y, h = 19, s = 14, c, children, style }: { x: number; y: number; h?: number; s?: number; c?: string; children: ReactNode; style?: CSSProperties }) =>
-  <span className="t" style={{ ...at(x, y), fontSize: s, lineHeight: `${h}px`, color: c, fontWeight: 500, ...style }}>{children}</span>
+  <span className="t" style={{ ...at(x, y), fontSize: s, lineHeight: `${h}px`, color: c, fontWeight: s < 13 || c === 'var(--muted)' ? 450 : 620, ...style }}>{children}</span>
 
 const ART = [['#7a1f5c', '#f2a13a'], ['#123a6b', '#2fd0c0'], ['#3d1470', '#e0407a'], ['#0d4a35', '#b8d94a'], ['#8a2a12', '#ffb347'], ['#20242c', '#8b9bb8'], ['#4a0f1f', '#ff5a4e'], ['#0b2e52', '#7a6cff']]
 export const art = (i: number) => `radial-gradient(circle at 70% 25%, ${ART[i % 8][1]}, transparent 60%), linear-gradient(${135 + i * 23}deg, ${ART[i % 8][0]}, ${ART[(i + 3) % 8][0]})`

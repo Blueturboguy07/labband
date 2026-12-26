@@ -75,12 +75,12 @@ export function MixTools() {
   return <>
     <button className="strip" aria-label="AutoMix" style={{ top: 2, height: 52 }} onClick={autoMix}>
       <span className="abs" style={{ left: 12, top: 16 }}><Icon name="automix" size={20} /></span>
-      <span className="t" style={{ left: 44, top: 17, fontWeight: 500 }}>AutoMix</span><span className="abs" style={{ left: 112, top: 16 }}><Badge kind="AI" /></span>{fresh && <i className="newdot" style={{ left: 138, top: 24 }} />}
+      <span className="t" style={{ left: 44, top: 17, fontWeight: 620 }}>AutoMix</span><span className="abs" style={{ left: 112, top: 16 }}><Badge kind="AI" /></span>{fresh && <i className="newdot" style={{ left: 138, top: 24 }} />}
       <span className="abs" style={{ right: 12, top: 18 }}><Icon name="chevron" size={16} /></span>
     </button>
     <button className="strip" style={{ top: 58, height: 48 }} onClick={() => ui.set({ slot: 'studioMastering' })}>
       <span className="abs" style={{ left: 12, top: 12, color: 'var(--muted)' }}><Icon name="sliders" /></span>
-      <span className="t" style={{ left: 46, top: 7, fontWeight: 500 }}>Mastering</span>
+      <span className="t" style={{ left: 46, top: 7, fontWeight: 620 }}>Mastering</span>
       <span className="t" style={{ left: 46, top: 26, fontSize: 12, lineHeight: '16px', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 2 }}>{p.mastering ?? 'Select preset'}{!p.mastering && <Icon name="chevron" size={12} />}</span>
     </button>
     <div className="strip" style={{ top: 110, height: 48, background: 'var(--surface-1)' }}>

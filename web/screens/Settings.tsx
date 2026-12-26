@@ -34,10 +34,10 @@ export function Settings() {
           <div style={{ display: 'flex', height: 61, borderBottom: '1px solid var(--line-strong)' }}>
             {step('Decrease Tempo', -1)}
             <input key={p.tempo} aria-label="Tempo" inputMode="numeric" defaultValue={p.tempo} onBlur={e => +e.target.value !== p.tempo && clampTempo(+e.target.value)} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
-              style={{ flex: 1, minWidth: 0, height: 48, alignSelf: 'center', padding: 0, textAlign: 'center', background: 'none', border: 0, borderInline: '1px solid var(--line-strong)', fontSize: 32, fontWeight: 500 }} />
+              style={{ flex: 1, minWidth: 0, height: 48, alignSelf: 'center', padding: 0, textAlign: 'center', background: 'none', border: 0, borderInline: '1px solid var(--line-strong)', fontSize: 32, fontWeight: 620 }} />
             {step('Increase Tempo', 1)}
           </div>
-          <button style={{ width: '100%', height: 47, fontWeight: 500, background: 'var(--surface-2)', borderRadius: '0 0 7px 7px' }} onClick={tapTempo}><span className="t">Tap Tempo</span></button>
+          <button style={{ width: '100%', height: 47, fontWeight: 620, background: 'var(--surface-2)', borderRadius: '0 0 7px 7px' }} onClick={tapTempo}><span className="t">Tap Tempo</span></button>
         </div>
       </div>
       <ListRow title="Time Signature" value={`${p.beats}/${p.note}`} height={47} onClick={() => ui.set({ sheet: 'timesig' })} />

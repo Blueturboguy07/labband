@@ -48,7 +48,7 @@ export function Create() {
     <div className="scroll">
       <div style={{ position: 'relative', height: 740 + shift }}>
         <section style={{ ...card(-400, 480), borderRadius: 0 }} />
-        <span className="t abs" style={{ left: 16, top: 37, fontSize: 22, lineHeight: '30px', fontWeight: 500 }}>Create</span>
+        <span className="t abs" style={{ left: 16, top: 37, fontSize: 22, lineHeight: '30px', fontWeight: 620 }}>Create</span>
         <BugButton />
         <section style={card(89, 209)} />
         {tile('Start New Project', 'lines', 16, 104, 370, () => { newProject(); ui.set({ sheet: 'new' }) }, true)}
@@ -56,7 +56,7 @@ export function Create() {
         {tile('Record Audio', 'mic', 207, 199, 179, () => { newProject(); newVoice() })}
         {recent.length > 0 && <>
           <section style={card(306, 111)} />
-          <span className="t abs" style={{ left: 16, top: 322, fontSize: 16, lineHeight: '22px', fontWeight: 500 }}>Recent Projects</span>
+          <span className="t abs" style={{ left: 16, top: 322, fontSize: 16, lineHeight: '22px', fontWeight: 620 }}>Recent Projects</span>
           <div className="recent">
             {recent.map(p => <button key={p.id} aria-label={p.name} onClick={() => openSaved(p.id)}>
               <Cover p={p} /><span><span className="t">{p.name}</span><small>{day(p.date)}</small></span></button>)}
@@ -64,7 +64,7 @@ export function Create() {
           </div>
         </>}
         <section style={card(306 + shift, 426)} />
-        <span className="t abs" style={{ left: 16, top: 322 + shift, width: x(370), fontSize: 16, lineHeight: '22px', fontWeight: 500 }}>Tools</span>
+        <span className="t abs" style={{ left: 16, top: 322 + shift, width: x(370), fontSize: 16, lineHeight: '22px', fontWeight: 620 }}>Tools</span>
         {[['All', 16, 87], ['Practice', 110, 87], ['Compose', 205, 86], ['Produce', 299, 87]].map(([label, left, width]) =>
           <button key={label} className="abs filter" aria-pressed={createFilter === label} style={{ left: x(left as number), width: x(width as number), top: 348 + shift, height: 48 }} onClick={() => ui.set({ createFilter: label as string })}>
             <span className="f"><span className="t">{label}</span></span></button>)}
@@ -72,7 +72,7 @@ export function Create() {
           <button key={label} aria-label={label} className="abs" style={{ left: x(COLS[i % 4]), width: x(WIDTHS[i % 4]), top: 411 + shift + Math.floor(i / 4) * 102, height: 94, justifyContent: 'flex-start' }} onClick={() => ui.set({ slot })}>
             <span className="tool62" style={{ color: `var(${color})` }}><Icon name={icon} size={38} stroke={1.7} /></span>
             {badge && <span className="abs" style={{ right: 16, top: 0 }}><Badge kind={badge} /></span>}
-            <span className="t" style={{ position: 'absolute', top: 78, fontSize: 12, lineHeight: '16px', fontWeight: 500 }}>{label}</span>
+            <span className="t" style={{ position: 'absolute', top: 78, fontSize: 12, lineHeight: '16px', fontWeight: 620 }}>{label}</span>
           </button>)}
       </div>
     </div>
@@ -84,11 +84,11 @@ export function Create() {
 /** Home and Feed need a server and other people. Until then they say so. */
 function Social({ title, tab }: { title: string; tab: string }) {
   return <div className="page bar24 create">
-    <span className="t abs" style={{ left: 16, top: 37, fontSize: 22, lineHeight: '30px', fontWeight: 500 }}>{title}</span>
+    <span className="t abs" style={{ left: 16, top: 37, fontSize: 22, lineHeight: '30px', fontWeight: 620 }}>{title}</span>
     <BugButton />
     <div className="abs" style={{ left: 0, right: 0, top: 90, bottom: 58, borderRadius: 16, background: 'var(--surface-1)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
       <span style={{ color: 'var(--muted)' }}><Icon name="note" size={48} stroke={1.4} /></span>
-      <span className="t" style={{ fontSize: 18, lineHeight: '24px', fontWeight: 500 }}>No posts yet</span>
+      <span className="t" style={{ fontSize: 18, lineHeight: '24px', fontWeight: 620 }}>No posts yet</span>
       <span className="t" style={{ color: 'var(--muted)' }}>Songs from other people come here later.</span>
     </div>
     <Nav on={tab} dark />

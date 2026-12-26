@@ -99,7 +99,7 @@ function List({ open }: { open: (o: Opened) => void }) {
     </>}
     {TABS.map(([label, x, w]) => <div key={label}>
       <B x={x + shift - 12} y={83} w={w + 24} h={47} label={label} on={tab === label} role="tab" run={() => tx.set({ tab: label })} />
-      <T x={x + shift} y={96} color={tab === label ? undefined : c('muted')} style={{ pointerEvents: 'none' }}>{label}</T>
+      <T x={x + shift} y={96} w={620} color={tab === label ? undefined : c('muted')} style={{ pointerEvents: 'none' }}>{label}</T>
       {tab === label && <Box x={x + shift} y={128} w={w} h={2} style={{ background: c('light-text') }} />}
     </div>)}
     <Nav on="Library" />
@@ -175,12 +175,12 @@ function ProjectPage({ p, open, back }: { p: Saved; open: (o: Opened) => void; b
       {thumb(16, 96, 88, 6)}
       <T x={120} y={111} h={23} s={18} style={{ maxWidth: 260, overflow: 'hidden' }}>{p.name}</T>
       <Box x={120} y={146} w={24} h={24} style={{ borderRadius: 12, background: ME }} /><T x={152} y={146}>You</T>
-      <T x={16} y={200}>Collaborators</T>
+      <T x={16} y={200} w={620}>Collaborators</T>
       {thumb(16, 230, 48, 24, ME)}
       <T x={16} y={294} h={16} s={12} color={c('muted')} style={{ whiteSpace: 'pre' }}>Anyone with this link can edit this project. <b style={{ color: c('light-text') }}>View{'\n'}permissions</b></T>
       <B x={290} y={295} w={96} h={31} label="Copy Link" run={() => say('Links need an account server')} style={{ borderRadius: 16, background: c('muted', 14), fontSize: 14, fontWeight: 600 }}>Copy Link</B>
       <Box x={0} y={375} w={402} h={1} style={{ background: c('muted', 30) }} />
-      <T x={16} y={396}>Current Version</T>
+      <T x={16} y={396} w={620}>Current Version</T>
       {version(438, p.revs[0])}
       {chip(16, 'Publish', 'globe', () => say('Publishing is not ready'), true)}
       {chip(76, 'Download', 'download', () => tx.set({ sheet: 'saveas' }))}

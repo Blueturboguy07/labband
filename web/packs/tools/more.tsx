@@ -52,7 +52,7 @@ export function Stretch({ close }: SlotProps) {
     <Head title="AudioStretch" onBack={close} />
     <B x={350} y={28} label="View More" run={() => tx.set({ menu: 'more' })}><svg width="24" height="24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg></B>
     <B x={16} y={88} w={40} h={40} label="Import File" run={open}><svg width="20" height="20" stroke="currentColor" strokeWidth="2"><path d="M1 10h18M10 1v18" /></svg></B>
-    <T x={68} y={99} h={18} s={14} style={{ maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.busy ? 'Importing...' : f?.name ?? (still() ? 'beat120' : 'Import a song')}</T>
+    <T x={68} y={99} h={18} s={14} w={620} style={{ maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.busy ? 'Importing...' : f?.name ?? (still() ? 'beat120' : 'Import a song')}</T>
     <B x={306} y={84} label="Share" run={() => f ? shareFile(f.name, true) : ui.set({ toast: 'Import a song first' })}><Ic n="download" /></B><B x={354} y={84} label="Open in Studio" run={studio}><Ic n="tracks" /></B>
     <Box x={0} y={136} w={402} h={1} style={{ background: c('line-strong') }} />
     {d.busy && <Box x={0} y={134} w={402 * d.part} h={3} style={{ background: c('text'), transition: 'width .1s linear' }} />}
@@ -76,10 +76,10 @@ export function Stretch({ close }: SlotProps) {
     <B x={249} y={642} label="Fast forward" run={() => f && seek(Math.min(f.seconds, here + 5) / s.speed)}><Tri d={NEXT} /></B>
     {[27, 207].map(x => <Box key={x} x={x} y={702} w={168} h={40} style={{ background: c('surface-2'), borderRadius: 20 }} />)}
     {small(31, 702, 'Slower', () => speed(-.05), <svg width="20" height="20" stroke="currentColor" strokeWidth="2"><path d="M1 10h18" /></svg>)}
-    <T center x={-91} y={711}>{s.speed.toFixed(2)} x</T>
+    <T center x={-91} y={711} w={620}>{s.speed.toFixed(2)} x</T>
     {small(147, 702, 'Faster', () => speed(.05), <svg width="20" height="20" stroke="currentColor" strokeWidth="2"><path d="M1 10h18M10 1v18" /></svg>)}
     {small(211, 702, 'Flat', () => tx.set({ pitch: step(s.pitch, -1, -12, 12) }), <span style={{ fontSize: 24 }}>♭</span>)}
-    <T center x={90} y={711}>{s.pitch.toFixed(2)} st</T>
+    <T center x={90} y={711} w={620}>{s.pitch.toFixed(2)} st</T>
     {small(327, 702, 'Sharp', () => tx.set({ pitch: step(s.pitch, 1, -12, 12) }), <span style={{ fontSize: 24 }}>♯</span>)}
     <T center x={-90} y={746} h={16} s={12} color={c('muted')}>SPEED</T><T center x={90} y={746} h={16} s={12} color={c('muted')}>PITCH</T>
     </div>
@@ -131,7 +131,7 @@ export function SongStarter({ close }: SlotProps) {
     {result && <>
       <B x={16} y={83} w={150} label="Genre" run={() => { pause(); tx.set({ page: '' }) }} />
       <T x={16} y={98} h={19} s={14} color={c('muted')} style={{ pointerEvents: 'none' }}>Genre:</T>
-      <T x={68} y={98} h={19} s={14} style={{ pointerEvents: 'none' }}><span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{s.genre}<Ic n="down" s={16} w={2} /></span></T>
+      <T x={68} y={98} h={19} s={14} w={620} style={{ pointerEvents: 'none' }}><span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{s.genre}<Ic n="down" s={16} w={2} /></span></T>
       <B x={243} y={88} w={143} h={38} run={generate} style={{ borderRadius: 19, background: c('track-7', 30), color: c('track-7'), gap: 8, fontSize: 16, fontWeight: 600 }}><Ic n="spark" s={20} />Regenerate</B>
       <Box x={72} y={266} w={258} h={234} style={{ background: 'linear-gradient(135deg, var(--track-7), var(--pink) 60%, var(--track-3))', borderRadius: '42% 30% 12% 12%' }} />
       <div className="tx-low"><Box x={16} y={641} w={370} h={2} style={{ background: c('line-strong') }} /><Box x={16} y={641} w={370 * part} h={2} style={{ background: c('text') }} /><Box x={10 + 370 * part} y={636} w={12} h={12} style={{ borderRadius: 6, background: c('text') }} />
@@ -142,14 +142,14 @@ export function SongStarter({ close }: SlotProps) {
       <B x={72} y={778} w={314} run={studio} style={{ borderRadius: 24, background: c('text'), color: c('ink'), gap: 10, fontSize: 16, fontWeight: 600 }}><Ic n="tracks" />Edit in Studio</B></div>
     </>}
     {s.sheet === 'mixer' && <Sheet top={537} onClose={() => tx.set({ sheet: null })}>
-      <T center y={25}>Settings</T>
+      <T center y={25} w={620}>Settings</T>
       <B x={342} y={12} run={() => tx.set({ mood: 'Bright', pitch: 0, tempo: styleTempo(s.genre) })} style={{ color: c('faint'), fontSize: 16 }}>Reset</B>
       <Box x={0} y={60} w={402} h={1} style={{ background: c('line-strong') }} />
       {([['Bright', 'sun'], ['Chill', 'chill'], ['Moody', 'moon']] as const).map(([m, i], k) => <B key={m} x={16 + k * 126} y={85} w={118} h={56} on={s.mood === m} run={() => tx.set({ mood: m })} style={{ flexDirection: 'column', borderRadius: 8, fontSize: 14, background: s.mood === m ? c('text') : c('surface-2'), color: s.mood === m ? c('ink') : undefined }}><Ic n={i} s={20} />{m}</B>)}
       <Box x={16} y={149} w={370} h={60} style={{ background: c('surface-2'), borderRadius: 8 }} />
       <B x={16} y={149} w={70} h={60} label="-" run={() => tx.set({ pitch: Math.max(-6, s.pitch - 1) })} style={{ borderRight: `1px solid ${c('line-strong')}`, fontSize: 28 }}>−</B>
       <B x={316} y={149} w={70} h={60} label="+" run={() => tx.set({ pitch: Math.min(6, s.pitch + 1) })} style={{ borderLeft: `1px solid ${c('line-strong')}`, fontSize: 28 }}>+</B>
-      <T center y={160} h={15} s={12} color={c('muted')}>PITCH</T>
+      <T center y={160} h={15} s={12} w={620} color={c('muted')}>PITCH</T>
       <T center y={179} h={19} s={14}>{s.pitch} st <span style={{ color: c('muted'), fontSize: 12 }}>{song ? song.key.replace(' Minor', ' min').replace(' Major', ' maj') : 'D min'}</span></T>
       <T x={16} y={241} h={16} s={12} w={600}>TEMPO</T>
       <T x={315} y={232} h={31} s={14} style={{ background: c('surface-2'), padding: '0 9px', borderRadius: 4 }}>{s.tempo} <span style={{ color: c('muted') }}>bpm</span></T>

@@ -87,20 +87,20 @@ function Needle({ close }: SlotProps) {
     <B x={350} y={28} label="Settings" run={() => tx.set({ page: 'settings' })}><Ic n="hex" /></B>
     {picked ? <T center y={214} h={100} s={96} w={700} color={c('muted')}>{picked}</T> : <svg width="86" height="90" viewBox="0 0 86 90" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" style={{ position: 'absolute', left: 'calc(50% - 40px)', top: 220, color: c('tick-bar') }}>
       <path d="M2 74 30 62 66 14c6-14 24-6 14 6L46 70 16 88z M2 74l14 14 M30 62l16 8" />{[0, 1, 2, 3, 4, 5].map(i => <circle key={i} cx={14 + i * 8.6} cy={50 - i * 9.6} r="3.2" fill="currentColor" />)}</svg>}
-    <T center y={379} h={30} s={24} color={good ? c('track-4') : undefined}>{diff === null ? 'Play a note' : good ? 'In tune' : diff < 0 ? 'Too low' : 'Too high'}</T>
+    <T center y={379} h={30} s={24} w={620} color={good ? c('track-4') : undefined}>{diff === null ? 'Play a note' : good ? 'In tune' : diff < 0 ? 'Too low' : 'Too high'}</T>
     {diff !== null && <i style={{ position: 'absolute', left: `calc(50% + ${needle * 177 - 2}px)`, top: 434, width: 4, height: 96, borderRadius: 2, background: good ? c('track-4') : c('warn'), transition: 'left .09s linear' }} />}
     {diff !== null && s.freq && <T center y={414} h={16} s={12} color={c('muted')}>{`${(440 * 2 ** ((heard! - 69) / 12)).toFixed(1)} Hz`}</T>}
     {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map(i => { const h = [87, 49, 37, 25, 16][Math.abs(i)]; return <i key={i} style={{ position: 'absolute', left: `calc(50% + ${i * 44.3 - 1}px)`, top: 530 - h, width: 2, height: h, background: c('text') }} /> })}
     {picked ? <><T center x={-177} y={537} h={19} s={14} color={c('muted')}>{near(-2)}</T><T center y={537} h={19} s={14} color={c('muted')}>{picked}</T><T center x={177} y={537} h={19} s={14} color={c('muted')}>{near(2)}</T></> : <T center y={537} h={19} s={14} color={c('muted')}>—</T>}
     <Box x={16} y={614} w={370} h={164} style={{ background: c('surface-2'), borderRadius: 8 }} />
     <button onClick={() => tx.set({ page: 'modes' })} style={{ ...at(28, 626, 120, 70), justifyContent: 'flex-start' }} aria-label={inst} />
-    <T x={40} y={638} h={24} s={18} style={{ pointerEvents: 'none' }}><span style={{ display: 'flex', alignItems: 'center', gap: 8, pointerEvents: 'none' }}>{inst}<Icon name="chevron" size={16} /></span></T>
+    <T x={40} y={638} h={24} s={18} w={620} style={{ pointerEvents: 'none' }}><span style={{ display: 'flex', alignItems: 'center', gap: 8, pointerEvents: 'none' }}>{inst}<Icon name="chevron" size={16} /></span></T>
     <T x={40} y={662} color={c('muted')}>{tuning.join(' ') || 'All Notes'}</T>
     <T x={309} y={638}>Auto</T>
     <B x={297} y={625} w={77} label="Auto" on={s.auto} run={() => tx.set({ auto: true, string: -1 })} style={{ justifyContent: 'flex-end', paddingRight: 11 }}>
       <i style={{ width: 12, height: 12, borderRadius: 6, background: s.auto ? c('track-4') : 'none', border: s.auto ? 0 : `1px solid ${c('tick')}` }} /></B>
     {notes.map((n, i) => <button key={i} aria-label={n} aria-pressed={s.string === i} onClick={() => tx.set({ string: i, auto: false })} style={{ position: 'absolute', top: 710, height: 48, width: 48, left: `calc(50% + ${(i - (notes.length - 1) / 2) * step - 24}px)` }}>
-      <span style={{ width: 40, height: 40, borderRadius: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, background: s.string === i ? c('text') : c('line-strong'), color: s.string === i ? c('ink') : undefined }}>{n}</span></button>)}
+      <span style={{ width: 40, height: 40, borderRadius: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 450, background: s.string === i ? c('text') : c('line-strong'), color: s.string === i ? c('ink') : undefined }}>{n}</span></button>)}
     {s.tip && <button className="tx-tip up" onClick={() => tx.set({ tip: null })} style={{ ...at(169, 680), ['--ax' as string]: '162px' }}>{s.tip}</button>}
   </div>
 }

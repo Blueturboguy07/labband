@@ -28,13 +28,13 @@ const GENRES: [string, number, number, number][] = [
 const ICONS: IconName[] = ['guitar', 'mic', 'headphones', 'drum', 'sliders', 'note', 'wave', 'keys']
 
 function Genres({ dy, value, pick }: { dy: number; value: string; pick: (g: string) => void }) {
-  return <>{GENRES.map(([name, x, y, w], k) => <button key={name} className="ed-chip" aria-pressed={value === name} style={{ left: pc(x - 30), width: pc(w + 38), top: y + dy - 6, padding: 0, background: value === name ? 'var(--text)' : undefined, color: value === name ? 'var(--ink)' : undefined, fontWeight: 500 }} onClick={() => pick(name)}>
+  return <>{GENRES.map(([name, x, y, w], k) => <button key={name} className="ed-chip" aria-pressed={value === name} style={{ left: pc(x - 30), width: pc(w + 38), top: y + dy - 6, padding: 0, background: value === name ? 'var(--text)' : undefined, color: value === name ? 'var(--ink)' : undefined, fontWeight: 620 }} onClick={() => pick(name)}>
     <Icon name={ICONS[k % ICONS.length]} size={14} /><span className="t">{name}</span></button>)}</>
 }
 
 const Row = ({ top, label, icon, onClick }: { top: number; label: string; icon: IconName; onClick: () => void }) =>
   <button style={at(16, top, { right: 16, height: 48, borderRadius: 8, background: 'var(--surface-1)', justifyContent: 'flex-start', paddingLeft: 56 })} onClick={onClick}>
-    <span style={at(16, 12, { color: 'var(--muted)', display: 'flex' })}><Icon name={icon} /></span><span className="t" style={{ fontSize: 16 }}>{label}</span>
+    <span style={at(16, 12, { color: 'var(--muted)', display: 'flex' })}><Icon name={icon} /></span><span className="t" style={{ fontSize: 16, fontWeight: 450 }}>{label}</span>
     <span style={{ position: 'absolute', right: 8, top: 16 }}><Icon name="chevron" size={16} /></span></button>
 
 const Label = ({ y, children }: { y: number; children: ReactNode }) => <T x={16} y={y}>{children}</T>
@@ -75,7 +75,7 @@ function Form({ publish, start, close }: { publish: boolean; start: number; clos
         <Genres dy={publish ? 166 : g} value={genre} pick={setGenre} />
         <T x={0} y={publish ? 1040 : 874} size={12} line={16} color="var(--muted)" style={{ left: publish ? 16 : '50%', transform: publish ? undefined : 'translateX(-50%)' }}>Choose the right genre to find your target audience.</T>
         {publish && <><Label y={1071}>Mastering</Label><Row top={1094} label={p.mastering ?? 'Universal'} icon="note" onClick={() => ui.set({ slot: 'studioMastering' })} /></>}
-        <button style={at(16, publish ? 1158 : 926, { right: 16, height: 19, justifyContent: 'space-between' })} onClick={() => setMore(!more)}><span className="t">Additional Settings</span><Icon name={more ? 'up' : 'down'} size={16} /></button>
+        <button style={at(16, publish ? 1158 : 926, { right: 16, height: 19, justifyContent: 'space-between' })} onClick={() => setMore(!more)}><span className="t" style={{ fontWeight: 450 }}>Additional Settings</span><Icon name={more ? 'up' : 'down'} size={16} /></button>
         {more && !publish && <div className="ed-card" style={at(16, 953, { right: 16, height: 200 })}>
           <T x={16} y={12} size={16} line={22}>Allow Forks</T><span style={{ position: 'absolute', left: 16, top: 36, width: 270, color: 'var(--muted)', fontSize: 12, lineHeight: '16px' }}>Enabling forks lets others start their projects using your published revisions and feature them in their videos, helping your music reach more listeners.</span>
           {flag(0, 'Allow Forks', -941)}
@@ -90,7 +90,7 @@ function Form({ publish, start, close }: { publish: boolean; start: number; clos
     </div>
     <div style={at(0, 0, { right: 0, height: 56, background: 'var(--bg)' })}>
       <button aria-label="Back" style={at(4, 4, { width: 48, height: 48 })} onClick={() => close()}><Icon name="back" /></button>
-      <T x={52} y={16} size={18} line={24} weight={500}>{publish ? 'Publish Revision' : 'New Project'}</T>
+      <T x={52} y={16} size={18} line={24} weight={620}>{publish ? 'Publish Revision' : 'New Project'}</T>
       <button aria-label="Done" style={{ position: 'absolute', right: 4, top: 4, width: 48, height: 48 }} onClick={done}><Icon name="check" /></button>
     </div>
   </div>
@@ -105,8 +105,8 @@ export function Save({ close }: SlotProps) {
   const again = () => { const p = project.get(); if (!p.file) return ui.set({ panel: 'form' }); shut(); save(p.name ?? 'Untitled') }
   const rows: [string, IconName, () => void][] = [['Save', 'save', again], ['Publish', 'globe', () => ui.set({ panel: 'publish' })], ['Record Video', 'target', () => ui.set({ slot: 'videoMix', panel: null })]]
   return <Fade onClose={shut}><div className="ask" role="dialog" aria-label="Project Actions" style={{ height: 251, padding: 0, borderRadius: 8 }}>
-    <T x={16} y={18} size={20} line={25} weight={400}>Project Actions</T>
-    {rows.map(([label, icon, run], k) => <button key={label} style={at(0, 61 + k * 63.5, { right: 0, height: 63.5, borderTop: '1px solid var(--line-strong)', justifyContent: 'flex-start', paddingLeft: 48, fontSize: 16, fontWeight: 400 })} onClick={run}>
+    <T x={16} y={18} size={20} line={25} weight={450}>Project Actions</T>
+    {rows.map(([label, icon, run], k) => <button key={label} style={at(0, 61 + k * 63.5, { right: 0, height: 63.5, borderTop: '1px solid var(--line-strong)', justifyContent: 'flex-start', paddingLeft: 48, fontSize: 16, fontWeight: 450 })} onClick={run}>
       <span style={at(16, 21, { color: 'var(--muted)', display: 'flex' })}><Icon name={icon} size={20} /></span><span className="t">{label}</span></button>)}
   </div></Fade>
 }
@@ -129,7 +129,7 @@ export function Export({ close }: SlotProps) {
     return () => { live = false }
   }, [])
   return <div className="ed-busy"><i style={at(0, 0, { left: 'calc(50% - 2px)', top: 'calc(50% - 23px)', width: 4, height: 4, borderRadius: 2, background: 'var(--text)' })} />
-    <span style={at(0, 0, { top: 'calc(50% - 9px)', right: 0, textAlign: 'center', fontSize: 16, fontWeight: 500 })}>Loading...</span></div>
+    <span style={at(0, 0, { top: 'calc(50% - 9px)', right: 0, textAlign: 'center', fontSize: 16, fontWeight: 620 })}>Loading...</span></div>
 }
 
 /** The system file picker, then a bar at the top. The new track starts at bar 1; the playhead does not move. */
@@ -184,36 +184,36 @@ export function Latency({ close }: SlotProps) {
   }
   const centre = (top: number, width: number, children: ReactNode, more?: object) => <p style={at(0, top, { left: `calc(50% - ${width / 2}px)`, width, margin: 0, textAlign: 'center', ...more })}>{children}</p>
   const button = (top: number, width: number, label: string, run: () => void) => <button className="ed-pill" style={at(0, top, { left: `calc(50% - ${width / 2}px)`, width, height: 46 })} onClick={run}><span className="t">{label}</span></button>
-  const link = (top: number, label: string, run: () => void) => <button style={at(0, top, { left: 'calc(50% - 80px)', width: 160, height: 40, fontWeight: 500 })} onClick={run}><span className="t">{label}</span></button>
+  const link = (top: number, label: string, run: () => void) => <button style={at(0, top, { left: 'calc(50% - 80px)', width: 160, height: 40, fontWeight: 620 })} onClick={run}><span className="t">{label}</span></button>
   return <div className="page ed-page">
     <button aria-label="Back" style={at(4, 4, { width: 48, height: 48 })} disabled={step === 3} onClick={() => step === 2 || step === 5 ? setStep(1) : close()}><Icon name="back" /></button>
     {step === 1 ? <>
       <i style={at(0, 56, { right: 0, height: 140, background: 'linear-gradient(165deg, var(--link) 0 45%, transparent 45% 55%, var(--track-3) 55% 80%, transparent 80%)', opacity: .7 })} />
-      {centre(232, 354, 'Keep your recordings in sync with your project', { fontSize: 22, lineHeight: '29px', fontWeight: 500 })}
+      {centre(232, 354, 'Keep your recordings in sync with your project', { fontSize: 22, lineHeight: '29px', fontWeight: 620 })}
       {centre(314, 338, 'Latency is the delay between you playing a sound and the Studio recording it. Therefore, even if the timing of your performance is tight, your recordings may be delayed, causing an echo during playback.')}
       {centre(427, 338, 'By testing your device’s latency, Studio can correct it automatically. Just keep in mind that using wireless headphones will introduce additional latency that Studio cannot compensate for. It is recommended to only use wired connections when recording in Studio!')}
       {button(549, 183, latency.measuredMs === null ? 'Set Up Latency Test' : 'Retake Test', () => setStep(2))}
-      <button style={at(0, 631, { left: 'calc(50% - 72px)', width: 144, height: 16, fontSize: 12, gap: 8 })} onClick={() => ui.set({ toast: 'Use wired headphones for the best result' })}><Icon name="info" size={20} /><span className="t">Learn more about latency</span></button>
+      <button style={at(0, 631, { left: 'calc(50% - 72px)', width: 144, height: 16, fontSize: 12, fontWeight: 450, gap: 8 })} onClick={() => ui.set({ toast: 'Use wired headphones for the best result' })}><Icon name="info" size={20} /><span className="t">Learn more about latency</span></button>
       {link(659, 'Advanced Settings', own)}
     </> : step === 3 ? <>
       <i className="vx-spin" style={at(0, 300, { left: 'calc(50% - 16px)', width: 32, height: 32 })} />
-      {centre(360, 330, 'Testing...', { fontSize: 22, lineHeight: '30px', fontWeight: 500 })}
+      {centre(360, 330, 'Testing...', { fontSize: 22, lineHeight: '30px', fontWeight: 620 })}
       {centre(402, 300, 'Keep the phone still and stay quiet.')}
     </> : step === 4 ? <>
-      {centre(297, 330, `Your latency is ${ms} ms`, { fontSize: 22, lineHeight: '30px', fontWeight: 500 })}
+      {centre(297, 330, `Your latency is ${ms} ms`, { fontSize: 22, lineHeight: '30px', fontWeight: 620 })}
       {centre(339, 300, 'Studio now moves every new recording by this time. Run the test again when you change your headphones.')}
       {button(549, 111, 'Done', close)}
       {link(611, 'Retake Test', () => setStep(2))}{link(651, 'Advanced Settings', own)}
     </> : step === 5 ? <>
-      {centre(232, 330, 'Advanced Settings', { fontSize: 22, lineHeight: '30px', fontWeight: 500 })}
+      {centre(232, 330, 'Advanced Settings', { fontSize: 22, lineHeight: '30px', fontWeight: 620 })}
       {centre(274, 320, 'Set the delay by hand when the test does not work. Record a short clap to a beat, then change the number until both are together. A higher number moves new recordings earlier.')}
-      {centre(388, 160, `${ms} ms`, { fontSize: 28, lineHeight: '48px', fontWeight: 500 })}
+      {centre(388, 160, `${ms} ms`, { fontSize: 28, lineHeight: '48px', fontWeight: 620 })}
       {([['minus', -1, 'calc(50% - 128px)'], ['plus', 1, 'calc(50% + 80px)']] as [IconName, number, string][]).map(([icon, by, left]) => <Repeat key={icon} style={{ position: 'absolute', top: 388, left, width: 48, height: 48 }} run={() => move(by)}><span aria-label={by > 0 ? '1 ms more' : '1 ms less'} style={{ display: 'flex' }}><Icon name={icon} /></span></Repeat>)}
       <Range label="Delay" values={[ms / 500]} style={{ position: 'absolute', left: 32, right: 32, top: 460 }} onChange={([v]) => setMs(Math.round(v * 500))} />
       {button(549, 111, 'Save', () => save(ms))}
       {latency.measuredMs !== null && link(611, 'Remove', () => save(null))}
     </> : <>
-      {centre(297, 250, 'Before We Begin', { fontSize: 22, lineHeight: '30px', fontWeight: 500 })}
+      {centre(297, 250, 'Before We Begin', { fontSize: 22, lineHeight: '30px', fontWeight: 620 })}
       {([['headphones', 'Unplug any headphones'], ['target', 'Find a quiet location'], ['speaker', 'A few beeps will be played.']] as [IconName, string][]).map(([icon, text], k) => <div key={text}>
         <span style={at(49, 379 + k * 64, { display: 'flex' })}><Icon name={icon} /></span><T x={102} y={381 + k * 64}>{text}</T></div>)}
       {button(587, 111, 'Start Test', test)}{link(645, 'Advanced Settings', own)}

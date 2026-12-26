@@ -57,7 +57,7 @@ export function Automation({ close }: SlotProps) {
           </div>
         })}
       </div></div>
-      <button className="ed-chip" style={{ right: 44, top: chipTop, background: menu ? 'var(--text)' : undefined, color: menu ? 'var(--ink)' : undefined, fontWeight: 500 }} onClick={() => setMenu(!menu)}>
+      <button className="ed-chip" style={{ right: 44, top: chipTop, background: menu ? 'var(--text)' : undefined, color: menu ? 'var(--ink)' : undefined, fontWeight: menu ? 450 : 620 }} onClick={() => setMenu(!menu)}>
         <Icon name="auto" size={16} /><span className="t">{param === 'volume' ? 'Volume' : 'Pan'}</span><Icon name={menu ? 'up' : 'down'} size={16} /></button>
       <button aria-label="Close automation" className="ed-chip" style={{ right: 4, top: chipTop, width: 32, padding: 0 }} onClick={close}><Icon name="close" size={16} /></button>
       {menu && <><div className="cover" onClick={() => setMenu(false)} /><div className="ed-pop" role="menu" style={{ left: 195, top: chipTop + 40, width: 167, padding: 0, overflow: 'hidden' }}>

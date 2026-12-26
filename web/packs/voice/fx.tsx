@@ -291,9 +291,9 @@ function Save() {
   }
   return <Full back={back}>
     <Bar title="Preset Details" back={back}><B r={4} y={4} w={48} h={48} label="Done" off={!ok} style={{ opacity: ok ? 1 : .35 }} onClick={done}><Icon name="check" /></B></Bar>
-    <T x={16} y={64} h={18} cls="vx-m">Name</T>
+    <T x={16} y={64} h={18}>Name</T>
     <input className="vx-field" aria-label="Name" maxLength={50} style={at({ x: 16, r: 16, y: 87, h: 38 })} value={name} onChange={e => setName(e.target.value)} />
-    <T x={16} y={159} h={19} cls="vx-m">Description</T>
+    <T x={16} y={159} h={19}>Description</T>
     <T r={16} y={159} h={19} cls="vx-mute">{text.length}/50</T>
     <textarea className="vx-field" aria-label="Description" maxLength={50} placeholder="Describe your preset in a few words…" style={at({ x: 16, r: 16, y: 182, h: 116 })} value={text} onChange={e => setText(e.target.value)} />
     <div className="vx-scroll-x vx-tiles">
