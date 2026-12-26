@@ -37,6 +37,7 @@ final class SelfTestController: CAPBridgeViewController {
             try? FileManager.default.removeItem(at: folder)
             print("SELFTEST \(test.failed == 0 ? "PASS" : "FAIL"): \(test.passed) passed, \(test.failed) failed")
             fflush(stdout)
+            try? await Task.sleep(nanoseconds: 2_000_000_000) // simctl can lose text that comes just before the end
             exit(test.failed == 0 ? 0 : 1)
         }
     }
@@ -159,7 +160,10 @@ final class SelfTest {
     // MARK: 3. JavaScript, the plugin, the queues and a real output-only RemoteIO unit (silent)
 
     private func bridge(_ beat: URL) async throws {
-        try await Task.sleep(nanoseconds: 1_000_000_000) // the page loads
+        for _ in 0..<120 { // the page loads: at once on a phone, slowly on a cold simulator
+            if (try? await js("return window.Capacitor ? 'yes' : ''")) == "yes" { break }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
         _ = try await js("""
             window.log = {live: [], state: [], stream: []};
             for (const e of ['live', 'state', 'stream']) await Capacitor.Plugins.Studio.addListener(e, d => window.log[e].push(d));
@@ -181,10 +185,10 @@ final class SelfTest {
 
         let take = try await js("return JSON.stringify(await cmd({cmd: 'record.start', track: 'a', at: 0, lead: 0}))")
         check("record.start on RemoteIO", Self.ok(Self.object(take)), Self.error(Self.object(take)))
-        let before = try await count("live")
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        let events = try await count("live") - before
-        check("live events", (25...33).contains(events), "\(events) in 1 s, last \(try await last("live", "json"))")
+        let before = try await count("live"), began = Date()
+        try await Task.sleep(nanoseconds: 1_000_000_000) // a slow simulator sleeps longer
+        let rate = Double(try await count("live") - before) / Date().timeIntervalSince(began)
+        check("live events", (25...33).contains(rate), String(format: "%.1f in 1 s", rate) + ", last \(try await last("live", "json"))")
 
         try await interrupt(.began)
         var state = try await last("state", "reply")
@@ -220,8 +224,7 @@ final class SelfTest {
     private func sheets(_ beat: URL) async throws {
         // The absolute path that export.render gives, as the web side sends it.
         _ = try await js("const r = await cmd({cmd: 'export.render', name: 'song'}); Capacitor.Plugins.Studio.share({path: r.result.path}).then(() => window.shared = 'yes', e => window.shared = e.code); return ''")
-        try await Task.sleep(nanoseconds: 1_500_000_000)
-        check("share opens the sheet", topSheet() is UIActivityViewController, try await js("return window.shared"))
+        check("share opens the sheet", try await sheet(UIActivityViewController.self) != nil, try await js("return window.shared"))
         await dismiss()
         let wav = folder.appendingPathComponent("My song.wav")
         try Self.writeTone(wav, 48_000, 2, 330, 4, [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 24])
@@ -230,20 +233,29 @@ final class SelfTest {
         let ask = "Capacitor.Plugins.Studio.pickAudio().then(r => window.picked = JSON.stringify(r), e => window.picked = e.code); return ''"
         for answer in ["file", "damaged", "cancel"] {
             _ = try await js("window.picked = ''; " + ask)
-            try await Task.sleep(nanoseconds: 1_500_000_000)
-            guard let picker = topSheet() as? UIDocumentPickerViewController else { return check("pickAudio opens the picker", false) }
+            guard let picker = try await sheet(UIDocumentPickerViewController.self) else { return check("pickAudio opens the picker", false) }
             let copy = folder.appendingPathComponent("My beat.m4a")
             if answer == "file" { try FileManager.default.copyItem(at: beat, to: copy) } else { try Data("no audio".utf8).write(to: copy) }
             if answer == "cancel" { plugin.documentPickerWasCancelled(picker) } else { plugin.documentPicker(picker, didPickDocumentsAt: [copy]) }
             await dismiss()
-            try await Task.sleep(nanoseconds: 1_000_000_000)
-            let result = try await js("return window.picked")
+            var result = ""
+            for _ in 0..<40 where result.isEmpty {
+                try await Task.sleep(nanoseconds: 500_000_000)
+                result = try await js("return window.picked")
+            }
             let wanted = ["file": "My beat", "damaged": "decode_failed", "cancel": #"{"cancelled":true}"#][answer]!
             check("pickAudio, \(answer)", result.contains(wanted), String(result.prefix(120)))
             try? FileManager.default.removeItem(at: copy)
         }
     }
-    private func topSheet() -> UIViewController? { plugin.bridge?.viewController?.presentedViewController }
+    /// Waits until a system sheet is open. The first one takes many seconds on a cold simulator.
+    private func sheet<T: UIViewController>(_ type: T.Type) async throws -> T? {
+        for _ in 0..<60 {
+            if let open = plugin.bridge?.viewController?.presentedViewController as? T, !open.isBeingPresented { return open }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        return nil
+    }
     private func dismiss() async {
         guard let host = plugin.bridge?.viewController, host.presentedViewController != nil else { return }
         await withCheckedContinuation { done in host.dismiss(animated: false) { done.resume() } }

@@ -7,12 +7,17 @@ internal object Native {
     @JvmStatic external fun create(dir: ByteArray): Long
     @JvmStatic external fun command(core: Long, json: ByteArray): ByteArray
     @JvmStatic external fun poll(core: Long): ByteArray
-    /** Opens and starts the output, and the input with `mic`. Waits until they are steady. Returns null, or the reason of a failure. */
-    @JvmStatic external fun open(core: Long, mic: Boolean): String?
+    /**
+     * Opens and starts the output, and the input with `mic`. Waits until they are steady. Returns null, or the reason of a failure.
+     * `way`: 0 = low latency, 1 = the plain mixer with large buffers, 2 = the same without AAudio.
+     */
+    @JvmStatic external fun open(core: Long, mic: Boolean, way: Int): String?
     @JvmStatic external fun close()
     /** The callback count of the stream, or -1 when the stream is dead or closed. */
     @JvmStatic external fun health(): Long
     @JvmStatic external fun latency(): Double
     @JvmStatic external fun outputDevice(): Int
+    /** A take runs: the output buffer keeps its size. */
+    @JvmStatic external fun taking(on: Boolean)
     @JvmStatic external fun describe(): ByteArray
 }

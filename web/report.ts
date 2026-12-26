@@ -2,11 +2,13 @@
 // Nothing of a song goes with it. The page shows everything that is sent.
 import { makeStore, shelf, ui } from './store'
 import { aboutPhone, sendReport } from './publik'
+import { faults } from './device'
+import { isPhone, plugin } from './studio'
 
 export const MOST = 4000, LEAST = 10, PICTURES = 3
-type Report = { open: boolean; text: string; email: string; pictures: string[]; phone: string; state: '' | 'sending' | 'sent'; error: string }
+type Report = { open: boolean; text: string; email: string; pictures: string[]; phone: string; sound: string; state: '' | 'sending' | 'sent'; error: string }
 /** The text stays here when the page closes, until it is sent. */
-export const report = makeStore<Report>({ open: false, text: '', email: '', pictures: [], phone: '', state: '', error: '' })
+export const report = makeStore<Report>({ open: false, text: '', email: '', pictures: [], phone: '', sound: '', state: '', error: '' })
 
 const pages: string[] = [], messages: string[] = []
 const keep = (list: string[], text: string, most: number) => { if (text && list.at(-1) !== text) list.push(text.slice(0, 160)); if (list.length > most) list.shift() }
@@ -18,11 +20,12 @@ ui.on(() => {
 window.addEventListener('error', e => keep(messages, e.message, 5))
 window.addEventListener('unhandledrejection', e => keep(messages, String(e.reason?.message ?? e.reason), 5))
 
-export const details = () => [report.get().phone, `Pages: ${pages.join(' > ')}`, messages.length && `Messages: ${messages.join(' | ')}`].filter(Boolean).join('\n').slice(0, 950)
+export const details = () => [report.get().phone, report.get().sound && `Sound: ${report.get().sound}`, `Pages: ${pages.join(' > ')}`, faults.length && `Problems: ${faults.join(' | ')}`, messages.length && `Messages: ${messages.join(' | ')}`].filter(Boolean).join('\n').slice(0, 950)
 
 export function openReport() {
   report.set({ open: true, error: '', state: '' })
   aboutPhone().then(phone => report.set({ phone }))
+  if (isPhone) plugin.facts().then(r => report.set({ sound: r.text.slice(0, 300) }), () => { /* the iPhone does not tell */ })
 }
 export const closeReport = () => report.set({ open: false })
 

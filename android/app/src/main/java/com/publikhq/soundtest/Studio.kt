@@ -28,7 +28,8 @@ internal class Studio private constructor(private val context: Context) {
     interface Listener {
         fun live(json: String)
         fun state(reply: String)
-        fun stream(running: Boolean, reason: String)
+        /** `mic`: the microphone is open too. */
+        fun stream(running: Boolean, reason: String, mic: Boolean)
     }
 
     companion object {
@@ -55,9 +56,17 @@ internal class Studio private constructor(private val context: Context) {
     private var interrupted = false // another app or a call has the sound
     private var hasFocus = false
     private var recording = false
+        set(value) { if (field != value) Native.taking(value); field = value }
     private var headsets = emptySet<Int>()
+    private var safe = false        // "Audio Safe Mode" of the settings
+    private var way = 0             // the way of [Native.open] that worked last
     private var reopen: ScheduledFuture<*>? = null
     private var ticking = false
+
+    /** Why the microphone did not start, or null. The song plays without it. */
+    @Volatile var micFault: String? = null
+        private set
+    @Volatile private var fault = "" // the newest failure, for bug reports
 
     // Only `timer` uses these.
     private var lastCallbacks = -1L
@@ -95,12 +104,20 @@ internal class Studio private constructor(private val context: Context) {
         if (core == 0L) throw IOException("the project does not open")
     }
 
-    /** Opens the stream, with the microphone or only for listening. Returns the reply of `state.get`. */
-    fun start(withMic: Boolean): String {
+    /**
+     * Opens the stream, with the microphone or only for listening. Returns the reply of `state.get`.
+     * When the microphone does not start, the stream only plays and [micFault] says why.
+     */
+    fun start(withMic: Boolean, safe: Boolean = this.safe): String {
         open()
         wanted = true
         interrupted = false
         if (running && Native.health() < 0) stopStream("disconnected")
+        if (safe != this.safe) {
+            this.safe = safe
+            way = if (safe) 1 else 0
+            stopStream("safe_mode")
+        }
         if (withMic && !mic) {
             mic = true
             stopStream("microphone")
@@ -123,8 +140,16 @@ internal class Studio private constructor(private val context: Context) {
             .put("channels", format.channels).put("name", name).toString()
     )
 
-    /** The details of the open streams, for tests and bug reports. */
+    /** The details of the open streams, for tests. */
     fun describe(): String = String(Native.describe())
+
+    /** One line about the sound, for a bug report. */
+    fun facts(): String {
+        val now = JSONObject(describe())
+        val part = { name: String -> now.optJSONObject(name)?.run { "$name ${optString("api")} ${optString("sharing")} ${optString("performance")} ${optInt("burst")}/${optInt("buffer")}" } ?: "no $name" }
+        return listOf("way ${now.opt("way") ?: "none"}${if (safe) " (safe mode)" else ""}", part("output"), part("input"),
+            "load ${now.optInt("load")}%", "gaps ${now.optInt("xruns")}", if (fault.isEmpty()) "no faults" else "fault $fault").joinToString(", ")
+    }
 
     // ---- called from any thread ----
 
@@ -179,29 +204,48 @@ internal class Studio private constructor(private val context: Context) {
                 return "another app has the sound"
             }
         }
-        headsets = Route.headsets(audio)
-        var error: String? = null
-        for (attempt in 1..3) {
-            error = Native.open(core, mic)
-            if (error == null) break
-            Log.w(TAG, "open $attempt failed: $error")
-            Thread.sleep(200)
+        // Another headset can need another way.
+        Route.headsets(audio).let { if (it != headsets) { headsets = it; way = if (safe) 1 else 0 } }
+        var error = openStream()
+        micFault = if (mic) error else null
+        if (error != null && mic) {
+            // The song must play, also when the microphone does not start. The next `start` with the microphone tries again.
+            mic = false
+            way = if (safe) 1 else 0
+            error = openStream()
         }
         if (error != null) {
-            listener?.stream(false, "audio_failed")
+            listener?.stream(false, "audio_failed", false)
             return error
         }
         running = true
         sendRoute()
-        listener?.stream(true, reason)
+        listener?.stream(true, reason, mic)
         tick()
         return null
+    }
+
+    /** Tries the ways to open the stream, first the one that worked last. Returns null, or what each way said. */
+    private fun openStream(): String? {
+        val said = ArrayList<String>()
+        for (next in listOf(way, 0, 1, 2).distinct().filter { it > 0 || !safe }) {
+            val error = Native.open(core, mic, next)
+            if (error == null) {
+                way = next
+                return null
+            }
+            said += "$next $error"
+            Log.w(TAG, "way $next failed: $error, microphone $mic")
+            Thread.sleep(200)
+        }
+        fault = said.joinToString(", ", if (mic) "microphone " else "")
+        return fault
     }
 
     /** Stops a take or the playback cleanly, then the stream. Playback does not go on by itself after a restart. */
     private fun stopStream(reason: String) {
         if (!running) return
-        if (reason == "microphone") Unit // the same song plays on in the new stream
+        if (reason == "microphone" || reason == "safe_mode" && !recording) Unit // the same song plays on in the new stream
         else if (recording) send("""{"cmd":"record.stop"}""")
         else {
             send("""{"cmd":"transport.stop"}""")
@@ -209,7 +253,7 @@ internal class Studio private constructor(private val context: Context) {
         }
         running = false
         Native.close()
-        listener?.stream(false, reason)
+        listener?.stream(false, reason, false)
     }
 
     private fun sendRoute() {

@@ -72,8 +72,8 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     override fun live(json: String) = notifyListeners("live", JSObject().put("json", json))
     // Kept for a listener that comes late: a reply can hold a notice, and the core gives each notice only once.
     override fun state(reply: String) = notifyListeners("state", JSObject().put("reply", reply), true)
-    override fun stream(running: Boolean, reason: String) =
-        notifyListeners("stream", JSObject().put("running", running).put("reason", reason))
+    override fun stream(running: Boolean, reason: String, mic: Boolean) =
+        notifyListeners("stream", JSObject().put("running", running).put("reason", reason).put("mic", mic))
 
     private val canRecord get() = getPermissionState("mic") == PermissionState.GRANTED
 
@@ -89,8 +89,10 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
 
     private fun startNow(call: PluginCall) = studio.post {
         try {
-            val mic = canRecord
-            call.resolve(reply(studio.start(mic)).put("mic", mic))
+            val allowed = canRecord
+            val answer = reply(studio.start(allowed, call.getBoolean("safe") == true))
+            val fault = studio.micFault
+            call.resolve(answer.put("mic", allowed && fault == null).put("fault", fault ?: ""))
         } catch (e: Exception) {
             call.reject(e.message ?: "The audio does not start", "audio_failed", e)
         }
@@ -101,6 +103,10 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         val json = call.getString("json") ?: return call.reject("json is missing")
         studio.post { call.resolve(reply(studio.command(json))) }
     }
+
+    /** One line about the sound, for a bug report. */
+    @PluginMethod
+    fun facts(call: PluginCall) = call.resolve(JSObject().put("text", studio.facts()))
 
     @PluginMethod
     fun pickAudio(call: PluginCall) {

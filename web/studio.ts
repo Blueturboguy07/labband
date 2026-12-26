@@ -21,8 +21,8 @@ export type Incoming = { file: string; name: string }
 export type Haptic = 'hold' | 'switch'
 
 export interface StudioPlugin {
-  /** `mic: false` = only listen, no question for the microphone. */
-  start(options: { mic: boolean }): Promise<{ reply: string; mic?: boolean }>
+  /** `mic: false` = only listen, no question for the microphone. `safe` = Audio Safe Mode. `fault` = why the microphone did not start; the song plays then too. */
+  start(options: { mic: boolean; safe: boolean }): Promise<{ reply: string; mic?: boolean; fault?: string }>
   command(options: { json: string }): Promise<{ reply: string }>
   pickAudio(): Promise<{ reply?: string; cancelled?: boolean }>
   /** Many files at once (sound, MIDI, ZIP). They are now in the folder `import` of the core. */
@@ -30,10 +30,13 @@ export interface StudioPlugin {
   /** A file of the folder `import` that the core does not read: raw floats next to it. */
   decode(options: { file: string }): Promise<{ file: string; rate: number; channels: number }>
   share(options: { path: string; m4a?: boolean }): Promise<void>
+  /** Android: one line about the sound, for a bug report. */
+  facts(): Promise<{ text: string }>
   haptic(options: { kind: Haptic }): Promise<void>
   addListener(event: 'live', cb: (data: { json: string }) => void): Promise<PluginListenerHandle>
   addListener(event: 'state', cb: (data: { reply: string }) => void): Promise<PluginListenerHandle>
-  addListener(event: 'stream', cb: (data: { running: boolean; reason: string }) => void): Promise<PluginListenerHandle>
+  /** `mic: false` = only the sound came back, not the microphone. */
+  addListener(event: 'stream', cb: (data: { running: boolean; reason: string; mic?: boolean }) => void): Promise<PluginListenerHandle>
   /** Another app sent files to LabBand. */
   addListener(event: 'incoming', cb: (data: { files: Incoming[] }) => void): Promise<PluginListenerHandle>
   /** The file is chosen, its import starts. */
@@ -43,6 +46,8 @@ export interface StudioPlugin {
 declare global { interface Window { __core?: boolean } }
 /** The core is there: on a phone, or in a test browser with scripts/drive.mjs --sound. */
 export const isPhone = Capacitor.isNativePlatform() || !!window.__core
+/** The iPhone part has no Audio Safe Mode yet. */
+export const isIphone = Capacitor.getPlatform() === 'ios'
 export const plugin = registerPlugin<StudioPlugin>('Studio', window.__core ? { web: () => import('./host').then(m => m.host) } : {})
 
 export function read<T = unknown>(text: string): { result: T; state: State } {

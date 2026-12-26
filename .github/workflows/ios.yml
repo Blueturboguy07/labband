@@ -1,0 +1,49 @@
+name: iPhone
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: IPA, target: aarch64-apple-ios, run: scripts/ios-ipa.sh --release, artifact: release-ipa, files: 'build/LabBand-*.ipa' }
+          - { name: Simulator test, target: aarch64-apple-ios-sim, run: scripts/ios-simulator-test.sh, artifact: ios-simulator, files: 'build/simulator' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ios/build-core/target
+          key: ios-${{ matrix.target }}-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*') }}
+          restore-keys: ios-${{ matrix.target }}-
+      - run: rustup target add ${{ matrix.target }}
+      - run: npm ci
+      - run: npm run build
+      - run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error

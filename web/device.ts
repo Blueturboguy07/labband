@@ -8,6 +8,8 @@ export const device = makeStore({
   on: false,
   /** null = the user was not asked yet. */
   mic: null as boolean | null,
+  /** The user allows the microphone, but it did not start: what the phone said. */
+  fault: '',
   route: '', headphones: false, bluetooth: false, monitor: false,
   latency: { reportedMs: 0, measuredMs: null, offsetMs: 0, usedMs: 0 } as State['latency'],
 })
@@ -17,6 +19,7 @@ export const ear = { voiced: false, sung: 0, target: 0 }
 /** Texts for the codes of the core and the connector. */
 const TEXT: Record<string, string> = {
   mic_denied: 'Allow the microphone in the phone settings to record',
+  mic_failed: 'The microphone did not start. Close other apps that use it and try again',
   audio_failed: 'The phone did not start the sound. Close other sound apps',
   audio_not_running: 'The sound does not run. Open the app again',
   monitor_needs_headphones: 'Connect headphones to enable monitoring',
@@ -42,7 +45,16 @@ const TEXT: Record<string, string> = {
   phone_full: 'The phone is full. Free some space and try again',
   too_long: 'This song is too long for so many tracks. Choose fewer tracks',
 }
-export const say = (e: unknown) => { const x = e as { code?: string; message?: string }, k = /os error 28|No space/i.test(x?.message ?? '') ? 'phone_full' : x?.code ?? x?.message ?? String(e); return TEXT[k] ?? `Something went wrong (${k})` }
+export const say = (e: unknown) => {
+  const x = e as { code?: string; message?: string }, k = /os error 28|No space/i.test(x?.message ?? '') ? 'phone_full' : x?.code ?? x?.message ?? String(e)
+  faults.push([k, x?.code && x.message !== k && x.message, k === 'mic_failed' && device.get().fault].filter(Boolean).join(': ').slice(0, 160))
+  if (faults.length > 5) faults.shift()
+  return TEXT[k] ?? `Something went wrong (${k})`
+}
+/** The newest problems by their code, for a bug report. */
+export const faults: string[] = []
+/** Why there is no microphone. */
+export const noMic = () => new Error(device.get().fault ? 'mic_failed' : 'mic_denied')
 /** The headphones buttons and the switch in the settings. */
 export function toggleMonitor() {
   const { headphones, bluetooth, monitor } = device.get()

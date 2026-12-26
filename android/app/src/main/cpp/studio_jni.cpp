@@ -26,6 +26,22 @@ constexpr int kDrain = 20;      // callbacks that empty the input at the start (
 constexpr int kSettle = 32;     // callbacks that measure the normal input level
 constexpr int kDebtWindows = 4; // after this many windows, late input is lost input
 
+/// The ways to open the streams. A phone that gives no sound on one way gets the next one (Studio.kt).
+/// Fast: low latency. Safe: the plain mixer of Android with large buffers. Old: the same with OpenSL ES, without AAudio.
+enum Way { kFast = 0, kSafe = 1, kOld = 2 };
+constexpr int32_t kSafeBuffer = 4096;
+constexpr int32_t kSafeBlock = 960; // without it one block is half of the buffer, and the start needs 5 s
+
+/// Bursts in the output buffer of the fast way. It only grows, and the next stream starts with it.
+std::atomic<int32_t> g_bursts{2};
+/// A take runs: the buffer keeps its size, so the take keeps its place in the song.
+std::atomic<bool> g_taking{false};
+
+#ifndef NDEBUG
+// Tests only: the microphone gives nothing on the first `g_deaf` ways, and each 25th block comes `g_stall` ms late.
+std::atomic<int> g_deaf{0}, g_stall{0};
+#endif
+
 // One guard for all sessions: sc_process allows one thread at a time.
 std::atomic_flag g_in_core = ATOMIC_FLAG_INIT;
 
@@ -42,11 +58,18 @@ public:
 
     std::atomic<bool> dead{false};
     std::atomic<bool> steady{false};
+    std::atomic<bool> fed{false}; // the microphone gave something
     std::atomic<uint32_t> callbacks{0};
     std::shared_ptr<oboe::AudioStream> out, in;
 
     /// Without `mic` only the output opens: no permission is needed and the core hears silence.
-    static oboe::Result open(const std::shared_ptr<Duplex> &self, bool mic) {
+    static oboe::Result open(const std::shared_ptr<Duplex> &self, bool mic, int way) {
+        const bool fast = way == kFast;
+        const auto speed = fast ? oboe::PerformanceMode::LowLatency : oboe::PerformanceMode::None;
+        // Oboe falls back to Shared by itself.
+        const auto sharing = fast ? oboe::SharingMode::Exclusive : oboe::SharingMode::Shared;
+        const auto api = way == kOld ? oboe::AudioApi::OpenSLES : oboe::AudioApi::Unspecified;
+        self->way_ = way;
         oboe::AudioStreamBuilder output;
         output.setDirection(oboe::Direction::Output)
             ->setFormat(oboe::AudioFormat::Float)
@@ -55,22 +78,26 @@ public:
             ->setSampleRate(kRate)
             // The system converts the rate, not Oboe.
             ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::None)
-            ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
-            // Oboe falls back to Shared by itself.
-            ->setSharingMode(oboe::SharingMode::Exclusive)
+            ->setAudioApi(api)
+            ->setPerformanceMode(speed)
+            ->setSharingMode(sharing)
             ->setUsage(oboe::Usage::Media)
             ->setContentType(oboe::ContentType::Music)
             ->setDataCallback(std::static_pointer_cast<oboe::AudioStreamDataCallback>(self))
             ->setErrorCallback(std::static_pointer_cast<oboe::AudioStreamErrorCallback>(self));
+        if (!fast) output.setBufferCapacityInFrames(kSafeBuffer * 2);
+        // Space for `tune`: some phones give only two bursts. The buffer itself starts small, so the delay stays the same.
+        // OpenSL ES fills all the space, so old phones keep their size.
+        else if (oboe::AudioStreamBuilder::isAAudioRecommended()) output.setBufferCapacityInFrames(kSafeBuffer);
+        if (way == kSafe) output.setFramesPerDataCallback(kSafeBlock); // OpenSL ES takes short blocks by itself
         oboe::Result result = output.openStream(self->out);
         if (result != oboe::Result::OK) return result;
         const int32_t burst = std::max(1, self->out->getFramesPerBurst());
-        self->out->setBufferSizeInFrames(burst * 2);
+        self->out->setBufferSizeInFrames(fast ? burst * g_bursts.load() : std::max(burst * 4, kSafeBuffer));
         if (!mic) {
             if (self->out->getSampleRate() != kRate || self->out->getChannelCount() != 2 ||
                 self->out->getFormat() != oboe::AudioFormat::Float) return oboe::Result::ErrorInvalidFormat;
-            self->phase_ = Phase::Listen;
-            self->steady.store(true);
+            self->phase_ = Phase::Listen; // steady with the first callback
             return self->out->requestStart();
         }
 
@@ -81,12 +108,15 @@ public:
             ->setChannelCount(1)
             ->setSampleRate(kRate)
             ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::None)
-            ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
-            ->setSharingMode(oboe::SharingMode::Exclusive)
+            ->setAudioApi(api)
+            ->setPerformanceMode(speed)
+            ->setSharingMode(sharing)
             // Made for live singing: the low-latency path without echo cancel, noise suppression or automatic gain.
             // Unprocessed is optional on phones and often very quiet. Oboe uses VoiceRecognition before Android 10.
-            ->setInputPreset(oboe::InputPreset::VoicePerformance)
-            ->setBufferCapacityInFrames(self->out->getBufferCapacityInFrames() * 2);
+            // The other ways take VoiceRecognition: each phone must have it, also without those three.
+            ->setInputPreset(fast ? oboe::InputPreset::VoicePerformance : oboe::InputPreset::VoiceRecognition)
+            // Android gives the fast path only up to 4096 frames.
+            ->setBufferCapacityInFrames(fast ? std::min(self->out->getBufferCapacityInFrames() * 2, 4096) : kSafeBuffer * 4);
         result = input.openStream(self->in);
         if (result != oboe::Result::OK) return result;
         if (self->out->getSampleRate() != kRate || self->in->getSampleRate() != kRate ||
@@ -142,8 +172,9 @@ public:
                    ",\"buffer\":" + std::to_string(s.getBufferSizeInFrames()) +
                    ",\"device\":" + std::to_string(s.getDeviceId()) + "}";
         };
-        return "{\"output\":" + part(*out) + ",\"input\":" + (in ? part(*in) : std::string("null")) +
-               ",\"inputLevel\":" + std::to_string(normal_.load()) + "}";
+        return "{\"way\":" + std::to_string(way_) + ",\"output\":" + part(*out) + ",\"input\":" + (in ? part(*in) : std::string("null")) +
+               ",\"inputLevel\":" + std::to_string(normal_.load()) + ",\"xruns\":" + std::to_string(seen_.load()) +
+               ",\"load\":" + std::to_string(load_.load()) + "}";
     }
 
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream *stream, void *data, int32_t frames) override {
@@ -152,6 +183,10 @@ public:
             std::memset(output, 0, sizeof(float) * 2 * static_cast<size_t>(frames));
             return oboe::DataCallbackResult::Continue;
         }
+        const auto begin = std::chrono::steady_clock::now();
+#ifndef NDEBUG
+        if (g_stall.load() > 0 && callbacks.load() % 25 == 24) std::this_thread::sleep_for(std::chrono::milliseconds(g_stall.load()));
+#endif
         const bool have_input = align(frames);
         for (int32_t done = 0; done < frames;) {
             const int32_t n = std::min(frames - done, kMaxBlock);
@@ -160,6 +195,8 @@ public:
             done += n;
         }
         if (have_input) watch(stream);
+        if (phase_ == Phase::Listen) steady.store(true);
+        tune(stream, begin, frames);
         g_in_core.clear(std::memory_order_release);
         callbacks.fetch_add(1, std::memory_order_relaxed);
         return oboe::DataCallbackResult::Continue;
@@ -168,7 +205,28 @@ public:
     void onErrorAfterClose(oboe::AudioStream *, oboe::Result) override { dead.store(true); }
 
 private:
+    /// A buffer that ran empty grows by one burst, up to its end (the method of oboe::LatencyTuner). Before, a phone that
+    /// came late now and then broke the sound for the whole song.
+    void tune(oboe::AudioStream *stream, std::chrono::steady_clock::time_point begin, int32_t frames) {
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+        busiest_ = std::max(busiest_, ms * kRate / 10.0 / std::max(1, frames)); // percent of the time that the block lasts
+        if (++tunes_ < kWindow) return;
+        tunes_ = 0;
+        load_.store(static_cast<int32_t>(busiest_), std::memory_order_relaxed);
+        busiest_ = 0;
+        auto count = stream->getXRunCount();
+        if (!count || count.value() <= seen_.load(std::memory_order_relaxed)) return;
+        seen_.store(count.value(), std::memory_order_relaxed);
+        if (way_ != kFast || g_taking.load(std::memory_order_relaxed)) return;
+        const int32_t burst = std::max(1, stream->getFramesPerBurst()), size = stream->getBufferSizeInFrames() + burst;
+        if (size > stream->getBufferCapacityInFrames()) return;
+        stream->setBufferSizeInFrames(size);
+        g_bursts.store(size / burst, std::memory_order_relaxed);
+    }
     int32_t read(float *to, int32_t frames) {
+#ifndef NDEBUG
+        if (way_ < g_deaf.load()) return 0;
+#endif
         auto result = in->read(to, frames, 0);
         if (!result) { dead.store(true, std::memory_order_relaxed); return 0; }
         return result.value();
@@ -194,7 +252,7 @@ private:
         if (phase_ == Phase::Drain) {
             // Count only after the first input came.
             const bool got = drop(kRate) > 0;
-            if (got) drained_++;
+            if (got) { drained_++; fed.store(true, std::memory_order_relaxed); }
             if (drained_ >= kDrain) phase_ = Phase::Fill;
             return false;
         }
@@ -266,8 +324,11 @@ private:
     enum class Phase { Drain, Fill, Settle, Run, Listen };
 
     ScEngine *engine_;
+    int way_ = kFast;
     int32_t input_burst_ = 1;
     std::atomic<int32_t> normal_{0};
+    std::atomic<int32_t> seen_{0}; // empty buffers of the output
+    std::atomic<int32_t> load_{0}; // the slowest block of the last window, in percent of its length
     // Only the callback uses the rest.
     Phase phase_ = Phase::Drain;
     int drained_ = 0;
@@ -278,6 +339,8 @@ private:
     int32_t late_ = 0;
     int32_t pad_ = 0;
     int32_t output_xruns_ = 0;
+    int tunes_ = 0;
+    double busiest_ = 0;
     float block_[kMaxBlock] = {};
 };
 
@@ -331,10 +394,10 @@ STUDIO(jbyteArray, command)(JNIEnv *env, jclass, jlong handle, jbyteArray json) 
 STUDIO(jbyteArray, poll)(JNIEnv *env, jclass, jlong handle) { return give(env, sc_poll(engine(handle))); }
 
 /// Opens and starts the streams. Returns null, or the reason of the failure.
-STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic) {
+STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic, jint way) {
     close_current();
     auto duplex = std::make_shared<Duplex>(engine(handle));
-    const oboe::Result result = Duplex::open(duplex, mic);
+    const oboe::Result result = Duplex::open(duplex, mic, way);
     if (result != oboe::Result::OK) {
         duplex->close();
         return env->NewStringUTF(oboe::convertToText(result));
@@ -343,16 +406,27 @@ STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic) {
         std::lock_guard<std::mutex> hold(g_lock);
         g_duplex = duplex;
     }
-    // A command that comes next must find a steady stream.
-    for (int i = 0; i < 200 && !duplex->steady.load() && !duplex->dead.load(); i++) {
+    // A command that comes next must find a steady stream. When nothing comes in 2 s, the next way gets its turn.
+    // A stream that runs gets up to 5 s: Bluetooth has long blocks, and the start needs about 55 of them.
+    for (int i = 0; i < 500 && !duplex->steady.load() && !duplex->dead.load(); i++) {
+        if (i >= 200 && !duplex->fed.load()) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (!duplex->steady.load()) {
+        const char *reason = duplex->dead.load() ? "dead" : duplex->callbacks.load() == 0 ? "no_output" : duplex->fed.load() ? "not_steady" : "no_input";
         close_current();
-        return env->NewStringUTF("no_input");
+        return env->NewStringUTF(reason);
     }
     return nullptr;
 }
+STUDIO(void, taking)(JNIEnv *, jclass, jboolean on) { g_taking.store(on); }
+#ifndef NDEBUG
+extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_set(JNIEnv *, jclass, jint deaf, jint stall, jint bursts) {
+    g_deaf.store(deaf);
+    g_stall.store(stall);
+    g_bursts.store(bursts);
+}
+#endif
 STUDIO(void, close)(JNIEnv *, jclass) { close_current(); }
 
 /// The number of callbacks of the current stream, or -1 when the stream is dead or closed.

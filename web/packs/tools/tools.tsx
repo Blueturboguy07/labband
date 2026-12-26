@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { still } from '../../feel'
 import { engine } from '../../engine'
-import { ear, say } from '../../device'
+import { ear, noMic, say } from '../../device'
 import { askMic } from '../../native'
 import { isPhone } from '../../studio'
 import { ui } from '../../store'
@@ -32,7 +32,7 @@ function useEar() {
   useEffect(() => {
     if (still() || !isPhone) return
     let timer = 0, last = 0, now: number | null = null
-    askMic().then(ok => { if (!ok) ui.set({ toast: say({ code: 'mic_denied' }) }) })
+    askMic().then(ok => { if (!ok) ui.set({ toast: say(noMic()) }) })
     const look = () => {
       if (ear.voiced) { last = performance.now(); now = now === null || Math.abs(ear.sung - now) > .8 ? ear.sung : now + (ear.sung - now) * .35; set(Math.round(now * 100) / 100) }
       else if (now !== null && performance.now() - last > 1200) { now = null; set(null) }

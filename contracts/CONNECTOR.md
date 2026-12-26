@@ -7,11 +7,12 @@ The C interface of the core is `native/core/include/studio_core.h`. The commands
 
 | Method | Input | Result |
 |---|---|---|
-| `start` | `{mic: boolean}` | Opens the audio stream, sends `route.set`, starts the live timer. With `mic: true` it asks for the microphone. Returns `{reply, mic}`: `reply` is the text of `state.get`, `mic` says if the app may record. When the user says no, the stream plays on and `mic` is false. Safe to call again: it restarts a stopped stream. Rejects with `audio_failed` |
+| `start` | `{mic: boolean, safe: boolean}` | Opens the audio stream, sends `route.set`, starts the live timer. With `mic: true` it asks for the microphone. Returns `{reply, mic, fault}`: `reply` is the text of `state.get`, `mic` says if the app can record. When the user says no, or the microphone does not start, the stream plays on and `mic` is false. `fault` (Android) says why the microphone did not start, else it is empty. `safe` (Android) = Audio Safe Mode: the plain mixer with large buffers. Safe to call again: it restarts a stopped stream. Rejects with `audio_failed` |
 | `command` | `{json: string}` | `{reply: string}` = the exact text from `sc_command`. The first command creates the core in `<app private files>/project`, also before `start` |
 | `pickAudio` | none | System file picker (audio, or a video with sound). Decodes to raw interleaved float32 little-endian at the file's own rate in a temp file, runs `clip.import` `{path, rate, channels, name}`, deletes the temp file. Returns `{reply}`, or `{cancelled: true}`. Rejects with `decode_failed` or `busy` |
 | `pickFiles` | none | System file picker for many files at once: sound, video with sound, MIDI, ZIP. Copies them into `<project>/import/`. Returns `{files: [{file: "import/<own name>", name: "<name that the user knows>"}]}` or `{cancelled: true}`. Rejects with `disk_error` or `busy` |
 | `decode` | `{file: "import/…"}` | For a file that the core does not read (M4A, MP3, FLAC …): makes raw interleaved float32 next to it and deletes the file. Returns `{file, rate, channels}` for `bring.sound`. Rejects with `decode_failed` or `not_found` |
+| `facts` | none | Android: `{text}` = one line about the open streams, the load and the newest failure, for a bug report |
 | `share` | `{path: string, m4a?: boolean}` | System share sheet for a file in the project folder. With `m4a` the connector first makes an AAC copy (256 kbit/s) of the WAV file. Rejects with `not_found` or `encode_failed` |
 | `haptic` | `{kind: "hold" \| "switch"}` | `hold`: one strong click (iPhone: heavy impact, Android: `EFFECT_HEAVY_CLICK`). `switch`: one light impact on the iPhone, nothing on Android |
 
@@ -21,7 +22,7 @@ The C interface of the core is `native/core/include/studio_core.h`. The commands
 |---|---|---|
 | `live` | `{json}` = the exact text from `sc_poll` | 30 times per second while the stream runs and the app is in front |
 | `state` | `{reply}` = the text of a command that the connector started itself | Each route change or interruption |
-| `stream` | `{running: boolean, reason: string}` | The stream starts, stops or restarts |
+| `stream` | `{running: boolean, reason: string, mic?: boolean}` | The stream starts, stops or restarts. `mic: false` with `running: true` (Android) = the microphone is not open |
 | `picked` | none | The user chose a file, and its import starts |
 | `incoming` | `{files}` like `pickFiles` | Another app sent files to LabBand. The event waits until the web side listens |
 
@@ -44,7 +45,7 @@ The web side sends the `bring.*` commands (a song from another app). They work o
 3. The core runs at 48000 Hz. The connector asks the phone for 48000 Hz and lets the system convert if the phone uses another rate.
 4. Input and output stay in one steady relation: a missing input block becomes silence of the same length and adds 1 to `sc_add_xruns`. The round-trip delay must not drift during a take.
 5. Turn off the phone's voice processing (echo cancel, noise suppression, automatic gain).
-6. The lowest stable delay is the target: ask for 128-frame buffers on iPhone, and the low-latency exclusive path on Android.
+6. The lowest stable delay is the target: ask for 128-frame buffers on iPhone, and the low-latency exclusive path on Android. Android tries three ways to open the streams (`studio_jni.cpp`): low latency, the plain mixer, OpenSL ES. It keeps the first one that gives sound. The output buffer grows by one burst when it ran empty, but not during a take.
 7. After an interruption ends, the stream restarts. It does not start a new take.
 8. The app does not record in the background: when the app leaves the front during a take, the take ends cleanly and stays.
 9. When the microphone opens after a stream without it, playback goes on in the new stream.

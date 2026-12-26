@@ -3,8 +3,8 @@ import { engine, levels, source, type Clip, type Look, type Print, type Sound, t
 import { clock, freshId, lastTake, placeRegion, project, ui, type Transport } from './store'
 import { patternHits } from './midi'
 import { specOf } from './spec'
-import { device, ear, say } from './device'
-import { plugin, read, run, type Live, type State } from './studio'
+import { device, ear, noMic, say } from './device'
+import { isIphone, plugin, read, run, type Live, type State } from './studio'
 
 /** A drag changes the song 60 times a second. The core gets the newest state at most this often (ms). */
 const PACE = 40
@@ -79,12 +79,21 @@ class Phone implements Sound {
     const next = async () => { while (this.aim !== null) { const to = this.aim; this.aim = null; await run('transport.seek', { at: to }) } }
     next().catch(() => {}).finally(() => { this.seeking = false })
   }
+  /** The first start of the microphone takes about a second. On some phones it does not start at all. */
+  async ready() {
+    if (device.get().mic) return true
+    const slow = setTimeout(() => ui.set({ toast: 'Starting the microphone' }), 400)
+    const on = await askMic()
+    clearTimeout(slow)
+    if (!on) tell(noMic())
+    return on
+  }
   async record(track: string, at: number, lead: number) {
     const notes = NOTES.has(project.get().tracks.find(t => t.id === track)?.kind ?? '')
     levels.take = []; levels.round = 0; this.rounds = 0; this.jam = null; this.rescued = undefined
     this.counting = lead > 0
     try {
-      if (!notes && !await askMic()) throw new Error('mic_denied')
+      if (!notes && !await askMic()) throw noMic()
       await this.push()
       // The picture waits for the sound: the recording starts a few hundredths after the tap.
       await run('record.start', { track, at, lead, notes })
@@ -100,7 +109,7 @@ class Phone implements Sound {
 
   async sample(on: boolean): Promise<Take | null> {
     if (!on) return (await run<Take | null>('record.stop')).result
-    if (!await askMic()) throw new Error('mic_denied')
+    if (!await askMic()) throw noMic()
     await run('record.start', { track: 'pad', at: 0, quiet: true })
     return null
   }
@@ -171,12 +180,12 @@ class Phone implements Sound {
     await plugin.share({ path: result.path, m4a })
   }
   async delay() {
-    if (!await askMic()) throw new Error('mic_denied')
+    if (!await askMic()) throw noMic()
     const r = await run<{ medianMs: number }>('latency.calibrate')
     this.state(r.state)
     return r.result.medianMs
   }
-  async monitor(on: boolean) { if (on && !await askMic()) throw new Error('mic_denied'); this.state((await run('monitor.set', { on })).state) }
+  async monitor(on: boolean) { if (on && !await askMic()) throw noMic(); this.state((await run('monitor.set', { on })).state) }
 
   // ---- reports ----
   heard(l: Live) {
@@ -210,7 +219,7 @@ const listen = async () => {
   await plugin.addListener('live', d => phone.heard(JSON.parse(d.json)))
   await plugin.addListener('state', d => { try { const r = read<Take | null>(d.reply); phone.state(r.state); if (r.result && 'clip' in r.result) phone.ended(r.result) } catch { /* the core is not open */ } })
   await plugin.addListener('stream', d => {
-    device.set({ on: d.running })
+    device.set({ on: d.running, ...(d.running && d.mic === false && device.get().mic ? { mic: false } : {}) })
     if (d.running || d.reason === 'microphone') return
     if (d.reason === 'audio_failed') tell(d.reason)
     if (project.get().transport === 'playing') engine.tell().stopped()
@@ -219,19 +228,30 @@ const listen = async () => {
 /** Opens the sound without the microphone, for the lists on the first pages. */
 export async function open() {
   await listen()
-  engineOn = plugin.start({ mic: false }).then(r => { const { state } = read(r.reply); phone.state(state); device.set({ on: true, ...(r.mic ? { mic: true } : {}) }) }).catch(tell)
+  let calm = safe()
+  engineOn = plugin.start({ mic: false, safe: calm }).then(r => { const { state } = read(r.reply); phone.state(state); device.set({ on: true, ...(r.mic ? { mic: true } : {}), fault: r.fault ?? '' }) }).catch(tell)
   project.on(() => phone.sync())
   phone.sync()
+  // Audio Safe Mode: the phone opens its sound again, in the plain way with large buffers.
+  project.on(() => { if (!isIphone && safe() !== calm) { calm = safe(); device.set({ mic: null, fault: '' }); engineOn = engineOn.then(() => start(false)).then(() => {}, tell) } })
   // The Studio opens: now the phone asks for the microphone, like the reference app.
   let asked = false
-  const look = () => { if (!asked && ui.get().screen !== 'create') { asked = true; askMic() } }
+  const look = () => { if (!asked && ui.get().screen !== 'create') { asked = true; if (!device.get().fault) askMic() } }
   ui.on(look)
   look()
 }
 let engineOn: Promise<void> = Promise.resolve(), asking: Promise<boolean> | null = null
+const safe = () => project.get().settings.safeMode
+/** Android opens the microphone also for `mic: false`, when the user allowed it before. */
+const start = async (mic: boolean) => {
+  const r = await plugin.start({ mic, safe: safe() })
+  phone.state(read(r.reply).state)
+  device.set({ on: true, ...(mic || r.mic ? { mic: r.mic !== false } : {}), fault: r.fault ?? '' })
+  return r.mic !== false
+}
 export function askMic(): Promise<boolean> {
   if (device.get().mic) return Promise.resolve(true)
-  return asking ??= engineOn.then(() => plugin.start({ mic: true })).then(r => { phone.state(read(r.reply).state); device.set({ on: true, mic: r.mic !== false }); return r.mic !== false }, () => { device.set({ mic: false }); return false }).finally(() => { asking = null })
+  return asking ??= engineOn.then(() => start(true)).catch(e => { device.set({ mic: false, fault: String(e?.message ?? e) }); return false }).finally(() => { asking = null })
 }
 
 /** The app closed during a recording: the take comes back to its track. */

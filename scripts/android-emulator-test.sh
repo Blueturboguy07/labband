@@ -6,13 +6,17 @@ set -eu
 adb install -r -t "$1"
 adb install -r -t "$2"
 adb logcat -c
-adb shell am instrument -w -r com.publikhq.soundtest.test/androidx.test.runner.AndroidJUnitRunner > instrument.txt 2>&1 || true
+# Each class in its own process: the bad-phone tests leave the sound switched on, and then the next test misses its first start.
+for class in StudioTest BadPhoneTest; do
+  adb shell am instrument -w -r -e class com.publikhq.soundtest.$class com.publikhq.soundtest.test/androidx.test.runner.AndroidJUnitRunner > instrument-$class.txt 2>&1 || true
+done
+cat instrument-*.txt > instrument.txt
 adb logcat -d > logcat.txt
 cat instrument.txt
 echo "---- values from the tests"
 grep -E "StudioTest|Studio  |FATAL|F DEBUG" logcat.txt || true
 # `am instrument` ends with 0 even when a test fails.
-grep -q "^OK (" instrument.txt
+for class in StudioTest BadPhoneTest; do grep -q "^OK (" instrument-$class.txt; done
 [ -f "${3:-}" ] || exit 0
 adb uninstall com.publikhq.soundtest
 adb install "$3"
