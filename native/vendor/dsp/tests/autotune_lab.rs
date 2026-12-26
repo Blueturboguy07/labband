@@ -109,14 +109,12 @@ fn render(input: &[f32], amount: f32, retune: f32, smooth: f32) -> Vec<f32> {
     let mut psola: Box<Psola> = unsafe { Box::new(core::mem::zeroed()) };
     psola.prepare(SR);
     let mut out = vec![0.0f32; input.len()];
-    let mut scratch = vec![0.0f32; input.len()];
     for start in (0..input.len()).step_by(BLOCK) {
         let end = (start + BLOCK).min(input.len());
         core.feed(input, input, start, end);
         psola.set_period(core.current_period_samples());
         psola.set_ratio_semitones(core.current_semitones());
-        let (left, right) = (&mut out, &mut scratch);
-        psola.process(input, input, &mut left[..], &mut right[..], start, end);
+        psola.process(input, &mut out, start, end);
     }
     out
 }
@@ -174,13 +172,12 @@ fn replaces_not_adds() {
     let mut psola: Box<Psola> = unsafe { Box::new(core::mem::zeroed()) };
     psola.prepare(SR);
     let mut out = vec![0.0f32; total];
-    let mut scratch = vec![0.0f32; total];
     for start in (0..total).step_by(BLOCK) {
         let end = (start + BLOCK).min(total);
         core.feed(&input, &input, start, end);
         psola.set_period(core.current_period_samples());
         psola.set_ratio_semitones(core.current_semitones());
-        psola.process(&input, &input, &mut out[..], &mut scratch[..], start, end);
+        psola.process(&input, &mut out, start, end);
     }
     let steady = &out[SR as usize..];
     let original = goertzel(steady, 220.0);
