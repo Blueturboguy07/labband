@@ -1,7 +1,7 @@
 // What the phone says about its sound: headphones, monitoring, delay. It is not a part of the song.
 import { makeStore, ui } from './store'
 import { engine } from './engine'
-import type { State } from './studio'
+import { isPhone, plugin, type Inputs, type State } from './studio'
 
 export const device = makeStore({
   /** The sound runs. */
@@ -13,6 +13,10 @@ export const device = makeStore({
   route: '', headphones: false, bluetooth: false, monitor: false,
   latency: { reportedMs: 0, measuredMs: null, offsetMs: 0, usedMs: 0 } as State['latency'],
 })
+/** The microphones of the phone, and the one that the user chose ('' = the phone decides). */
+export const inputs = makeStore<Inputs>({ list: [], chosen: '' })
+export const lookInputs = () => (isPhone ? plugin.inputs() : Promise.resolve({ list: [{ key: '15', name: 'Phone Microphone', kind: 'Built–in' }], chosen: inputs.get().chosen })).then(r => inputs.set(r), () => { /* the list stays as it was */ })
+export const chooseInput = (key: string) => (isPhone ? plugin.setInput({ key }) : Promise.resolve({ ...inputs.get(), chosen: key })).then(r => inputs.set(r), e => ui.set({ toast: say(e) }))
 /** Newest note of the microphone. Read it in an animation frame. */
 export const ear = { voiced: false, sung: 0, target: 0 }
 
@@ -24,7 +28,7 @@ const TEXT: Record<string, string> = {
   audio_not_running: 'The sound does not run. Open the app again',
   monitor_needs_headphones: 'Connect headphones to enable monitoring',
   monitor_bluetooth: 'Use wired headphones to enable monitoring',
-  not_heard: 'No beeps heard. Turn the volume up',
+  not_heard: 'No beeps heard. Turn the volume up, or use Advanced Settings',
   unsteady: 'The results were not steady. Find a quiet place',
   take_has_gaps: 'This recording has gaps. The phone was too slow',
   disk_error: 'The phone is full. A part of the recording is not saved',
@@ -32,6 +36,7 @@ const TEXT: Record<string, string> = {
   decode_failed: 'This file does not open',
   only_phone: 'This works in the app on a phone',
   busy: 'Another window is open',
+  recording: 'Stop the recording first',
   encode_failed: 'The file could not be made',
   no_notes: 'No notes found in this sound',
   no_sound: 'There is no sound to mix yet',

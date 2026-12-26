@@ -78,7 +78,8 @@ public:
     std::shared_ptr<oboe::AudioStream> out, in;
 
     /// Without `mic` only the output opens: no permission is needed and the core hears silence.
-    static oboe::Result open(const std::shared_ptr<Duplex> &self, bool mic, int way) {
+    /// `device`: the microphone that the user chose, or 0.
+    static oboe::Result open(const std::shared_ptr<Duplex> &self, bool mic, int way, int32_t device) {
         const bool fast = way == kFast || way == kShared;
         if (g_way.exchange(way) != way) { g_bursts.store(2); g_cushion.store(0); }
         const auto speed = fast ? oboe::PerformanceMode::LowLatency : oboe::PerformanceMode::None;
@@ -133,6 +134,7 @@ public:
             ->setInputPreset(fast ? oboe::InputPreset::VoicePerformance : oboe::InputPreset::VoiceRecognition)
             // Android gives the fast path only up to 4096 frames.
             ->setBufferCapacityInFrames(fast ? std::min(self->out->getBufferCapacityInFrames() * 2, 4096) : kSafeBuffer * 4);
+        if (device > 0) input.setDeviceId(device); // OpenSL ES does not know it
         result = input.openStream(self->in);
         if (result != oboe::Result::OK) return result;
         if (self->out->getSampleRate() != kRate || self->in->getSampleRate() != kRate ||
@@ -523,10 +525,10 @@ STUDIO(jbyteArray, command)(JNIEnv *env, jclass, jlong handle, jbyteArray json) 
 STUDIO(jbyteArray, poll)(JNIEnv *env, jclass, jlong handle) { return give(env, sc_poll(engine(handle))); }
 
 /// Opens and starts the streams. Returns null, or the reason of the failure.
-STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic, jint way) {
+STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic, jint way, jint device) {
     close_current();
     auto duplex = std::make_shared<Duplex>(engine(handle));
-    const oboe::Result result = Duplex::open(duplex, mic, way);
+    const oboe::Result result = Duplex::open(duplex, mic, way, device);
     if (result != oboe::Result::OK) {
         duplex->close();
         return env->NewStringUTF(oboe::convertToText(result));

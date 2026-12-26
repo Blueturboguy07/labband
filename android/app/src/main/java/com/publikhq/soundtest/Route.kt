@@ -3,6 +3,23 @@ package com.publikhq.soundtest
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 
+/** A microphone of the phone. The number of a device changes each time it comes back, so `key` names it. */
+internal data class Input(val key: String, val name: String, val kind: String, val id: Int) {
+    companion object {
+        /** A Bluetooth microphone is not here: it works only in the mode for calls, and there the music sounds like a telephone. */
+        private val kinds = mapOf(
+            AudioDeviceInfo.TYPE_BUILTIN_MIC to "Built–in", AudioDeviceInfo.TYPE_WIRED_HEADSET to "Wired Headset",
+            AudioDeviceInfo.TYPE_USB_HEADSET to "USB Headset", AudioDeviceInfo.TYPE_USB_DEVICE to "USB", AudioDeviceInfo.TYPE_USB_ACCESSORY to "USB",
+            AudioDeviceInfo.TYPE_LINE_ANALOG to "Line In", AudioDeviceInfo.TYPE_DOCK to "Dock",
+        )
+
+        /** Many phones have two or three microphones with one name. The first is the main one. */
+        fun all(audio: AudioManager): List<Input> = audio.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .mapNotNull { d -> kinds[d.type]?.let { Input("${d.type} ${d.productName}", d.productName.toString(), it, d.id) } }
+            .distinctBy { it.key }.sortedBy { it.kind != "Built–in" }
+    }
+}
+
 /** Where the sound goes. */
 internal data class Route(val name: String, val headphones: Boolean, val bluetooth: Boolean) {
     companion object {

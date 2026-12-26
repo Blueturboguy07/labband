@@ -99,7 +99,7 @@ static Told record(double at, double seconds, int takes) {
     std::shared_ptr<Duplex> d;
     auto open = [&] {
         d = std::make_shared<Duplex>(nullptr);
-        Duplex::open(d, true, way);
+        Duplex::open(d, true, way, 0);
         while (!d->steady) block(*d);
         told = d->latency();
     };

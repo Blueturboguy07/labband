@@ -1,17 +1,17 @@
 // Save, publish, exit, export, import, input device and latency.
 import { useEffect, useState, type ReactNode } from 'react'
-import { Ask, Fade, Icon, Sheet, Toggle, type IconName } from '../../ui'
+import { Ask, Fade, Icon, Repeat, Sheet, Toggle, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { still } from '../../feel'
 import { engine } from '../../engine'
 import { keepPicture, leaveStudio, library, newProject, saveProject, usePicture, type Saved } from '../../keep'
 import { PickCover } from '../../screens/Crop'
-import { say } from '../../device'
+import { chooseInput, device, inputs, lookInputs, say } from '../../device'
 import { edit, freshId, nextColor, project, stop, track, ui } from '../../store'
 import { isPhone } from '../../studio'
 import { importFile } from '../move/bring'
 import { tx } from '../tools/parts'
-import { T, at, pc } from './common'
+import { Range, T, at, pc } from './common'
 
 /** Saves a new version and says so. "View" opens the page of the project. */
 async function save(name: string, more?: Partial<Saved>, cover?: string) {
@@ -158,38 +158,43 @@ export function Import({ close }: SlotProps) {
     <button aria-label="Cancel" style={{ position: 'absolute', right: 4, top: 'calc(var(--st) + 2px)', width: 48, height: 48 }} onClick={close}><Icon name="close" /></button></div>
 }
 
-let device = 0
+/** The microphones that are connected now. A headset that comes or goes changes the list. */
 export function InputDevice({ close }: SlotProps) {
-  const [pick, setPick] = useState(device)
-  return <Sheet top={670} onClose={close}>
+  const { list, chosen } = inputs.use(), { route } = device.use()
+  useEffect(() => { lookInputs() }, [route])
+  return <Sheet top={670 - Math.max(0, list.length - 1) * 62} onClose={close}>
     <span className="sheet-title" style={{ top: 14 }}>Input Device</span>
     <div className="card" style={at(16, 62, { right: 16, background: 'var(--surface-3)' })}>
-      {[['System Preference', ''], ['Phone Microphone', 'Built–in']].map(([name, sub], k) =>
-        <button key={name} className="row" aria-pressed={pick === k} style={{ height: k ? 62 : 48, paddingLeft: 32 }} onClick={() => { setPick(k); device = k }}>
-          <span style={{ textAlign: 'left' }}><span className="t" style={{ fontSize: 16, lineHeight: '22px' }}>{name}</span>{sub && <span className="t" style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)' }}>{sub}</span>}</span>
-          {pick === k && <Icon name="check" size={16} />}</button>)}
+      {[{ key: '', name: 'System Preference', kind: '' }, ...list].map(({ key, name, kind }) =>
+        <button key={key} className="row" aria-pressed={chosen === key} style={{ height: key ? 62 : 48, paddingLeft: 32 }} onClick={() => chooseInput(key)}>
+          <span style={{ textAlign: 'left' }}><span className="t" style={{ fontSize: 16, lineHeight: '22px' }}>{name}</span>{kind && <span className="t" style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)' }}>{kind}</span>}</span>
+          {chosen === key && <Icon name="check" size={16} />}</button>)}
     </div>
   </Sheet>
 }
 
 export function Latency({ close }: SlotProps) {
   const { panel } = ui.use()
-  const [step, setStep] = useState(panel === 'step2' ? 2 : 1), [ms, setMs] = useState(0)
+  const [step, setStep] = useState(panel === 'step2' ? 2 : 1), [ms, setMs] = useState(0), { latency } = device.use()
+  const own = () => { setMs(Math.round(latency.usedMs)); setStep(5) }, move = (by: number) => setMs(v => Math.min(500, Math.max(0, v + by)))
+  const save = (v: number | null) => engine.setDelay(v).then(close, e => ui.set({ toast: say(e) }))
   const test = () => {
     setStep(3)
     stop().then(() => engine.delay()).then(v => { setMs(Math.round(v)); setStep(4) }, e => { setStep(2); ui.set({ toast: say(e) }) })
   }
   const centre = (top: number, width: number, children: ReactNode, more?: object) => <p style={at(0, top, { left: `calc(50% - ${width / 2}px)`, width, margin: 0, textAlign: 'center', ...more })}>{children}</p>
   const button = (top: number, width: number, label: string, run: () => void) => <button className="ed-pill" style={at(0, top, { left: `calc(50% - ${width / 2}px)`, width, height: 46 })} onClick={run}><span className="t">{label}</span></button>
+  const link = (top: number, label: string, run: () => void) => <button style={at(0, top, { left: 'calc(50% - 80px)', width: 160, height: 40, fontWeight: 500 })} onClick={run}><span className="t">{label}</span></button>
   return <div className="page ed-page">
-    <button aria-label="Back" style={at(4, 4, { width: 48, height: 48 })} disabled={step === 3} onClick={() => step === 2 ? setStep(1) : close()}><Icon name="back" /></button>
+    <button aria-label="Back" style={at(4, 4, { width: 48, height: 48 })} disabled={step === 3} onClick={() => step === 2 || step === 5 ? setStep(1) : close()}><Icon name="back" /></button>
     {step === 1 ? <>
       <i style={at(0, 56, { right: 0, height: 140, background: 'linear-gradient(165deg, var(--link) 0 45%, transparent 45% 55%, var(--track-3) 55% 80%, transparent 80%)', opacity: .7 })} />
       {centre(232, 354, 'Keep your recordings in sync with your project', { fontSize: 22, lineHeight: '29px', fontWeight: 500 })}
       {centre(314, 338, 'Latency is the delay between you playing a sound and the Studio recording it. Therefore, even if the timing of your performance is tight, your recordings may be delayed, causing an echo during playback.')}
       {centre(427, 338, 'By testing your device’s latency, Studio can correct it automatically. Just keep in mind that using wireless headphones will introduce additional latency that Studio cannot compensate for. It is recommended to only use wired connections when recording in Studio!')}
-      {button(549, 183, 'Set Up Latency Test', () => setStep(2))}
+      {button(549, 183, latency.measuredMs === null ? 'Set Up Latency Test' : 'Retake Test', () => setStep(2))}
       <button style={at(0, 631, { left: 'calc(50% - 72px)', width: 144, height: 16, fontSize: 12, gap: 8 })} onClick={() => ui.set({ toast: 'Use wired headphones for the best result' })}><Icon name="info" size={20} /><span className="t">Learn more about latency</span></button>
+      {link(659, 'Advanced Settings', own)}
     </> : step === 3 ? <>
       <i className="vx-spin" style={at(0, 300, { left: 'calc(50% - 16px)', width: 32, height: 32 })} />
       {centre(360, 330, 'Testing...', { fontSize: 22, lineHeight: '30px', fontWeight: 500 })}
@@ -198,12 +203,20 @@ export function Latency({ close }: SlotProps) {
       {centre(297, 330, `Your latency is ${ms} ms`, { fontSize: 22, lineHeight: '30px', fontWeight: 500 })}
       {centre(339, 300, 'Studio now moves every new recording by this time. Run the test again when you change your headphones.')}
       {button(549, 111, 'Done', close)}
-      <button style={at(0, 611, { left: 'calc(50% - 60px)', width: 120, height: 40, fontWeight: 500 })} onClick={() => setStep(2)}><span className="t">Test Again</span></button>
+      {link(611, 'Retake Test', () => setStep(2))}{link(651, 'Advanced Settings', own)}
+    </> : step === 5 ? <>
+      {centre(232, 330, 'Advanced Settings', { fontSize: 22, lineHeight: '30px', fontWeight: 500 })}
+      {centre(274, 320, 'Set the delay by hand when the test does not work. Record a short clap to a beat, then change the number until both are together. A higher number moves new recordings earlier.')}
+      {centre(388, 160, `${ms} ms`, { fontSize: 28, lineHeight: '48px', fontWeight: 500 })}
+      {([['minus', -1, 'calc(50% - 128px)'], ['plus', 1, 'calc(50% + 80px)']] as [IconName, number, string][]).map(([icon, by, left]) => <Repeat key={icon} style={{ position: 'absolute', top: 388, left, width: 48, height: 48 }} run={() => move(by)}><span aria-label={by > 0 ? '1 ms more' : '1 ms less'} style={{ display: 'flex' }}><Icon name={icon} /></span></Repeat>)}
+      <Range label="Delay" values={[ms / 500]} style={{ position: 'absolute', left: 32, right: 32, top: 460 }} onChange={([v]) => setMs(Math.round(v * 500))} />
+      {button(549, 111, 'Save', () => save(ms))}
+      {latency.measuredMs !== null && link(611, 'Remove', () => save(null))}
     </> : <>
       {centre(297, 250, 'Before We Begin', { fontSize: 22, lineHeight: '30px', fontWeight: 500 })}
       {([['headphones', 'Unplug any headphones'], ['target', 'Find a quiet location'], ['speaker', 'A few beeps will be played.']] as [IconName, string][]).map(([icon, text], k) => <div key={text}>
         <span style={at(49, 379 + k * 64, { display: 'flex' })}><Icon name={icon} /></span><T x={102} y={381 + k * 64}>{text}</T></div>)}
-      {button(587, 111, 'Start Test', test)}
+      {button(587, 111, 'Start Test', test)}{link(645, 'Advanced Settings', own)}
     </>}
   </div>
 }

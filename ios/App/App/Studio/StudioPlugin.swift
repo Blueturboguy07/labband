@@ -18,6 +18,8 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(#selector(start(_:))),
         CAPPluginMethod(#selector(command(_:))),
+        CAPPluginMethod(#selector(inputs(_:))),
+        CAPPluginMethod(#selector(setInput(_:))),
         CAPPluginMethod(#selector(pickAudio(_:))),
         CAPPluginMethod(#selector(pickFiles(_:))),
         CAPPluginMethod(#selector(decode(_:))),
@@ -65,6 +67,10 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         guard let json = call.getString("json") else { return call.reject("missing_json", "missing_json") }
         audio.command(json) { call.resolve(["reply": $0]) }
     }
+
+    /// The microphones, and the key of the chosen one ("" = the phone decides).
+    @objc func inputs(_ call: CAPPluginCall) { audio.inputs { call.resolve($0) } }
+    @objc func setInput(_ call: CAPPluginCall) { audio.setInput(call.getString("key") ?? "") { call.resolve($0) } }
 
     @objc func pickAudio(_ call: CAPPluginCall) { openPicker(call, [.audio, .mpeg4Movie, .quickTimeMovie], many: false) }
 

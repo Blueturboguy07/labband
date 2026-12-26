@@ -59,6 +59,7 @@ internal class Studio private constructor(private val context: Context) {
     private var recording = false
         set(value) { if (field != value) Native.taking(value); field = value }
     private var headsets = emptySet<Int>()
+    private var input: Input? = null // the microphone of the open stream, when the user chose it
     private var safe = false        // "Audio Safe Mode" of the settings
     private val saved = context.getSharedPreferences("sound", Context.MODE_PRIVATE)
     /** The way of [Native.open] to begin with. A phone keeps the way that [care] found, until Android gets an update. */
@@ -121,7 +122,7 @@ internal class Studio private constructor(private val context: Context) {
         if (running && Native.health() < 0) stopStream("disconnected")
         if (safe != this.safe) {
             this.safe = safe
-            if (!safe) saved.edit().clear().apply() // the user wants the fast way again
+            if (!safe) saved.edit().remove("way").remove("android").apply() // the user wants the fast way again
             way = first
             stopStream("safe_mode")
         }
@@ -236,11 +237,32 @@ internal class Studio private constructor(private val context: Context) {
         return null
     }
 
+    /** The microphone that the user chose and that is connected now, or null: the phone decides. */
+    private fun chosen(): Input? = saved.getString("input", "").let { key -> if (key.isNullOrEmpty()) null else Input.all(audio).firstOrNull { it.key == key } }
+
+    /** The microphones, and the key of the chosen one ("" = the phone decides). */
+    fun inputs(): Pair<List<Input>, String> = Pair(Input.all(audio), chosen()?.key ?: "")
+
+    /** Takes another microphone. A song plays on. Runs on the queue. */
+    fun setInput(key: String) {
+        if (recording || core != 0L && JSONObject(poll()).optBoolean("recording")) throw IOException("recording")
+        saved.edit().putString("input", key).apply()
+        if (!running || !mic) return
+        way = first
+        stopStream("microphone")
+        startStream("microphone")
+    }
+
     /** Tries the ways to open the stream, first the one that worked last. Returns null, or what each way said. */
     private fun openStream(): String? {
+        input = if (mic) chosen() else null
+        // A chosen microphone that does not start must not stop the recording: then the phone decides.
+        return openWith()?.let { error -> if (input == null) error else { input = null; openWith() } }
+    }
+    private fun openWith(): String? {
         val said = ArrayList<String>()
         for (next in listOf(way, 0, 1, 2).distinct().filter { it > 0 || first == 0 }) {
-            val error = Native.open(core, mic, next)
+            val error = Native.open(core, mic, next, input?.id ?: 0)
             if (error == null) {
                 way = next
                 return null
@@ -290,7 +312,8 @@ internal class Studio private constructor(private val context: Context) {
     private fun sendRoute() {
         val route = Route.now(audio, Native.outputDevice())
         send(
-            JSONObject().put("cmd", "route.set").put("name", route.name).put("headphones", route.headphones)
+            // Another microphone has another delay, so a measured delay belongs to both.
+            JSONObject().put("cmd", "route.set").put("name", route.name + (input?.let { ", ${it.key}" } ?: "")).put("headphones", route.headphones)
                 .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).put("input", mic).toString()
         )
     }

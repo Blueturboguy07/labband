@@ -19,6 +19,8 @@ type Reply<T> = { ok: true; result: T; state: State } | { ok: false; error: stri
 /** `file`: its place for the core. `name`: what the user sees. */
 export type Incoming = { file: string; name: string }
 export type Haptic = 'hold' | 'switch'
+/** `chosen`: a key of the list, or '' when the phone decides. */
+export type Inputs = { list: { key: string; name: string; kind: string }[]; chosen: string }
 
 export interface StudioPlugin {
   /** `mic: false` = only listen, no question for the microphone. `safe` = Audio Safe Mode. `fault` = why the microphone did not start; the song plays then too. */
@@ -30,6 +32,9 @@ export interface StudioPlugin {
   /** A file of the folder `import` that the core does not read: raw floats next to it. */
   decode(options: { file: string }): Promise<{ file: string; rate: number; channels: number }>
   share(options: { path: string; m4a?: boolean }): Promise<void>
+  /** The microphones of the phone. */
+  inputs(): Promise<Inputs>
+  setInput(options: { key: string }): Promise<Inputs>
   /** Android: one line about the sound, for a bug report. */
   facts(): Promise<{ text: string }>
   haptic(options: { kind: Haptic }): Promise<void>

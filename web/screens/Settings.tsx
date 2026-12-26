@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Icon, ListRow, Repeat, Slider, Toggle } from '../ui'
 import { edit, project, ui } from '../store'
-import { device, toggleMonitor } from '../device'
+import { device, inputs, lookInputs, toggleMonitor } from '../device'
 import { Account } from './Account'
 
 let taps: number[] = []
@@ -15,7 +15,8 @@ const Title = ({ children, top }: { children: ReactNode; top: number }) => <h2 s
 
 export function Settings() {
   const p = project.use(), { settingsScroll } = ui.use()
-  const ref = useRef<HTMLDivElement>(null), d = device.use(), can = d.headphones && !d.bluetooth
+  const ref = useRef<HTMLDivElement>(null), d = device.use(), can = d.headphones && !d.bluetooth, mics = inputs.use(), mine = mics.list.find(x => x.key === mics.chosen)
+  useEffect(() => { lookInputs() }, [d.route])
   useLayoutEffect(() => { ref.current!.scrollTop = settingsScroll }, [settingsScroll])
   const set = (k: keyof typeof p.settings) => (v: boolean) => project.set({ settings: { ...p.settings, [k]: v } })
   const open = (slot: string) => () => ui.set({ slot })
@@ -53,7 +54,7 @@ export function Settings() {
       </div>
       {toggleRow('overdub', 'MIDI Overdub', 77, 'Enabling this will merge new MIDI recordings with existing regions')}
       {toggleRow('quantize', 'Quantize MIDI recordings', 97, 'With this enabled, notes in MIDI recordings will be adjusted to the nearest 1/16th')}
-      <ListRow title="Input Device" sub="System Preference" height={57} onClick={open('inputDevice')} />
+      <ListRow title="Input Device" sub={mine ? `${mine.name} · ${mine.kind}` : 'System Preference'} height={57} onClick={open('inputDevice')} />
       <ListRow title="Connected MIDI Devices" sub="No MIDI Device" height={57} onClick={() => ui.set({ toast: 'No MIDI Device' })} />
       {can ? <ListRow title="Monitoring" sub="Hear yourself in your headphones while you record." height={64} right={<Toggle label="Monitoring" checked={d.monitor} onChange={toggleMonitor} />} />
         : <ListRow title="Monitoring" sub="Track monitoring has been disabled to prevent audio feedback. Plug in your headphones to enable monitoring." height={97} disabled right={<Toggle label="Monitoring" checked={false} disabled onChange={() => {}} />} />}

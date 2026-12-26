@@ -108,6 +108,25 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     @PluginMethod
     fun facts(call: PluginCall) = call.resolve(JSObject().put("text", studio.facts()))
 
+    /** The microphones, and the key of the chosen one ("" = the phone decides). */
+    @PluginMethod
+    fun inputs(call: PluginCall) = studio.post { call.resolve(microphones()) }
+
+    @PluginMethod
+    fun setInput(call: PluginCall) = studio.post {
+        try {
+            studio.setInput(call.getString("key") ?: "")
+            call.resolve(microphones())
+        } catch (e: Exception) { call.reject(e.message ?: "mic_failed", e.message ?: "mic_failed", e) }
+    }
+
+    private fun microphones(): JSObject {
+        val (all, chosen) = studio.inputs()
+        val list = JSArray()
+        for (x in all) list.put(JSObject().put("key", x.key).put("name", x.name).put("kind", x.kind))
+        return JSObject().put("list", list).put("chosen", chosen)
+    }
+
     @PluginMethod
     fun pickAudio(call: PluginCall) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")

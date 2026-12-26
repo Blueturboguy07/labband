@@ -639,10 +639,17 @@ impl Control {
                 if had && !self.headphones { self.notice = Some("headphones_removed".into()); if !busy { self.send(Msg::Stop) } }
             }
             "latency.offset" => { self.offset_ms = num(&v, "ms")?.clamp(-500.0, 500.0); self.save()?; }
+            // The user types the delay: it counts like a measured one. null = forget it.
+            "latency.set" => {
+                self.measured_ms = v["ms"].as_f64().map(|ms| ms.clamp(0.0, 1000.0));
+                self.measured_at = Some(self.reported_ms);
+                self.measured_route = self.route.clone();
+                self.save()?;
+            }
             "latency.calibrate" => {
                 self.calibration = None;
                 self.send(Msg::Calibrate(Box::new(calibrate::new())));
-                let limit = Instant::now() + Duration::from_secs(6);
+                let limit = Instant::now() + Duration::from_secs(12);
                 while self.calibration.is_none() {
                     if Instant::now() > limit { return Err("audio_not_running".into()) }
                     std::thread::sleep(Duration::from_millis(20));

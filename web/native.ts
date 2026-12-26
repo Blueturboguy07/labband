@@ -205,6 +205,7 @@ class Phone implements Sound {
     this.state(r.state)
     return r.result.medianMs
   }
+  async setDelay(ms: number | null) { this.state((await run('latency.set', { ms })).state) }
   async monitor(on: boolean) { if (on && !await askMic()) throw noMic(); this.state((await run('monitor.set', { on })).state) }
 
   // ---- reports ----

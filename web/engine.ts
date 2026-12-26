@@ -65,6 +65,8 @@ export interface Sound {
   share(name: string, m4a: boolean, track?: string): Promise<void>
   /** Plays beeps and measures the delay between loudspeaker and microphone in ms. */
   delay(): Promise<number>
+  /** The delay that the user typed, or null: the number of the phone counts again. */
+  setDelay(ms: number | null): Promise<void>
 }
 
 let song: () => Project = () => { throw new Error('no song') }
@@ -134,6 +136,7 @@ class Silent implements Sound {
   async hits(_: string, from: number, to: number) { return Array.from({ length: 8 }, (_, i) => [from + (to - from) * i / 8, 1] as [number, number]) }
   async share() { throw new Error('only_phone') }
   async delay() { await new Promise(r => setTimeout(r, 2500)); return 38 }
+  async setDelay() { throw new Error('only_phone') }
   async monitor() { throw new Error('monitor_needs_headphones') }
   async key() { await new Promise(r => setTimeout(r, 1500)); return { root: 5, minor: true } }
   async pick(progress: (part: number) => void) { for (let i = 1; i <= 8; i++) { progress(i / 8); await new Promise(r => setTimeout(r, 90)) } return { clip: 'beat', name: 'beat120.wav', seconds: 20 } }
@@ -146,6 +149,6 @@ export const useSound = (s: Sound) => { sound = s }
 export const engine: Sound & { on: (l: Listener) => void; tell: () => Listener } = {
   on: l => { to = l }, tell: () => to,
   sync: p => sound.sync(p), play: at => sound.play(at), seek: at => sound.seek(at), retime: k => sound.retime(k), ready: () => sound.ready(), record: (t, at, lead) => sound.record(t, at, lead), stop: was => sound.stop(was),
-  sample: on => sound.sample(on), pick: f => sound.pick(f), peaks: c => sound.peaks(c), ends: (c, a, b, n) => sound.ends(c, a, b, n), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t) => sound.share(n, m, t), delay: () => sound.delay(),
+  sample: on => sound.sample(on), pick: f => sound.pick(f), peaks: c => sound.peaks(c), ends: (c, a, b, n) => sound.ends(c, a, b, n), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t) => sound.share(n, m, t), delay: () => sound.delay(), setDelay: ms => sound.setDelay(ms),
   touch: (t, n, v) => sound.touch(t, n, v), loop: (t, n) => sound.loop(t, n), preview: n => sound.preview(n), live: (t, e, x, y) => sound.live(t, e, x, y),
 }

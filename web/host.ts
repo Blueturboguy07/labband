@@ -22,6 +22,10 @@ class Host extends WebPlugin {
   async pickFiles() { const files = JSON.parse(await ask('FILES')); this.notifyListeners('picked', {}); return files.length ? { files } : { cancelled: true } }
   async decode({ file }: { file: string }) { const r = JSON.parse(await ask('DECODE ' + file)); if (r.error) throw new Error(r.error); return r }
   async share({ path, m4a }: { path: string; m4a?: boolean }) { ((window as { __shared?: string[] }).__shared ??= []).push(path + (m4a ? ' as m4a' : '')) }
+  // Two microphones, like a phone with a headset.
+  private input = ''
+  async inputs() { return { list: [{ key: '15', name: 'Test Phone', kind: 'Built–in' }, { key: '3', name: 'Test Phone', kind: 'Wired Headset' }], chosen: this.input } }
+  async setInput({ key }: { key: string }) { this.input = key; return this.inputs() }
   async haptic() {}
 }
 export const host = new Host() as unknown as StudioPlugin

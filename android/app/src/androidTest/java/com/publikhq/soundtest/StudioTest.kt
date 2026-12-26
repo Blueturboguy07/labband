@@ -103,6 +103,17 @@ class StudioTest {
             assertEquals("no temp file stays", 0, context.cacheDir.listFiles()!!.count { it.name.endsWith(".f32") && it.name.startsWith("beat") })
             ok(command("""{"cmd":"session.set","song":${song(clip.getString("clip"), 4.0)}}"""))
 
+            // The user chooses a microphone: the take below comes from it. Then the phone decides again.
+            val mics = studio.inputs()
+            log("microphones: $mics")
+            assertEquals("", mics.second)
+            val main = mics.first.first()
+            assertEquals("Built–in", main.kind)
+            js("window.answer = null; Capacitor.nativePromise('Studio', 'setInput', ${JSONObject().put("key", main.key)}).then((r) => window.answer = r); 1")
+            waitFor("the other microphone") { js("window.answer?.chosen") == JSONObject.quote(main.key) }
+            assertEquals(main.id, JSONObject(studio.describe()).getJSONObject("input").getInt("device"))
+            assertTrue(ok(command("""{"cmd":"state.get"}""")).getJSONObject("state").getJSONObject("route").getString("name").endsWith(main.key))
+
             val before = JSONObject(studio.poll())
             assertTrue(ok(command("""{"cmd":"record.start","track":"a","at":0,"lead":0}""")).getJSONObject("state").getBoolean("recording"))
             Thread.sleep(2_500)
@@ -126,6 +137,8 @@ class StudioTest {
             assertTrue(playing.getLong("callbacks") > during.getLong("callbacks"))
             assertTrue(!playing.getBoolean("fault"))
             ok(command("""{"cmd":"transport.stop"}"""))
+            js("window.answer = null; Capacitor.nativePromise('Studio', 'setInput', {key: ''}).then((r) => window.answer = r); 1")
+            waitFor("the choice of the phone") { js("window.answer?.chosen") == "\"\"" }
 
             val export = ok(command("""{"cmd":"export.render","name":"song"}""")).getJSONObject("result")
             log("export: $export")

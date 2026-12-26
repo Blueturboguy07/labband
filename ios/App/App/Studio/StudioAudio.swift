@@ -4,7 +4,7 @@ import UIKit
 /// Owns the sound core, the audio session and the audio unit.
 ///
 /// Two serial queues:
-/// - `coreQueue` runs every `sc_command`. A command can block for 6 seconds.
+/// - `coreQueue` runs every `sc_command`. A command can block for 12 seconds.
 /// - `audioQueue` owns the session, the unit and the live timer, so a slow command never delays an interruption.
 /// `audioQueue` can wait for `coreQueue`. `coreQueue` never waits for `audioQueue`.
 ///
@@ -94,6 +94,36 @@ final class StudioAudio {
             } catch {
                 done(.failure(error))
             }
+        }
+    }
+
+    // MARK: - Microphones
+
+    /// No Bluetooth microphone: see `prepareSession`.
+    private static let kinds: [AVAudioSession.Port: String] = [.builtInMic: "Built–in", .headsetMic: "Wired Headset", .usbAudio: "USB", .lineIn: "Line In"]
+    private static var chosenInput: AVAudioSessionPortDescription? {
+        guard let key = UserDefaults.standard.string(forKey: "input"), !key.isEmpty else { return nil }
+        return AVAudioSession.sharedInstance().availableInputs?.first { $0.uid == key }
+    }
+
+    /// The microphones, and the key of the chosen one ("" = the phone decides).
+    private func inputs() -> [String: Any] {
+        let all = (AVAudioSession.sharedInstance().availableInputs ?? []).compactMap { port in
+            Self.kinds[port.portType].map { ["key": port.uid, "name": port.portName, "kind": $0] }
+        }
+        return ["list": all, "chosen": Self.chosenInput?.uid ?? ""]
+    }
+    func inputs(_ done: @escaping ([String: Any]) -> Void) { audioQueue.async { done(self.inputs()) } }
+
+    /// Takes another microphone. A song plays on: the system tells the new route, and `routeChange` answers it.
+    func setInput(_ key: String, _ done: @escaping ([String: Any]) -> Void) {
+        audioQueue.async {
+            UserDefaults.standard.set(key, forKey: "input")
+            if self.mic, self.io != nil {
+                try? AVAudioSession.sharedInstance().setPreferredInput(Self.chosenInput)
+                self.sendRoute()
+            }
+            done(self.inputs())
         }
     }
 
@@ -215,6 +245,7 @@ final class StudioAudio {
         try? session.setPrefersNoInterruptionsFromSystemAlerts(true)
         if #available(iOS 17.0, *) { try? session.setPrefersInterruptionOnRouteDisconnect(false) }
         try session.setActive(true)
+        try? session.setPreferredInput(Self.chosenInput)
         try? session.setPreferredInputNumberOfChannels(1)
     }
 
@@ -228,7 +259,8 @@ final class StudioAudio {
         let seconds = session.inputLatency + session.outputLatency + 2 * session.ioBufferDuration
         let json = Self.json([
             "cmd": "route.set",
-            "name": outputs.first.map { "\($0.portType.rawValue) \($0.portName)" } ?? "none",
+            // Another microphone has another delay, so a measured delay belongs to both.
+            "name": (outputs.first.map { "\($0.portType.rawValue) \($0.portName)" } ?? "none") + (mic ? Self.chosenInput.map { ", \($0.uid)" } ?? "" : ""),
             "headphones": bluetooth || wired,
             "bluetooth": bluetooth,
             "latencyMs": (seconds * 10_000).rounded() / 10,

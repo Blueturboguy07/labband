@@ -453,6 +453,13 @@ fn a_measured_delay_follows_the_phone() {
     p.halt();
     let p = Phone::open(p.dir.clone(), 960, 0.0, 4.0, silent());
     near(route(&p, "speaker", 100.0), 102.0);
+    // The user types the delay: it counts like a measured one. Then the phone's own number counts again.
+    route(&p, "speaker", 18.0);
+    p.cmd(json!({"cmd": "latency.set", "ms": 131.0}));
+    near(route(&p, "speaker", 18.0), 131.0);
+    p.cmd(json!({"cmd": "latency.set", "ms": null}));
+    assert_eq!(route(&p, "speaker", 18.0), (18.0, None));
+    p.cmd(json!({"cmd": "latency.set", "ms": 131.0}));
     assert_eq!(route(&p, "wired", 30.0), (30.0, None));
     // The file of an older version has no reported delay. The first take gives it.
     let dir = std::env::temp_dir().join(format!("studio-core-{}-older", std::process::id()));

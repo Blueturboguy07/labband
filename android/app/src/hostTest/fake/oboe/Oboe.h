@@ -101,6 +101,7 @@ public:
     AudioStreamBuilder *setDirection(Direction d) { s.direction = d; return this; }
     AudioStreamBuilder *setChannelCount(int n) { s.channels = n; return this; }
     AudioStreamBuilder *setPerformanceMode(PerformanceMode m) { s.speed = m; return this; }
+    AudioStreamBuilder *setDeviceId(int32_t) { return this; }
     AudioStreamBuilder *setSharingMode(SharingMode m) { s.sharing = m; return this; }
     AudioStreamBuilder *setFormat(AudioFormat) { return this; }
     AudioStreamBuilder *setFormatConversionAllowed(bool) { return this; }

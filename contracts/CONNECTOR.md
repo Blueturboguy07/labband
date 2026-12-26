@@ -12,6 +12,8 @@ The C interface of the core is `native/core/include/studio_core.h`. The commands
 | `pickAudio` | none | System file picker (audio, or a video with sound). Decodes to raw interleaved float32 little-endian at the file's own rate in a temp file, runs `clip.import` `{path, rate, channels, name}`, deletes the temp file. Returns `{reply}`, or `{cancelled: true}`. Rejects with `decode_failed` or `busy` |
 | `pickFiles` | none | System file picker for many files at once: sound, video with sound, MIDI, ZIP. Copies them into `<project>/import/`. Returns `{files: [{file: "import/<own name>", name: "<name that the user knows>"}]}` or `{cancelled: true}`. Rejects with `disk_error` or `busy` |
 | `decode` | `{file: "import/…"}` | For a file that the core does not read (M4A, MP3, FLAC …): makes raw interleaved float32 next to it and deletes the file. Returns `{file, rate, channels}` for `bring.sound`. Rejects with `decode_failed` or `not_found` |
+| `inputs` | none | `{list: [{key, name, kind}], chosen}`: the microphones of the phone, without Bluetooth. `chosen` = the key of the one that the user chose, or `""` when the phone decides |
+| `setInput` | `{key}` | Takes this microphone now and at each start, as long as it is connected. `""` = the phone decides. Same result as `inputs`. Android rejects with `recording` in a take |
 | `facts` | none | Android: `{text}` = one line about the open streams, the load and the newest failure, for a bug report |
 | `share` | `{path: string, m4a?: boolean}` | System share sheet for a file in the project folder. With `m4a` the connector first makes an AAC copy (256 kbit/s) of the WAV file. Rejects with `not_found` or `encode_failed` |
 | `haptic` | `{kind: "hold" \| "switch"}` | `hold`: one strong click (iPhone: heavy impact, Android: `EFFECT_HEAVY_CLICK`). `switch`: one light impact on the iPhone, nothing on Android |
@@ -40,7 +42,7 @@ The web side sends the `bring.*` commands (a song from another app). They work o
 
 ## Rules
 
-1. All `sc_command` calls go through one serial background queue. A command can block for 6 seconds.
+1. All `sc_command` calls go through one serial background queue. A command can block for 12 seconds (the delay test needs 4, or 8 when the microphone gives nothing).
 2. The audio callback calls `sc_process` only. No lock, no allocation, no log, no Swift/Kotlin/JNI object work.
 3. The core runs at 48000 Hz. The connector asks the phone for 48000 Hz and lets the system convert if the phone uses another rate.
 4. Input and output stay in one steady relation: a missing input block becomes silence of the same length and adds 1 to `sc_add_xruns`. The round-trip delay must not drift during a take. On Android, silence that waits for late input is not in the take: `sc_skip_input` says so before `sc_process`. So the take has no hole and stays in time.
