@@ -112,7 +112,8 @@ class BadPhoneTest {
         phone {
             on("start") { studio.start(true) }
             val before = JSONObject(studio.describe())
-            Faults.late(2, false)
+            // Up to one block later than the cushion lasts.
+            Faults.late(2 + before.getInt("inputLevel") / before.getJSONObject("output").getInt("burst"), false)
             val holes = (1..4).map { Thread.sleep(3_000); JSONObject(studio.describe()).getInt("holes") }
             val after = JSONObject(studio.describe())
             log("holes after each 3 s: $holes, cushion ${before.getInt("inputLevel")} -> ${after.getInt("inputLevel")}, ${studio.facts()}")

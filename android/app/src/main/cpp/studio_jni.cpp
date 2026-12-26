@@ -269,10 +269,10 @@ private:
         return all;
     }
 #ifndef NDEBUG
-    /// The microphone is late (g_hold): the app gets only what was there before.
+    /// The microphone is late (g_hold): the app gets only one block and the cushion.
     int32_t there(int32_t all) {
         if (phase_ != Phase::Run || callbacks.load() % 50 >= static_cast<uint32_t>(g_hold.load())) { stock_ = -1; return all; }
-        if (stock_ < 0) stock_ = all;
+        if (stock_ < 0) stock_ = normal_.load() + out->getFramesPerBurst();
         return std::min(stock_, all);
     }
     int32_t stock_ = -1;
