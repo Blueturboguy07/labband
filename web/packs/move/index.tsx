@@ -8,6 +8,7 @@ import { ui } from '../../store'
 import { closeReport } from '../../report'
 import type { SlotProps } from '../../routes'
 import { add, cancel, choose, dropRow, finish, lengthOf, markSeen, move, ready, room, setName, setTempo, toggleRow, type Row, type Song } from './bring'
+import { pairs } from './names'
 import './move.css'
 
 const IPHONE = Capacitor.getPlatform() === 'ios'
@@ -69,6 +70,8 @@ function Line({ song, r }: { song: Song; r: Row }) {
 function Found({ song }: { song: Song }) {
   const [edit, setEdit] = useState<'' | 'name' | 'tempo'>(''), [name, setText] = useState(song.name), done = !song.rows.some(r => r.state === 'wait' || r.state === 'work')
   const tracks = song.rows.filter(r => r.id !== song.mix && r.kind === 'sound').length || song.rows.length, mb = room(song) / 1e6
+  // A MIDI track with no sound of its own plays on an instrument of LabBand, so it sounds different.
+  const titles = (kind: Row['kind']) => song.rows.filter(r => r.kind === kind && r.state !== 'bad').map(r => r.title), notesOnly = done && pairs(titles('sound'), titles('notes')).includes(-1)
   const save = () => { if (name.trim()) setName(song.id, name.trim()); setEdit('') }
   return <section className="mv-song">
     <button className="name" aria-label="Rename Song" onClick={() => { setText(song.name); setEdit('name') }}><b>{song.name || 'Imported Song'}</b><Icon name="pen" size={16} /></button>
@@ -76,6 +79,7 @@ function Found({ song }: { song: Song }) {
     {done && song.tempo > 0 && <button className="tempo" onClick={() => setEdit('tempo')}><Icon name="metronome" size={20} /><span><b>{song.tempo} BPM</b>{FROM[song.from] && <small>{FROM[song.from]}</small>}</span><Icon name="pen" size={16} /></button>}
     {song.check && <p className="mv-check" data-kind={song.check}><Icon name={song.check === 'other' ? 'info' : 'check'} size={18} /><span>{CHECK[song.check]}</span></p>}
     <div className="mv-rows">{song.rows.map(r => <Line key={r.id} song={song} r={r} />)}</div>
+    {notesOnly && <p className="mv-check" data-kind="other"><Icon name="info" size={18} /><span>MIDI has the notes, not the sound. For the sound of BandLab, add the WAV of this track too.</span></p>}
     {edit === 'name' && <Dialog title="Song Name" onClose={() => setEdit('')}><Field label="Song name" value={name} onChange={setText} onEnter={save} /><DialogButtons yes="Rename" onYes={save} onNo={() => setEdit('')} /></Dialog>}
     {edit === 'tempo' && <NumberDialog title="Tempo" value={song.tempo} unit="BPM" min={40} max={240} onSave={v => setTempo(song.id, v)} onClose={() => setEdit('')} />}
   </section>
