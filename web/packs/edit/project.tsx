@@ -4,7 +4,8 @@ import { Ask, Fade, Icon, Sheet, Toggle, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { still } from '../../feel'
 import { engine } from '../../engine'
-import { leaveStudio, newProject, saveProject, type Saved } from '../../keep'
+import { keepPicture, leaveStudio, library, newProject, saveProject, usePicture, type Saved } from '../../keep'
+import { PickCover } from '../../screens/Crop'
 import { say } from '../../device'
 import { edit, freshId, nextColor, project, stop, track, ui } from '../../store'
 import { isPhone } from '../../studio'
@@ -13,8 +14,9 @@ import { tx } from '../tools/parts'
 import { T, at, pc } from './common'
 
 /** Saves a new version and says so. "View" opens the page of the project. */
-async function save(name: string, more?: Partial<Saved>) {
+async function save(name: string, more?: Partial<Saved>, cover?: string) {
   const id = await saveProject(name, more)
+  if (cover) await keepPicture(id, cover)
   ui.set({ toast: { text: 'Project saved', label: 'View', run: () => { tx.set({ page: 'project', id }); ui.set({ screen: 'create', slot: 'library', trackView: null, mixer: false }) } } })
 }
 
@@ -41,8 +43,9 @@ function Form({ publish, start, close }: { publish: boolean; start: number; clos
   const p = project.use()
   const [name, setName] = useState(p.name ?? 'Untitled'), [about, setAbout] = useState('')
   const [genre, setGenre] = useState(publish ? '' : 'Other'), [more, setMore] = useState(start > 300 && !publish || start >= 450)
-  const [flags, setFlags] = useState([false, false]), [style, setStyle] = useState(0)
-  const done = () => { if (publish) ui.set({ toast: 'Publishing is not available yet' }); else save(name.trim() || 'Untitled', { about, genre, forks: flags[0] }); close(true) }
+  const [flags, setFlags] = useState([false, false]), [style, setStyle] = useState(0), [cover, setCover] = useState<string>()
+  const file = library.get().find(f => f.id === p.file), own = usePicture(file ?? { id: '' }), shown = cover ?? own
+  const done = () => { if (publish) ui.set({ toast: 'Publishing is not available yet' }); else save(name.trim() || 'Untitled', { about, genre, forks: flags[0] }, cover); close(true) }
   const flag = (k: number, label: string, top: number) => <div style={{ position: 'absolute', right: 28, top }}><Toggle label={label} checked={flags[k]} onChange={v => setFlags(flags.map((f, j) => j === k ? v : f))} /></div>
   // Positions are the screen positions of the reference at scroll 0.
   const g = publish ? 137 : 0
@@ -60,7 +63,7 @@ function Form({ publish, start, close }: { publish: boolean; start: number; clos
           <Label y={550}>Description</Label><T x={0} y={550} color="var(--muted)" style={{ left: 'auto', right: 16 }}>{`${about.length}/250`}</T>
           <textarea className="ed-field" aria-label="Description" maxLength={250} value={about} onChange={e => setAbout(e.target.value)} style={{ top: 581, height: 116 }} />
         </> : <>
-          <button aria-label="Edit Cover" style={at(0, 80, { left: 'calc(50% - 42px)', width: 84, height: 84, borderRadius: 8, background: 'var(--surface-1)', color: 'var(--muted)' })} onClick={() => ui.set({ toast: 'Cover art is not available yet' })}><Icon name="note" size={36} /></button>
+          <PickCover onPick={setCover} style={at(0, 80, { left: 'calc(50% - 42px)', width: 84, height: 84, borderRadius: 8, background: shown ? `url(${shown}) center / cover` : 'var(--surface-1)', color: 'var(--muted)' })}>{!shown && <Icon name="note" size={36} />}</PickCover>
           <Label y={188}>Name</Label>
           <input className="ed-field" aria-label="Name" value={name} onChange={e => setName(e.target.value)} style={{ top: 206, height: 48, width: pc(370) }} />
           <Label y={273}>Description</Label><T x={0} y={273} color="var(--muted)" style={{ left: 'auto', right: 16 }}>{`${about.length}/250`}</T>

@@ -10,7 +10,7 @@ export type Tx = {
   preset: string; master: boolean; eq: boolean; eqOn: boolean; knobs: number[]; intensity: number; scroll: number
   split: number; speed: number; pitch: number; loop: boolean; mutes: string[]; progress: number; live: boolean
   genre: string; mood: string; tempo: number; part: number; marks: string[]; check: boolean
-  tab: string; filter: string; sort: string; name: string; desc: string; extra: boolean; forks: boolean; step: number; answer: number; toast: string | null
+  tab: string; filter: string; sort: string; /** The text of the Library search. null = closed. */ find: string | null; name: string; desc: string; extra: boolean; forks: boolean; step: number; answer: number; toast: string | null
 }
 const start: Tx = {
   page: '', id: undefined, menu: null, sheet: null, tip: null, auto: true, string: -1, mode: 'Guitar Standard', open: null, freq: true, chime: true,
@@ -18,7 +18,7 @@ const start: Tx = {
   preset: 'Universal', master: true, eq: false, eqOn: true, knobs: [.5, .5, .5], intensity: 5, scroll: 0,
   split: 0, speed: 1, pitch: 0, loop: false, mutes: [], progress: 28, live: true,
   genre: 'Drift Phonk', mood: 'Bright', tempo: 138, part: 1, marks: [], check: false,
-  tab: 'Projects', filter: 'All', sort: 'Date Modified', name: 'Night Drive', desc: '', extra: false, forks: false, step: 0, answer: -1, toast: null,
+  tab: 'Projects', filter: 'All', sort: 'Date Modified', find: null, name: 'Night Drive', desc: '', extra: false, forks: false, step: 0, answer: -1, toast: null,
 }
 const store = makeStore<Tx>(start)
 export const tx = { ...store, reset: (p: Partial<Tx> = {}) => store.set({ ...start, ...p }) }

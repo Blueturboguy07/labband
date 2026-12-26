@@ -1,10 +1,10 @@
 // Library: the saved projects, the page of one project, and its settings.
-import { useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { Ask, BugButton, Fade, Icon, Pop, Toggle } from '../../ui'
-import { art } from '../../ui/art'
+import { Cover, PickCover, shareCover, useCover } from '../../screens/Crop'
 import { useBack } from '../../feel'
 import { ui } from '../../store'
-import { deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, library, newProject, openSaved, type Saved } from '../../keep'
+import { keepPicture, deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, library, newProject, openSaved, type Saved } from '../../keep'
 import { Nav, ago } from '../../screens/Create'
 import type { SlotProps } from '../../routes'
 import { at, B, Box, c, Head, Ic, Para, T, Tri, pc, tx, type P } from './parts'
@@ -43,33 +43,46 @@ const CHIPS: Record<string, [string, P, number, number, number][]> = {
 }
 const EMPTY: Record<string, [string, string, P]> = { Albums: ['My Albums', 'Put your best tracks together for everyone to hear.', 'record'], Playlists: ['Playlists', 'Create playlists with all the tracks you fancy.', 'history'], Communities: ['Communities', 'Create or join one to meet other users who share your\ntaste in music.', 'band'] }
 
+/** The search takes the place of the title. */
+function Find() {
+  const find = tx.use(s => s.find ?? ''), shut = () => tx.set({ find: null })
+  useBack(shut)
+  return <>
+    <B x={4} y={28} label="Go Back" run={shut}><Ic n="back" w={2} /></B>
+    <input className="tx-find" aria-label="Search" placeholder="Search..." autoFocus={!find} value={find} enterKeyHint="search" onChange={e => tx.set({ find: e.target.value })} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} style={at(52, 28, find ? 298 : 340, 48)} />
+    {find && <B x={350} y={28} label="Clear" run={() => tx.set({ find: '' })}><Ic n="close" s={22} w={2} /></B>}
+  </>
+}
+
 function List({ open }: { open: (o: Opened) => void }) {
   const s = tx.use(), all = useSyncExternalStore(library.on, library.get)
   const tab = s.tab, projects = tab === 'Projects', shift = SHIFT[tab], ly = projects ? 339 : tab === 'Albums' || tab === 'Playlists' ? 226 : 162
   // Everything on this phone is private. A server will bring public projects and forks.
-  const list = (s.filter === 'All' || s.filter === 'Private' ? [...all] : []).sort((a, b) => s.sort === 'Name' ? a.name.localeCompare(b.name) : s.sort === 'Date Created' ? b.made - a.made : b.date - a.date)
+  const find = s.find?.trim().toLowerCase() ?? '', nothing = !!find && (!projects || !all.some(p => p.name.toLowerCase().includes(find)))
+  const list = (s.filter === 'All' || s.filter === 'Private' ? all.filter(p => p.name.toLowerCase().includes(find)) : []).sort((a, b) => s.sort === 'Name' ? a.name.localeCompare(b.name) : s.sort === 'Date Created' ? b.made - a.made : b.date - a.date)
   // The chips are as wide as their words. A narrow phone gets smaller margins.
   const slim = innerWidth < 390 ? 8 : 0
   const art0 = (y: number, icon: P) => <div style={{ position: 'absolute', left: 'calc(50% - 48px)', top: y, width: 96, height: 94, background: c('light-bg'), clipPath: 'polygon(0 10%,100% 0,92% 100%,6% 92%)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: c('muted') }}><Ic n={icon} s={42} w={1.4} /></div>
   return <>
     <div className="tx-scroll" style={{ top: 130, bottom: 50 }}><div style={{ position: 'relative', top: -130, height: projects ? ly + 60 + Math.max(1, list.length) * 72 : 640 }}>
       {CHIPS[tab]?.map(([label, icon, x, y, w]) => <B key={label} x={x} y={y} w={w} label={label} run={() => tx.set({ page: 'folder', id: label })} style={{ ...card, left: x > 16 ? x - slim : x, width: w - slim, borderRadius: 8, justifyContent: 'flex-start', padding: `0 ${16 - slim / 2}px`, gap: 12, fontSize: 14, fontWeight: 600, color: c('light-text') }}><span style={{ color: c('muted'), display: 'flex' }}><Ic n={icon} /></span><span className="t">{label}</span></B>)}
-      <Box x={0} y={ly - 16} w={402} h={projects ? 67 + Math.max(1, list.length) * 72 : { Albums: 274, Playlists: 274, Bands: 437, Communities: 290 }[tab]!} style={{ ...card, borderRadius: 16 }} />
+      <Box x={0} y={ly - 16} w={402} h={nothing ? 246 : projects ? 67 + Math.max(1, list.length) * 72 : { Albums: 274, Playlists: 274, Bands: 437, Communities: 290 }[tab]!} style={{ ...card, borderRadius: 16 }} />
       <button aria-label="Filter" className="abs" onClick={e => open({ kind: 'filter', at: box(e) })} style={{ left: 8, top: ly - 8, height: 48, justifyContent: 'flex-start', padding: '0 8px', gap: 6, fontSize: 14 }}><span className="t">{s.filter}</span><span style={{ color: c('muted'), display: 'flex' }}><Ic n="down" s={18} w={2} /></span></button>
       {projects && <button className="abs" aria-label="Sort by" onClick={e => open({ kind: 'sort', at: box(e) })} style={{ ...at(264, ly, 31, 31), borderRadius: 16, color: c('muted') }}><Ic n="sort" s={20} /></button>}
       <B x={303} y={ly} w={83} h={31} label="New" run={() => { if (projects) { newProject(); ui.set({ sheet: 'new' }) } else say(`${tab} need an account server`) }} style={{ ...dark, borderRadius: 16, gap: 8, fontSize: 14, fontWeight: 600 }}><Plus />New</B>
       {projects && list.map((p, i) => <div key={p.id} style={at(0, ly + 43 + i * 72, 402, 72)}>
         <button aria-label={p.name} className="abs" style={{ left: 0, width: at(0, 0, 340).width, top: 0, height: 72, justifyContent: 'flex-start', gap: 11, paddingLeft: 15, textAlign: 'left' }} onClick={() => tx.set({ page: 'project', id: p.id })}>
-          <i style={{ width: 50, height: 48, borderRadius: 4, background: art(p.name), flex: 'none' }} />
+          <Cover p={p} style={{ width: 50, height: 48, borderRadius: 4, flex: 'none' }} />
           <span style={{ minWidth: 0 }}><span className="t" style={{ fontSize: 16, lineHeight: '22px', display: 'flex', alignItems: 'center', gap: 4, maxWidth: 230, overflow: 'hidden' }}>{p.name}<span style={{ color: c('muted'), display: 'flex' }}><Ic n="lock" s={15} w={2.4} fill /></span></span>
             <span className="t" style={{ fontSize: 14, lineHeight: '19px', color: c('muted') }}>You<span style={{ padding: '0 9px' }}>•</span>{ago(p.date)}</span></span></button>
         <button className="abs" aria-label="View More" style={at(350, 12, 48, 48)} onClick={e => open({ kind: 'project', at: box(e), id: p.id })}><Dots /></button>
       </div>)}
-      {projects && !list.length && <T center y={ly + (all.length ? 68 : 55)} s={14} h={19} color={c('muted')}>{all.length ? 'No projects in this filter' : 'Your saved projects show here'}</T>}
+      {nothing && <>{art0(ly + 58, 'search')}<T center y={ly + 166} h={24} s={18} w={600}>No results found</T></>}
+      {projects && !list.length && !nothing && <T center y={ly + (all.length ? 68 : 55)} s={14} h={19} color={c('muted')}>{all.length ? 'No projects in this filter' : 'Your saved projects show here'}</T>}
       {projects && !all.length && <button className="abs" style={{ ...at(81, ly + 78, 240, 40), color: c('link'), fontSize: 14, fontWeight: 600 }} onClick={() => ui.set({ slot: 'move', panel: null })}><span className="t">Bring songs from BandLab</span></button>}
-      {EMPTY[tab] && (() => { const [title, sub, icon] = EMPTY[tab], y = tab === 'Communities' ? 329 : 393; return <>
+      {!nothing && EMPTY[tab] && (() => { const [title, sub, icon] = EMPTY[tab], y = tab === 'Communities' ? 329 : 393; return <>
         {art0(y - 108, icon)}<T center y={y} h={24} s={18} w={600}>{title}</T><Para y={y + (tab === 'Communities' ? 31 : 32)} h={20}>{sub}</Para></> })()}
-      {tab === 'Bands' && <>
+      {!nothing && tab === 'Bands' && <>
         <Box x={16} y={221} w={370} h={358} style={{ background: c('light-bg'), borderRadius: 8 }} />
         <Box x={16} y={221} w={370} h={138} style={{ background: 'radial-gradient(circle at 55% 40%, var(--warn), var(--track-7) 35%, var(--track-3) 100%)', borderRadius: '8px 8px 0 0', clipPath: 'polygon(0 0,100% 0,100% 72%,50% 100%,0 72%)' }} />
         <T center y={371} h={27} s={20} w={600}>Ready to start your Bands journey?</T>
@@ -78,10 +91,12 @@ function List({ open }: { open: (o: Opened) => void }) {
       </>}
     </div></div>
     <Box x={0} y={-100} w={402} h={230} style={card} />
-    <T x={16} y={37} h={30} s={24} w={600}>Library</T>
-    <BugButton style={{ right: pc(102) }} />
-    <B x={302} y={28} label="Search" run={() => say('Search is not ready')}><Ic n="search" /></B>
-    <B x={350} y={28} label="My Profile" run={() => say('Profiles need an account server')}><i style={{ width: 32, height: 32, borderRadius: 16, background: ME }} /></B>
+    {s.find !== null ? <Find /> : <>
+      <T x={16} y={37} h={30} s={24} w={600}>Library</T>
+      <BugButton style={{ right: pc(102) }} />
+      <B x={302} y={28} label="Search" run={() => tx.set({ find: '' })}><Ic n="search" /></B>
+      <B x={350} y={28} label="My Profile" run={() => say('Profiles need an account server')}><i style={{ width: 32, height: 32, borderRadius: 16, background: ME }} /></B>
+    </>}
     {TABS.map(([label, x, w]) => <div key={label}>
       <B x={x + shift - 12} y={83} w={w + 24} h={47} label={label} on={tab === label} role="tab" run={() => tx.set({ tab: label })} />
       <T x={x + shift} y={96} color={tab === label ? undefined : c('muted')} style={{ pointerEvents: 'none' }}>{label}</T>
@@ -103,7 +118,7 @@ function Folder({ name, open, back }: { name: string; open: (o: Opened) => void;
         <B x={303} y={96} w={83} h={31} label="New" run={() => { newProject(); ui.set({ sheet: 'new' }) }} style={{ ...dark, borderRadius: 16, gap: 8, fontSize: 14, fontWeight: 600 }}><Plus />New</B></>}
       {list.map((p, i) => <div key={p.id} style={at(0, y0 + i * 72, 402, 72)}>
         <button aria-label={p.name} className="abs" style={{ left: 0, width: at(0, 0, 340).width, top: 0, height: 72, justifyContent: 'flex-start', gap: 11, paddingLeft: 15, textAlign: 'left' }} onClick={e => gone ? open({ kind: 'deleted', at: box(e), id: p.id }) : tx.set({ page: 'project', id: p.id })}>
-          <i style={{ width: 50, height: 48, borderRadius: 4, background: art(p.name), flex: 'none' }} />
+          <Cover p={p} style={{ width: 50, height: 48, borderRadius: 4, flex: 'none' }} />
           <span style={{ minWidth: 0 }}><span className="t" style={{ fontSize: 16, lineHeight: '22px', maxWidth: 230, overflow: 'hidden' }}>{p.name}</span>
             <span className="t" style={{ fontSize: 14, lineHeight: '19px', color: c('muted') }}>{gone ? `Deleted ${ago(p.gone!)}` : `You  •  ${ago(p.date)}`}</span></span></button>
         <button className="abs" aria-label="View More" style={at(350, 12, 48, 48)} onClick={e => open({ kind: gone ? 'deleted' : 'project', at: box(e), id: p.id })}><Dots /></button>
@@ -121,11 +136,11 @@ function Folder({ name, open, back }: { name: string; open: (o: Opened) => void;
 }
 
 function Settings({ p, back }: { p: Saved; back: () => void }) {
-  const [name, setName] = useState(p.name), [about, setAbout] = useState(p.about ?? ''), [forks, setForks] = useState(!!p.forks), [extra, setExtra] = useState(tx.get().extra)
+  const [name, setName] = useState(p.name), [about, setAbout] = useState(p.about ?? ''), [forks, setForks] = useState(!!p.forks), [extra, setExtra] = useState(tx.get().extra), [picture, setPicture] = useState<string>(), cover = useCover(p, picture)
   return <div className="abs" style={{ inset: '-100px 0', background: c('light-card') }}><div className="abs" style={{ inset: '100px 0' }}>
     <Head title="Project Settings" back light onBack={back} />
-    <B x={350} y={28} label="Save" run={() => { editSaved(p.id, { name: name.trim() || p.name, about, forks }); back() }}><Ic n="check" /></B>
-    <B x={159} y={104} w={84} h={84} label="Edit Cover" run={() => say('Cover art is not ready')} style={{ borderRadius: 6, background: art(p.name) }} />
+    <B x={350} y={28} label="Save" run={() => { void editSaved(p.id, { name: name.trim() || p.name, about, forks }).then(() => picture ? keepPicture(p.id, picture) : undefined).catch(() => say('This phone could not save the change')); back() }}><Ic n="check" /></B>
+    <PickCover onPick={setPicture} className="abs" style={{ ...at(159, 104), width: 84, height: 84, borderRadius: 6, background: cover }}><span className="pen"><Ic n="edit" s={14} /></span></PickCover>
     <T x={16} y={212} h={18} s={14}>Name</T>
     <input className="tx-input" aria-label="Name" value={name} onChange={e => setName(e.target.value)} style={at(16, 235, 370, 38)} />
     <T x={16} y={297} h={19} s={14}>Description</T><T x={0} y={297} h={19} s={14} color={c('muted')} style={{ left: 'auto', right: 16 }}>{`${about.length}/250`}</T>
@@ -148,7 +163,7 @@ function Settings({ p, back }: { p: Saved; back: () => void }) {
 }
 
 function ProjectPage({ p, open, back }: { p: Saved; open: (o: Opened) => void; back: () => void }) {
-  const thumb = (x: number, y: number, w: number, r = 4, fill = art(p.name)) => <Box x={x} y={y} w={w} h={w} style={{ borderRadius: r, background: fill }} />
+  const cover = useCover(p), thumb = (x: number, y: number, w: number, r = 4, fill = cover) => <Box x={x} y={y} w={w} h={w} style={{ borderRadius: r, background: fill }} />
   const version = (y: number, r: Saved['revs'][number]) => <div key={r.id}>
     {thumb(16, y, 48)}<B x={16} y={y} label="Play" run={() => openSaved(p.id, r.id)} style={{ color: c('light-card') }}><Tri s={14} /></B>
     <T x={76} y={y} h={23}>{when(r.date)}</T><T x={76} y={y + 23} h={19} s={14} color={c('muted')}>You</T>
@@ -186,6 +201,7 @@ const EXAMPLE: Saved = { id: 'example', name: 'Night Drive', date: Date.now() - 
 export function Library(_: SlotProps) {
   const s = tx.use(), all = useSyncExternalStore(library.on, library.get), [menu, open] = useState<Opened>(null), [kill, setKill] = useState<string | null>(null)
   const p = all.find(q => q.id === s.id) ?? (location.hash.startsWith('#/ref/') ? EXAMPLE : undefined)
+  useEffect(() => () => tx.set({ find: null }), [])
   const shut = () => tx.set({ sheet: null }), up = () => tx.set({ page: '' })
   useBack(() => s.sheet ? shut() : s.page ? up() : ui.set({ slot: null }))
   const pick = (key: 'filter' | 'sort', list: string[]): Item[] => list.map(l => ({ label: l, check: s[key] === l, run: () => tx.set({ [key]: l }) }))
@@ -199,7 +215,7 @@ export function Library(_: SlotProps) {
           : projectItems(menu.id!, menu.kind === 'project')} />}
     {s.sheet === 'saveas' && dialog(<>
       <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Save As</span>
-      {['Audio', 'Video', 'Image'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Audio' && p) openSaved(p.id).then(() => ui.set({ slot: 'exportAudio', target: null, panel: 'wav' })); else say(`${t} is not ready`) }} style={{ display: 'flex', width: '100%', padding: 0, height: 43, justifyContent: 'flex-start', fontWeight: 450 }}>{t}</button>)}
+      {['Audio', 'Video', 'Image'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Audio' && p) openSaved(p.id).then(() => ui.set({ slot: 'exportAudio', target: null, panel: 'wav' })); else if (t === 'Image' && p) shareCover(p).catch(() => say('The image could not be saved')); else say(`${t} is not ready`) }} style={{ display: 'flex', width: '100%', padding: 0, height: 43, justifyContent: 'flex-start', fontWeight: 450 }}>{t}</button>)}
     </>)}
     {kill && <Ask light title="Delete this project forever?" onClose={() => setKill(null)} buttons={[['Cancel', () => setKill(null)], ['Delete', () => { setKill(null); deleteForever(kill).then(() => say('Project deleted forever')) }, true]]} />}
     {s.sheet === 'delete' && p && <Ask light title="Delete this project?" onClose={shut} buttons={[['Cancel', shut], ['Delete', () => { tx.set({ sheet: null, page: '' }); deleteProject(p.id).then(() => say('Project deleted')) }, true]]} />}

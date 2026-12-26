@@ -52,3 +52,4 @@
 .tx-dot { position: absolute; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 3px; background: var(--warn); }
 .tx-card { top: calc(263px + var(--short)) !important; height: calc(506px - var(--short)) !important; } .tx-mid { position: absolute; inset: 0; transform: translateY(calc(min(90px, var(--short)) / 2)); }
 @media (max-height: 780px) { .tx-free { display: none; } .tx-card { top: calc(150px + var(--short)) !important; height: calc(619px - var(--short)) !important; } }
+.tx-find { position: absolute; border: 0; outline: 0; padding: 0; background: none; color: var(--light-text); font: 450 16px/22px 'Albert Sans', system-ui, sans-serif; } .tx-find::placeholder { color: var(--muted); opacity: 1; }

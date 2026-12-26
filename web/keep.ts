@@ -1,6 +1,7 @@
 // Projects on the phone. The open project is written after each change, so a restart opens the Studio where you left it.
 // Text files live in the app folder (Rust core); a browser uses localStorage.
-import { clock, countTracks, emptyProject, freshId, project, shelf, songEnd, ui, type Project, type Shelf } from './store'
+import { useEffect } from 'react'
+import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, type Project, type Shelf } from './store'
 import { isPhone, run } from './studio'
 import { clipsIn } from './spec'
 
@@ -10,7 +11,7 @@ const write = async (k: string, v: string | null) => isPhone ? void await run('f
 const parse = <T,>(s: string | null): T | null => { try { return s ? JSON.parse(s) as T : null } catch { return null } }
 
 /** Every save is a version with its own file. */
-export type Saved = { id: string; name: string; date: number; made: number; revs: { id: string; date: number }[]; tracks: number; seconds: number; tempo: number; key: string; genre?: string; about?: string; forks?: boolean; /** Date of the deletion. The files stay for 30 days. */ gone?: number }
+export type Saved = { id: string; name: string; date: number; made: number; revs: { id: string; date: number }[]; tracks: number; seconds: number; tempo: number; key: string; genre?: string; about?: string; forks?: boolean; /** Date of the user's own cover picture. It has its own file. */ cover?: number; /** Date of the deletion. The files stay for 30 days. */ gone?: number }
 const KEEP = 20
 type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'>
 type Session = { song: Song; changed: boolean; open: boolean; position: number; zoom: number; selected: string | null }
@@ -49,6 +50,26 @@ export async function openProject(id: string, rev = saved.find(s => s.id === id)
   return true
 }
 export const editSaved = (id: string, patch: Partial<Saved>) => setLibrary(saved.map(s => s.id === id ? { ...s, ...patch } : s))
+// The user's own covers, project id -> data address. One file per project. They load when a page shows them.
+const pictures = makeStore<Record<string, string>>({}), asked = new Set<string>()
+export async function loadPicture(p: Pick<Saved, 'id' | 'cover'>) {
+  if (p.cover && !asked.has(p.id)) {
+    asked.add(p.id)
+    const picture = parse<string>(await read(`cover-${p.id}.json`).catch(() => null))
+    if (picture) pictures.set({ [p.id]: picture }); else asked.delete(p.id)
+  }
+  return pictures.get()[p.id] as string | undefined
+}
+export function usePicture(p: Pick<Saved, 'id' | 'cover'>) {
+  useEffect(() => { void loadPicture(p) }, [p.id, p.cover])
+  return pictures.use(s => s[p.id]) as string | undefined
+}
+export async function keepPicture(id: string, picture: string) {
+  await write(`cover-${id}.json`, JSON.stringify(picture))
+  asked.add(id)
+  pictures.set({ [id]: picture })
+  await editSaved(id, { cover: Date.now() })
+}
 /** To the Deleted Projects. `forever` also deletes the files. */
 export const deleteProject = (id: string) => editSaved(id, { gone: Date.now() })
 export const restoreProject = (id: string) => editSaved(id, { gone: undefined })
@@ -56,13 +77,15 @@ export async function deleteForever(id: string) {
   const old = saved.find(s => s.id === id)
   await setLibrary(saved.filter(s => s.id !== id))
   for (const r of old?.revs ?? []) await write(`song-${r.id}.json`, null)
+  if (old?.cover) await write(`cover-${id}.json`, null)
 }
 export async function duplicateProject(id: string) {
   const from = saved.find(s => s.id === id), text = from && await read(`song-${from.revs[0].id}.json`)
   if (!text || !from) return
-  const rev = freshId(), date = Date.now()
+  const rev = freshId(), date = Date.now(), copy = freshId(), picture = await loadPicture(from)
   await write(`song-${rev}.json`, text)
-  await setLibrary([{ ...from, id: freshId(), name: `${from.name} (copy)`, date, made: date, revs: [{ id: rev, date }] }, ...saved])
+  await setLibrary([{ ...from, id: copy, cover: undefined, name: `${from.name} (copy)`, date, made: date, revs: [{ id: rev, date }] }, ...saved])
+  if (picture) await keepPicture(copy, picture)
 }
 /** Puts a song on the desk. The page stays. */
 export function load(song: Partial<Song>) {

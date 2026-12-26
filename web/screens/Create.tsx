@@ -1,7 +1,7 @@
 // The pages outside the Studio that share the bottom bar: Home, Feed, Create.
 import { useSyncExternalStore, type CSSProperties } from 'react'
 import { Badge, BugButton, Icon, type IconName } from '../ui'
-import { art } from '../ui/art'
+import { Cover } from './Crop'
 import { ui } from '../store'
 import { library, newProject, openSaved } from '../keep'
 import type { SlotId, SlotProps } from '../routes'
@@ -58,7 +58,7 @@ export function Create() {
           <span className="t abs" style={{ left: 16, top: 322, fontSize: 16, lineHeight: '22px', fontWeight: 500 }}>Recent Projects</span>
           <div className="recent">
             {recent.map(p => <button key={p.id} aria-label={p.name} onClick={() => openSaved(p.id)}>
-              <i style={{ background: art(p.name) }} /><span><span className="t">{p.name}</span><small>{day(p.date)}</small></span></button>)}
+              <Cover p={p} /><span><span className="t">{p.name}</span><small>{day(p.date)}</small></span></button>)}
             <button aria-label="Library" className="more" onClick={() => ui.set({ slot: 'library' })}><span className="t">Library</span><Icon name="chevron" size={16} /></button>
           </div>
         </>}

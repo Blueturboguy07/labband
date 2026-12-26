@@ -181,7 +181,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         thread(name = "studio-share") {
             try {
                 val item = if (call.getBoolean("m4a") == true) M4a.from(file) else file
-                val type = when (item.extension) { "wav" -> "audio/wav"; "m4a" -> "audio/mp4"; "mid" -> "audio/midi"; else -> "application/octet-stream" }
+                val type = when (item.extension) { "wav" -> "audio/wav"; "m4a" -> "audio/mp4"; "mid" -> "audio/midi"; "jpg" -> "image/jpeg"; else -> "application/octet-stream" }
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", item)
                 val send = Intent(Intent.ACTION_SEND).setType(type)
                     .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
