@@ -162,7 +162,8 @@ internal class Studio private constructor(private val context: Context) {
         val took = recording && (answer?.optJSONObject("result")?.optDouble("seconds", 0.0) ?: 0.0) >= 1
         if (state != null) recording = state.optBoolean("recording")
         if (starts) Native.taking(recording)
-        if (took && !recording && running && mic) post { listened() }
+        // Read it now: when the headphones came out, a new stream opens before the next work of the queue, and it heard nothing yet.
+        if (took && !recording && running && mic) { if (JSONObject(describe()).optBoolean("heard")) heard() else post { silent() } }
         return reply
     }
     /** A command that must be heard. The end of a sound is not one. */
@@ -173,14 +174,14 @@ internal class Studio private constructor(private val context: Context) {
     /** Another app can leave the microphone of the phone muted, and then a take has only zeros. In a call the mute belongs to the call. */
     private fun unmute() { if (mic && audio.isMicrophoneMute && audio.mode == AudioManager.MODE_NORMAL) audio.isMicrophoneMute = false }
 
-    /** After a take: on some phones the microphone gives only zeros on one way. Then the next take gets the next way. */
-    private fun listened() {
+    /** After a take with sound: this way is good. */
+    private fun heard() {
+        if (zeros.isNotEmpty()) saved.edit().putInt("way", way).putString("android", Build.FINGERPRINT).apply()
+        zeros.clear()
+    }
+    /** After a take without sound: on some phones the microphone gives only zeros on one way. Then the next take gets the next way. */
+    private fun silent() {
         if (!running || !mic || recording) return
-        if (JSONObject(describe()).optBoolean("heard")) {
-            if (zeros.isNotEmpty()) saved.edit().putInt("way", way).putString("android", Build.FINGERPRINT).apply()
-            zeros.clear()
-            return
-        }
         if (blocked()) return // no way helps
         zeros += way
         left += ", way $way gave only zeros"
