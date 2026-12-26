@@ -74,6 +74,25 @@ fn a_change_while_playing_does_not_click() {
     assert!(bad.is_empty(), "{bad:?}");
 }
 
+/// The tools stretch while the sound plays. A stop, a jump, a mute, a new pitch and a new speed must not click there either.
+#[test]
+fn a_stretched_sound_does_not_click() {
+    let d = Deck::new("stretch");
+    let song = |speed: f64, semis: f64, silent: bool| { let mut t = d.track("a", &json!([])); t["silent"] = json!(silent); t["audio"][0]["speed"] = json!(speed); t["audio"][0]["semis"] = json!(semis); t["audio"][0]["dur"] = json!(12.0 / speed); t };
+    let set = |scale: f64, t: Value| { d.say(json!({"cmd": "session.set", "scale": scale, "song": {"live": true, "tracks": [t], "beat": 0.5, "beats": 4, "master": 0.70795, "end": 12.0}})); };
+    let mut bad = vec![];
+    for (speed, semis) in [(1.0, 0.0), (1.0, 4.0), (1.25, -3.0)] {
+        let mut look = |name: &str, (still, change): (f32, f32)| { let click = change > -40.0 && change > still + 3.0; println!("{speed} x, {semis} st, {name:12} {still:6.1} {change:6.1}{}", if click { "  CLICK" } else { "" }); if click { bad.push(format!("{speed} x, {semis} st: {name}")) } };
+        let go = || set(1.0, song(speed, semis, false));
+        go(); look("stop", d.click(|d| { d.say(json!({"cmd": "transport.stop"})); }, |_| ()));
+        go(); look("seek", d.click(|d| { d.say(json!({"cmd": "transport.seek", "at": 5.0011})); }, |_| ()));
+        go(); look("mute, back", d.click(|_| set(1.0, song(speed, semis, true)), |_| go()));
+        go(); look("new pitch", d.click(|_| set(1.0, song(speed, semis + 2.0, false)), |_| ()));
+        go(); look("new speed", d.click(|_| set(speed / 0.8, song(0.8, semis, false)), |_| ()));
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
 /// A muted track costs nothing after its last echo, and it comes back without old sound.
 #[test]
 fn a_silent_track_rests_and_comes_back_clean() {

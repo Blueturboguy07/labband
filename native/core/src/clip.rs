@@ -77,23 +77,37 @@ pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
 
 /// The same work while the sound plays, for the tools: a new speed or pitch needs no waiting and sounds with the next piece (21 ms).
 /// It takes no memory on the audio thread.
-pub struct Flow { speed: f64, rate: f64, /** The next sample of the output, and its place in the finished half of `out`. */ next: i64, n: usize, /** Where the last piece began in the file. */ last: Option<f64>, out: Vec<[f32; 2]>, src: Vec<[f32; 2]>, line: Vec<f32>, fade: Vec<f32>, low: [Bq; 2] }
+struct Stretch { speed: f64, rate: f64, /** The next sample of the output, and its place in the finished half of `out`. */ next: i64, n: usize, /** Where the last piece began in the file. */ last: Option<f64>, out: Vec<[f32; 2]>, src: Vec<[f32; 2]>, line: Vec<f32>, fade: Vec<f32>, low: [Bq; 2] }
+/// Two of them: after a jump the old place fades out while the new one already sounds.
+pub struct Flow { two: [Stretch; 2], on: usize }
 impl Flow {
-    pub fn new(speed: f64, semis: f64) -> Self {
+    pub fn new(speed: f64, semis: f64) -> Self { Self { two: [Stretch::new(speed, semis), Stretch::new(speed, semis)], on: 0 } }
+    pub fn speed(&self) -> f64 { self.two[0].speed }
+    /// Goes on where another one is. Its last piece fades into the first one with the new settings. `from` and `to`: the place in the old and in the new time.
+    pub fn follow(&mut self, old: &mut Self, from: i64, to: i64) { self.two[self.on].follow(&mut old.two[old.on], from, to) }
+    #[inline]
+    pub fn at(&mut self, c: &Clip, x: i64) -> [f32; 2] {
+        if self.two[self.on].next != x {
+            if self.two[1 - self.on].next == x { return self.two[1 - self.on].at(c, x) }
+            self.on = 1 - self.on;
+        }
+        self.two[self.on].at(c, x)
+    }
+}
+impl Stretch {
+    fn new(speed: f64, semis: f64) -> Self {
         let mut f = Self { speed, rate: 1.0, next: i64::MIN, n: 0, last: None, out: vec![[0.0; 2]; PIECE], src: vec![[0.0; 2]; PIECE * 4 + 160], line: vec![0.0; HOP * 2 + SEEK as usize * 2 + 16], fade: (0..PIECE).map(|i| window((i as f32 + 0.5) / PIECE as f32)).collect(), low: [Bq::default(); 2] };
         f.rate = (semis.clamp(-24.0, 24.0) / 12.0).exp2();
         for b in &mut f.low { b.set(Shape::Low, (21_000.0 / f.rate) as f32, 0.6, 0.0) }
         f
     }
-    pub fn speed(&self) -> f64 { self.speed }
-    /// Goes on where another one is. Its last piece fades into the first one with the new settings. `from` and `to`: the place in the old and in the new time.
-    pub fn follow(&mut self, old: &mut Self, from: i64, to: i64) {
+    fn follow(&mut self, old: &mut Self, from: i64, to: i64) {
         if old.next != from { return }
         std::mem::swap(&mut self.out, &mut old.out);
         (self.n, self.last, self.next, old.next) = (old.n, old.last, to, i64::MIN);
     }
     #[inline]
-    pub fn at(&mut self, c: &Clip, x: i64) -> [f32; 2] {
+    fn at(&mut self, c: &Clip, x: i64) -> [f32; 2] {
         if x != self.next { self.next = x; self.n = HOP; self.last = None; self.out.fill([0.0; 2]) }
         if self.n == HOP { self.piece(c, x); self.n = 0 }
         self.n += 1; self.next += 1;

@@ -141,6 +141,7 @@ impl Audio {
                         }
                     } else if self.playing { t.warm(self.pos) }
                 }
+                for t in plan.tracks.iter_mut().filter(|t| t.pieces.iter().any(|q| q.flow.is_some())) { if let Some(s) = &mut t.strip { s.moved(self.pos - was) } }
                 let old = std::mem::replace(&mut self.plan, plan);
                 self.discard(Trash::Plan(old));
             }

@@ -127,6 +127,8 @@ impl Strip {
     pub fn new(keys: bool, pitch: Option<Tune>, slots: Vec<Slot>, live: bool) -> Self {
         Self { voices: Voices::new(keys), pitch: pitch.map(|t| Box::new(Pitch::new(&t))), slots, live: live.then(|| Box::new(Live::new())), tune: pitch, g: [0.0; 2], blend: 1.0, idle: u32::MAX, fresh: true, feed: 1.0, next: None, ghost: None, out: 0.0, into: 1.0, old: None, leave: 0, enter: 1.0 }
     }
+    /// The time of the song has a new scale (a stretched sound with a new speed): this is no jump.
+    pub fn moved(&mut self, by: i64) { if let Some(p) = &mut self.next { *p += by } }
     pub fn delay(&self) -> i64 { self.pitch.as_ref().map_or(0, |p| p.delay()) }
     /// Takes over the settings of the plan.
     pub fn follow(&mut self, t: &Track) {
@@ -184,7 +186,7 @@ impl Track {
         }
     }
     /// The clips from `here` on. After a jump (start, stop, seek, cycle) the old place fades out in 5 ms, and a sound that is already loud fades in.
-    fn play(&self, s: &mut Strip, here: Option<i64>, l: &mut [f32], r: &mut [f32]) {
+    fn play(&mut self, s: &mut Strip, here: Option<i64>, l: &mut [f32], r: &mut [f32]) {
         if let Some(p) = here { self.pieces(p, l, r) }
         if s.next != here && !s.fresh {
             if s.next.is_some() { s.ghost = s.next; s.out = 1.0 }
