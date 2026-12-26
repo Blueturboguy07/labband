@@ -44,7 +44,7 @@ function Cards({ chain, sel, wait, pick, move }: { chain: Link[]; sel?: Link; wa
     const left = chain.slice(0, Math.max(0, index)).reduce((x, l) => x + wide(l) + GAP, 0), quick = first.current, ms = wait.current
     first.current = false; wait.current = 0
     if (still()) return
-    if (quick) return box.current!.scrollTo({ left, behavior: 'instant' }) // before the first picture
+    if (quick) { box.current!.scrollLeft = left; return } // before the first picture
     const t = setTimeout(() => box.current?.scrollTo({ left, behavior: 'smooth' }), ms)
     return () => clearTimeout(t)
   }, [sel?.uid, index, chain.length])

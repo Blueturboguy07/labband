@@ -21,15 +21,15 @@ export function SetKey({ close }: { close: () => void }) {
   return <Ask title={`Set revision key to ${k.replace(' Major', ' major').replace(' Minor', ' minor')}?`} text="The key can be changed in the Settings" onClose={close} buttons={[['No, thanks', close], ['Set Key', () => { edit({ key: k }); close() }]]} />
 }
 
-/** The heavy parts of a page. The page shows its ground at the touch, and these parts one picture later: under a curtain in the color of the ground, which goes away in 100 ms. `top`: where they start. */
+/** The heavy parts of a page. The page shows its empty ground at the touch, and these parts one picture later: under a curtain that looks like the ground and goes away in 100 ms. `top`: where they start. */
 export function Late({ children, top = 0 }: { children: ReactNode; top?: number }) {
-  const [step, setStep] = useState<'wait' | 'curtain' | 'open'>(still() ? 'open' : 'wait')
+  const [step, setStep] = useState<'wait' | 'lift' | 'open'>(still() ? 'open' : 'wait')
   useEffect(() => {
     let timer = 0
-    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => setStep(s => s === 'wait' ? 'curtain' : s)) })
+    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => setStep(s => s === 'wait' ? 'lift' : s)) })
     return () => { cancelAnimationFrame(frame); clearTimeout(timer) }
   }, [])
-  return step !== 'wait' && <>{children}{step === 'curtain' && <i className="curtain" style={{ top }} onAnimationEnd={() => setStep('open')} />}</>
+  return <>{step !== 'wait' && children}{step !== 'open' && <i className={`curtain ${step}`} style={{ top }} onAnimationEnd={() => setStep('open')} />}</>
 }
 
 let swapped = -1e9
@@ -50,7 +50,7 @@ export function Panel({ children, close = closePanel, bar = 108, className = '',
     }, true)
   useBack(close)
   useUndoScope()
-  return <div className="panel" style={{ bottom: bar }}><div ref={ref} className={`panelbody ${className}`} data-layer="4">{children}</div></div>
+  return <div className="panel" style={{ bottom: bar }}><div ref={ref} className={`panelbody ${className}`} data-layer="5">{children}</div></div>
 }
 /** A y of the 874 px design, measured from the bottom edge of a panel that ends at `end`. */
 export const low = (y: number, end = 766) => `calc(100% - ${end - y}px)`

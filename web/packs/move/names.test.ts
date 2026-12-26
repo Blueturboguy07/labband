@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { bare, doneSong, level, numbers, pairs, shortNames, songName, tempoIn, unnumbered } from './names.ts'
 import { cardAfter, freeName, presetName, ranked, silent, speedOf, withCopy } from '../../rules.ts'
+import { SPRING, spring } from '../../spring.ts'
 
 const t = (names: string[], song: string, want: string[], found = '') => assert.deepEqual(shortNames(names, song), { names: want, song: found })
 t(['My Song - Vocals', 'My Song - Drums', 'My Song - Bass'], '', ['Vocals', 'Drums', 'Bass'], 'My Song')
@@ -47,6 +48,11 @@ assert.ok(speedOf([[0, 0, 0], [200, -20, 0], [400, -40, 0], ...swipe(800, -40)],
 assert.ok(speedOf([[0, 0, 0], [100, -1, 0], [200, 0, 0], [280, -1, 0], ...swipe(300)], [340, -70, 0])[0] < -.8) // a finger that shakes at rest
 // A finger that stops for 75 ms and moves 1 px when it goes up gives no speed.
 assert.deepEqual(speedOf([[0, 0, 0], [12, -20, 0], [24, -45, 0], [36, -70, 0], [48, -95, 0], [60, -120, 0]], [135, -121, 0]), [0, 0])
+// The mixer in the reference, from its first picture: ms and px of the way (1035) that is left. The film has pictures that are up to 30 ms late.
+const opens = [[8, 990], [39, 885], [60, 639], [85, 525], [95, 423], [144, 339], [154, 162], [194, 126], [204, 75], [254, 33], [318, 15], [413, 3]], closes = [[14, 888], [57, 759], [67, 639], [104, 522], [114, 267], [144, 210], [163, 126], [195, 75], [229, 57], [262, 27], [329, 9], [380, 6]]
+for (const [t, left] of [...opens, ...closes]) assert.ok(left <= spring(1035, 0, Math.max(0, t - 30)) + 4 && left >= spring(1035, 0, t + 30) - 4, `mixer ${t} ms ${left} px`)
+assert.ok(spring(1035, 0, SPRING) < 1)
+assert.ok(spring(200, -2, 40) < spring(200, 0, 40)) // it goes on with the speed of the finger
 // A muted track and a track next to a solo track give no sound.
 const tk = (id: string, muted = false, solo = false) => ({ id, name: `Track ${id}`, color: 1, muted, solo })
 assert.deepEqual([tk('a'), tk('b', true)].map((x, _, all) => silent(x, all)), [false, true])

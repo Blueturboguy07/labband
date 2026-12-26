@@ -8,8 +8,9 @@
 .panelbody { position: absolute; inset: -80px 0 0; background: linear-gradient(transparent 80px, var(--bg) 80px); }
 /* One panel replaces another: the tracks do not shine through between them. */
 .panel.swap { background: var(--bg); }
-.panel.swap .curtain { animation-delay: .08s; }
-.curtain { position: absolute; inset: 0; z-index: 9; background: var(--bg); pointer-events: none; animation: curtain .1s linear both; }
+.panel.swap .curtain.lift { animation-delay: .08s; }
+.curtain { position: absolute; inset: 0; z-index: 9; background: var(--bg); pointer-events: none; }
+.curtain.lift { animation: curtain .1s linear both; }
 @keyframes curtain { to { opacity: 0; } }
 
 /* children of .arr use screen y minus 56 */
@@ -99,10 +100,11 @@
 .strip { position: absolute; left: 0; width: calc(100% - 56px); border-radius: 8px; background: var(--surface-2); }
 .strip span.t { position: absolute; }
 .newdot { position: absolute; width: 5px; height: 5px; border-radius: 3px; background: var(--link); }
-.meter { position: absolute; left: 54px; right: 69px; top: 20px; height: 8px; }
+/* A layer of its own: each step of the level paints only this strip and not all cards. */
+.meter { position: absolute; left: 54px; right: 69px; top: 20px; height: 8px; will-change: transform; }
 .meter i, .meter b { position: absolute; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, var(--surface-3) calc(100% - 18px), color-mix(in srgb, var(--danger) 45%, #000) 0); }
 .meter i:nth-child(2), .meter b:nth-child(4) { top: 5px; }
-.meter b { background: var(--track-4); transform-origin: 0 0; transform: scaleX(0); will-change: transform; }
+.meter b { background: var(--track-4); transform-origin: 0 0; transform: scaleX(0); }
 .slider.ring::before, .slider.ring i { display: none; }
 .slider.ring b { top: 2px; width: 20px; height: 20px; margin-left: -10px; border-radius: 10px; border: 2px solid var(--text); background: rgba(80, 80, 80, .6); }
 .slider.ring.held b { transform: scale(1.2); }

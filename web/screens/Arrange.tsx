@@ -1,5 +1,5 @@
 // The arrangement: lanes with regions, track names, and the mixer layer that comes in from the left.
-import { Fragment, memo, useEffect, useLayoutEffect, useRef } from 'react'
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../ui'
 import { drag, hold, muteClick, still } from '../feel'
 import { SPRING, spring } from '../spring'
@@ -15,6 +15,18 @@ export const laneHeight = (t: Track) => t.collapsed ? 32 : 84
 /** The lane and the takes under it. */
 export const rowSize = (t: Track) => laneHeight(t) + takeRows(t) * TAKE
 const SIDE = 56
+
+/** The colors of the lanes, sound or no sound. The open mixer covers the lanes, and to paint all waves again takes longer than all the rest of a tap on M or S: so they wait until the taps are over. */
+function useLaneColors(off: boolean[], covered: boolean) {
+  const now = off.map(Number).join(''), shown = useRef(now), [, draw] = useState(0)
+  if (!covered || shown.current.length !== now.length) shown.current = now
+  useEffect(() => {
+    if (shown.current === now) return
+    const t = setTimeout(() => { shown.current = now; draw(n => n + 1) }, 500)
+    return () => clearTimeout(t)
+  }, [now, covered])
+  return (i: number) => shown.current[i] === '1'
+}
 
 /** The loop copies near the screen. */
 function Copies({ r, px, n }: { r: Region; px: number; n: number }) {
@@ -79,6 +91,7 @@ export function Arrange() {
   let rows = 0
   for (const t of p.tracks) { tops.push(rows); rows += rowSize(t) }
   const chips = p.tracks.length > 0, off = p.tracks.map(t => silent(t, p.tracks)), under = chips ? 12 : 0, foot = 160 + under // the round corners of the chip bar lie on the lanes
+  const grey = useLaneColors(off, mixer)
   const rowAt = useRef((y: number) => {
     const e = list.current!, at = y - e.getBoundingClientRect().top + e.scrollTop
     let sum = 0
@@ -133,15 +146,15 @@ export function Arrange() {
     <div className="playhead" style={{ top: 21, bottom: chips ? 111 : 59 }} />
     <div ref={list} className="lanes" style={{ bottom: chips ? 108 - under : 56 }}>
       <div className="content" style={{ minHeight: '100%', height: rows + foot }} {...(mixer ? {} : timeline)} onClick={laneTap}>
-        {p.tracks.map((t, i) => <div key={t.id} className={t.id === p.selectedTrack ? 'lane sel' : 'lane'} style={{ ...colorVar(t, off[i]), top: tops[i], height: rowSize(t) }} />)}
+        {p.tracks.map((t, i) => <div key={t.id} className={t.id === p.selectedTrack ? 'lane sel' : 'lane'} style={{ ...colorVar(t, grey(i)), top: tops[i], height: rowSize(t) }} />)}
         <div className="clip"><div ref={song} className="song">
           <div className="names">
-            {p.tracks.map((t, i) => <div key={t.id} style={{ ...colorVar(t, off[i]), top: tops[i], height: laneHeight(t) }} className={t.collapsed ? 'low' : ''} onPointerDown={pull}>
+            {p.tracks.map((t, i) => <div key={t.id} style={{ ...colorVar(t, grey(i)), top: tops[i], height: laneHeight(t) }} className={t.collapsed ? 'low' : ''} onPointerDown={pull}>
               <button className="name" {...trackPress(t, true)}><span className="t">{t.name}</span></button>
               {!t.collapsed && <button className={t.fx ? 'fx custom' : 'fx'} onClick={e => { e.stopPropagation(); project.set({ selectedTrack: t.id }); ui.set({ slot: 'fx' }) }}>{t.fx ? <>FX <b>{t.fx}</b></> : '+FX'}</button>}
             </div>)}
           </div>
-          {p.tracks.map((t, i) => <Lane key={t.id} t={t} off={off[i]} top={tops[i]} rows={takeRows(t)} px={px} sel={p.selectedRegion} also={also} rowAt={rowAt} />)}
+          {p.tracks.map((t, i) => <Lane key={t.id} t={t} off={grey(i)} top={tops[i]} rows={takeRows(t)} px={px} sel={p.selectedRegion} also={also} rowAt={rowAt} />)}
         </div></div>
         {!mixer && p.tracks.map((t, i) => takeRows(t) > 0 && <TakesBar key={t.id} id={t.id} top={tops[i] + rowSize(t) + 3} />)}
         <div ref={layer} className={['mixlayer', mixer && 'open', far && 'far'].filter(Boolean).join(' ')} style={{ height: rows + foot, minHeight: '100%', transform: `translateX(${mixer ? 0 : away}px)` }} onPointerDown={pull} onClick={e => { if (mixer) e.stopPropagation() }}>

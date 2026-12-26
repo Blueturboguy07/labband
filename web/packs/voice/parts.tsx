@@ -61,10 +61,10 @@ export function TrackHead({ name, color, close, icon }: { name: string; color: n
   </>
 }
 
-/** A page over the whole studio. With `bar` the transport stays in sight, but the mixer and the record button rest. `late`: it is there at once and its parts follow; it goes at once too. */
+/** A page over the whole studio. With `bar` the transport stays in sight, but the mixer and the record button rest. `late`: it is there at once and its parts follow. */
 export function Full({ children, back, bar, late }: { children: ReactNode; back: () => void; bar?: boolean; late?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
-  useMotion(ref, () => late ? null : [[{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], 200, OUT], () => late ? null : [[{ opacity: 1 }, { opacity: 0 }], 120, 'linear'])
+  useMotion(ref, () => late ? null : [[{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], 200, OUT], () => [[{ opacity: 1 }, { opacity: 0 }], 120, 'linear'])
   useBack(back)
   return <div ref={ref} className={bar ? 'vx-full bar56' : 'vx-full'} data-layer="24">{bar && <Bared />}{late ? <Late>{children}</Late> : children}</div>
 }
