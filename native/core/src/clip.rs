@@ -9,6 +9,21 @@ pub fn peaks(c: &Clip, rate: usize) -> Vec<u8> {
 }
 
 const PIECE: usize = 2048; const HOP: usize = PIECE / 2; const SEEK: i64 = 600;
+/// The real top and bottom of `count` equal parts from `from` to `to` (samples): two bytes for each part, 128 = silence.
+pub fn ends(c: &Clip, from: f64, to: f64, count: usize) -> Vec<u8> {
+    let ch = if c.stereo { 2 } else { 1 };
+    let step = (to - from) / count.max(1) as f64;
+    (0..count).flat_map(|i| {
+        let a = (from + i as f64 * step).floor().max(0.0) as usize;
+        let b = ((from + (i + 1) as f64 * step).ceil().max(0.0) as usize).max(a + 1).min(c.frames());
+        end_bytes(c.audio.get(a * ch..b * ch).unwrap_or(&[]))
+    }).collect()
+}
+pub fn end_bytes(x: &[f32]) -> [u8; 2] {
+    let (top, low) = x.iter().fold((f32::MIN, f32::MAX), |(t, l), s| (t.max(*s), l.min(*s)));
+    if x.is_empty() { [128; 2] } else { [top, low].map(|v| (128.0 + v.clamp(-1.0, 1.0) * 127.0).round() as u8) }
+}
+
 /// `speed` 2 = half as long. `semis` moves the pitch. Overlapping pieces, each placed where it fits the last one best.
 pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
     let ch = if c.stereo { 2 } else { 1 };

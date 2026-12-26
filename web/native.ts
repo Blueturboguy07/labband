@@ -1,11 +1,12 @@
 // The sound of the phone: gives the song to the Rust core and brings back position, levels, takes and notices.
 import { engine, levels, source, type Clip, type Look, type Print, type Sound, type Take } from './engine'
-import { clock, freshId, lastTake, placeRegion, project, ui, type Transport } from './store'
+import { barSeconds, clock, freshId, lastTake, placeRegion, project, ui, type Transport } from './store'
 import { patternHits } from './midi'
 import { specOf } from './spec'
 import { device, ear, noMic, say } from './device'
 import { isIphone, plugin, read, run, type Live, type State } from './studio'
 
+const swing = (text: string) => Float32Array.from(atob(text), c => (c.charCodeAt(0) - 128) / 127)
 /** A drag changes the song 60 times a second. The core gets the newest state at most this often (ms). */
 const PACE = 40
 const tell = (e: unknown) => ui.set({ toast: say(e) })
@@ -100,7 +101,7 @@ class Phone implements Sound {
   }
   async record(track: string, at: number, lead: number) {
     const notes = NOTES.has(project.get().tracks.find(t => t.id === track)?.kind ?? '')
-    levels.take = []; levels.round = 0; this.rounds = 0; this.jam = null; this.rescued = undefined
+    levels.take = []; levels.wave = []; levels.since = 0; levels.round = 0; this.rounds = 0; this.jam = null; this.rescued = undefined
     this.counting = lead > 0
     try {
       if (!notes && !await askMic()) throw noMic()
@@ -134,6 +135,15 @@ class Phone implements Sound {
   async peaks(clip: string) {
     const { result } = await run<{ rate: number; base64: string }>('clip.peaks', { clip, rate: 50 })
     return { rate: result.rate, values: Uint8Array.from(atob(result.base64), c => c.charCodeAt(0)) }
+  }
+  async ends(clip: string, from: number, to: number, count: number) { return swing((await run<string>('clip.ends', { clip, from, to, count })).result) }
+  private asking = 0
+  /** The wave of the running take comes from the file that it writes, so it is the same wave as later. */
+  private look() {
+    if (this.asking > performance.now()) return
+    const wave = levels.wave
+    this.asking = performance.now() + 2000
+    run<string | null>('record.wave', { from: wave.length / 2 }).then(({ result }) => { if (result && wave === levels.wave) for (const v of swing(result)) wave.push(v) }).catch(() => {}).finally(() => { this.asking = performance.now() + 50 })
   }
   async key(track: string) { await this.push(); return (await run<{ root: number; minor: boolean } | null>('clip.key', { track })).result }
 
@@ -212,8 +222,9 @@ class Phone implements Sound {
     this.since = now
     if (this.counting && l.counting <= 0) { this.counting = false; engine.tell().recording() }
     if (project.get().transport !== 'recording' || this.counting) return
-    if (l.rounds !== this.rounds) { this.rounds = l.rounds; levels.round = Math.max(1, levels.take.length) }
+    if (l.rounds !== this.rounds) { this.rounds = l.rounds; levels.round = Math.max(1, levels.take.length); const p = project.get(), bar = barSeconds(p); levels.since = p.cycleTo * bar - lastTake.start + (l.rounds - 1) * (p.cycleTo - p.cycleFrom) * bar }
     levels.take.push(Math.min(1, l.input))
+    this.look()
   }
   state(s: State) {
     device.set({ route: s.route.name, headphones: s.route.headphones, bluetooth: s.route.bluetooth, monitor: s.monitor, latency: s.latency })

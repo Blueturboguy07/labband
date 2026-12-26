@@ -32,6 +32,8 @@ export interface Sound {
   pick(progress: (part: number) => void): Promise<Clip | null>
   /** Loudness curve of a sound file: `rate` values each second, 0..1. */
   peaks(clip: string): Promise<{ rate: number; values: Uint8Array } | null>
+  /** The real top and bottom (-1..1) of `count` equal parts between two places (s) of a sound file: top, bottom, top, ... null = only `peaks` knows it. */
+  ends(clip: string, from: number, to: number, count: number): Promise<Float32Array | null>
   /** A finger plays a drum, a key or a pad: `v` 0..1 = how hard, 0 = up. */
   touch(track: string, note: number, v: number): void
   /** Plays one drum pattern again and again, without the song. null = stop. */
@@ -75,6 +77,8 @@ export function stage(p: Project | null) { scene = p; sound.sync(source()) }
 let to: Listener = { time() {}, recording() {}, stopped() {} }
 /** Newest levels, 0..1. Screens read them in an animation frame. `round`: where the newest cycle round starts in `take`. */
 export const levels = { input: 0, left: 0, right: 0, take: [] as number[], round: 0,
+  /** The running take: top and bottom of each 5 ms, and where (s) its newest cycle round starts. */
+  wave: [] as number[], since: 0,
   /** Part of slow work that is done, 0..100. */
   done: 0 }
 
@@ -133,6 +137,7 @@ class Silent implements Sound {
   async monitor() { throw new Error('monitor_needs_headphones') }
   async key() { await new Promise(r => setTimeout(r, 1500)); return { root: 5, minor: true } }
   async pick(progress: (part: number) => void) { for (let i = 1; i <= 8; i++) { progress(i / 8); await new Promise(r => setTimeout(r, 90)) } return { clip: 'beat', name: 'beat120.wav', seconds: 20 } }
+  async ends() { return null }
   async peaks(clip: string) { return this.shapes.get(clip) ?? (clip === 'beat' ? { rate: 40, values: Uint8Array.from({ length: 800 }, (_, i) => 250 * Math.exp(-(i % 20) / 6) + 3) } : null) }
 }
 
@@ -141,6 +146,6 @@ export const useSound = (s: Sound) => { sound = s }
 export const engine: Sound & { on: (l: Listener) => void; tell: () => Listener } = {
   on: l => { to = l }, tell: () => to,
   sync: p => sound.sync(p), play: at => sound.play(at), seek: at => sound.seek(at), retime: k => sound.retime(k), ready: () => sound.ready(), record: (t, at, lead) => sound.record(t, at, lead), stop: was => sound.stop(was),
-  sample: on => sound.sample(on), pick: f => sound.pick(f), peaks: c => sound.peaks(c), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t) => sound.share(n, m, t), delay: () => sound.delay(),
+  sample: on => sound.sample(on), pick: f => sound.pick(f), peaks: c => sound.peaks(c), ends: (c, a, b, n) => sound.ends(c, a, b, n), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t) => sound.share(n, m, t), delay: () => sound.delay(),
   touch: (t, n, v) => sound.touch(t, n, v), loop: (t, n) => sound.loop(t, n), preview: n => sound.preview(n), live: (t, e, x, y) => sound.live(t, e, x, y),
 }

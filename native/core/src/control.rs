@@ -562,6 +562,10 @@ impl Control {
                 shared.progress.store(100, Relaxed);
                 return Ok(Value::Array(looks));
             }
+            // The wave at a large zoom: top and bottom of `count` equal parts between two places (s).
+            "clip.ends" => { let count = (num(&v, "count")? as usize).clamp(1, 4096); let c = self.clip(text(&v, "clip")?)?; return Ok(json!(base64(&clip::ends(&c, num(&v, "from")? * SR as f64, num(&v, "to")? * SR as f64, count)))) }
+            // The running take: the same for each 5 ms, from the part `from` on. Null = no take.
+            "record.wave" => return Ok(self.writer.as_ref().map_or(Value::Null, |w| { let all = w.flags.wave.lock().unwrap_or_else(|p| p.into_inner()); json!(base64(&all[(or(&v, "from", 0.0) as usize * 2).min(all.len())..])) })),
             "clip.peaks" => { let rate = or(&v, "rate", 50.0).clamp(5.0, 400.0) as usize; let c = self.clip(text(&v, "clip")?)?; return Ok(json!({"rate": rate, "base64": base64(&clip::peaks(&c, rate))})) }
             "clip.key" | "clip.notes" | "clip.midi" => {
                 // All sound of the track, put together: files as they are, notes as they play.
@@ -710,10 +714,15 @@ impl Control {
         let thread = std::thread::Builder::new().name("take-writer".into()).spawn(move || {
             let mut block = Vec::with_capacity(48_000);
             let mut turns = 0u32;
+            let mut part = Vec::with_capacity(240);
             loop {
                 let done = thread_flags.done.load(Acquire);
                 block.clear();
                 while let Ok(s) = source.pop() { block.push(s); if block.len() == 48_000 { break } }
+                if !block.is_empty() {
+                    let mut wave = thread_flags.wave.lock().unwrap_or_else(|p| p.into_inner());
+                    for s in &block { part.push(*s); if part.len() == 240 { wave.extend(clip::end_bytes(&part)); part.clear() } }
+                }
                 if !block.is_empty() { file.write(&block).map_err(err)?; thread_flags.written.fetch_add(block.len() as i64, Relaxed); }
                 turns += 1;
                 if turns % 5 == 0 || done { file.commit().map_err(err)?; }

@@ -166,7 +166,22 @@ export function useCurve(clip?: string) {
   return clip ? curves.get(clip) ?? null : null
 }
 export const outline = (v: number[]) => `M${v.map((a, i) => `${i} ${-a.toFixed(3)}`).join('L')}L${v.map((a, i) => `${v.length - 1 - i} ${v[v.length - 1 - i].toFixed(3)}`).join('L')}Z`
+/** The shape between a line of tops and a line of bottoms. A quiet sound still shows a thin line. */
+const shapeOf = (v: ArrayLike<number>) => { const n = v.length / 2, mid = (i: number) => (v[i * 2] + v[i * 2 + 1]) / 2; let up = '', down = ''; for (let i = 0; i < n; i++) { up += `${i ? 'L' : 'M'}${i} ${(-Math.max(v[i * 2], mid(i) + .006)).toFixed(3)}`; const k = n - 1 - i; down += `L${k} ${(-Math.min(v[k * 2 + 1], mid(k) - .006)).toFixed(3)}` } return up + down + 'Z' }
 const CHUNK = 512
+// Finer pieces of the wave for a large zoom. The core makes each piece once; the newest 600 stay.
+const fine = new Map<string, Float32Array | null>()
+function useEnds(clip: string, from: number, to: number, count: number, on: boolean) {
+  const key = `${clip} ${from.toFixed(4)} ${to.toFixed(4)} ${count}`, [, draw] = useState(0)
+  useEffect(() => {
+    if (!on || fine.has(key)) return
+    let here = true
+    // A fast scroll leaves the piece before it is needed.
+    const timer = setTimeout(() => engine.ends(clip, from, to, count).then(v => { fine.set(key, v); if (fine.size > 600) fine.delete(fine.keys().next().value!); if (here) draw(n => n + 1) }, () => {}), 40)
+    return () => { here = false; clearTimeout(timer) }
+  }, [key, on])
+  return on ? fine.get(key) ?? null : null
+}
 /** Waveform of a region. Only the pieces near the screen exist; a pinch stretches them and draws new ones at each doubling. */
 function ClipWave({ r, px }: { r: Region; px: number }) {
   const curve = useCurve(r.clip), [a, b] = useWindow(px)
@@ -176,7 +191,11 @@ function ClipWave({ r, px }: { r: Region; px: number }) {
 }
 const Chunk = memo(function Chunk({ curve, r, k, lod, secs, px }: { curve: { rate: number; values: Uint8Array }; r: Region; k: number; lod: number; secs: number; px: number }) {
   const from = k * secs, n = Math.min(CHUNK, Math.ceil((r.dur - from) * lod)), speed = r.speed ?? 1, off = r.offset ?? 0
+  // One part more than the width, so that two pieces meet.
+  const place = (s: number) => off + (r.reversed ? r.dur - s : s) * speed, a = place(from), b = place(from + (n + 1) / lod)
+  const real = useEnds(r.clip!, Math.min(a, b), Math.max(a, b), n + 1, lod / speed > curve.rate)
   const d = useMemo(() => {
+    if (real) { if (!r.reversed) return shapeOf(real); const back = new Float32Array(real.length); for (let i = 0; i <= n; i++) { back[i * 2] = real[(n - i) * 2]; back[i * 2 + 1] = real[(n - i) * 2 + 1] } return shapeOf(back) }
     const at = (s: number) => Math.floor((off + (r.reversed ? r.dur - s : s) * speed) * curve.rate)
     return outline(Array.from({ length: n + 1 }, (_, i) => {
       const x = at(from + i / lod), y = at(from + (i + 1) / lod), lo = Math.max(0, Math.min(x, y)), hi = Math.min(curve.values.length - 1, Math.max(lo, Math.max(x, y) - 1))
@@ -184,7 +203,7 @@ const Chunk = memo(function Chunk({ curve, r, k, lod, secs, px }: { curve: { rat
       if (Math.max(x, y) > 0) for (let j = lo; j <= hi; j++) if (curve.values[j] > m) m = curve.values[j]
       return Math.max(.006, m / 255)
     }))
-  }, [curve, n, from, lod, speed, off, r.reversed, r.dur])
+  }, [real, curve, n, from, lod, speed, off, r.reversed, r.dur])
   return <svg viewBox={`0 -1 ${n} 2`} preserveAspectRatio="none" aria-hidden="true" style={{ left: from * px, width: n / lod * px + .5 }}><path d={d} /></svg>
 })
 /** Demo shapes of the reference pictures. */
@@ -288,10 +307,20 @@ export function LiveTake({ track, style }: { track: string; style: CSSProperties
       if (box.current) { box.current.style.width = `${w}px`; box.current.style.left = `${from * px}px` }
       if (!wave.current || still() || performance.now() - drawn < 60) return
       drawn = performance.now()
+      const svg = wave.current.ownerSVGElement!, all = levels.wave
+      if (all.length > 4) {
+        // Each value is 5 ms of the take and has its place in the song. One group is at least 1 px.
+        const step = Math.max(1, Math.round(200 / px)), end = Math.floor(all.length / 2 / step), first = Math.max(0, Math.floor(levels.since * 200 / step), end - Math.ceil(window.innerWidth * 200 / px / step)), some: number[] = []
+        for (let i = first; i < end; i++) { let top = -1, low = 1; for (let k = i * step; k < (i + 1) * step; k++) { top = Math.max(top, all[k * 2]); low = Math.min(low, all[k * 2 + 1]) } some.push(top, low) }
+        if (some.length < 4) return
+        svg.setAttribute('viewBox', `0 -1 ${some.length / 2 - 1} 2`)
+        svg.style.left = `${(first * step / 200 - levels.since) * px}px`
+        svg.style.width = `${(some.length / 2 - 1) * step / 200 * px}px`
+        return wave.current.setAttribute('d', shapeOf(some))
+      }
       const v = levels.round ? levels.take.slice(levels.round) : levels.take, n = v.length
       if (n < 2) return
       const keep = Math.max(2, Math.ceil(window.innerWidth * n / Math.max(1, w))), cut = v.slice(-keep), step = Math.max(1, Math.floor(cut.length / 400)), some = cut.filter((_, i) => i % step === 0)
-      const svg = wave.current.ownerSVGElement!
       svg.setAttribute('viewBox', `0 -1 ${Math.max(1, some.length - 1)} 2`)
       svg.style.left = `${w * (1 - cut.length / n)}px`
       svg.style.width = `${w * cut.length / n}px`

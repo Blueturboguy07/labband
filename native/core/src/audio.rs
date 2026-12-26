@@ -40,7 +40,7 @@ impl Shared {
 /// One recording. The writer thread owns the other end of `sink`.
 pub struct Recording { pub sink: Producer<f32>, pub flags: Arc<RecFlags>, /** Samples to drop: count-in and round-trip delay. */ pub skip: i64 }
 #[derive(Default)]
-pub struct RecFlags { pub done: AtomicBool, pub dropped: AtomicU64, pub written: AtomicI64 }
+pub struct RecFlags { pub done: AtomicBool, pub dropped: AtomicU64, pub written: AtomicI64, /** Top and bottom of each 5 ms of the take, for the screen. The audio thread does not touch it. */ pub wave: std::sync::Mutex<Vec<u8>> }
 
 pub struct Calibration { pub probe: Vec<f32>, pub every: usize, pub capture: Vec<f32>, pub at: usize }
 /// One pattern that goes round without the song.
