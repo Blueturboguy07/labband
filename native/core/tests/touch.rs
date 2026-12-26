@@ -63,3 +63,19 @@ fn the_tuner_rests_while_nobody_looks() {
     p.say(json!({"cmd": "ear.set", "on": true}));
     assert!(near(&note(500)));
 }
+
+/// After a fault nobody took the touches of the short way: 16 taps were silent, then all of them sounded at once.
+#[test]
+fn the_first_tap_after_a_fault_sounds() {
+    use std::sync::atomic::Ordering::*;
+    let p = Pads::new("fault");
+    p.song(&[kit("Lowstep", "F Minor")]);
+    // The callback of the phone: silence after a panic. A tap goes the short way, and the command only when that says no.
+    let hear = |ms: usize| if p.engine.shared.panicked.load(Acquire) { 0.0 } else { p.hear(ms).into_iter().fold(0.0f32, f32::max) };
+    let tap = |note: i32| { for vel in [0.8, 0.0] { if !p.engine.touch("t0", note, vel) { p.say(json!({"cmd": "live.touch", "track": "t0", "note": note, "vel": vel})); } } hear(300) };
+    let want = tap(37); hear(3000);
+    p.engine.shared.panicked.store(true, Release);
+    let taps: Vec<f32> = (0..20).map(|_| { let y = tap(37); hear(3000); y }).collect();
+    println!("before {want:.2}, after the fault {taps:.2?}");
+    assert!(taps.iter().all(|y| (y / want - 1.0).abs() < 0.05), "{taps:?}");
+}

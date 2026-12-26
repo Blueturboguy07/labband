@@ -38,6 +38,7 @@ impl Deck {
 }
 impl Drop for Deck { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.dir); } }
 
+fn rms(x: &[f32]) -> f32 { (x.iter().map(|s| s * s).sum::<f32>() / x.len().max(1) as f32).sqrt() }
 fn chain() -> Vec<(&'static str, Vec<f64>, Vec<f64>)> {
     vec![("DIGI Comp", vec![1.0, 69.0, -25.3, 4.0, 6.0], vec![1.0, 69.0, -40.0, 8.0, 6.0]), ("Dimension B", vec![3.0], vec![0.0]), ("Noise Gate", vec![5.0, 200.0, -24.5], vec![5.0, 200.0, -10.0]), ("DeEsser", vec![14_000.0, -20.7], vec![3000.0, -40.0]),
         ("EQ3-M", vec![0.0, 0.0, 19.9, 2000.0], vec![12.0, -12.0, 0.0, 400.0]), ("D-Delay", vec![0.011, 15.0, 500.0, 2000.0, 70.0, 13.0, 0.0], vec![0.011, 60.0, 100.0, 6000.0, 100.0, 50.0, 6.0]),
@@ -382,4 +383,84 @@ fn the_sound_comes_back_after_a_fault() {
     let after = hear(1.0);
     println!("before {before:.3}, in the fault {silent:.3}, the next play {after:.3}");
     assert!(before > 0.1 && silent == 0.0 && (after - before).abs() < 0.02, "before {before}, after {after}");
+}
+
+/// Reports of Dec 26: on a slow phone, a loop that began in a left-out part stayed silent to its end, a long pad was late, and each part cracked.
+/// Now a song with left-out parts sounds as the same song without them.
+#[test]
+fn a_left_out_part_changes_nothing_after_it() {
+    let d = Deck::new("left-out");
+    let mut r = 5u32;
+    let raw = d.dir.join("noise.f32");
+    std::fs::write(&raw, (0..48_000 * 5).flat_map(|_| { r ^= r << 13; r ^= r >> 17; r ^= r << 5; ((r >> 8) as f32 / 16_777_216.0 * 0.4 - 0.2).to_le_bytes() }).collect::<Vec<u8>>()).unwrap();
+    let noise = d.say(json!({"cmd": "clip.import", "path": raw, "rate": 48_000, "channels": 1, "name": "Noise"}))["clip"].clone();
+    let keys = |inst: &str| json!({"k": "keys", "inst": inst});
+    let pad = |trig: u8, to: f64| json!({"k": "pads", "kit": "", "key": "", "pads": [{"clip": noise, "from": 0, "to": to, "trig": trig}]});
+    let pack = json!({"k": "loops", "pack": "Pack 1", "tempo": 120, "key": "A Minor", "genre": "Trap"});
+    // Each pluck of a string is another noise, so the level of an instrument is not exact. The parts in ms: before a note, over its start, in it, over its end, over the start of the next one, and many short ones.
+    let gaps = [(200, 300), (480, 540), (800, 950), (1400, 1600), (1980, 2300), (2400, 2410), (2420, 2430), (2440, 2450)];
+    let place = || d.engine.shared.position.load(std::sync::atomic::Ordering::Relaxed);
+    let play = |gaps: &[(usize, usize)]| {
+        d.say(json!({"cmd": "transport.play", "at": 0}));
+        let x: Vec<f32> = (0..3900).step_by(2).flat_map(|ms| { let mut o = [0.0f32; 192]; if gaps.iter().any(|g| (g.0..g.1).contains(&ms)) { d.engine.hear(&[0.0; 96]) } else { d.engine.process(None, &mut o) } o.into_iter().step_by(2) }).collect();
+        let at = place(); d.say(json!({"cmd": "transport.stop"})); d.hear(4.0); (x, at)
+    };
+    let (mut bad, mut crack) = (vec![], 0.0f32);
+    for (name, sound, note, exact) in [("Bars", keys("Studio Grand"), 60, false), ("String", keys("pluck"), 50, false), ("Waves", keys("Solo Violin"), 60, false), ("Fm", keys("Glass Sim"), 60, false), ("Boom, one voice", keys("Glass 808"), 40, false),
+        ("Drums", json!({"k": "drums", "kit": "Trap"}), 0, true), ("Looper", pack.clone(), 36, true), ("Looper, once", pack, 59, true), ("Pad, one shot", pad(1, 0.4), 36, true), ("Pad, held", pad(0, 0.7), 36, true), ("Pad, loop", pad(2, 0.07), 36, true)] {
+        for cycle in [json!(null), json!([0.0, 1.5])] {
+            let mut t = d.track("a", &json!([])); t["sound"] = sound.clone(); t["audio"] = json!([]);
+            t["hits"] = json!([[0.5, 1.0, note, 0.8], [2.0, 0.9, note, 0.8]]);
+            d.song(&[t], json!({"cycle": cycle}));
+            let (want, at) = play(&[]);
+            let top = want.chunks(2400).map(rms).fold(0.0, f32::max);
+            for parts in [&gaps[2..4], &gaps[..]] {
+                let (is, there) = play(parts);
+                assert_eq!(at, there);
+                // The first sound after a part comes up in 5 ms.
+                bad.extend((0..3900).step_by(50).filter(|ms| !parts.iter().any(|g| *ms < g.1 + 6 && ms + 50 > g.0)).find_map(|ms| {
+                    let (a, b) = (&want[ms * 48..(ms + 50) * 48], &is[ms * 48..(ms + 50) * 48]);
+                    let wrong = if exact { a.iter().zip(b).any(|(a, b)| (a - b).abs() > top * 0.02) } else { (rms(a) - rms(b)).abs() > rms(a) * 0.4 + top * 0.01 };
+                    wrong.then(|| format!("{name}, {} parts, cycle {cycle}, {ms} ms: {:.4}, right {:.4}", parts.len(), rms(b), rms(a)))
+                }));
+                for g in parts { crack = is[g.1 * 48..g.1 * 48 + 24].iter().fold(crack, |m, s| m.max(s.abs() / top)) }
+            }
+        }
+    }
+    println!("first 0.5 ms after a part: {crack:.3} of the level\n{}", bad.join("\n"));
+    assert!(bad.is_empty() && crack < 0.1, "{} sounds are wrong, crack {crack:.3}", bad.len());
+}
+
+/// Parts are left out while a finger plays: the key stops when the finger goes up. The metronome and the gater stay in time.
+#[test]
+fn fingers_and_the_beat_go_on_in_a_left_out_part() {
+    let d = Deck::new("left-out-live");
+    let skip = |ms: usize| for _ in 0..ms / 2 { d.engine.hear(&[0.0; 96]) };
+    let touch = |vel: f64| { d.say(json!({"cmd": "live.touch", "track": "a", "note": 60, "vel": vel})); };
+    let mut t = d.track("a", &json!([])); t["sound"] = json!({"k": "keys", "inst": "Neon Saw"}); t["audio"] = json!([]);
+    d.song(&[t], json!({}));
+    d.say(json!({"cmd": "transport.play", "at": 0}));
+    touch(0.8); skip(100); let on = rms(&d.hear(0.1));
+    skip(100); touch(0.0); skip(20); let off = rms(&d.hear(1.5)[60_000..]);
+    touch(0.8); d.hear(0.1); skip(100); touch(0.0); skip(1000); let past = rms(&d.hear(0.1));
+    println!("finger down {on:.4}, up {off:.6}, up long ago {past:.6}"); assert!(on > 0.02 && off < 1e-4 && past < 1e-4);
+    // A click at 0.5 s: 20 ms of it are left out, or the part ends 60 ms after its start.
+    d.song(&[], json!({"click": true, "clickGain": 0.8}));
+    let click = |from: usize, len: usize| { d.say(json!({"cmd": "transport.play", "at": 0.4})); if from > 0 { d.hear(from as f64 / 1000.0); } skip(len); let y = d.hear(0.048); (rms(&y[240..960]), d.say(json!({"cmd": "transport.stop"}))).0 };
+    let (want, is, late) = (click(120, 0), click(80, 40), click(104, 56));
+    println!("click after 20 ms {want:.4}, with a part {is:.4}, after 60 ms {late:.4}"); assert!((is / want - 1.0).abs() < 0.1 && late < want * 0.1);
+    // The live effects of the looper, each in a new app.
+    for (fx, x) in [("Gater", 1.0), ("Repeat", 0.5)] {
+        let run = |part: f64| {
+            let d = Deck::new(&format!("left-out-{fx}-{part}"));
+            let mut t = d.track("a", &json!([])); t["sound"] = json!({"k": "loops", "pack": "Pack 1", "tempo": 120, "key": "A Minor", "genre": "Trap"}); t["audio"] = json!([]); t["hits"] = json!([[0.0, 9.0, 36, 0.8]]);
+            d.song(&[t], json!({})); d.say(json!({"cmd": "transport.play", "at": 0})); d.hear(0.5);
+            d.say(json!({"cmd": "live.fx", "track": "a", "name": fx, "x": x, "y": 0.3})); d.hear(1.0);
+            for _ in 0..(part * 500.0) as usize { d.engine.hear(&[0.0; 96]) }
+            d.hear(0.052 - part); d.hear(1.0)
+        };
+        let (a, b) = (run(0.0), run(0.052));
+        let far = rms(&a[480..].iter().zip(&b[480..]).map(|(a, b)| a - b).collect::<Vec<_>>()) / rms(&a);
+        println!("{fx}: {far:.3} beside the right sound"); assert!(far < 0.05, "{fx} {far}");
+    }
 }

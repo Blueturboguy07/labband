@@ -80,6 +80,14 @@ impl Live {
     pub fn again(&mut self, len: Option<usize>) { self.repeat = len.map(|l| l.clamp(480, self.buf.len())); self.n = 0; self.len = self.repeat.unwrap_or(0) }
     /// The sound slows down to silence in `len` samples, like a tape that stops. `None` = it goes on.
     pub fn stop(&mut self, len: Option<usize>) { self.slow = len.map(|l| l.clamp(12_000, self.tape.len())); if len.is_some() { self.fed = 0; self.x = 0.0 } }
+    /// `n` samples are left out: the beat of the gater and of the repeat goes on.
+    fn skip(&mut self, n: usize, beat: f64) {
+        if self.repeat.is_some() { for k in self.n..self.len.min(self.n + n) { self.buf[k] = [0.0; 2] } self.n += n }
+        if let Some((_, rate)) = self.gater { self.clock = (self.clock + Self::pace(rate, beat) * n as f32).fract() }
+    }
+    /// Steps of the gater for one sample.
+    #[inline]
+    fn pace(rate: f32, beat: f64) -> f32 { [1.0, 2.0, 4.0, 8.0, 16.0][(rate * 4.99) as usize % 5] / beat as f32 }
     fn run(&mut self, l: &mut [f32], r: &mut [f32], beat: f64) {
         for (a, b) in l.iter_mut().zip(r.iter_mut()) {
             if self.repeat.is_some() {
@@ -95,7 +103,7 @@ impl Live {
                 let (x, y) = (self.f.run(0, *a, knobs)[0], self.f.run(1, *b, knobs)[0]);
                 *a += (x - *a) * self.mix; *b += (y - *b) * self.mix;
             }
-            let want = if let Some((depth, rate)) = self.gater { self.clock = (self.clock + [1.0, 2.0, 4.0, 8.0, 16.0][(rate * 4.99) as usize % 5] / beat as f32).fract(); if self.clock < 0.5 { 1.0 } else { 1.0 - depth } } else { 1.0 };
+            let want = if let Some((depth, rate)) = self.gater { self.clock = (self.clock + Self::pace(rate, beat)).fract(); if self.clock < 0.5 { 1.0 } else { 1.0 - depth } } else { 1.0 };
             self.gate += (want - self.gate) * 0.02;
             *a *= self.gate; *b *= self.gate;
             toward(&mut self.halt, if self.slow.is_some() { 1.0 } else { 0.0 }, RAMP);
@@ -331,6 +339,25 @@ impl Track {
         let (last, _) = turn(pos, end, cycle);
         self.pieces.iter().any(|q| q.at < end && q.at + q.len > end - WARMUP || last < end && q.at < last && q.at + q.len > last - WARMUP)
     }
+    /// The notes of `m` samples from the place `p` on start, `i` samples into this block.
+    fn start(&self, v: &mut Voices, i: usize, p: i64, m: usize) {
+        let first = self.hits.partition_point(|h| h.at < p);
+        for h in self.hits[first..].iter().take_while(|h| h.at < p + m as i64) { v.on(&self.sound, h.note, h.vel, i + (h.at - p) as usize, h.len, false) }
+    }
+    /// `render` for a block that is left out: its notes start, and all notes go on. This makes no sound, so it costs almost nothing.
+    pub fn skip(&mut self, now: Now, mute: bool, beat: f64, n: usize) {
+        let Some(mut s) = self.strip.take() else { return };
+        let (mut i, mut p) = (0, now.pos + s.delay());
+        while now.play && !mute && i < n {
+            let (at, left) = turn(now.pos, p, now.cycle);
+            let m = left.min((n - i) as i64) as usize;
+            self.start(&mut s.voices, i, at, m);
+            i += m; p = at + m as i64;
+        }
+        s.voices.skip(&self.sound, n);
+        if let Some(live) = &mut s.live { live.skip(n, beat) }
+        self.strip = Some(s);
+    }
     /// Adds this track to the mix. `mic` goes through the strip like a clip. `mute` = this track records, so its old sound is off.
     pub fn render(&mut self, now: Now, mute: bool, mic: Option<&[f32]>, beat: f64, out_l: &mut [f32], out_r: &mut [f32]) {
         let n = out_l.len();
@@ -356,8 +383,7 @@ impl Track {
                 (p, m) = (at, m.min(left.min(n as i64) as usize));
                 let here = (g > 0.0 || s.feed > 0.0).then_some(p);
                 self.play(s, here, now.live, &mut l[i..i + m], &mut r[i..i + m]);
-                let first = self.hits.partition_point(|h| h.at < p);
-                for h in self.hits[first..].iter().take_while(|h| h.at < p + m as i64) { s.voices.on(&self.sound, h.note, h.vel, i + (h.at - p) as usize, h.len, false) }
+                self.start(&mut s.voices, i, p, m);
                 i += m; p += m as i64;
             }
         } else {
