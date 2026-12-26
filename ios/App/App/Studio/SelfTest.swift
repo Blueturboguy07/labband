@@ -184,10 +184,10 @@ final class SelfTest {
 
         let take = try await js("return JSON.stringify(await cmd({cmd: 'record.start', track: 'a', at: 0, lead: 0}))")
         check("record.start on RemoteIO", Self.ok(Self.object(take)), Self.error(Self.object(take)))
-        let before = try await count("live")
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        let events = try await count("live") - before
-        check("live events", (25...33).contains(events), "\(events) in 1 s, last \(try await last("live", "json"))")
+        let before = try await count("live"), began = Date()
+        try await Task.sleep(nanoseconds: 1_000_000_000) // a slow simulator sleeps longer
+        let rate = Double(try await count("live") - before) / Date().timeIntervalSince(began)
+        check("live events", (25...33).contains(rate), String(format: "%.1f in 1 s", rate) + ", last \(try await last("live", "json"))")
 
         try await interrupt(.began)
         var state = try await last("state", "reply")
