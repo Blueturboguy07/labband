@@ -86,6 +86,9 @@ public:
             ->setDataCallback(std::static_pointer_cast<oboe::AudioStreamDataCallback>(self))
             ->setErrorCallback(std::static_pointer_cast<oboe::AudioStreamErrorCallback>(self));
         if (!fast) output.setBufferCapacityInFrames(kSafeBuffer * 2);
+        // Space for `tune`: some phones give only two bursts. The buffer itself starts small, so the delay stays the same.
+        // OpenSL ES fills all the space, so old phones keep their size.
+        else if (oboe::AudioStreamBuilder::isAAudioRecommended()) output.setBufferCapacityInFrames(kSafeBuffer);
         if (way == kSafe) output.setFramesPerDataCallback(kSafeBlock); // OpenSL ES takes short blocks by itself
         oboe::Result result = output.openStream(self->out);
         if (result != oboe::Result::OK) return result;
@@ -112,7 +115,8 @@ public:
             // Unprocessed is optional on phones and often very quiet. Oboe uses VoiceRecognition before Android 10.
             // The other ways take VoiceRecognition: each phone must have it, also without those three.
             ->setInputPreset(fast ? oboe::InputPreset::VoicePerformance : oboe::InputPreset::VoiceRecognition)
-            ->setBufferCapacityInFrames(self->out->getBufferCapacityInFrames() * 2);
+            // Android gives the fast path only up to 4096 frames.
+            ->setBufferCapacityInFrames(fast ? std::min(self->out->getBufferCapacityInFrames() * 2, 4096) : kSafeBuffer * 4);
         result = input.openStream(self->in);
         if (result != oboe::Result::OK) return result;
         if (self->out->getSampleRate() != kRate || self->in->getSampleRate() != kRate ||
