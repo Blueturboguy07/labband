@@ -37,6 +37,7 @@ final class SelfTestController: CAPBridgeViewController {
             try? FileManager.default.removeItem(at: folder)
             print("SELFTEST \(test.failed == 0 ? "PASS" : "FAIL"): \(test.passed) passed, \(test.failed) failed")
             fflush(stdout)
+            try? await Task.sleep(nanoseconds: 2_000_000_000) // simctl can lose text that comes just before the end
             exit(test.failed == 0 ? 0 : 1)
         }
     }
