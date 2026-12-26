@@ -78,10 +78,11 @@ export function Transport() {
   return <div className="bar transport">
     {!counting && <>
       {slot === 'retune' ? <SoloButton /> : <button style={{ left: 4 }} aria-label="Mixer" aria-pressed={inside ? mini : mixer} disabled={away} onClick={mix}><span className={(inside ? mini : mixer) && !away ? 'circle on' : 'circle'}><Icon name="mixer" size={28} stroke={1.8} /></span></button>}
-      <button style={{ left: 'calc(50% - 138px)' }} aria-label="Undo" disabled={!p.past || recording} onClick={undo}><Icon name="undo" size={28} stroke={1.8} /></button>
+      {/* Undo stands halfway between Mixer and Rewind, Redo halfway between Play and Metronome. */}
+      <button style={{ left: 'calc(25% - 38px)' }} aria-label="Undo" disabled={!p.past || recording} onClick={undo}><Icon name="undo" size={28} stroke={1.8} /></button>
       <button style={{ left: 'calc(50% - 76px)', top: 4, width: 40, height: 40 }} aria-label="Rewind" disabled={recording} onClick={rewind}><Solid name="rewind" /></button>
       <button style={{ left: 'calc(50% + 32px)' }} aria-label={playing ? 'Pause' : 'Play'} disabled={recording} onClick={() => playing ? stop() : play()}><Solid name={playing ? 'pause' : 'play'} /></button>
-      <button style={{ left: 'calc(100% - 110px)' }} aria-label="Redo" disabled={!p.future || recording} onClick={redo}><Icon name="redo" size={28} stroke={1.8} /></button>
+      <button style={{ left: 'calc(75% - 10px)' }} aria-label="Redo" disabled={!p.future || recording} onClick={redo}><Icon name="redo" size={28} stroke={1.8} /></button>
       <button style={{ left: 'calc(100% - 52px)' }} aria-label="Metronome" aria-pressed={p.metronome} disabled={slot === 'retune'} onClick={() => { project.set({ metronome: !p.metronome }); ui.set({ toast: p.metronome ? 'Metronome disabled' : 'Metronome enabled' }) }}><span className={p.metronome ? 'circle on' : 'circle'}><Icon name="metronome" /></span></button>
     </>}
     <button className={recording ? 'rec stop' : 'rec'} style={{ left: 'calc(50% - 24px)' }} aria-label={recording ? 'Stop' : 'Record'} disabled={still && (!p.tracks || slot === 'automation') || full && (still || playing) || playing && drums} onClick={press}>
