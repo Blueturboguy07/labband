@@ -40,11 +40,12 @@ function Cards({ chain, sel, wait, pick, move }: { chain: Link[]; sel?: Link; wa
     return () => node.removeEventListener('touchmove', stop)
   }, [])
   const wide = (l: Link) => FX[l.name].w || 48, first = useRef(true), index = chain.indexOf(sel!)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const left = chain.slice(0, Math.max(0, index)).reduce((x, l) => x + wide(l) + GAP, 0), quick = first.current, ms = wait.current
     first.current = false; wait.current = 0
     if (still()) return
-    const t = setTimeout(() => box.current?.scrollTo({ left, behavior: quick ? 'instant' : 'smooth' }), quick ? 0 : ms)
+    if (quick) { box.current!.scrollLeft = left; return } // before the first picture
+    const t = setTimeout(() => box.current?.scrollTo({ left, behavior: 'smooth' }), ms)
     return () => clearTimeout(t)
   }, [sel?.uid, index, chain.length])
   const lift = (e: PointerEvent<HTMLElement>, i: number) => {
@@ -128,7 +129,7 @@ export function Editor() {
   const back = () => { set({ page: 'browser', fxInfo: false, menu: false, presetTab: v.chain.length && (!v.preset || v.dirty) ? 'My Presets' : v.presetTab }); letGo() }
   useLayoutEffect(() => { if (!still()) letGo() }, []) // Undo in the song can bring back a changed preset
   const add = () => set({ page: 'picker', from: 'editor', group: '', query: '', searching: false })
-  return <Full back={back} bar>
+  return <Full back={back} bar late>
     <B x={4} y={4} w={48} h={48} label="Go Back" onClick={back}><I n="back" /></B>
     <i style={{ ...at({ x: 53, y: 16, w: 24, h: 24 }), background: cover(v.preset ?? 'Custom'), borderRadius: 4 }} />
     <T x={81} y={17} h={23} cls="vx-title" style={{ maxWidth: 'calc(100% - 232px)', display: 'flex' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>{v.dirty && '*'}</T>

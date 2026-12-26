@@ -1,6 +1,6 @@
 // The lower panels of the studio: track view, effects, AutoPitch, instruments.
-import { useRef, type PointerEvent as ReactPointer, type ReactNode } from 'react'
-import { IN, OUT, drag, useBack, useMotion } from '../feel'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointer, type ReactNode } from 'react'
+import { IN, OUT, afterPicture, drag, still, useBack, useMotion } from '../feel'
 import { edit, project, ui, useUndoScope, type Track } from '../store'
 import { Ask } from '../ui'
 
@@ -21,12 +21,19 @@ export function SetKey({ close }: { close: () => void }) {
   return <Ask title={`Set revision key to ${k.replace(' Major', ' major').replace(' Minor', ' minor')}?`} text="The key can be changed in the Settings" onClose={close} buttons={[['No, thanks', close], ['Set Key', () => { edit({ key: k }); close() }]]} />
 }
 
+/** The heavy parts of a page. The page shows its empty ground at the touch, and these parts one picture later: under a curtain that looks like the ground and goes away in 100 ms. `top`: where they start. */
+export function Late({ children, top = 0 }: { children: ReactNode; top?: number }) {
+  const [step, setStep] = useState<'wait' | 'lift' | 'open'>(still() ? 'open' : 'wait')
+  useEffect(() => afterPicture(() => setStep(s => s === 'wait' ? 'lift' : s)), [])
+  return <>{step !== 'wait' && children}{step !== 'open' && <i className={`curtain ${step}`} style={{ top }} onAnimationEnd={() => setStep('open')} />}</>
+}
+
 /** Handle and name row (px). */
 const HEAD = 67
 let swapped = -1e9
 /** The box between the ruler and the chip bar. A panel slides up from the bar and down again. When one panel replaces another, they fade.
- *  Children use the screen y of the 874 px design. From the bottom, use `low(y)`. */
-export function Panel({ children, close = closePanel, bar = 108, className = '' }: { children: ReactNode; close?: () => void; bar?: number; className?: string }) {
+ *  Children use the screen y of the 874 px design. From the bottom, use `low(y)`. `late`: its parts are in a <Late>, so only its head shows at once. */
+export function Panel({ children, close = closePanel, bar = 108, className = '', late }: { children: ReactNode; close?: () => void; bar?: number; className?: string; late?: boolean }) {
   const ref = useRef<HTMLDivElement>(null), pulled = useRef(0)
   /** A finger on the head pulls the panel down. A quick pull closes it, a slow one only past the half. */
   const pull = (e: ReactPointer) => {
@@ -44,7 +51,11 @@ export function Panel({ children, close = closePanel, bar = 108, className = '' 
     })
   }
   useMotion(ref,
-    () => performance.now() - swapped < 80 ? [[{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1 }], 200, 'linear'] : [[{ transform: 'translateY(100%)' }, { transform: 'none' }], 220, OUT],
+    () => {
+      if (performance.now() - swapped > 80) return [[{ transform: 'translateY(100%)' }, { transform: 'none' }], 220, OUT]
+      ref.current!.parentElement!.classList.add('swap')
+      return late ? null : [[{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1 }], 200, 'linear']
+    },
     () => {
       if (ui.get().screen === 'create') return null
       if (openPanel()) { swapped = performance.now(); return [[{ opacity: 1 }, { opacity: 0 }], 100, 'linear'] }
@@ -52,7 +63,7 @@ export function Panel({ children, close = closePanel, bar = 108, className = '' 
     }, true)
   useBack(close)
   useUndoScope()
-  return <div className="panel" style={{ bottom: bar }} onPointerDown={pull}><div ref={ref} className={`panelbody ${className}`} data-layer="4">{children}</div></div>
+  return <div className="panel" style={{ bottom: bar }} onPointerDown={pull}><div ref={ref} className={`panelbody ${className}`} data-layer="5">{children}</div></div>
 }
 /** A y of the 874 px design, measured from the bottom edge of a panel that ends at `end`. */
 export const low = (y: number, end = 766) => `calc(100% - ${end - y}px)`

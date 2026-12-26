@@ -15,6 +15,13 @@ export function haptic(kind: Haptic) {
 /** Reference pictures (#/ref/NAME) stand still. */
 export const still = () => location.hash.startsWith('#/ref/')
 
+/** Runs right after the next picture, so that heavy work does not hold it. Gives a function that stops it. */
+export function afterPicture(run: () => void) {
+  let timer = 0
+  const frame = requestAnimationFrame(() => { timer = window.setTimeout(run) })
+  return () => { cancelAnimationFrame(frame); clearTimeout(timer) }
+}
+
 export const SLOP = 8
 export const HOLD = 400
 const FAR = 24
