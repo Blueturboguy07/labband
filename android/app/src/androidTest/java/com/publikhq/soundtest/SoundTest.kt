@@ -65,7 +65,9 @@ class SoundTest {
                 val (loud, core) = heard(ear)
                 stop.forEach { command(it) }
                 log("$name, $what: core peak $core, phone $before -> $loud dB")
-                if (core < .02 || loud < -50) quiet += "$name, $what: core $core, phone $loud dB"
+                // The fast mixer of Android 9 passes the meter by. There phone.txt of the emulator test shows the sound.
+                val meter = !studio.facts().contains("LowLatency")
+                if (core < .02 || meter && loud < -50) quiet += "$name, $what: core $core, phone $loud dB"
             }
             val key = """{"cmd":"live.touch","track":"k","note":60,"vel":"""
             fun all(when_: String) {
