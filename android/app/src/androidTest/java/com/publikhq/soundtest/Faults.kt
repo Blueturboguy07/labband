@@ -4,5 +4,7 @@ package com.publikhq.soundtest
 internal object Faults {
     /** The microphone gives nothing on the first `deaf` ways, and each 25th block comes `stall` ms late. The next stream starts with `bursts` in its buffer. */
     @JvmStatic external fun set(deaf: Int, stall: Int, bursts: Int)
-    fun none() = set(0, 0, 2)
+    /** The microphone gives nothing for `hold` of 50 blocks and then all at once. With `gaps`, the fast way has a gap for each block. */
+    @JvmStatic external fun late(hold: Int, gaps: Boolean)
+    fun none() { set(0, 0, 2); late(0, false) }
 }

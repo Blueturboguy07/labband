@@ -43,9 +43,9 @@ The web side sends the `bring.*` commands (a song from another app). They work o
 1. All `sc_command` calls go through one serial background queue. A command can block for 6 seconds.
 2. The audio callback calls `sc_process` only. No lock, no allocation, no log, no Swift/Kotlin/JNI object work.
 3. The core runs at 48000 Hz. The connector asks the phone for 48000 Hz and lets the system convert if the phone uses another rate.
-4. Input and output stay in one steady relation: a missing input block becomes silence of the same length and adds 1 to `sc_add_xruns`. The round-trip delay must not drift during a take.
+4. Input and output stay in one steady relation: a missing input block becomes silence of the same length and adds 1 to `sc_add_xruns`. The round-trip delay must not drift during a take. On Android, silence that waits for late input is not in the take: `sc_skip_input` says so before `sc_process`. So the take has no hole and stays in time.
 5. Turn off the phone's voice processing (echo cancel, noise suppression, automatic gain).
-6. The lowest stable delay is the target: ask for 128-frame buffers on iPhone, and the low-latency exclusive path on Android. Android tries three ways to open the streams (`studio_jni.cpp`): low latency, the plain mixer, OpenSL ES. It keeps the first one that gives sound. The output buffer grows by one burst when it ran empty, but not during a take.
+6. The lowest stable delay is the target: ask for 128-frame buffers on iPhone, and the low-latency exclusive path on Android. Android tries three ways to open the streams (`studio_jni.cpp`): low latency, the plain mixer, OpenSL ES. It keeps the first one that gives sound. The output buffer grows by one burst when it ran empty, but not during a take. When gaps come again and again and a larger buffer does not help, the app goes to the next way between two takes (exclusive, then shared, then the plain mixer) and keeps it for this phone until Android gets an update.
 7. After an interruption ends, the stream restarts. It does not start a new take.
 8. The app does not record in the background: when the app leaves the front during a take, the take ends cleanly and stays.
 9. When the microphone opens after a stream without it, playback goes on in the new stream.

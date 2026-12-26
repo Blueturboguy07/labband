@@ -7,6 +7,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
@@ -59,7 +60,11 @@ internal class Studio private constructor(private val context: Context) {
         set(value) { if (field != value) Native.taking(value); field = value }
     private var headsets = emptySet<Int>()
     private var safe = false        // "Audio Safe Mode" of the settings
-    private var way = 0             // the way of [Native.open] that worked last
+    private val saved = context.getSharedPreferences("sound", Context.MODE_PRIVATE)
+    /** The way of [Native.open] to begin with. A phone keeps the way that [care] found, until Android gets an update. */
+    private val first get() = if (safe) 1 else if (saved.getString("android", "") == Build.FINGERPRINT) saved.getInt("way", 0) else 0
+    private var way = first         // the way that worked last
+    @Volatile private var left = "" // the ways that broke the sound, for bug reports
     private var reopen: ScheduledFuture<*>? = null
     private var ticking = false
 
@@ -71,6 +76,7 @@ internal class Studio private constructor(private val context: Context) {
     // Only `timer` uses these.
     private var lastCallbacks = -1L
     private var lastGrowth = 0L
+    private var ticks = 0
 
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(
@@ -115,7 +121,8 @@ internal class Studio private constructor(private val context: Context) {
         if (running && Native.health() < 0) stopStream("disconnected")
         if (safe != this.safe) {
             this.safe = safe
-            way = if (safe) 1 else 0
+            if (!safe) saved.edit().clear().apply() // the user wants the fast way again
+            way = first
             stopStream("safe_mode")
         }
         if (withMic && !mic) {
@@ -128,9 +135,12 @@ internal class Studio private constructor(private val context: Context) {
 
     fun command(json: String): String {
         try { open() } catch (e: IOException) { return """{"ok":false,"error":"no_engine"}""" }
+        val starts = !recording && "\"record.start\"" in json
+        if (starts) { care(); Native.taking(true) }
         val reply = String(Native.command(core, json.toByteArray()))
         val state = runCatching { JSONObject(reply).optJSONObject("state") }.getOrNull()
         if (state != null) recording = state.optBoolean("recording")
+        if (starts) Native.taking(recording)
         return reply
     }
 
@@ -148,7 +158,7 @@ internal class Studio private constructor(private val context: Context) {
         val now = JSONObject(describe())
         val part = { name: String -> now.optJSONObject(name)?.run { "$name ${optString("api")} ${optString("sharing")} ${optString("performance")} ${optInt("burst")}/${optInt("buffer")}" } ?: "no $name" }
         return listOf("way ${now.opt("way") ?: "none"}${if (safe) " (safe mode)" else ""}", part("output"), part("input"),
-            "load ${now.optInt("load")}%", "gaps ${now.optInt("xruns")}", if (fault.isEmpty()) "no faults" else "fault $fault").joinToString(", ")
+            "load ${now.optInt("load")}%", "gaps ${now.optInt("xruns")}", "input holes ${now.optInt("holes")}$left", if (fault.isEmpty()) "no faults" else "fault $fault").joinToString(", ")
     }
 
     // ---- called from any thread ----
@@ -205,13 +215,13 @@ internal class Studio private constructor(private val context: Context) {
             }
         }
         // Another headset can need another way.
-        Route.headsets(audio).let { if (it != headsets) { headsets = it; way = if (safe) 1 else 0 } }
+        Route.headsets(audio).let { if (it != headsets) { headsets = it; way = first } }
         var error = openStream()
         micFault = if (mic) error else null
         if (error != null && mic) {
             // The song must play, also when the microphone does not start. The next `start` with the microphone tries again.
             mic = false
-            way = if (safe) 1 else 0
+            way = first
             error = openStream()
         }
         if (error != null) {
@@ -228,7 +238,7 @@ internal class Studio private constructor(private val context: Context) {
     /** Tries the ways to open the stream, first the one that worked last. Returns null, or what each way said. */
     private fun openStream(): String? {
         val said = ArrayList<String>()
-        for (next in listOf(way, 0, 1, 2).distinct().filter { it > 0 || !safe }) {
+        for (next in listOf(way, 0, 1, 2).distinct().filter { it > 0 || first == 0 }) {
             val error = Native.open(core, mic, next)
             if (error == null) {
                 way = next
@@ -254,6 +264,25 @@ internal class Studio private constructor(private val context: Context) {
         running = false
         Native.close()
         listener?.stream(false, reason, false)
+    }
+
+    /**
+     * Between takes: when the output has gaps again and again and a larger buffer does not help, the next way gets its turn:
+     * low latency through the mixer of Android, then the plain mixer. And the core hears of a new delay before the next take.
+     */
+    private fun care() {
+        if (!running || recording) return
+        val news = Native.news()
+        if (news and 2 != 0 && (way == 0 || way == 3)) {
+            val now = JSONObject(describe())
+            left += ", left way $way after ${now.optInt("xruns")} gaps"
+            Log.w(TAG, "the sound breaks: ${facts()}")
+            // Without an exclusive way, shared is the way that we have now.
+            way = if (way == 0 && now.optJSONObject("output")?.optString("sharing") == "Exclusive") 3 else 1
+            saved.edit().putInt("way", way).putString("android", Build.FINGERPRINT).apply()
+            stopStream("microphone") // the page knows this reason: the same song plays on
+            startStream("gaps")
+        } else if (news and 1 != 0) sendRoute()
     }
 
     private fun sendRoute() {
@@ -319,6 +348,7 @@ internal class Studio private constructor(private val context: Context) {
     private fun live() {
         if (!running) { lastCallbacks = -1; return }
         listener?.live(poll())
+        if (++ticks % 15 == 0) post { care() }
         val callbacks = Native.health()
         val now = System.nanoTime()
         if (callbacks >= 0 && callbacks != lastCallbacks) {

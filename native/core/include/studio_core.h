@@ -22,6 +22,9 @@ void sc_string_free(char *text);
 void sc_process(ScEngine *engine, const float *input, float *output, uint32_t frames);
 /* Adds stream glitches that the phone reported. Safe on the audio thread. */
 void sc_add_xruns(ScEngine *engine, uint32_t count);
+/* The next `frames` of the input are silence that makes the input cushion larger: a take leaves them out.
+   Call it on the audio thread, just before sc_process. */
+void sc_skip_input(ScEngine *engine, uint32_t frames);
 #ifdef __cplusplus
 }
 #endif
