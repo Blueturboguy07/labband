@@ -16,13 +16,13 @@ export const laneHeight = (t: Track) => t.collapsed ? 32 : 84
 export const rowSize = (t: Track) => laneHeight(t) + takeRows(t) * TAKE
 const SIDE = 56
 
-/** The colors of the lanes, sound or no sound. The open mixer covers the lanes, and to paint all waves again takes longer than all the rest of a tap on M or S: so they wait until the taps are over. */
+/** The colors of the lanes, sound or no sound. To paint all waves again takes longer than all the rest of a tap on M or S. The open mixer covers the lanes, so they wait until the taps are over. When it closes, it moves first. */
 function useLaneColors(off: boolean[], covered: boolean) {
-  const now = off.map(Number).join(''), shown = useRef(now), [, draw] = useState(0)
-  if (!covered || shown.current.length !== now.length) shown.current = now
+  const now = off.map(Number).join(''), shown = useRef(now), was = useRef(covered), [, draw] = useState(0)
+  if (!covered && !was.current || shown.current.length !== now.length) shown.current = now
   useEffect(() => {
-    if (shown.current === now) return
-    const t = setTimeout(() => { shown.current = now; draw(n => n + 1) }, 500)
+    if (shown.current === now) { was.current = covered; return }
+    const t = setTimeout(() => { shown.current = now; was.current = covered; draw(n => n + 1) }, covered ? 1500 : 40)
     return () => clearTimeout(t)
   }, [now, covered])
   return (i: number) => shown.current[i] === '1'
