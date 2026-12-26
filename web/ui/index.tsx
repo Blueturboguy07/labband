@@ -7,6 +7,7 @@ import { IN, OUT, drag, haptic, repeat, still, useBack, useMotion } from '../fee
 import { gesture } from '../store'
 import { openReport } from '../report'
 import './ui.css'
+import { t } from '../lang'
 export { Icon, Solid, type IconName } from './icons'
 
 export function TopBar({ tabs, tab, onTab, onExit, onSave }: { tabs: { id: string; label: string; icon: IconName }[]; tab: string; onTab: (id: string) => void; onExit: () => void; onSave: () => void }) {
@@ -175,7 +176,7 @@ export function Menu({ left, top, origin, items, onClose }: { left: number; top:
 export type Message = string | { text: string; label: string; run: () => void }
 /** It comes up from the bottom bar in 300 ms, stays 3 s and goes down again. It can hold one button. */
 export function Toast({ text: message, bottom, ms, dark, onClose }: { text: Message; dark?: boolean; bottom: number | string; ms?: number; onClose: () => void }) {
-  const text = typeof message === 'string' ? message : message.text
+  const text = t(typeof message === 'string' ? message : message.text)
   const ref = useRef<HTMLDivElement>(null)
   useMotion(ref, () => [[{ transform: 'translateY(100%)', opacity: 0 }, { transform: 'none', opacity: 1 }], 300, OUT], () => [[{ transform: 'none', opacity: 1 }, { transform: 'translateY(100%)', opacity: 0 }], 250, IN])
   const close = useRef(onClose)

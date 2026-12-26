@@ -8,6 +8,7 @@ import { engine, levels } from '../engine'
 import { say } from '../device'
 import { grid, LINE } from '../grid'
 import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, play, project, pulled, reach, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
+import { own } from '../lang'
 
 /** `off`: no sound comes from the track (mute, or another track is solo). Then its color is almost grey. */
 export const colorVar = (t: Pick<Track, 'color'> & { frozen?: boolean }, off = false) => ({ '--c': off ? `var(--mute-${t.color})` : t.frozen ? 'var(--frozen)' : `var(--track-${t.color})` }) as CSSProperties
@@ -235,7 +236,7 @@ export const Waveform = ({ r, px }: { r: Region; px: number }) => <>
 
 export function regionLabel(p: Project, t: Track, r: Region) {
   const at = (s: number) => { const beats = Math.floor(s / beatSeconds(p) + 1e-6); const b = beats % p.beats; return `bar ${Math.floor(beats / p.beats) + 1}${b ? ` beat ${b + 1}` : ''}` }
-  return `${r.pattern !== undefined ? `Pattern ${LETTERS[r.pattern]}` : r.notes ? 'MIDI' : 'Audio'} region on ${t.name}, from ${at(r.start)} to ${at(r.start + loopSeconds(p, r))}`
+  return `${r.pattern !== undefined ? `Pattern ${LETTERS[r.pattern]}` : r.notes ? 'MIDI' : 'Audio'} region on ${own(t.name)}, from ${at(r.start)} to ${at(r.start + loopSeconds(p, r))}`
 }
 
 const AUDIO = new Set(['voice', 'guitar', 'bass'])

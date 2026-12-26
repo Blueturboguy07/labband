@@ -51,7 +51,7 @@ final class PublikPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         guard let text = call.getString("url"), text.hasPrefix("https://publikhq.com/embed/claim/"), let url = URL(string: text) else { return call.reject("bad_url") }
         DispatchQueue.main.async {
             guard let host = self.bridge?.viewController, host.presentedViewController == nil else { return call.reject("busy") }
-            let page = SignInPage(url: url) { call.resolve(["done": $0]) }
+            let page = SignInPage(url: url, close: call.getString("close") ?? "Close") { call.resolve(["done": $0]) }
             let sheet = UINavigationController(rootViewController: page)
             sheet.modalPresentationStyle = .fullScreen
             host.present(sheet, animated: true)
@@ -62,11 +62,13 @@ final class PublikPlugin: CAPInstancePlugin, CAPBridgedPlugin {
 /// publik's sign-in page. It keeps no cookies. It closes itself at /embed/done.
 private final class SignInPage: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let url: URL
+    private let close: String
     private var onEnd: ((Bool) -> Void)?
     private var watch: NSKeyValueObservation?
 
-    init(url: URL, onEnd: @escaping (Bool) -> Void) {
+    init(url: URL, close: String, onEnd: @escaping (Bool) -> Void) {
         self.url = url
+        self.close = close
         self.onEnd = onEnd
         super.init(nibName: nil, bundle: nil)
     }
@@ -81,7 +83,7 @@ private final class SignInPage: UIViewController, WKNavigationDelegate, WKUIDele
         view = web
         overrideUserInterfaceStyle = .light
         view.backgroundColor = .white
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Close", primaryAction: UIAction { [weak self] _ in self?.end(false) })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: close, primaryAction: UIAction { [weak self] _ in self?.end(false) })
         // The page can change its address without a new load.
         watch = web.observe(\.url) { [weak self] web, _ in
             if web.url?.host == "publikhq.com", web.url?.path.hasPrefix("/embed/done") == true { self?.end(true) }

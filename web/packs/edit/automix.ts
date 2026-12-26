@@ -3,6 +3,8 @@ import { dbFader, edit, faderDb, makeStore, project, ui, type Track } from '../.
 import { engine, type Look } from '../../engine'
 import type { IconName } from '../../ui'
 import { runJob } from '../voice/job'
+import { own } from '../../lang'
+import { MIX, english } from '../../lang/words'
 
 type Role = 'voice' | 'back' | 'drums' | 'bass' | 'rest'
 /** Change of the wanted loudness of voice, drums, bass and the rest in dB, and how far the sides are from the middle. */
@@ -28,11 +30,11 @@ const PARTS: [RegExp, number][] = [[/\b(vocals?|voices?|vox|sing(er|ing)?|rap|le
 const UP = /\b(louder|loud|more|up|raise|boost|increase|bring out|prominent|forward|upfront|stronger|heavier|bigger|turn up|punch(y|ier)?)\b/, DOWN = /\b(quieter|quiet|less|lower|down|reduce|decrease|softer|soften|pull back|back|cut|smaller|too loud|too much)\b/
 export function wishOf(words: string, tracks: Pick<Track, 'id' | 'name'>[]): Wish {
   const w: Wish = { db: [0, 0, 0, 0], tracks: new Map(), bright: 0, side: 1, even: false }
-  for (const line of words.toLowerCase().split(/[.,;\n]| and (?=[^,.]*\b(?:louder|quieter|more|less|lower|raise|boost|reduce|wider|softer)\b)| but /)) {
+  for (const line of english(words, MIX).split(/[.,;\n]| and (?=[^,.]*\b(?:louder|quieter|more|less|lower|raise|boost|reduce|wider|softer)\b)| but /)) {
     if (!line.trim()) continue
     const slight = /\b(a bit|slightly|a little|little)\b/.test(line) ? .5 : /\b(much|a lot|way|very|really)\b/.test(line) ? 1.7 : 1
     const too = /\btoo (loud|much|strong)\b/.test(line), low = /\btoo (quiet|soft|low)\b/.test(line), by = (low || !too && UP.test(line) && !/\bless\b/.test(line) ? 2.5 : too || DOWN.test(line) ? -2.5 : 0) * slight
-    const own = tracks.filter(t => t.name.trim().length > 1 && line.includes(t.name.trim().toLowerCase()))
+    const own = tracks.filter(t => t.name.trim().length > 1 && line.includes(english(t.name.trim(), MIX)))
     if (by && own.length) { for (const t of own) w.tracks.set(t.id, (w.tracks.get(t.id) ?? 0) + by); continue }
     const parts = PARTS.filter(p => p[0].test(line))
     if (by && parts.length) { for (const [, i] of parts) w.db[i] += by; continue }
@@ -94,7 +96,7 @@ export function plan(tracks: Track[], looks: (Look & { track: string })[], genre
 /** What AutoMix changed, for the page "What's changed". */
 export type Change = { id: string; name: string; kind: string; color: number; db: number; pan: number | null }
 export const mixed = makeStore<{ text: string; list: Change[] }>({ text: '', list: [] })
-const words = (l: string[]) => l.length < 2 ? l[0] ?? '' : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`
+const words = (names: string[]) => { const l = names.map(own); return l.length < 2 ? l[0] ?? '' : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` }
 /** Tells in two sentences what happened to which track. */
 export function story(list: Change[], still: string[]) {
   const up = list.filter(c => c.db > .4), down = list.filter(c => c.db < -.4), wide = list.filter(c => c.pan !== null && Math.abs(c.pan - .5) > .02), is = (l: unknown[]) => l.length > 1 ? 'are' : 'is'

@@ -16,6 +16,7 @@ import { device, toggleMonitor } from '../device'
 import { closePanel, openPanel } from './Panel'
 import { editorSlot, openEditor, selected } from './tracks'
 import { SoloButton } from '../packs/voice/retune'
+import { own } from '../lang'
 
 type ChipDef = { id: string; label: string; w: number; body: ReactNode; run: () => void }
 export function ChipsBar() {
@@ -26,7 +27,7 @@ export function ChipsBar() {
   const open = openPanel(u), kind = t.kind, voice = kind === 'voice', editor = editorSlot(kind) ?? 'track', notes = kind === 'instrument' || kind === 'sampler'
   const pitch = t.pitch?.on && t.pitch.knob > 0 ? t.pitch.effect : null
   const chips: ChipDef[] = [
-    { id: 'edit', label: voice ? 'Audio' : t.name, w: 48, body: <Icon name={kindIcon(kind)} size={22} />, run: () => { if (notes) bx.set({ mode: 'keys' }); if (kind === 'looper') bx.set({ fx: 'pads' }); openEditor(t) } },
+    { id: 'edit', label: voice ? 'Audio' : own(t.name), w: 48, body: <Icon name={kindIcon(kind)} size={22} />, run: () => { if (notes) bx.set({ mode: 'keys' }); if (kind === 'looper') bx.set({ fx: 'pads' }); openEditor(t) } },
     { id: 'fx', label: 'Effects Screen', w: 48, body: t.fx ? <span className="fxpic" style={{ background: cover(t.preset ?? t.fx) }}><b>FX</b></span> : <i className="fxword">+FX</i>, run: () => ui.set({ slot: 'fx' }) },
     ...(voice ? [{ id: 'pitch', label: 'AutoPitch', w: 103, body: <>{pitch ? <span className="onpic"><I n={pitchGlyph(pitch)} size={22} /><b>On</b></span> : <Icon name="autopitch" size={22} />}<span className="t" style={{ fontSize: 12, lineHeight: '16px', fontWeight: 600, letterSpacing: 0, marginLeft: -1, width: 63 }}>AutoPitch</span></>, run: () => ui.set({ slot: 'autopitch' }) }] : []),
     ...(notes ? [{ id: 'midi', label: 'Midi Roll', w: 48, body: <Icon name="notes" size={22} />, run: () => { bx.set({ mode: 'midi', pop: '' }); openEditor(t) } }] : []),

@@ -11,6 +11,7 @@ import { copyOf, withPrint } from '../voice/print'
 import { clockText, deck, fileSong, load as pickFile, pause, put, retime, seek, toggle } from './deck'
 import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
 import { corners, ImportCard } from './produce'
+import { own } from '../../lang'
 
 export const SPLITS: [string, string][] = [['2 tracks', 'Vocals, Others'], ['4 tracks', 'Vocals, Drums, Bass, Others'], ['3 tracks', 'Lead Vocals, Backing Vocals, Others'], ['5 tracks – with Guitar', 'Vocals, Drums, Bass, Guitar, Others'], ['5 tracks – with Piano', 'Vocals, Drums, Bass, Piano, Others'], ['5 tracks — with Strings', 'Vocals, Drums, Bass, Strings, Others'], ['6 tracks – Individual Drums', 'Kick, Snare, Cymbals, Toms, Other Drums, Others'], ['6 tracks', 'Vocals, Drums, Bass, Guitar, Piano, Others'], ['7 tracks', 'Vocals, Drums, Bass, Guitar, Piano, Strings, Others']]
 const names = (split: number) => SPLITS[split][1].split(', ')
@@ -157,10 +158,10 @@ export function Splitter({ close }: SlotProps) {
       <ImportCard y={166} h={recent.length ? 501 : 565} color={c('link')} accent={c('track-6')} title="Import a Song" sub="" cy={recent.length ? 382 : 413} r={52} run={load} />
       <T center y={recent.length ? 451 : 483} h={27} s={20} w={600} style={{ pointerEvents: 'none' }}>Import a Song</T>
       <T center y={recent.length ? 486 : 517} h={19} s={14} color={c('text', 55)} style={{ pointerEvents: 'none' }}>Select any media file up to 15 minutes</T>
-      {recent.length > 0 && <div className="tx-again"><h3>Recently Imported</h3>{recent.map(x => <button key={x.id} aria-label={`${x.name}, ${SPLITS[x.split][0]}`} onPointerDown={e => hold(e, () => tx.set({ sheet: 'recent' }))} onClick={() => show(x)}>{x.name}</button>)}</div>}
+      {recent.length > 0 && <div className="tx-again"><h3>Recently Imported</h3>{recent.map(x => <button key={x.id} aria-label={`${own(x.name)}, ${SPLITS[x.split][0]}`} onPointerDown={e => hold(e, () => tx.set({ sheet: 'recent' }))} onClick={() => show(x)}>{own(x.name)}</button>)}</div>}
     </>}
     {s.page === 'processing' && <>
-      <T center y={88} h={24}>{title}</T><T center y={115} color={c('muted')}>{SPLITS[s.split][1]}</T>
+      <T center y={88} h={24}>{own(title)}</T><T center y={115} color={c('muted')}>{SPLITS[s.split][1]}</T>
       {!s.extra && <div className="tx-free"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={c('track-6')} strokeWidth="2"><path d="M12 12c-2-3-4-4-6-4a4 4 0 0 0 0 8c2 0 4-1 6-4s4-4 6-4a4 4 0 0 1 0 8c-2 0-4-1-6-4z" /></svg><b>{'Splits have no limit and no price.\nYour song stays on this phone!'}</b><button aria-label="Close" onClick={() => tx.set({ extra: true })}><Icon name="close" size={18} /></button></div>}
       <div className="tx-low"><Box x={24} y={263} w={354} h={506} className="tx-card" style={{ background: c('link'), borderRadius: 8, overflow: 'hidden' }}>{corners(c('track-6'))}</Box>
       <div className="tx-mid"><svg width="108" height="108" viewBox="-54 -54 108 108" style={{ position: 'absolute', left: 'calc(50% - 54px)', top: 378 }}><circle r="50" fill="none" stroke={c('text', 20)} strokeWidth="4" /><circle r="50" fill="none" stroke={c('text')} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${work.part * 314} 314`} transform="rotate(-90)" style={{ transition: 'stroke-dasharray .3s linear' }} /></svg>
@@ -170,12 +171,12 @@ export function Splitter({ close }: SlotProps) {
       {s.tip && <button className="tx-tip down" onClick={() => tx.set({ tip: null })} style={{ position: 'absolute', left: 'calc(50% - 125px)', top: 325, width: 250, textAlign: 'left', ['--ax' as string]: '120px' }}>{s.tip}</button>}
     </>}
     {options && <>
-      <T center y={84} h={24} s={18}>{title}</T><T center y={112} color={c('muted')}>Select the number of tracks to split</T>
+      <T center y={84} h={24} s={18}>{own(title)}</T><T center y={112} color={c('muted')}>Select the number of tracks to split</T>
       <div className="tx-splits plain" style={{ ...at(16, 158, 370), bottom: 166 }}>{SPLITS.map(([t, sub], i) => <button key={t} aria-pressed={s.split === i} onClick={() => tx.set({ split: i })}><span className="t">{t}</span><em>{sub}</em></button>)}</div>
       <div className="tx-low"><B x={28} y={720} w={346} h={46} run={() => { void go() }} style={{ borderRadius: 23, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Split</B></div>
     </>}
     {result && <>
-      <T center y={104} h={27} s={20} w={600} style={{ maxWidth: '86%', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</T>
+      <T center y={104} h={27} s={20} w={600} style={{ maxWidth: '86%', overflow: 'hidden', textOverflow: 'ellipsis' }}>{own(title)}</T>
       {stems.map((name, i) => {
         const x = side + i * (bw + 8), col = `track-${META[name][0]}`, half = (bw - 1) / 2, vol = m.vols[i] ?? .708, solo = s.mutes.some(k => k[0] === 's'), off = s.mutes.includes(`m${i}`) || solo && !s.mutes.includes(`s${i}`)
         return <div key={name}>
@@ -207,7 +208,7 @@ export function Splitter({ close }: SlotProps) {
       ? <Pop x={156} y={76} w={230} right items={[{ label: 'Reset all tracks', icon: 'refresh', run: () => { mixer.set({ vols: stems.map(() => .708), loop: [0, seconds] }); tx.set({ mutes: [], speed: 1, pitch: 0, loop: true }) } }, { label: 'Import new song', icon: 'plus', run: load }, { label: 'Share', icon: 'share', run: () => { void share(-1) } }, what, { label: 'Change instruments', icon: 'music', dot: true, run: () => { pause(); tx.set({ page: 'options' }) } }]} />
       : <Pop x={143} y={76} w={243} right items={[what]} />)}
     {s.sheet === 'recent' && <Sheet top={874 - 100 - Math.max(1, recent.length) * 64} onClose={() => tx.set({ sheet: null })}><span className="sheet-title" style={{ top: 14 }}>Recent Songs</span>
-      <div className="tx-recent">{recent.map(x => <div key={x.id} role="button" aria-label={x.name} onClick={() => { tx.set({ sheet: null }); show(x) }}><span className="t">{x.name}<small>{`${SPLITS[x.split][0]} • ${clockText(x.seconds)}`}</small></span><button aria-label={`Delete ${x.name}`} onClick={e => { e.stopPropagation(); keep(recent.filter(y => y.id !== x.id)); if (recent.length === 1) tx.set({ sheet: null }) }}><Icon name="trash" size={20} /></button></div>)}</div></Sheet>}
+      <div className="tx-recent">{recent.map(x => <div key={x.id} role="button" aria-label={own(x.name)} onClick={() => { tx.set({ sheet: null }); show(x) }}><span className="t">{own(x.name)}<small>{`${SPLITS[x.split][0]} • ${clockText(x.seconds)}`}</small></span><button aria-label={`Delete ${own(x.name)}`} onClick={e => { e.stopPropagation(); keep(recent.filter(y => y.id !== x.id)); if (recent.length === 1) tx.set({ sheet: null }) }}><Icon name="trash" size={20} /></button></div>)}</div></Sheet>}
     {(s.sheet === 'speed' || s.sheet === 'pitch') && <Sheet top={655} onClose={() => tx.set({ sheet: null })}>
       {(() => {
         const speed = s.sheet === 'speed'

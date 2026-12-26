@@ -7,6 +7,7 @@ import { barSeconds, clock, editTrack, gesture, project, ui, type Point, type Tr
 import { laneHeight, rowSize } from '../../screens/Arrange'
 import { colorVar, timeline, usePps, useSong } from '../../screens/Timeline'
 import { at, T } from './common'
+import { own } from '../../lang'
 
 type Param = 'volume' | 'pan'
 const yOf = (v: number, h: number) => 8 + (1 - v) * (h - 16)
@@ -43,7 +44,7 @@ export function Automation({ close }: SlotProps) {
   const tops = p.tracks.map((_, i) => p.tracks.slice(0, i).reduce((h, x) => h + rowSize(x), 0)), chipTop = tops[sel] + rowSize(p.tracks[sel])
   return <div className="ed ed-auto" style={{ top: 80, bottom: 108 }}>
     <div ref={inner} style={{ position: 'absolute', inset: 0 }}>
-      {p.tracks.map((t, i) => <div key={t.id} className="ed-lane" aria-label={`Automation lane, ${t.name}`} style={{ top: tops[i], height: laneHeight(t) }} {...timeline}
+      {p.tracks.map((t, i) => <div key={t.id} className="ed-lane" aria-label={`Automation lane, ${own(t.name)}`} style={{ top: tops[i], height: laneHeight(t) }} {...timeline}
         onClick={e => { if (i !== sel) return project.set({ selectedTrack: t.id }); const s = clock.get() + (e.clientX - window.innerWidth / 2) / px; if (s >= 0 && e.clientX > 56) save(t, [...pointsOf(t, param), read(e, e.currentTarget.getBoundingClientRect().top, laneHeight(t))]) }} />)}
       <div className="clip" style={{ pointerEvents: 'none' }}><div ref={song} className="song">
         {p.tracks.map((t, i) => {
@@ -51,7 +52,7 @@ export function Automation({ close }: SlotProps) {
           return <div key={t.id} className="abs" style={{ ...colorVar(t), left: 0, top: tops[i], height: h, width: 1e5 }}>
             <i style={at(0, 0, { right: 0, bottom: 0, background: 'var(--scrim)', opacity: i === sel ? .35 : .8 })} />
             <svg width={1e5} height={h} style={at(0, 0, { opacity: i === sel ? 1 : .4 })}><polyline fill="none" stroke="var(--text)" strokeWidth="1.5" points={line.map(([s, v]) => `${Math.min(1e5, s * px)},${yOf(v, h)}`).join(' ')} /></svg>
-            {i === sel && points.map(([s, v], k) => <button key={k} aria-label={`Automation point on ${t.name}, bar ${Math.floor(s / bar) + 1} beat ${Math.floor((s % bar) / (bar / p.beats)) + 1}, ${Math.round(v * 100)}%`} style={at(s * px - 12, yOf(v, h) - 12, { width: 24, height: 24, pointerEvents: 'auto' })}
+            {i === sel && points.map(([s, v], k) => <button key={k} aria-label={`Automation point on ${own(t.name)}, bar ${Math.floor(s / bar) + 1} beat ${Math.floor((s % bar) / (bar / p.beats)) + 1}, ${Math.round(v * 100)}%`} style={at(s * px - 12, yOf(v, h) - 12, { width: 24, height: 24, pointerEvents: 'auto' })}
               onPointerDown={e => grab(e, t, k)} onClick={e => e.stopPropagation()} onDoubleClick={() => save(t, points.filter((_, j) => j !== k))}>
               <i style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--bg)', border: '2px solid var(--text)' }} /></button>)}
           </div>

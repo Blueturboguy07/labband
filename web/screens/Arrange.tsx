@@ -10,6 +10,7 @@ import { TAKE, TakeLane, TakeNumbers, TakesBar, showTakes, takeLanes, takeRows }
 import { Card, MixTools, trackPress } from './Mixer'
 import { openPanel } from './Panel'
 import { silent } from '../rules'
+import { own } from '../lang'
 
 export const laneHeight = (t: Track) => t.collapsed ? 32 : 84
 /** The lane and the takes under it. */
@@ -152,7 +153,7 @@ export function Arrange() {
         <div className="clip"><div ref={song} className="song">
           <div className="names">
             {p.tracks.map((t, i) => <div key={t.id} style={{ ...colorVar(t, grey(i)), top: tops[i], height: laneHeight(t) }} className={t.collapsed ? 'low' : ''} onPointerDown={pull}>
-              <button className="name" {...trackPress(t, true)}><span className="t">{t.name}</span></button>
+              <button className="name" {...trackPress(t, true)}><span className="t">{own(t.name)}</span></button>
               {!t.collapsed && <button className={t.fx ? 'fx custom' : 'fx'} onClick={e => { e.stopPropagation(); project.set({ selectedTrack: t.id }); ui.set({ slot: 'fx' }) }}>{t.fx ? <>FX <b>{t.fx}</b></> : '+FX'}</button>}
             </div>)}
           </div>

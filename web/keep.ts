@@ -118,6 +118,9 @@ export function flush() {
 }
 const later = () => { if (!timer) timer = window.setTimeout(flush, 600) }
 
+/** The language that the user chose. The sign-in page needs it before the rest is read. */
+export const language = () => read('shelf.json').then(s => parse<Shelf>(s)?.extra?.language, () => undefined)
+
 /** Reads the saved work at the start. Returns true when the Studio must open again. */
 export async function start(): Promise<boolean> {
   const [session, prefs, list, own] = await Promise.all(['session.json', 'prefs.json', 'library.json', 'shelf.json'].map(k => read(k).catch(() => null)))

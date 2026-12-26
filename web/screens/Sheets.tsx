@@ -1,7 +1,8 @@
 // New Track, Track Color, Time Signature, Project Key, Count In.
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Badge, Icon, Sheet, Stepper, type IconName } from '../ui'
-import { edit, editTrack, project, ui } from '../store'
+import { edit, editTrack, project, shelf, ui } from '../store'
+import { LANGS, own } from '../lang'
 import { newDrums, newSampler } from '../packs/beats/song'
 import { bx } from '../packs/beats/state'
 import { newVoice } from './tracks'
@@ -52,7 +53,7 @@ function TrackColor() {
   if (!t) return null
   return <Sheet top={725} onClose={close}>
     <Title top={36} width={370}>Track Color</Title>
-    <span className="t" style={at(60, 16, { width: 370, textAlign: 'center', color: 'var(--muted)' })}>{t.name}</span>
+    <span className="t" style={at(60, 16, { width: 370, textAlign: 'center', color: 'var(--muted)' })}>{own(t.name)}</span>
     {[1, 2, 3, 4, 5, 6, 7].map(c => <button key={c} aria-label={`Color ${c}`} aria-pressed={c === t.color} style={{ position: 'absolute', top: 77, left: `calc(50% - 150px + ${(c - 1) * 42}px)`, width: 42, height: 48 }} onClick={() => editTrack(t.id, { color: c })}>
       <span style={{ width: 18, height: 18, borderRadius: 9, background: `var(--track-${c})`, boxShadow: c === t.color ? '0 0 0 2px var(--surface-1), 0 0 0 3.5px var(--text)' : 'none' }} /></button>)}
   </Sheet>
@@ -90,6 +91,8 @@ function Picker({ top, title, titleTop, listTop, options, value, pick }: { top: 
   </Sheet>
 }
 
+export const languageName = () => (LANGS.find(l => l[0] === shelf.get().extra.language) ?? LANGS[0])[1]
+
 export function Sheets() {
   const { sheet } = ui.use(), p = project.use()
   const bars = ['Off', '1 bar', '2 bars']
@@ -97,6 +100,12 @@ export function Sheets() {
   if (sheet === 'color') return <TrackColor />
   if (sheet === 'timesig') return <TimeSig />
   if (sheet === 'key') return <Picker top={12} title="Project Key" titleTop={16} listTop={64} options={KEYS} value={p.key} pick={i => edit({ key: KEYS[i] })} />
+  if (sheet === 'language') return <Picker top={589} title="Language" titleTop={28} listTop={76} options={LANGS.map(l => l[1])} value={languageName()} pick={i => {
+    // Every page is drawn again. Settings stays at its place.
+    const at = document.querySelector('.settings')?.scrollTop ?? 0
+    requestAnimationFrame(() => document.querySelector('.settings')?.scrollTo(0, at))
+    shelf.set({ extra: { ...shelf.get().extra, language: LANGS[i][0] } })
+  }} />
   if (sheet === 'countin') return <Picker top={637} title="Count In" titleTop={28} listTop={76} options={bars} value={bars[p.countInBars]} pick={countInBars => project.set({ countInBars })} />
   return null
 }

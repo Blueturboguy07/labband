@@ -5,6 +5,7 @@ import { drag, fling, hold, useBack } from '../../feel'
 import { barSeconds, beatSeconds, clock, editTrack, freshId, gesture, makeStore, project, type Note, type Region, type Track } from '../../store'
 import { engine } from '../../engine'
 import { NAMES, noteName } from './song'
+import { t as say } from '../../lang'
 
 const ROW = 32, SIDE = 34, TOP = 164
 const kept = makeStore<{ copied: Note[] | null; length: number }>({ copied: null, length: .25 })
@@ -38,7 +39,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
   }, [])
   useLayoutEffect(() => { let first = true; return clock.on(() => { if (!first) center(); first = false; paint() }) }, [beat, wide])
   const reset = () => { setBox(null); setTool(null); setSel(new Set()) }
-  useBack(() => { if (box || tool || sel.size) reset(); else (document.querySelector('.panel [aria-label=Close]') as HTMLElement | null)?.click() })
+  useBack(() => { if (box || tool || sel.size) reset(); else (document.querySelector(`.panel [aria-label="${say('Close')}"]`) as HTMLElement | null)?.click() })
 
   /** Changes notes. `next` gives the new note, or null to delete it. */
   const change = (which: Set<Note>, next: (n: Note, r: Region) => Note | null) => {

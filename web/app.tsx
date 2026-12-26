@@ -10,9 +10,10 @@ import { Dialog, DialogButtons, Field, Menu, TOAST_MS, Toast, TopBar, useToasts 
 import { gate } from './gate'
 import { goBack, still } from './feel'
 import { isPhone, plugin } from './studio'
+import { lang, own, speak, t } from './lang'
 import { hasTakes, showTakes, takeRows } from './screens/Takes'
-import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, ui, type UI } from './store'
-import { changed, leaveStudio, start, tidy, wipe } from './keep'
+import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, shelf, ui, type UI } from './store'
+import { changed, language, leaveStudio, start, tidy, wipe } from './keep'
 import { useSound } from './engine'
 import { open, phone, rescue } from './native'
 import { applyRef } from './refs'
@@ -59,9 +60,9 @@ function TrackMenu({ id }: { id: string }) {
 }
 
 function Rename({ id }: { id: string }) {
-  const [name, setName] = useState(() => project.get().tracks.find(t => t.id === id)?.name ?? '')
+  const [first] = useState(() => t(own(project.get().tracks.find(t => t.id === id)?.name ?? ''))), [name, setName] = useState(first)
   const close = () => ui.set({ rename: null })
-  const save = () => { if (name.trim()) editTrack(id, { name: name.trim() }); close() }
+  const save = () => { if (name.trim() && name !== first) editTrack(id, { name: name.trim() }); close() }
   return <Dialog title="Rename" onClose={close}><Field label="Track name" value={name} onChange={setName} onEnter={save} /><DialogButtons yes="Rename" onYes={save} onNo={close} /></Dialog>
 }
 
@@ -120,6 +121,12 @@ function App() {
   </div>
 }
 
+/** Another language draws every page again. */
+function Root() {
+  speak(shelf.use(s => s.extra.language))
+  return <App key={lang()} />
+}
+
 /** The clock and battery of the phone are white on dark pages and black on light pages. */
 function watchStatusBar() {
   // An old WebView on Android leaves out the bar of the clock. That bar is always black.
@@ -158,13 +165,14 @@ const route = () => {
   if (name) applyRef(name)
 }
 async function boot() {
+  speak(await language())
   if (Capacitor.isNativePlatform()) await gate()
   if (isPhone) useSound(phone)
   const again = still() ? false : await start().catch(() => false)
   ui.set({ screen: again ? 'studio' : 'create' })
   route()
   window.addEventListener('hashchange', route)
-  createRoot(document.getElementById('root')!).render(<App />)
+  createRoot(document.getElementById('root')!).render(<Root />)
   requestAnimationFrame(watchStatusBar)
   if (!isPhone) return
   // The first start: LabBand can have bugs, and this is where to report them. Then old songs can come along. The user can skip it.

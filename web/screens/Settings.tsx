@@ -3,6 +3,7 @@ import { Icon, ListRow, Repeat, Slider, Toggle } from '../ui'
 import { edit, project, ui } from '../store'
 import { device, inputs, lookInputs, toggleMonitor } from '../device'
 import { Account } from './Account'
+import { own } from '../lang'
 
 let taps: number[] = []
 function tapTempo() {
@@ -54,7 +55,7 @@ export function Settings() {
       </div>
       {toggleRow('overdub', 'MIDI Overdub', 77, 'Enabling this will merge new MIDI recordings with existing regions')}
       {toggleRow('quantize', 'Quantize MIDI recordings', 97, 'With this enabled, notes in MIDI recordings will be adjusted to the nearest 1/16th')}
-      <ListRow title="Input Device" sub={mine ? `${mine.name} · ${mine.kind}` : 'System Preference'} height={57} onClick={open('inputDevice')} />
+      <ListRow title="Input Device" sub={mine ? `${own(mine.name)} · ${mine.kind}` : 'System Preference'} height={57} onClick={open('inputDevice')} />
       <ListRow title="Connected MIDI Devices" sub="No MIDI Device" height={57} onClick={() => ui.set({ toast: 'No MIDI Device' })} />
       {can ? <ListRow title="Monitoring" sub="Hear yourself in your headphones while you record." height={64} right={<Toggle label="Monitoring" checked={d.monitor} onChange={toggleMonitor} />} />
         : <ListRow title="Monitoring" sub="Track monitoring has been disabled to prevent audio feedback. Plug in your headphones to enable monitoring." height={97} disabled right={<Toggle label="Monitoring" checked={false} disabled onChange={() => {}} />} />}

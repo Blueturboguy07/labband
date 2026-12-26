@@ -6,6 +6,7 @@ import { engine } from '../../engine'
 import { Reference } from '../edit/reference'
 import { clockText, deck, fileSong, load as pickFile, pause, put, seek, shareFile, toggle } from './deck'
 import { at, B, Box, c, Head, Ic, Para, PAUSE, Peaks, Pop, T, Tri, tx, Wave } from './parts'
+import { own } from '../../lang'
 
 export const corners = (col: string) => <>
   <i style={{ position: 'absolute', right: 0, top: 0, width: '33%', height: 118, background: col, clipPath: 'polygon(0 25%,100% 0,100% 100%,62% 30%)' }} />
@@ -31,7 +32,7 @@ export function Mastering({ close }: SlotProps) {
   const scrub = (e: Press<HTMLElement>) => { if (!d.file) return; const box = e.currentTarget.getBoundingClientRect(), go = (x: number) => seek(Math.min(1, Math.max(0, (x - box.left) / box.width)) * d.end), move = (m: PointerEvent) => go(m.clientX); go(e.clientX); window.addEventListener('pointermove', move); window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move), { once: true }) }
   const card = { background: c('surface-1'), borderRadius: 8 }
   return <div className="tx-screen">
-    <Head title="Mastering" sub={loaded ? d.file?.name ?? 'beat120' : undefined} onBack={close} />
+    <Head title="Mastering" sub={loaded ? own(d.file?.name ?? 'beat120') : undefined} onBack={close} />
     <B x={350} y={28} label="View More" run={() => tx.set({ menu: 'more' })}><Ic n="close" s={0} /><svg width="24" height="24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg></B>
     {!loaded ? <>
       <Para y={89} s={16} h={22} color={c('muted')}>Designed by award–winning engineers.</Para>

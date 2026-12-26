@@ -111,5 +111,10 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 .badge.word { padding: 0 4px; font-size: 12px; font-weight: 620; }
 .badge.midi { background: var(--surface-3); width: 32px; font-size: 10.5px; }
 
+/* Words in Spanish and Portuguese are longer. */
+html:not([lang=en]) .badge { padding: 0 1px; letter-spacing: -.4px; }
+html:not([lang=en]) .bx-bars button { width: auto; padding: 0 12px; }
+html:not([lang=en]) .tx-p { padding: 0 12px; }
+
 /* The reference pictures stand still. */
 .still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }

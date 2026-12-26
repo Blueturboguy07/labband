@@ -6,6 +6,7 @@ import { levels } from '../engine'
 import { dbFader, dbText, editTrack, faderDb, project, shelf, ui, type Track } from '../store'
 import { colorVar } from './Timeline'
 import { openEditor } from './tracks'
+import { own } from '../lang'
 
 const ICONS: Record<string, IconName> = { voice: 'mic', guitar: 'guitar', bass: 'guitar', drums: 'drum', instrument: 'piano', sampler: 'wave', looper: 'grid' }
 export const kindIcon = (kind: string): IconName => ICONS[kind] ?? 'mic'
@@ -26,7 +27,7 @@ export const Card = memo(function Card({ t, n, sel, off, tip }: { t: Track; n: n
   return <div className={['tcard', off && 'off', t.collapsed && 'collapsed', sel && 'sel'].filter(Boolean).join(' ')} style={colorVar(t, off)} onClick={() => project.set({ selectedTrack: t.id })}>
     <div className="body">
       <span className="num t" style={{ display: 'flex', justifyContent: 'center', top: t.collapsed ? -1 : -1, height: t.collapsed ? 26 : 48, paddingTop: t.collapsed ? 3 : 9, width: 39, left: -8 }}>{n}</span>
-      <div className="head" style={{ top: t.collapsed ? 6 : 8 }}><span className="t">{t.name}</span>
+      <div className="head" style={{ top: t.collapsed ? 6 : 8 }}><span className="t">{own(t.name)}</span>
       <button className={t.fx ? 'chip custom' : 'chip'} onClick={() => { project.set({ selectedTrack: t.id }); ui.set({ slot: 'fx' }) }}>
         <i>{t.fx ? 'FX\u00a0' : '+FX'}</i>{t.fx && <span className="t">{t.fx}</span>}</button></div>
       <span className="chip abs" style={{ left: 'calc(100% - 114px)', width: 65, top: 7 }}><b className={t.muted ? 'on' : ''} /><b className={t.solo ? 'on' : ''} /></span>

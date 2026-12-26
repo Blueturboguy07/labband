@@ -7,6 +7,7 @@ import { BEATS, type Param } from './data'
 import { kindIcon } from '../../screens/Mixer'
 import { Late } from '../../screens/Panel'
 import { place, valueAt, vx } from './state'
+import { own } from '../../lang'
 
 const P: Record<string, string> = {
   adjust: 'M2 8h3 M13.500 8H22 M10 5.500a2.500 2.500 0 1 0 .01 0 M2 16h10.500 M19 16h3 M16 13.500a2.500 2.500 0 1 0 .01 0',
@@ -56,7 +57,7 @@ export function TrackHead({ name, color, close, icon }: { name: string; color: n
   return <>
     <i className="vx-grab" />
     <span style={{ ...at({ x: 8, y: 110, w: 24, h: 24 }), color: `var(--track-${color})` }}>{icon ?? <TrackKind />}</span>
-    <T x={40} y={114} h={19} cls="vx-m" style={{ maxWidth: 'calc(100% - 100px)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</T>
+    <T x={40} y={114} h={19} cls="vx-m" style={{ maxWidth: 'calc(100% - 100px)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{own(name)}</T>
     <B r={3} y={99} w={48} h={48} label="Close" onClick={close}><I n="x" size={24} /></B>
   </>
 }

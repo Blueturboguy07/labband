@@ -12,6 +12,7 @@ import { isPhone } from '../../studio'
 import { importFile } from '../move/bring'
 import { tx } from '../tools/parts'
 import { Range, T, at, pc } from './common'
+import { own, t } from '../../lang'
 
 /** Saves a new version and says so. "View" opens the page of the project. */
 async function save(name: string, more?: Partial<Saved>, cover?: string) {
@@ -41,11 +42,12 @@ const Label = ({ y, children }: { y: number; children: ReactNode }) => <T x={16}
 
 function Form({ publish, start, close }: { publish: boolean; start: number; close: (saved?: boolean) => void }) {
   const p = project.use()
-  const [name, setName] = useState(p.name ?? 'Untitled'), [about, setAbout] = useState('')
+  // A name that the user does not change is saved in English.
+  const [first] = useState(() => t(own(p.name ?? 'Untitled'))), [name, setName] = useState(first), [about, setAbout] = useState('')
   const [genre, setGenre] = useState(publish ? '' : 'Other'), [more, setMore] = useState(start > 300 && !publish || start >= 450)
   const [flags, setFlags] = useState([false, false]), [style, setStyle] = useState(0), [cover, setCover] = useState<string>()
-  const file = library.get().find(f => f.id === p.file), own = usePicture(file ?? { id: '' }), shown = cover ?? own
-  const done = () => { if (publish) ui.set({ toast: 'Publishing is not available yet' }); else save(name.trim() || 'Untitled', { about, genre, forks: flags[0] }, cover); close(true) }
+  const file = library.get().find(f => f.id === p.file), mine = usePicture(file ?? { id: '' }), shown = cover ?? mine
+  const done = () => { if (publish) ui.set({ toast: 'Publishing is not available yet' }); else save(name === first ? p.name ?? 'Untitled' : name.trim() || 'Untitled', { about, genre, forks: flags[0] }, cover); close(true) }
   const flag = (k: number, label: string, top: number) => <div style={{ position: 'absolute', right: 28, top }}><Toggle label={label} checked={flags[k]} onChange={v => setFlags(flags.map((f, j) => j === k ? v : f))} /></div>
   // Positions are the screen positions of the reference at scroll 0.
   const g = publish ? 137 : 0
@@ -167,7 +169,7 @@ export function InputDevice({ close }: SlotProps) {
     <div className="card" style={at(16, 62, { right: 16, background: 'var(--surface-3)' })}>
       {[{ key: '', name: 'System Preference', kind: '' }, ...list].map(({ key, name, kind }) =>
         <button key={key} className="row" aria-pressed={chosen === key} style={{ height: key ? 62 : 48, paddingLeft: 32 }} onClick={() => chooseInput(key)}>
-          <span style={{ textAlign: 'left' }}><span className="t" style={{ fontSize: 16, lineHeight: '22px' }}>{name}</span>{kind && <span className="t" style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)' }}>{kind}</span>}</span>
+          <span style={{ textAlign: 'left' }}><span className="t" style={{ fontSize: 16, lineHeight: '22px' }}>{own(name)}</span>{kind && <span className="t" style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)' }}>{kind}</span>}</span>
           {chosen === key && <Icon name="check" size={16} />}</button>)}
     </div>
   </Sheet>

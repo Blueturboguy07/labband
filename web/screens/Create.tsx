@@ -7,6 +7,7 @@ import { ui } from '../store'
 import { library, newProject, openSaved } from '../keep'
 import type { SlotId, SlotProps } from '../routes'
 import { newVoice } from './tracks'
+import { locale, own } from '../lang'
 
 type Tool = [string, IconName, SlotId, string, string, ('AI' | 'BETA' | 'NEW')?]
 const TOOLS: Tool[] = [
@@ -31,7 +32,7 @@ export function Nav({ on, dark }: { on: string; dark?: boolean }) {
 
 export const ago = (t: number) => {
   const m = Math.floor((Date.now() - t) / 60000), days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5)
-  return m < 1 ? 'Just now' : m < 60 ? `${m}m ago` : m < 1440 && !days ? `${Math.floor(m / 60)}h ago` : days < 7 ? `${Math.max(1, days)}d ago` : new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return m < 1 ? 'Just now' : m < 60 ? `${m}m ago` : m < 1440 && !days ? `${Math.floor(m / 60)}h ago` : days < 7 ? `${Math.max(1, days)}d ago` : new Date(t).toLocaleDateString(locale(), { month: 'short', day: 'numeric' })
 }
 const day = (t: number) => { const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : ago(t) }
 
@@ -58,8 +59,8 @@ export function Create() {
           <section style={card(306, 111)} />
           <span className="t abs" style={{ left: 16, top: 322, fontSize: 16, lineHeight: '22px', fontWeight: 620 }}>Recent Projects</span>
           <div className="recent">
-            {recent.map(p => <button key={p.id} aria-label={p.name} onClick={() => openSaved(p.id)}>
-              <Cover p={p} /><span><span className="t">{p.name}</span><small>{day(p.date)}</small></span></button>)}
+            {recent.map(p => <button key={p.id} aria-label={own(p.name)} onClick={() => openSaved(p.id)}>
+              <Cover p={p} /><span><span className="t">{own(p.name)}</span><small>{day(p.date)}</small></span></button>)}
             <button aria-label="Library" className="more" onClick={() => ui.set({ slot: 'library' })}><span className="t">Library</span><Icon name="chevron" size={16} /></button>
           </div>
         </>}

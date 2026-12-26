@@ -13,6 +13,7 @@ import { BEATS, DRUMS, GROUPS, KINDS, KIT_LIST, PACK_LIST, barsOf, exampleOf, li
 import { CHARACTERS, GENRES as SOUND_GENRES, INSTRUMENTS, KEYS, SAMPLES } from './samples'
 import type { MyKit } from './pads'
 import type { Pad } from './song'
+import { own, t as shown } from '../../lang'
 
 const Page = ({ children, bar, light, back }: { children: ReactNode; bar?: boolean; light?: boolean; back: () => void }) => { useBack(back); return <div className={['page', bar && 'bar24', light && 'light'].filter(Boolean).join(' ')}>{children}</div> }
 const right = (x: number, y: number, w: number, h: number): CSSProperties => ({ position: 'absolute', right: 402 - x - w, top: y, width: w, height: h })
@@ -29,7 +30,8 @@ const Play = ({ id, clip, style, size = 32 }: { id: string; clip?: string; style
     Promise.resolve(engine.preview(clip ?? exampleOf(id))).then(s => { if (s && timer.current && stopLast === off) { clearTimeout(timer.current); timer.current = window.setTimeout(off, Math.min(60, s) * 1000) } }, () => off()) }}><I n={on ? 'pause' : 'play'} s={size / 2} fill /></button> }
 const Search = ({ value, set, close }: { value: string; set: (v: string) => void; close: () => void }) =>
   <div className="bx-search" style={{ ...wide(52, 8, 40), right: 12 }}><I n="search" s={20} /><input autoFocus placeholder="Search" aria-label="Search" value={value} onChange={e => set(e.target.value)} /><button aria-label="Clear" onClick={close}><I n="close" s={18} /></button></div>
-const has = (q: string, ...t: string[]) => !q || t.join(' ').toLowerCase().includes(q.trim().toLowerCase())
+/** A search finds the English words and the words that the user sees. */
+const has = (q: string, ...t: string[]) => !q || [t, t.map(shown)].some(w => w.join(' ').toLowerCase().includes(q.trim().toLowerCase()))
 const Nothing = ({ text }: { text: string }) => <p className="bx-sub" style={{ padding: '120px 24px 0', fontSize: 16 }}>{text}</p>
 const recent = (key: string) => (shelf.get().extra[key] ?? []) as string[]
 const remember = (key: string, id: string) => shelf.set({ extra: { ...shelf.get().extra, [key]: [id, ...recent(key).filter(x => x !== id)].slice(0, 20) } })
@@ -84,8 +86,8 @@ export function KitPage({ looper, back, pick }: { looper?: boolean; back: () => 
     {!mine && <div className="bx-hscroll" style={{ position: 'absolute', left: 0, right: 0, top: 60, height: 38 }}><div className="bx-fchips" style={{ padding: '0 16px' }}>
       {([['recent', 'history', 'Recently used'], ['star', 'star', 'Favorites']] as const).map(([k, ic, label]) => <button key={k} style={{ width: 38 }} aria-label={label} aria-pressed={f.kind === k} className={f.kind === k ? 'on' : ''} onClick={() => setF({ ...f, kind: f.kind === k ? '' : k })}><I n={ic} s={20} fill={k === 'star'} /></button>)}
       {(['Genre', 'Character', 'Key', 'BPM'] as const).map(l => <button key={l} style={{ padding: '0 14px' }} aria-label={l} aria-pressed={!!f[l]} className={f[l] ? 'on' : ''} onClick={() => setOpen(l)}>{f[l] || l}</button>)}</div></div>}
-    {mine ? kits.length ? <div className="bx-scroll" style={{ position: 'absolute', left: 0, right: 0, top: 60, bottom: 0 }}>{kits.map(k => <div key={k.name} className="bx-kit violet tall" role="button" aria-label={k.name} onClick={() => pick(k.name, k.pads)}><T x={16} y={20} h={22} s={16}>{k.name}</T><T x={16} y={45} h={15} s={11}>{`${k.pads.filter(Boolean).length} pads`}</T>
-      <button aria-label={`Delete ${k.name}`} style={{ position: 'absolute', right: 6, top: 16, width: 48, height: 48 }} onClick={e => { e.stopPropagation(); shelf.set({ extra: { ...shelf.get().extra, kits: kits.filter(x => x !== k) } }) }}><I n="trash" s={20} /></button></div>)}</div> : <Nothing text="No saved kits yet" />
+    {mine ? kits.length ? <div className="bx-scroll" style={{ position: 'absolute', left: 0, right: 0, top: 60, bottom: 0 }}>{kits.map(k => <div key={k.name} className="bx-kit violet tall" role="button" aria-label={own(k.name)} onClick={() => pick(k.name, k.pads)}><T x={16} y={20} h={22} s={16}>{own(k.name)}</T><T x={16} y={45} h={15} s={11}>{`${k.pads.filter(Boolean).length} pads`}</T>
+      <button aria-label={`Delete ${own(k.name)}`} style={{ position: 'absolute', right: 6, top: 16, width: 48, height: 48 }} onClick={e => { e.stopPropagation(); shelf.set({ extra: { ...shelf.get().extra, kits: kits.filter(x => x !== k) } }) }}><I n="trash" s={20} /></button></div>)}</div> : <Nothing text="No saved kits yet" />
       : <div className="bx-scroll" style={{ position: 'absolute', left: 0, right: 0, top: 106, bottom: 0 }}>
         {flat ? list.length ? list.map(Row) : <Nothing text="No packs found" /> : <>
           <h3 style={{ marginTop: looper ? 0 : 8 }}>{looper ? 'Trap & Hip Hop Packs' : 'Urban Beats & Vibes'}</h3>
@@ -222,10 +224,10 @@ function SoundRow({ n, i, y, add, own, drop }: { n: string; i: number; y: number
 }
 function ToCollection({ n, close }: { n: string; close: () => void }) {
   const all = shelf.use(s => (s.extra.collections ?? []) as Group[]), [name, setName] = useState<string | null>(null), rows = Math.min(6, all.length + 1)
-  const put = (to: string) => { const old = extra<Group>('collections'), g = old.find(x => x.name === to); keep('collections', g ? old.map(x => x === g ? { ...x, items: [n, ...x.items.filter(v => v !== n)] } : x) : [{ name: to, items: [n] }, ...old]); ui.set({ toast: `Added to ${to}` }); close() }
+  const put = (to: string) => { const old = extra<Group>('collections'), g = old.find(x => x.name === to); keep('collections', g ? old.map(x => x === g ? { ...x, items: [n, ...x.items.filter(v => v !== n)] } : x) : [{ name: to, items: [n] }, ...old]); ui.set({ toast: `Added to ${own(to)}` }); close() }
   if (name !== null) return <Dialog title="New Collection" onClose={close}><Field label="Name" value={name} onChange={setName} onEnter={() => name.trim() && put(name.trim())} /><DialogButtons yes="Create" onYes={() => name.trim() && put(name.trim())} onNo={close} /></Dialog>
   return <Sheet top={874 - 96 - rows * 48} onClose={close}><span className="t bx-title" style={{ top: 14 }}>Add to Collection</span>
-    <div className="bx-patlist" style={{ top: 58, maxHeight: rows * 48, overflowY: 'auto' }}><button onClick={() => setName('')}><span className="t">New Collection</span><I n="plus" s={20} /></button>{all.map(g => <button key={g.name} onClick={() => put(g.name)}><span className="t">{g.name}</span><span className="t" style={{ color: 'var(--muted)' }}>{g.items.length}</span></button>)}</div></Sheet>
+    <div className="bx-patlist" style={{ top: 58, maxHeight: rows * 48, overflowY: 'auto' }}><button onClick={() => setName('')}><span className="t">New Collection</span><I n="plus" s={20} /></button>{all.map(g => <button key={g.name} onClick={() => put(g.name)}><span className="t">{own(g.name)}</span><span className="t" style={{ color: 'var(--muted)' }}>{g.items.length}</span></button>)}</div></Sheet>
 }
 /** Favorites, used sounds, own files and collections. */
 function MySounds({ pick, close }: { pick?: (n: string, clip: string) => void; close: () => void }) {
@@ -250,8 +252,8 @@ function MySounds({ pick, close }: { pick?: (n: string, clip: string) => void; c
       {(list ? groups.length : names.length) > 0 ? <div className="bx-block" style={{ position: 'relative', height: 64 + (list ? groups.length : names.length) * 64 }}>
         <T x={16} y={15} h={19} style={{ fontWeight: 600 }}>{list ? `${groups.length} collection${groups.length > 1 ? 's' : ''}` : `${names.length} sample${names.length > 1 ? 's' : ''}`}</T>
         {tab === 'Uploads' && <button style={{ ...right(296, 11, 90, 28), justifyContent: 'flex-end', gap: 6, fontWeight: 600 }} disabled={busy} onClick={load}><I n="plus" s={18} />Upload</button>}
-        {list ? groups.map((g, i) => <div key={g.name} role="button" aria-label={g.name} style={wide(0, 48 + i * 64, 64)} onClick={() => setOpen(g.name)}><span style={{ ...at(16, 8, 48, 48), background: art(g.name.length + 2), borderRadius: 4 }} /><T x={76} y={13} h={19} s={15}>{g.name}</T><T x={76} y={34} h={16} s={12} c="var(--muted)">{`${g.items.length} sound${g.items.length === 1 ? '' : 's'}`}</T>
-          <button style={right(346, 8, 48, 48)} aria-label={`Delete ${g.name}`} onClick={e => { e.stopPropagation(); keep('collections', groups.filter(x => x !== g)) }}><I n="trash" s={20} /></button></div>)
+        {list ? groups.map((g, i) => <div key={g.name} role="button" aria-label={own(g.name)} style={wide(0, 48 + i * 64, 64)} onClick={() => setOpen(g.name)}><span style={{ ...at(16, 8, 48, 48), background: art(g.name.length + 2), borderRadius: 4 }} /><T x={76} y={13} h={19} s={15}>{own(g.name)}</T><T x={76} y={34} h={16} s={12} c="var(--muted)">{`${g.items.length} sound${g.items.length === 1 ? '' : 's'}`}</T>
+          <button style={right(346, 8, 48, 48)} aria-label={`Delete ${own(g.name)}`} onClick={e => { e.stopPropagation(); keep('collections', groups.filter(x => x !== g)) }}><I n="trash" s={20} /></button></div>)
           : names.map((n, i) => <SoundRow key={n} n={n} i={i} y={48 + i * 64} own={uploads.find(u => u.n === n)} add={() => add(n)} drop={drop(n)} />)}
       </div> : q ? <Nothing text="No sounds found" /> : <div style={{ position: 'relative', height: 580 }}>
         <span className="bx-empty" style={{ position: 'absolute', left: 'calc(50% - 48px)', top: 72, width: 96, height: 92 }}><I n={NONE_YET[tab]?.[0] ?? 'star'} s={36} /></span>
