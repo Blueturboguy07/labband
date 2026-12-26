@@ -3,6 +3,7 @@ import { dbFader, edit, faderDb, makeStore, project, ui, type Track } from '../.
 import { engine, type Look } from '../../engine'
 import type { IconName } from '../../ui'
 import { runJob } from '../voice/job'
+import { own } from '../../lang'
 
 type Role = 'voice' | 'back' | 'drums' | 'bass' | 'rest'
 /** Change of the wanted loudness of voice, drums, bass and the rest in dB, and how far the sides are from the middle. */
@@ -94,7 +95,7 @@ export function plan(tracks: Track[], looks: (Look & { track: string })[], genre
 /** What AutoMix changed, for the page "What's changed". */
 export type Change = { id: string; name: string; kind: string; color: number; db: number; pan: number | null }
 export const mixed = makeStore<{ text: string; list: Change[] }>({ text: '', list: [] })
-const words = (l: string[]) => l.length < 2 ? l[0] ?? '' : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`
+const words = (names: string[]) => { const l = names.map(own); return l.length < 2 ? l[0] ?? '' : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` }
 /** Tells in two sentences what happened to which track. */
 export function story(list: Change[], still: string[]) {
   const up = list.filter(c => c.db > .4), down = list.filter(c => c.db < -.4), wide = list.filter(c => c.pan !== null && Math.abs(c.pan - .5) > .02), is = (l: unknown[]) => l.length > 1 ? 'are' : 'is'

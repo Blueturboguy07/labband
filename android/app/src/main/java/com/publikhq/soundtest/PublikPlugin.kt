@@ -76,7 +76,7 @@ internal class PublikPlugin : Plugin() {
                 override fun doUpdateVisitedHistory(view: WebView, address: String?, isReload: Boolean) = look(address)
             }
             val close = Button(activity, null, android.R.attr.borderlessButtonStyle).apply {
-                text = "Close"
+                text = call.getString("close") ?: "Close"
                 isAllCaps = false
                 setTextColor(Color.BLACK)
                 setOnClickListener { dialog.dismiss() }

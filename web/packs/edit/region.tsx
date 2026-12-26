@@ -13,6 +13,7 @@ import { say } from '../../device'
 import { toNotes } from '../voice/ai'
 import { openEditor } from '../../screens/tracks'
 import { Range, T, at } from './common'
+import { own } from '../../lang'
 
 const set = (panel: string | null) => ui.set({ panel })
 
@@ -190,6 +191,6 @@ export function ToSampler({ close }: SlotProps) {
   return <Sheet top={714 - (list.length - 1) * 48} onClose={close}>
     <span className="sheet-title" style={{ top: 14, fontSize: 16, fontWeight: 600 }}>Add to Sampler</span>
     <p style={at(0, 38, { right: 0, margin: 0, textAlign: 'center', color: 'var(--muted)', lineHeight: '20px' })}>Select the sampler track to use region as a pad.</p>
-    <div className="bx-patlist" style={{ top: 79 }}>{list.map(t => <button key={t.id} onClick={() => put(t)}><Icon name="wave" size={20} /><span className="t">{t.name}</span></button>)}</div>
+    <div className="bx-patlist" style={{ top: 79 }}>{list.map(t => <button key={t.id} onClick={() => put(t)}><Icon name="wave" size={20} /><span className="t">{own(t.name)}</span></button>)}</div>
   </Sheet>
 }

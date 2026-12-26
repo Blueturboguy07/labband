@@ -8,6 +8,7 @@ import type { SlotProps } from '../../routes'
 import { Late, Panel, closePanel, low } from '../../screens/Panel'
 import { freeName, presetName, ranked } from '../../rules'
 import { ABOUT, FX, GROUPS } from './data'
+import { own as asIs, t } from '../../lang'
 import { chainFor, cover, current, drafts, dropPreset, idOf, kept, link, presetOf, renamePreset, titleOf, toggleFav, vx } from './state'
 import { B, Bar, Full, I, T, TrackHead, at } from './parts'
 import { MOST, PRESETS, PRESET_TABS, SHARED, fromWords, refine, titleFrom } from './presets'
@@ -108,7 +109,7 @@ function Presets() {
       </> : <div className="vx-grid">
         {id === MINE && custom && <button className="sel" onClick={() => load(null)}><i style={{ background: cover('Custom') }} /><span>Custom</span></button>}
         {list.map(n => <button key={n} className={loaded && !custom && v.preset === n ? 'sel' : ''} onClick={() => pick(n)}>
-          <i style={{ background: cover(n) }}>{id === 'New' && <b>New</b>}</i><span>{favs.includes(n) && <I n="star" size={12} fill />}{titleOf(n)}</span>
+          <i style={{ background: cover(n) }}>{id === 'New' && <b>New</b>}</i><span>{favs.includes(n) && <I n="star" size={12} fill />}{asIs(titleOf(n))}</span>
           {tipAt === n && <em className="vx-tip2" onClick={e => { e.stopPropagation(); setTipAt(null) }}>Select again to unselect the preset</em>}
         </button>)}
       </div>}
@@ -149,7 +150,7 @@ function PresetBar() {
   return <>
     <div className="vx-slot"><div ref={ref} className="vx-pbar">
       <i style={{ ...at({ x: 12, y: 12, w: 40, h: 40 }), background: cover(id), borderRadius: 6 }} />
-      <T x={60} y={shared || draft || p?.mine ? 15 : 23.5} h={19} cls="vx-m" style={{ maxWidth: `calc(100% - ${draft ? 226 : 215}px)`, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 16 }}>{titleOf(id)}</T>
+      <T x={60} y={shared || draft || p?.mine ? 15 : 23.5} h={19} cls="vx-m" style={{ maxWidth: `calc(100% - ${draft ? 226 : 215}px)`, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 16 }}>{asIs(titleOf(id))}</T>
       {shared ? <>
         <button className="vx-by" style={at({ x: 60, y: 35 })} onClick={() => set({ presetInfo: id })}>by @studio<Icon name="info" size={14} /></button>
         <button className="vx-save" style={{ right: 12, top: 16.5 }} onClick={() => toggleFav(id)}>{favs.includes(id) ? 'Saved' : 'Save'}</button>
@@ -176,7 +177,7 @@ function PresetBar() {
 function About({ id }: { id: string }) {
   const p = presetOf(id)
   return <Sheet top={634} onClose={() => set({ presetInfo: null })}>
-    <div className="sheet-title" style={{ top: 30 }}>{titleOf(id)}</div>
+    <div className="sheet-title" style={{ top: 30 }}>{asIs(titleOf(id))}</div>
     <T x={16} r={16} y={76} style={{ textAlign: 'center', whiteSpace: 'normal', color: 'var(--muted)' }}>{p?.text}</T>
     <div className="vx-card" style={{ ...at({ x: 0, r: 0, y: 118 }), minHeight: 0 }}><i style={{ background: cover(id), borderRadius: 36 }} /><div><b>Studio</b><p className="vx-help">@studio</p><p className="vx-help">This preset comes with the app.</p></div></div>
   </Sheet>
@@ -221,7 +222,7 @@ function Search() {
       return <div key={id} className="vx-card" onClick={() => load(on ? null : id)}>
         <i className={on ? 'sel' : ''} style={{ background: cover(id) }} />
         <div>
-          <b>{p.name}{p.tab === 'New' && <u>New</u>}</b>
+          <b>{asIs(p.name)}{p.tab === 'New' && <u>New</u>}</b>
           {shared && <button className="vx-by" onClick={e => { e.stopPropagation(); (document.activeElement as HTMLElement | null)?.blur(); set({ presetInfo: id }) }}>by @studio<Icon name="info" size={14} /></button>}
           <span className="vx-text">{p.text}</span>
           <p className="vx-list"><em>FX</em>{p.chain.map(([n], i) => <span key={i}>{n}</span>)}</p>
@@ -266,7 +267,7 @@ function Picker() {
 
 function Save() {
   const v = vx.use(), old = presetOf(v.preset), fixed = v.edit || !!drafts.get()[v.preset ?? '']
-  const [first] = useState(() => ({ name: fixed ? titleOf(v.preset!) : presetName(v.preset && titleOf(v.preset), shelf.get().presets.map(p => p.name)), text: (old?.text ?? '').slice(0, 50), tile: old?.tile ?? 1, photo: old?.photo }))
+  const [first] = useState(() => ({ name: fixed ? titleOf(v.preset!) : v.preset ? presetName(titleOf(v.preset), shelf.get().presets.map(p => p.name)) : t(presetName(null, shelf.get().presets.map(p => p.name))), text: (old?.mine ? old.text : t(old?.text ?? '')).slice(0, 50), tile: old?.tile ?? 1, photo: old?.photo }))
   const [name, setName] = useState(first.name), [text, setText] = useState(first.text), [tile, setTile] = useState(first.tile), [photo, setPhoto] = useState(first.photo), [leave, setLeave] = useState(false), file = useRef<HTMLInputElement>(null)
   const away = () => set({ page: v.from === 'editor' ? 'editor' : 'browser', edit: false }), ok = !!name.trim() && v.chain.length > 0
   const back = () => leave || name === first.name && text === first.text && tile === first.tile && photo === first.photo ? away() : setLeave(true)
@@ -337,7 +338,7 @@ function Generator() {
     <T x={60} r={60} y={24} h={23} cls="vx-h">FX Preset Generator</T>
     {v.query && <B r={8} y={13} w={72} h={48} onClick={() => set({ query: '' })}>Clear</B>}
     <textarea autoFocus={!still()} className="vx-prompt" aria-label="Prompt" maxLength={260} placeholder={old ? 'Describe the changes you want to make' : 'Describe the sound you want to get'} style={at({ x: 16, r: 16, y: 84, h: 116 })} value={v.query} onChange={e => set({ query: e.target.value })} />
-    {old && <div className="vx-used" style={at({ x: 16, r: 80, y: 202, h: 19 })}><i style={{ background: cover(v.preset ?? 'Custom') }} /><b>{v.preset ? titleOf(v.preset) : 'Custom'}</b> <span>used as reference</span></div>}
+    {old && <div className="vx-used" style={at({ x: 16, r: 80, y: 202, h: 19 })}><i style={{ background: cover(v.preset ?? 'Custom') }} /><b>{v.preset ? asIs(titleOf(v.preset)) : 'Custom'}</b> <span>used as reference</span></div>}
     <T r={16} y={204} h={15} cls="vx-help">{v.query.length}/260</T>
     <div className="vx-scroll-x vx-ideas">{(old ? TWEAKS : IDEAS).map(s => <button key={s} className="vx-sugg" onClick={() => set({ query: s })}><span>{s}</span></button>)}</div>
     <B x={16} r={16} y={308} h={48} cls={`vx-wide ${v.query.trim() && !busy ? 'go' : 'vx-mute'}`} off={!v.query.trim() || busy} onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); setBusy(true) }}>{busy ? <i className="vx-spin" style={{ width: 20, height: 20 }} /> : <><I n="spark" size={20} /><span style={{ marginLeft: 8 }}>{word}</span></>}</B>

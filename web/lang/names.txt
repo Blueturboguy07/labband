@@ -1,0 +1,632 @@
+* * brought forward.
+* * pulled back*.
+* * spread outward to clear space in the middle*.
+* * untouched.
+* Major
+* Minor
+* Your text stays here.
+* collection*
+* maj
+* min
+* ms
+* sample*
+* sound*
+* st
+** dB
+*radial-gradient(* at *% *%, *)
++0.0 dB
++24 dB
++3.0st
++6.0st
++FX
+, while * * untouched
+-inf dB
+0 dB
+120 BPM
+140 BPM
+1x10 UK-C
+1x12 J-Alnico
+1x12 T-Deluxe
+1x12 UK-C
+2x12 J-Standard
+2x12 Superclean
+2x12 UK-C
+4x10 J-Vintage
+4x12 Brit XXL
+4x12 EVH-BL
+4x12 M-Groove
+4x12 UK-C Vintage 30
+5 beats
+70 BPM
+8 Bit Arcade
+84 BPM
+8x10 American
+8x10 Bass King
+: Type
+@studio
+A Minor
+ABCDEFGH
+AT_DRMV1_808_06
+Ab
+Abstract Hip Hop
+Acid Bass
+Acoustic
+Acoustic Pop
+Afro
+Afro Latin Percussion
+Afrobeats
+Afrostep Pocket
+AirDrop or iCloud Drive
+Allpass
+Am
+Ambient
+American
+Amped
+Amplifier
+Android phone
+AppleX
+Arp
+Atrium
+Attic Tapes
+AudioStretch
+Austrian 414
+Auto Filter
+Auto Pan
+Auto Wah
+AutoEQ
+AutoMix
+AutoPitch
+AutoSlice
+Automatic Panning
+A♭ Minor
+A♯ Minor
+BETA
+BL 1176
+BL Driver
+BL Driver:Drive=4,Volume=4.6,Tone=5000
+BL-Watt 100
+BL121
+BL57
+BL87
+BLE45
+BLE800
+BLE900A
+BLE900B
+BPF
+BPM
+Baile Funk
+Ballad
+Bandpass
+Banjo
+Baritone
+Basement Sessions
+Basic
+Basilica
+Bass Guitar
+Bass Stabs
+Bassy
+Bearer *
+Bedroom
+Bell
+Bells
+Beta
+Bias
+Big Harmony
+Bit Bandit
+Bitcrusher
+Bitcrusher:Bits=6,Intensity=60,Mix=70
+Bits
+Bitz
+Blip
+Blues
+Bm
+Bollywood
+Boom Bap
+Boom Bap Pocket
+Break Beat
+Break_Full_174
+Bright
+Bright Piano
+Brighter
+Broken Speaker
+Brush Jazz
+Buzz Face
+C Major
+C Minor
+Cali Cab
+Campus Steps
+Canyon Roamer
+Cello
+Cello Bed
+Celsius
+Chamber
+Cherry Siren
+Chicago House
+Chill
+Chillwave
+Chip
+Choir
+Chop 1
+Chop 2
+Chop 3
+Chord
+Chords
+Chorus
+Chorus Ensemble
+Christian & Gospel
+Church
+Cinematic
+Clap
+Clarity
+Classic American
+Classic Bassman
+Classic Brit
+Classic House
+Classic Twin
+Classical
+Classroom
+Clave
+Clean
+Clean Limiter
+Clean Limiter:Input=3,Threshold=-1
+Clipper
+Closed Hat
+Coast_Muted_F#min_Guitar
+Comet Kid
+Compander
+Compress
+Compressed Gater
+Compressor
+Concrete Looper
+Copper Drifter
+Country
+Cowbell
+Create * Harmony Track*
+Crossover
+Crush
+Ctrl
+Custom:*
+Cymbal
+C♭ Major
+D Minor
+D Modal
+D min
+D-Delay
+D-Delay +
+DECODE
+DIGI Comp
+DIGI Comp:Threshold=-22,Ratio=5
+Dance & EDM
+Dancehall
+Dark
+Dark Grand
+Dawn Countess
+Daybreak
+DeEsser
+DeEsser:Threshold=-24
+DeReverb
+Deep Hip Hop
+DeepcoreLoop_Bass_04_4bars
+Delta Driver
+Desi-Trap
+Dimension B
+Dirty
+Disco
+Distorted
+Distortion
+Distortion++
+Dm
+DnB
+Dorm Hall
+DreamPop_Kick_OneShot_01
+Dreamy
+Drift Phonk
+Drill
+Drive
+Drone
+Drop A
+Drop A♭
+Drop C
+Drop D
+Dual Octaver
+Dubstep
+Ducking
+Duet
+Dusk Trap
+Dynamic
+D♭ Major
+E Minor
+EDM
+EQ
+EQ3-M
+EQ3-M:Low=-3,High=3; FBK Compressor:Threshold=4,Ratio=4; Studio Reverb:Mix=18
+EQ3-M:Low=-4,High=4
+EQ3-M:Low=2,High=-2
+EQ3-M:Low=3,High=-4
+EQ3-M:Low=6,Mid=-2,Mid Sweep=400
+EZ EQ
+EZ EQ:High Pass=380,Frequency=1800,Gain=5,Width=2,Low Pass=4200
+Echo
+Electric Duchess
+Electric Guitar
+Electric Piano
+Electro-V 20
+Electronic
+Em
+Enhance
+Enhancer
+Envelope Filter
+Equalizer
+Evening Guard
+Exciter
+Extra_Bass_84_G#m
+Extra_Pad_84_G#m
+Extra_Vox_84_G#m
+E♭ Minor
+E♭ Standard
+F Major
+F Minor
+FBK Compressor
+FILES
+FX
+Feedback
+Feedback Killer
+Festival
+Filter Echo +
+Fire
+Fire Clean
+Fire Dirty
+Flip This: Back to Club House
+Flip This: Late Night Garage House
+Flute
+Flutter
+Folk
+Found Sound Metallic Hit 02
+Funk
+Futurescape
+Fuzz
+Fuzz Screamer
+Fuzzbox
+Fx
+G Major
+GET
+GLKP_Reverse_87_G#m_Key
+GTR Squeeze
+Garage
+Gater
+General
+Glacier Queen
+Glass 808
+Glass Sim
+Glide
+Glide Lead
+Gm
+Golden Flame
+Gorgon
+Grand Piano
+Granite
+Granite Outlaw
+Graphic EQ
+Grit Bass
+Groove Captain
+Groovy
+Guitar Amp
+Guitar Amp:Drive=5
+Guitar Cab
+Guitar Standard
+Gumdrop Trap
+G♭ Major
+G♯ Minor
+HPF
+Hall
+Halo
+Harbor Drill Pocket
+Hard
+Hardcore & Rave Pocket
+Harp
+Hi-Hat
+Hi-hat
+Highpass
+Highshelf
+Hip Hop
+Honey Oracle
+Horn Stack
+Hot Trap
+House
+House of Metal
+Hyper
+Hyperpop
+Hz
+If You Stay
+Indie
+Indie Rock
+Innovation Hall
+Jazz
+K-Pop
+Keys
+Knee
+Krafty
+K–Pop
+LNR_K2L_Pluck_Koto_4bars
+LPF
+LabBand
+LabBand * on *, * x *
+Lantern
+Large Hall
+Large Room
+Late Night Bard
+Latin
+Lead
+Leveller
+Like Coming Home Again
+Limiter
+Little Rock
+LoFi
+Lofi
+Lofi Jam
+Long Plate
+Looper
+Loud
+Low Brass
+Low Tom
+Lowpass
+Lowshelf
+Lowstep
+Lo–fi
+M-Dual Rect Ch1
+M-Dual Rect Ch2
+M-Dual Rect Ch3
+MIDI
+Major
+Major Pentatonic
+Mandolin
+Marble Knight
+Marimba
+Marlo Vee Presents Warm Winter Vocals
+Medium Ambience
+Melodic Metal
+Melody
+Memphis Hip Hop
+Messages: *
+Metal
+Mid Tom
+Minor
+Minor Pentatonic
+Modern
+Modern Rap
+Moody
+Moon Baroness
+Moonlit Siren
+Mouse Pro
+Multi Amp Pro
+Multi Cab Pro
+Multi Filter
+Multi Shifter
+Multi-Band Comp
+Muted Trumpet
+NFKD
+Natural
+Nectar
+Neon Saw
+Night Bus Garage
+Night Drive
+Night Lead
+Night Rider
+Noise Gate
+Noise Gate:Threshold=-44
+Notch
+Ocean
+Octaver
+One Knobs
+OneShot
+Open A
+Open D
+Open G
+Open Hat
+Organ
+Original
+Overdrive
+PICK
+POLL
+POST
+Pad
+Pad **
+Pages: *
+Paper Lofi Pocket
+Paper Moths
+Peak
+Peaking
+Percussion
+Phase 45
+Phase 72
+Phase 72:Speed=2.4
+Phaser
+Ping Pong Delay
+Ping Pong Delay:Mix=34,Feedback=42
+Pitch Shift
+Pitch Shifter
+Pitch Shifter:Shift=-12,Mix=40
+Pitch Shifter:Shift=12,Mix=30
+Pizzicato
+Play Card
+Pluck
+Pocket Dub
+Pop
+Preset
+Problems: *
+Progressive Rock
+Publik
+Puff Pie
+Pumper
+Punch
+Punchy
+Punk
+Quick Share, Google Drive or a cable
+R&B & Soul
+Radio Code
+Ratio
+Rave_Percussive_155_G
+Real Keys: Coast Trap
+Real Keys: Drill Trap
+Real Keys: Frosty 808s
+Real Keys: Night Emo Trap
+Real Keys: Sunline Plug Pocket
+Red Light Drill
+Reggae
+Retro Strummer
+Retrowave
+Retune
+Reverb
+Reverser
+Rewind Bass
+Rhythm Chamber
+Rim
+Robot
+Rock
+Rooftops
+Rooks
+Room
+Rose Meadow
+Rosewater
+Round Bass
+Ruby Voyager
+SATIN
+SNDDrums_Full_BoomBap_84
+ST Chorus
+ST Chorus:Speed=28,Depth=55
+ST Tremolo
+Sampler
+Satin
+Satin Ghost
+Satin • R&B & Soul
+Saturation
+Sax
+Sax Lead
+Say It Twice
+Sci-Fi
+Shaper
+Shimmer
+Sick Synth FX 03
+Side-stick
+Sidewalk
+Simulacrum
+Skate Punk
+Slack Key
+Small Ambience
+Small Hall
+Small Hours
+Small Room
+Smooth
+Snap to Grid is *
+Snare 2
+Soda Glitch Vol. 1
+Soda Glitch Vol. 2
+Soft Square
+SongStarter
+Sound: *
+Space Maker
+Spatial
+Splitter
+Spring Reverb
+Squeeze
+Stab A
+Stab C
+Stab F
+Stab G
+Standard
+Stereowise
+Stone
+Storm Rocker
+Studio Grand
+Studio Reverb
+Studio Reverb:Mix=14,Size=25
+Studio Reverb:Mix=44,Size=80
+Sub Drop
+Subtle Clean
+Sunset Outlaw
+Suspended 5th
+Sustain
+Swell
+Synth
+Synth Lead
+Tape
+Tape Simulator
+Tape Simulator:Drive=52,Flutter=18,Volume=0
+Tape_Chord_Am_90
+TecLab BA-2A
+TecLab BA-2A:Gain=66,Squeeze=78
+Techno
+Telephone
+Tenor_Sax_Rising_High_Ab
+Test Phone
+Third
+Toasty
+Top 10
+Top Loop
+Transient
+Trap
+Tremolo
+True Peak
+Trumpet
+Turning Back
+Twin Cab
+UK
+Ukulele
+Ultrashift
+Union Stairwell
+Univerb
+Universal
+Urban Beats & Vibes
+Utility
+Valve Screamer
+Velvet Rap Trap
+Velvet Soul Pocket
+VibeToo
+Vibrato
+Video Mix
+Vintage
+Vintage Aural Exciter
+Vintage Limiter
+Vintage Tape Saturation
+Vintage Tweed
+Vinyl Soul
+Viola
+Violin
+Visual EQ
+Vocal Chops
+Vocal Doubler
+Vocal Doubler:Depth=36,Spread=100
+Vocal Enhancer
+Vocal Enhancer:Mix=68
+Vocal Verb
+VoiceTrainer
+Vox
+WAV
+Warm
+Warm Section
+Winter Block Hip-Hop
+Women's Institute
+World
+Yummy
+as m4a
+bandlab.com
+bpm
+bright punch
+center / cover url(*)
+dB
+hhhhhhhhhhhhhhhh hhhhhhhhhhhhhhhh
+input, textarea, select, [role=slider]
+maj pentatonic
+min pentatonic
+multipart/form-data; boundary=labband-*
+no song
+row disabled
+so the mix has room to breathe
+st
+test lyrics
+to give * more room
+top right
+x-h-x-h-x-h-x-h- x-h-x-h-x-h-xhh-
+x-x-x-x-x-x-x-x- x-x-xhxhx-x-x-x- x-x-x-x-x-x-x-x- x-x-x-x-xhhxhhxh
+· * regions
+−4.2st

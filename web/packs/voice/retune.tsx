@@ -11,6 +11,7 @@ import { TrackIcon } from '../../screens/Mixer'
 import { Pages } from '../../screens/Takes'
 import { Full } from './parts'
 import { current } from './state'
+import { own } from '../../lang'
 
 type Cut = [from: number, to: number, semis: number]
 const MOST = 12, LANE = 45, LEAST = .06
@@ -64,7 +65,7 @@ export function Retune({ close }: SlotProps) {
   const slice = () => { const [rid, n] = here.split(' '), r = regions.find(r => r.id === rid), l = r && cuts.get(r.id); if (!r || !l) return; const i = +n, x = inFile(r, clock.get()), [a, b, s] = l[i]; save(r, [...l.slice(0, i), [a, x, s], [x, b, s], ...l.slice(i + 1)]); setSel(null) }
   const moved = regions.some(r => r.tunes?.length)
   return <Full back={close} bar><div className="rt" style={colorVar(t)}>
-    <header><span className="ic"><TrackIcon t={{ kind: t.kind, frozen: false }} /></span><b>Retune</b><em>{t.name}</em>
+    <header><span className="ic"><TrackIcon t={{ kind: t.kind, frozen: false }} /></span><b>Retune</b><em>{own(t.name)}</em>
       <button aria-label="View More" style={{ right: 97 }} disabled={!moved} onClick={() => setMenu(true)}><span style={{ display: 'flex', transform: 'rotate(90deg)' }}><Icon name="dots" size={24} /></span></button>
       <button aria-label="Snap to Grid" aria-pressed={snap} style={{ right: 50 }} onClick={() => { project.set({ snap: !snap }); ui.set({ toast: `Snap to Grid is ${snap ? 'Off' : 'On'}` }) }}><span style={{ display: 'flex', position: 'relative' }}><Icon name="magnet" size={22} />{!snap && <i className="slash" />}</span></button>
       <button aria-label="Close" style={{ right: 3 }} onClick={close}><Icon name="close" size={24} /></button></header>

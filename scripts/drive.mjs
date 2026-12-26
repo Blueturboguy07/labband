@@ -8,6 +8,7 @@
 //   node scripts/drive.mjs stop NAME
 //
 //                                                  SIZE=375,667,20,0 = another screen: width, height, notch, home bar
+//                                                  LOCALE=es-MX = the language of the phone
 //                                                  SCALE=3 HIGH=2622 OUT=folder = pictures as sharp as a phone, in another folder
 //
 // Actions, separated by ";" (units: CSS px = dp, screen 402 x 874):
@@ -108,7 +109,7 @@ async function serve(name, flat, sound) {
   await new Promise(r => files.listen(0, '127.0.0.1', r))
   const base = `http://localhost:${files.address().port}/`
   const profile = mkdtempSync(join(tmpdir(), 'drive-'))
-  const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars', '--no-first-run', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--force-device-scale-factor=1', 'about:blank'], { stdio: 'ignore' })
+  const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars', '--no-first-run', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--force-device-scale-factor=1', ...process.env.LOCALE ? [`--accept-lang=${process.env.LOCALE}`] : [], 'about:blank'], { stdio: 'ignore' })
   const portFile = join(profile, 'DevToolsActivePort')
   for (let i = 0; i < 150 && !(existsSync(portFile) && readFileSync(portFile, 'utf8').includes('\n')); i++) await sleep(100)
   const port = readFileSync(portFile, 'utf8').split('\n')[0]

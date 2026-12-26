@@ -7,6 +7,7 @@ import { deck, fileSong, load, pause, put, retime, seek, shareFile, toggle } fro
 import { idea, GENRE_NAMES, styleTempo } from './ideas'
 import type { SlotProps } from '../../routes'
 import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
+import { own } from '../../lang'
 
 const Keys = () => <svg style={at(0, 176, 402, 30)} viewBox="0 0 402 30" preserveAspectRatio="none">
   <rect width="402" height="30" fill={c('text')} />
@@ -52,7 +53,7 @@ export function Stretch({ close }: SlotProps) {
     <Head title="AudioStretch" onBack={close} />
     <B x={350} y={28} label="View More" run={() => tx.set({ menu: 'more' })}><svg width="24" height="24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg></B>
     <B x={16} y={88} w={40} h={40} label="Import File" run={open}><svg width="20" height="20" stroke="currentColor" strokeWidth="2"><path d="M1 10h18M10 1v18" /></svg></B>
-    <T x={68} y={99} h={18} s={14} w={620} style={{ maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.busy ? 'Importing...' : f?.name ?? (still() ? 'beat120' : 'Import a song')}</T>
+    <T x={68} y={99} h={18} s={14} w={620} style={{ maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.busy ? 'Importing...' : (f && own(f.name)) ?? (still() ? 'beat120' : 'Import a song')}</T>
     <B x={306} y={84} label="Share" run={() => f ? shareFile(f.name, true) : ui.set({ toast: 'Import a song first' })}><Ic n="download" /></B><B x={354} y={84} label="Open in Studio" run={studio}><Ic n="tracks" /></B>
     <Box x={0} y={136} w={402} h={1} style={{ background: c('line-strong') }} />
     {d.busy && <Box x={0} y={134} w={402 * d.part} h={3} style={{ background: c('text'), transition: 'width .1s linear' }} />}

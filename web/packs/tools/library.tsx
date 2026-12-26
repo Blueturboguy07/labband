@@ -8,6 +8,7 @@ import { keepPicture, deleteForever, deleteProject, duplicateProject, restorePro
 import { Nav, ago } from '../../screens/Create'
 import type { SlotProps } from '../../routes'
 import { at, B, Box, c, Head, Ic, Para, T, Tri, pc, tx, type P } from './parts'
+import { locale, own } from '../../lang'
 
 const card: CSSProperties = { background: c('light-card') }
 const dark: CSSProperties = { background: c('light-text'), color: c('light-card') }
@@ -15,7 +16,7 @@ const Dots = () => <svg width="24" height="24" fill="currentColor"><circle cx="1
 const Plus = ({ s = 14 }) => <svg width={s} height={s} viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.8"><path d="M1 7h12M7 1v12" /></svg>
 const ME = 'linear-gradient(160deg, var(--track-6), var(--track-2) 45%, var(--track-3))'
 const say = (toast: string) => ui.set({ toast })
-const when = (t: number) => { const d = new Date(t), same = d.toDateString() === new Date().toDateString(); return `${same ? 'Today' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` }
+const when = (t: number) => { const d = new Date(t), same = d.toDateString() === new Date().toDateString(); return `${same ? 'Today' : d.toLocaleDateString(locale(), { month: 'short', day: 'numeric' })}, ${d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })}` }
 
 type Item = { label: string; icon?: P; danger?: boolean; check?: boolean; run?: () => void }
 /** A light menu that opens under or above its button. */
@@ -71,9 +72,9 @@ function List({ open }: { open: (o: Opened) => void }) {
       {projects && <button className="abs" aria-label="Sort by" onClick={e => open({ kind: 'sort', at: box(e) })} style={{ ...at(264, ly, 31, 31), borderRadius: 16, color: c('muted') }}><Ic n="sort" s={20} /></button>}
       <B x={303} y={ly} w={83} h={31} label="New" run={() => { if (projects) { newProject(); ui.set({ sheet: 'new' }) } else say(`${tab} need an account server`) }} style={{ ...dark, borderRadius: 16, gap: 8, fontSize: 14, fontWeight: 600 }}><Plus />New</B>
       {projects && list.map((p, i) => <div key={p.id} style={at(0, ly + 43 + i * 72, 402, 72)}>
-        <button aria-label={p.name} className="abs" style={{ left: 0, width: at(0, 0, 340).width, top: 0, height: 72, justifyContent: 'flex-start', gap: 11, paddingLeft: 15, textAlign: 'left' }} onClick={() => tx.set({ page: 'project', id: p.id })}>
+        <button aria-label={own(p.name)} className="abs" style={{ left: 0, width: at(0, 0, 340).width, top: 0, height: 72, justifyContent: 'flex-start', gap: 11, paddingLeft: 15, textAlign: 'left' }} onClick={() => tx.set({ page: 'project', id: p.id })}>
           <Cover p={p} style={{ width: 50, height: 48, borderRadius: 4, flex: 'none' }} />
-          <span style={{ minWidth: 0 }}><span className="t" style={{ fontSize: 16, lineHeight: '22px', display: 'flex', alignItems: 'center', gap: 4, maxWidth: 230, overflow: 'hidden' }}>{p.name}<span style={{ color: c('muted'), display: 'flex' }}><Ic n="lock" s={15} w={2.4} fill /></span></span>
+          <span style={{ minWidth: 0 }}><span className="t" style={{ fontSize: 16, lineHeight: '22px', display: 'flex', alignItems: 'center', gap: 4, maxWidth: 230, overflow: 'hidden' }}>{own(p.name)}<span style={{ color: c('muted'), display: 'flex' }}><Ic n="lock" s={15} w={2.4} fill /></span></span>
             <span className="t" style={{ fontSize: 14, lineHeight: '19px', color: c('muted') }}>You<span style={{ padding: '0 9px' }}>•</span>{ago(p.date)}</span></span></button>
         <button className="abs" aria-label="View More" style={at(350, 12, 48, 48)} onClick={e => open({ kind: 'project', at: box(e), id: p.id })}><Dots /></button>
       </div>)}
@@ -117,9 +118,9 @@ function Folder({ name, open, back }: { name: string; open: (o: Opened) => void;
         <button className="abs" aria-label="Sort by" onClick={e => open({ kind: 'sort', at: box(e) })} style={{ ...at(264, 96, 31, 31), borderRadius: 16, color: c('muted') }}><Ic n="sort" s={20} /></button>
         <B x={303} y={96} w={83} h={31} label="New" run={() => { newProject(); ui.set({ sheet: 'new' }) }} style={{ ...dark, borderRadius: 16, gap: 8, fontSize: 14, fontWeight: 600 }}><Plus />New</B></>}
       {list.map((p, i) => <div key={p.id} style={at(0, y0 + i * 72, 402, 72)}>
-        <button aria-label={p.name} className="abs" style={{ left: 0, width: at(0, 0, 340).width, top: 0, height: 72, justifyContent: 'flex-start', gap: 11, paddingLeft: 15, textAlign: 'left' }} onClick={e => gone ? open({ kind: 'deleted', at: box(e), id: p.id }) : tx.set({ page: 'project', id: p.id })}>
+        <button aria-label={own(p.name)} className="abs" style={{ left: 0, width: at(0, 0, 340).width, top: 0, height: 72, justifyContent: 'flex-start', gap: 11, paddingLeft: 15, textAlign: 'left' }} onClick={e => gone ? open({ kind: 'deleted', at: box(e), id: p.id }) : tx.set({ page: 'project', id: p.id })}>
           <Cover p={p} style={{ width: 50, height: 48, borderRadius: 4, flex: 'none' }} />
-          <span style={{ minWidth: 0 }}><span className="t" style={{ fontSize: 16, lineHeight: '22px', maxWidth: 230, overflow: 'hidden' }}>{p.name}</span>
+          <span style={{ minWidth: 0 }}><span className="t" style={{ fontSize: 16, lineHeight: '22px', maxWidth: 230, overflow: 'hidden' }}>{own(p.name)}</span>
             <span className="t" style={{ fontSize: 14, lineHeight: '19px', color: c('muted') }}>{gone ? `Deleted ${ago(p.gone!)}` : `You  •  ${ago(p.date)}`}</span></span></button>
         <button className="abs" aria-label="View More" style={at(350, 12, 48, 48)} onClick={e => open({ kind: gone ? 'deleted' : 'project', at: box(e), id: p.id })}><Dots /></button>
       </div>)}
@@ -173,7 +174,7 @@ function ProjectPage({ p, open, back }: { p: Saved; open: (o: Opened) => void; b
   return <>
     <div className="tx-scroll" style={{ top: 80, bottom: 50 }}><div style={{ position: 'relative', top: -80, height: 500 + Math.max(1, p.revs.length - 1) * 64 }}>
       {thumb(16, 96, 88, 6)}
-      <T x={120} y={111} h={23} s={18} style={{ maxWidth: 260, overflow: 'hidden' }}>{p.name}</T>
+      <T x={120} y={111} h={23} s={18} style={{ maxWidth: 260, overflow: 'hidden' }}>{own(p.name)}</T>
       <Box x={120} y={146} w={24} h={24} style={{ borderRadius: 12, background: ME }} /><T x={152} y={146}>You</T>
       <T x={16} y={200} w={620}>Collaborators</T>
       {thumb(16, 230, 48, 24, ME)}

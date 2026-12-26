@@ -7,6 +7,7 @@ import { Icon, Pop, Slider, Toggle } from '../../ui'
 import { OUT, SLOP, drag, hold, still } from '../../feel'
 import { BANDS, FX, MS, ONE_KNOB, help, standard, type Drop, type Param } from './data'
 import { ui, type OwnPreset } from '../../store'
+import { own as asIs } from '../../lang'
 import { cover, drafts, dropPreset, gesture, kept, letGo, presetOf, renamePreset, titleOf, vx, type Link } from './state'
 import { B, Choices, Full, I, Setting, T, at, clamp } from './parts'
 import { Face, Marks, TINT, dialColor } from './faces'
@@ -122,7 +123,7 @@ function Pages({ chain, sel, wait, near, pick }: { chain: Link[]; sel: number; w
 }
 
 export function Editor() {
-  const v = vx.use(), index = Math.min(v.sel, v.chain.length - 1), [mid, setMid] = useState<number | null>(null), sel = v.chain[mid ?? index], name = v.preset ? titleOf(v.preset) : v.chain.length ? 'Custom' : 'None', down = v.fxInfo ? 20 : 0, wait = useRef(0)
+  const v = vx.use(), index = Math.min(v.sel, v.chain.length - 1), [mid, setMid] = useState<number | null>(null), sel = v.chain[mid ?? index], name = v.preset ? asIs(titleOf(v.preset)) : v.chain.length ? 'Custom' : 'None', down = v.fxInfo ? 20 : 0, wait = useRef(0)
   const loaded = presetOf(v.preset), draft = drafts.use()[v.preset ?? ''], own = loaded?.mine && !draft ? loaded as OwnPreset : null
   const change = (chain: Link[], more = {}) => set({ chain, ...more })
   const hear = device.use(d => d.monitor)

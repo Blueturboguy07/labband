@@ -10,13 +10,15 @@ import type { SlotProps } from '../../routes'
 import { add, cancel, choose, dropRow, finish, lengthOf, markSeen, move, ready, room, setName, setTempo, toggleRow, type Row, type Song } from './bring'
 import { pairs } from './names'
 import './move.css'
+import { own } from '../../lang'
 
 const IPHONE = Capacitor.getPlatform() === 'ios'
 const time = (s: number) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`
 /** A button of BandLab, so the user finds it there. */
 const Key = ({ icon, children }: { icon?: IconName; children?: ReactNode }) => <b className="mv-key">{icon && <Icon name={icon} size={16} />}{children}</b>
 
-const WAYS: { id: string; label: string; steps: ReactNode[] }[] = [
+/** A function, because the language is not known when the file loads. */
+const ways = (): { id: string; label: string; steps: ReactNode[] }[] => [
   { id: 'web', label: 'On a Computer', steps: [
     <>Open <b>bandlab.com</b> and log in. Go to your <Key>Library</Key>.</>,
     <>Click <Key icon="dots" /> next to a song, then <Key>Download Stems</Key>. Choose <Key>WAV</Key>.</>,
@@ -35,11 +37,11 @@ const WAYS: { id: string; label: string; steps: ReactNode[] }[] = [
 ]
 
 function How() {
-  const [way, setWay] = useState('web'), now = WAYS.find(w => w.id === way)!
+  const [way, setWay] = useState('web'), list = ways(), now = list.find(w => w.id === way)!
   return <>
     <h1>Bring your songs from BandLab</h1>
     <p>Every track keeps its place, its level and its sound. Your songs stay on this phone.</p>
-    <div className="mv-ways" role="tablist">{WAYS.map(w => <button key={w.id} role="tab" aria-selected={w.id === way} onClick={() => setWay(w.id)}>{w.label}</button>)}</div>
+    <div className="mv-ways" role="tablist">{list.map(w => <button key={w.id} role="tab" aria-selected={w.id === way} onClick={() => setWay(w.id)}>{w.label}</button>)}</div>
     <ol>{now.steps.map((s, i) => <li key={way + i}><i>{i + 1}</i><span>{s}</span></li>)}</ol>
     <div className="mv-notes">
       <p><Icon name="warn" size={18} /><span>BandLab says that free accounts cannot open projects in its Studio from January 22, 2027. Songs and stems stay available to download.</span></p>
@@ -61,8 +63,8 @@ function Line({ song, r }: { song: Song; r: Row }) {
   const n = r.parts.length, info = r.state === 'wait' ? 'Waiting' : work ? 'Reading' : r.state === 'bad' ? r.error : r.kind === 'notes' ? `Notes · ${r.lines.reduce((s, l) => s + l.notes.length, 0)}` : !n ? 'Silent. It comes as an empty track' : `${time(r.seconds)}${n > 1 ? ` · ${n} regions` : ''}`
   return <div className="mv-row" data-state={r.state}>
     <span className="kind"><Icon name={r.state === 'bad' ? 'warn' : mix ? 'sliders' : r.kind === 'notes' ? 'note' : 'wave'} size={20} /></span>
-    <span className="what"><b>{mix ? 'Finished Song' : r.title}</b><small>{info}{r.muted && r.state === 'ok' && n + r.lines.length > 0 ? ' · Muted' : ''}</small>{work && <em style={{ width: `${part}%` }} />}</span>
-    {r.state === 'ok' && n + r.lines.length > 0 && <button aria-label={r.muted ? `Unmute ${r.title}` : `Mute ${r.title}`} aria-pressed={r.muted} onClick={() => toggleRow(song.id, r)}><Icon name="speaker" size={20} /></button>}
+    <span className="what"><b>{mix ? 'Finished Song' : own(r.title)}</b><small>{info}{r.muted && r.state === 'ok' && n + r.lines.length > 0 ? ' · Muted' : ''}</small>{work && <em style={{ width: `${part}%` }} />}</span>
+    {r.state === 'ok' && n + r.lines.length > 0 && <button aria-label={r.muted ? `Unmute ${own(r.title)}` : `Mute ${own(r.title)}`} aria-pressed={r.muted} onClick={() => toggleRow(song.id, r)}><Icon name="speaker" size={20} /></button>}
     {!work && <button aria-label={`Leave out ${r.title}`} onClick={() => dropRow(song.id, r)}><Icon name="close" size={18} /></button>}
   </div>
 }
@@ -74,7 +76,7 @@ function Found({ song }: { song: Song }) {
   const titles = (kind: Row['kind']) => song.rows.filter(r => r.kind === kind && r.state !== 'bad').map(r => r.title), notesOnly = done && pairs(titles('sound'), titles('notes')).includes(-1)
   const save = () => { if (name.trim()) setName(song.id, name.trim()); setEdit('') }
   return <section className="mv-song">
-    <button className="name" aria-label="Rename Song" onClick={() => { setText(song.name); setEdit('name') }}><b>{song.name || 'Imported Song'}</b><Icon name="pen" size={16} /></button>
+    <button className="name" aria-label="Rename Song" onClick={() => { setText(song.name); setEdit('name') }}><b>{own(song.name || 'Imported Song')}</b><Icon name="pen" size={16} /></button>
     <small>{tracks} {tracks === 1 ? 'track' : 'tracks'}{lengthOf(song) > 0 ? ` · ${time(lengthOf(song))}` : ''}{done && mb > 1 ? ` · ${mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1000).toFixed(1)} GB`}` : ''}</small>
     {done && song.tempo > 0 && <button className="tempo" onClick={() => setEdit('tempo')}><Icon name="metronome" size={20} /><span><b>{song.tempo} BPM</b>{FROM[song.from] && <small>{FROM[song.from]}</small>}</span><Icon name="pen" size={16} /></button>}
     {song.check && <p className="mv-check" data-kind={song.check}><Icon name={song.check === 'other' ? 'info' : 'check'} size={18} /><span>{CHECK[song.check]}</span></p>}

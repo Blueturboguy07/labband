@@ -1,0 +1,2 @@
+NSCameraUsageDescription = "LabBand usa la cámara solo cuando tomas una foto para un preset o un reporte de error.";
+NSMicrophoneUsageDescription = "LabBand graba tu voz para tu canción.";

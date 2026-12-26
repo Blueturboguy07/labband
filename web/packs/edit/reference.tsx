@@ -6,6 +6,7 @@ import { engine, levels, type Clip, type Look } from '../../engine'
 import { say } from '../../device'
 import { ui } from '../../store'
 import { LOOK } from './master-sound'
+import { own } from '../../lang'
 
 /** The page of the Mastering takes the color of the chosen preset. */
 export const TINT: Record<string, string> = { Universal: '--track-3', Fire: '--danger', Clarity: '--track-2', Tape: '--track-7', Natural: '--track-4', Spatial: '--track-6', Cinematic: '--track-5', Punch: '--pink' }
@@ -93,12 +94,12 @@ export function Reference({ own, now, use, playing, quiet, style, onOpen }: Prop
   </>
 }
 /** A long name keeps its start and its end. */
-const Name = ({ text }: { text: string }) => <span className="t name">{text.length > 23 ? `${text.slice(0, 11)}...${text.slice(-9)}` : text}</span>
+const Name = ({ text }: { text: string }) => <span className="t name">{text.length > 23 ? `${text.slice(0, 11)}...${text.slice(-9)}` : own(text)}</span>
 function Working({ word, name, part, stop }: { word: string; name: string; part: number; stop: () => void }) {
   useBack(stop)
   return <div className="ed-work" data-layer="35" role="dialog" aria-label={word}><div>
     <span className="ring"><svg width="126" height="126" viewBox="-63 -63 126 126"><circle r="61" /><circle r="61" pathLength="100" strokeDasharray={`${Math.max(3, part)} 100`} className="now" /></svg><b className="t">{Math.round(part)}%</b></span>
-    <span className="t">{word}</span><span className="t">{name ? name.length > 24 ? `${name.slice(0, 23)}...` : name : '\u00a0'}</span>
+    <span className="t">{word}</span><span className="t">{name ? name.length > 24 ? `${name.slice(0, 23)}...` : own(name) : '\u00a0'}</span>
     <button onClick={stop}><span className="t">Cancel</span></button>
   </div></div>
 }

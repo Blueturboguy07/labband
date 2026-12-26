@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointer, type RefObject } from 'react'
 import { speedOf, type Spot } from './rules'
 import { isPhone, plugin, type Haptic } from './studio'
+import { t } from './lang'
 
 declare global { interface Window { __haptics?: [number, string][]; studioBack?: () => boolean; studioWipe?: () => void } }
 
@@ -163,7 +164,7 @@ export function useBack(run: () => void) {
 export function goBack() {
   const menu = document.querySelector<HTMLElement>('.tx-dismiss')
   if (menu) { menu.click(); return true }
-  const arrow = [...document.querySelectorAll<HTMLElement>(':is(.page, .tx-screen) :is([aria-label="Go Back"], [aria-label="Back"], [aria-label="Close"])')].findLast(e => { const b = e.getBoundingClientRect(); return b.width && e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) })
+  const arrow = [...document.querySelectorAll<HTMLElement>(`:is(.page, .tx-screen) :is([aria-label="${t('Go Back')}"], [aria-label="${t('Back')}"], [aria-label="${t('Close')}"])`)].findLast(e => { const b = e.getBoundingClientRect(); return b.width && e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) })
   if (arrow) { arrow.click(); return true }
   const top = layers.at(-1)
   top?.()

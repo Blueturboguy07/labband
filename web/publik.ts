@@ -2,6 +2,7 @@
 // The app calls ensureSignedIn() before its first screen. The sign-in page opens inside the app.
 // Nothing of a song goes to publik: only the sign-in, "the app was opened", and a bug report that the person writes and sends.
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
+import { t } from './lang'
 
 export const APP_SLUG = "labband"
 export const APP_VERSION = "0.1.8"
@@ -16,7 +17,7 @@ const NO_LINK = 'publik did not send a sign-in link for this phone. Tap Sign in 
 const phone = registerPlugin<{
   read(o: { name: string }): Promise<{ value?: string | null }>
   write(o: { name: string; value: string | null }): Promise<void>
-  signIn(o: { url: string }): Promise<{ done: boolean }>
+  signIn(o: { url: string; close: string }): Promise<{ done: boolean }>
   about(): Promise<{ name: string }>
 }>('Publik')
 
@@ -91,7 +92,7 @@ export async function ensureSignedIn(show: Show): Promise<void> {
       await show({ text: 'This app uses your publik account. Tap Sign in with publik and sign in here. No browser opens.', note, button: 'Sign in with publik' })
       const url = embedOf(body) ?? s.embedUrl
       note = url ? null : NO_LINK
-      if (url) await phone.signIn({ url }).catch(() => {})
+      if (url) await phone.signIn({ url, close: t('Close') }).catch(() => {})
     } catch (e) {
       if (e instanceof Unreachable && s?.claimed) return startTelemetry()
       await show({ text: e instanceof Error ? e.message : UNREACHABLE, note: null, button: 'Retry' })
