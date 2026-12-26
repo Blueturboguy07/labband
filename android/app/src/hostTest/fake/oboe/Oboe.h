@@ -35,6 +35,7 @@ struct Span { double from, to; };
 struct Phone {
     double now = 0;
     int32_t burst = 96, space = 6144;
+    int32_t input = 0;          // the space of the microphone, or 0 = the same as `space`
     int32_t chip = 0;           // the output takes so many frames at once, or 0 = one burst. Then some blocks come at once
     int32_t group = 0;          // the microphone gives so many frames at once, or 0 = one burst
     int way = 0;                // the way that the app starts with
@@ -64,7 +65,7 @@ public:
 
     int32_t getFramesPerBurst() const { return phone.burst; }
     int32_t getBufferSizeInFrames() const { return buffer; }
-    int32_t getBufferCapacityInFrames() const { return phone.space; }
+    int32_t getBufferCapacityInFrames() const { return direction == Direction::Input && phone.input ? phone.input : phone.space; }
     ResultWithValue<int32_t> setBufferSizeInFrames(int32_t n) {
         n = (n + phone.burst - 1) / phone.burst * phone.burst;
         return {buffer = std::clamp(n, phone.burst, phone.space - phone.burst)};
@@ -97,7 +98,7 @@ public:
     /// Each sample says which one it is: 1, 2, 3 ... So a test sees each hole and each cut.
     ResultWithValue<int32_t> read(float *to, int32_t frames, int64_t) {
         const int64_t have = given();
-        if (have - taken > phone.space) { taken = have - phone.space; gaps++; }
+        if (have - taken > getBufferCapacityInFrames()) { taken = have - getBufferCapacityInFrames(); gaps++; }
         const auto n = static_cast<int32_t>(std::clamp<int64_t>(have - taken, 0, frames));
         for (int32_t i = 0; i < n; i++) to[i] = static_cast<float>(++taken);
         return {n};

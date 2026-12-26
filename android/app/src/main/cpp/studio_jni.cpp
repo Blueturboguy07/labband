@@ -199,7 +199,7 @@ public:
             auto o = out->calculateLatencyMillis();
             auto n = in->calculateLatencyMillis();
             if (o && n) {
-                const double sum = o.value() + n.value();
+                const double sum = o.value() + n.value() + kept_.load(std::memory_order_relaxed) * 1000.0 / kRate;
                 if (o.value() > 0 && n.value() > 0 && sum < 1000) all.push_back(sum);
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(7));
@@ -269,6 +269,7 @@ public:
         if (have_input) watch(stream, begin, frames);
         if (phase_ == Phase::Listen) steady.store(true);
         tune(stream, begin, frames);
+        kept_.store(stored_, std::memory_order_relaxed);
         waits_.store(gap_ > 0 || pad_ > 0 || late_ > 0, std::memory_order_relaxed);
         g_in_core.clear(std::memory_order_release);
         callbacks.fetch_add(1, std::memory_order_relaxed);
@@ -555,6 +556,7 @@ private:
     std::atomic<bool> sound_{false}; // the microphone gave more than zeros
     std::atomic<int64_t> left_out_{0}; // frames of the song that a take left out, because the phone was too slow
     std::atomic<bool> moved_{false}, broken_{false};
+    std::atomic<int32_t> kept_{0}; // input that waits in the app and not in the phone (`store`)
     std::atomic<bool> waits_{false}; // the next blocks change the round trip
     std::atomic<int32_t> load_{0}; // the slowest block of the last window, in percent of its length
     // Only the callback uses the rest.

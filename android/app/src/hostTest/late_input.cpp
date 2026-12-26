@@ -115,7 +115,11 @@ static Told record(double at, double seconds, int takes) {
         while (!d->steady) block(*d);
         told = d->latency();
     };
-    auto trip = [&] { return (d->out->written + d->out->later - phone.now + d->in->heard(phone.now) - d->in->taken) / 48; };
+    auto trip = [&] { return (d->out->written + d->out->later - phone.now + d->in->heard(phone.now) - d->in->taken
+#ifndef BEFORE
+        + d->stored_
+#endif
+        ) / 48; };
     auto care = [&] {
 #ifndef NO_SHARED
         const int news = d->news();
@@ -268,7 +272,7 @@ int main() {
     for (double shake : {0., 10., 20., 40., 60., 90.}) for (int group : {960, 1920, 4096}) {
         char name[80];
         std::snprintf(name, sizeof name, "moto g(10), microphone %d, %.0f ms uneven", group, shake);
-        r = phone_with(name, 20, 60, [&] { phone.way = kSafe; phone.burst = 960; phone.space = 9152; phone.chip = 4096; phone.group = group; phone.shake = shake * 48; phone.load = .34; }, 2);
+        r = phone_with(name, 20, 60, [&] { phone.way = kSafe; phone.burst = 960; phone.space = 9152; phone.input = 16384; phone.chip = 4096; phone.group = group; phone.shake = shake * 48; phone.load = .34; }, 2);
         check(r.holes == 0 && r.cuts == 0 && r.wrong < 1.5, "the second take is whole and in time"); // the app may learn the phone in the first one
     }
     return bad ? 1 : 0;
