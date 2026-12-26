@@ -62,8 +62,12 @@ function Meter() {
 const SEEN = 'mixSeen'
 export function MixTools() {
   const p = project.use(s => ({ master: s.master, mastering: s.mastering })), fresh = !shelf.use(s => s.extra[SEEN])
+  const autoMix = () => {
+    if (fresh) shelf.set({ extra: { ...shelf.get().extra, [SEEN]: true } })
+    ui.set(project.get().tracks.filter(t => t.regions.length).length < 2 ? { toast: 'You need at least 2 recorded tracks to apply AutoMix.' } : { slot: 'autoMix' })
+  }
   return <>
-    <button className="strip" aria-label="AutoMix" style={{ top: 2, height: 52 }} onClick={() => { if (fresh) shelf.set({ extra: { ...shelf.get().extra, [SEEN]: true } }); ui.set({ slot: 'autoMix' }) }}>
+    <button className="strip" aria-label="AutoMix" style={{ top: 2, height: 52 }} onClick={autoMix}>
       <span className="abs" style={{ left: 12, top: 16 }}><Icon name="automix" size={20} /></span>
       <span className="t" style={{ left: 44, top: 17, fontWeight: 500 }}>AutoMix</span><span className="abs" style={{ left: 112, top: 16 }}><Badge kind="AI" /></span>{fresh && <i className="newdot" style={{ left: 138, top: 24 }} />}
       <span className="abs" style={{ right: 12, top: 18 }}><Icon name="chevron" size={16} /></span>

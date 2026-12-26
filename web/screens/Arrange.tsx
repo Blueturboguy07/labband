@@ -133,10 +133,10 @@ export function Arrange() {
           {p.tracks.map((t, i) => <Lane key={t.id} t={t} top={tops[i]} rows={takeRows(t)} px={px} sel={p.selectedRegion} also={also} rowAt={rowAt} />)}
         </div></div>
         {!mixer && p.tracks.map((t, i) => takeRows(t) > 0 && <TakesBar key={t.id} id={t.id} top={tops[i] + rowSize(t) + 3} />)}
-        <div ref={layer} className={['mixlayer', mixer && 'open', far && 'far'].filter(Boolean).join(' ')} style={{ height: rows + foot, transform: `translateX(${mixer ? 0 : away}px)` }} onPointerDown={pull} onClick={e => { if (mixer) e.stopPropagation() }}>
+        <div ref={layer} className={['mixlayer', mixer && 'open', far && 'far'].filter(Boolean).join(' ')} style={{ height: rows + foot, minHeight: '100%', transform: `translateX(${mixer ? 0 : away}px)` }} onPointerDown={pull} onClick={e => { if (mixer) e.stopPropagation() }}>
           {p.tracks.map((t, i) => <Fragment key={t.id}><Card t={t} n={i + 1} sel={t.id === p.selectedTrack} off={t.muted || solo && !t.solo} tip={i ? null : tip} />{takeRows(t) > 0 && <div style={colorVar(t)} className={t.id === p.selectedTrack ? 'tk-side sel' : 'tk-side'}><TakeNumbers n={takeRows(t)} /></div>}</Fragment>)}
           <div style={{ position: 'relative', height: foot }}>
-            {chips && <MixTools />}
+            <MixTools />
             <button className="addtrack" aria-label="Create Track" style={{ top: 2 }} onClick={e => { e.stopPropagation(); ui.set({ sheet: 'new' }) }}><Icon name="plus" /></button>
           </div>
         </div>
@@ -147,4 +147,10 @@ export function Arrange() {
   </div>
 }
 
-export const removeTrack = (id: string) => { edit({ tracks: project.get().tracks.filter(t => t.id !== id) }); const p = project.get(); if (p.selectedTrack === id) project.set({ selectedTrack: p.tracks.at(-1)?.id ?? null, selectedRegion: null }) }
+/** Without its last track, a project asks for a new one. */
+export const removeTrack = (id: string) => {
+  edit({ tracks: project.get().tracks.filter(t => t.id !== id) })
+  const p = project.get()
+  if (p.selectedTrack === id) project.set({ selectedTrack: p.tracks.at(-1)?.id ?? null, selectedRegion: null })
+  if (!p.tracks.length) ui.set({ mixer: false, sheet: 'new' })
+}
