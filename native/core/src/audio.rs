@@ -1,6 +1,6 @@
 //! The audio thread. No allocation, no lock, no file access in here.
 use crate::bits::CHUNK;
-use crate::pitch::Ear;
+use crate::pitch::{Ear, WARMUP};
 use crate::song::{Master, Now, Plan, Strip};
 use crate::synth::{Clip, Hit};
 use rtrb::{Consumer, Producer};
@@ -147,7 +147,7 @@ impl Audio {
                             if let Some(gone) = s.replace(was) { if let Err(rtrb::PushError::Full(x)) = self.trash.push(Trash::Strip(gone)) { std::mem::forget(x) } }
                             s.follow(t); t.strip = Some(s);
                         }
-                    } else if self.playing && self.counting <= 0 && self.taking != Some(t.id) { t.warm(self.pos, plan.cycle) }
+                    } else if self.playing && self.counting < WARMUP && self.taking != Some(t.id) { t.warm(self.pos, plan.cycle) }
                 }
                 for t in plan.tracks.iter_mut().filter(|t| t.pieces.iter().any(|q| q.flow.is_some())) { if let Some(s) = &mut t.strip { s.moved(self.pos - was) } }
                 let old = std::mem::replace(&mut self.plan, plan);
@@ -279,6 +279,7 @@ impl Audio {
             c.out += 1;
             if c.skip > 0 { c.skip -= 1 } else if c.at < c.capture.len() { c.capture[c.at] = *s; c.at += 1 }
         }
-        if c.at >= c.capture.len() { if let Some(c) = self.calibration.take() { self.discard(Trash::Calibration(c)) } }
+        // A microphone that never gets ready must not hold the song back.
+        if c.at >= c.capture.len() || c.out >= c.capture.len() * 2 { if let Some(c) = self.calibration.take() { self.discard(Trash::Calibration(c)) } }
     }
 }

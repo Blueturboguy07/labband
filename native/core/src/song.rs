@@ -125,8 +125,8 @@ impl Near {
 /// Hides the step of a jump. A hit stays as it is, and the rest of the old level goes away under it in 1 ms.
 /// An even sound comes up in 2.5 ms, out of the level and the direction that the old sound had.
 #[derive(Clone, Copy)]
-struct Seam { last: [f32; 2], next: [f32; 2], hit: bool, hold: [f32; 2], lean: [f32; 2], w: f32, age: f32 }
-impl Default for Seam { fn default() -> Self { Self { last: [0.0; 2], next: [0.0; 2], hit: false, hold: [0.0; 2], lean: [0.0; 2], w: 0.0, age: 0.0 } } }
+struct Seam { last: [f32; 2], next: [f32; 2], /** The loudest sample of the last 20 ms. */ top: f32, hit: bool, hold: [f32; 2], lean: [f32; 2], w: f32, age: f32 }
+impl Default for Seam { fn default() -> Self { Self { last: [0.0; 2], next: [0.0; 2], top: 0.0, hit: false, hold: [0.0; 2], lean: [0.0; 2], w: 0.0, age: 0.0 } } }
 impl Seam {
     /// How far the new sound is from the place where the old one was going.
     fn far(&self, l: &[f32], r: &[f32]) -> f32 { (self.next[0] - l[0]).abs().max((self.next[1] - r[0]).abs()) }
@@ -134,7 +134,7 @@ impl Seam {
         (self.hit, self.w, self.age) = (new.hit(), 1.0, 0.0);
         // The new sound has steps of this size itself, or it goes on where the old one ends.
         if self.far(l, r) <= new.step * if self.hit { 1.5 } else { 0.5 } { self.w = 0.0 }
-        (self.hold, self.lean) = if self.hit { ([self.next[0] - l[0], self.next[1] - r[0]], [0.0; 2]) } else { (self.next, [self.next[0] - self.last[0], self.next[1] - self.last[1]]) };
+        (self.hold, self.lean) = if self.hit { ([self.next[0] - l[0], self.next[1] - r[0]], [0.0; 2]) } else { (self.next, [self.next[0] - self.last[0], self.next[1] - self.last[1]].map(|x| x.clamp(-self.top / 32.0, self.top / 32.0))) };
     }
     fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
         if self.w > 0.0 {
@@ -147,10 +147,12 @@ impl Seam {
                 toward(&mut self.w, 0.0, pace);
             }
         }
+        // In a bright sound, two samples say little about the next one. So nothing goes past the level that the sound had.
+        self.top = l.iter().chain(r.iter()).fold(self.top * (1.0 - l.len() as f32 / 960.0).max(0.0), |a, x| a.max(x.abs()));
         for (c, x) in [&*l, &*r].into_iter().enumerate() {
             let n = x.len();
             let was = if n > 1 { x[n - 2] } else { self.last[c] };
-            (self.last[c], self.next[c]) = (x[n - 1], 2.0 * x[n - 1] - was);
+            (self.last[c], self.next[c]) = (x[n - 1], (2.0 * x[n - 1] - was).clamp(-self.top, self.top));
         }
     }
 }
@@ -301,7 +303,8 @@ impl Track {
         let Some(mut strip) = self.strip.take() else { return };
         let s = &mut *strip;
         let end = pos + s.delay();
-        if s.pitch.is_some() && self.sounds(pos, end, cycle) {
+        // After a stop in a count-in, the tuner still holds sound that nobody may hear.
+        if s.pitch.is_some() && (s.deaf > 0 || self.sounds(pos, end, cycle)) {
             let mut at = end - WARMUP;
             s.begin(turn(pos, at, cycle).0);
             while at < end {
@@ -333,7 +336,8 @@ impl Track {
         if ahead {
             if !s.skips { s.begin(turn(from, now.pos + late, now.cycle).0); s.tuned.jump(Near::default(), l, r) }
             self.along(s, from, now.pos + late, now.cycle, now.live, l, r);
-            s.deaf = late + n as i64;
+            // The tuner lays pieces of sound over each other, so the last one ends after the delay.
+            s.deaf = WARMUP;
         } else if now.play && !mute {
             let (mut i, mut p) = (0usize, now.pos + late);
             while i < n {

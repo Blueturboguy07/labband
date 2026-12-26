@@ -168,7 +168,7 @@ fn late_input_makes_no_hole_in_a_take() {
 /// The microphone comes late in the delay test, and the phone puts in silence. The result is the delay that the sound had before.
 #[test]
 fn late_input_does_not_change_the_delay_test() {
-    for (when, name) in [(0usize, "no late block"), (12_000, "before the second sweep"), (30, "in the first sweep"), (48_000, "in the middle")] {
+    for (when, name) in [(0usize, "no late block"), (12_000, "before the second sweep"), (30, "in the first sweep"), (48_000, "in the middle"), (1, "never ready")] {
         let dir = std::env::temp_dir().join(format!("studio-core-{}-delay{when}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let engine = Engine::open(&dir).unwrap();
@@ -178,7 +178,7 @@ fn late_input_does_not_change_the_delay_test() {
             let ready = s.spawn(|| serde_json::from_str(&engine.command(&json!({"cmd": "latency.calibrate"}).to_string())).unwrap());
             let mut n = 0;
             while !ready.is_finished() {
-                let silence = if !late && done >= when { late = true; 192 } else { 0 };
+                let silence = if when == 1 || !late && done >= when { late = true; 192 } else { 0 };
                 let mic: Vec<f32> = (0..192).map(|i| if i < silence { 0.0 } else { line.pop_front().unwrap() }).collect();
                 engine.shared.padded.fetch_add(silence as u32, Relaxed); // sc_skip_input
                 engine.process(Some(&mic), &mut out);
@@ -188,7 +188,16 @@ fn late_input_does_not_change_the_delay_test() {
             }
             ready.join().unwrap()
         });
-        println!("{name}: {}", answer["result"]);
+        println!("{name}: {answer}");
+        if when == 1 {
+            assert_eq!(answer["error"], "not_heard");
+            // The song plays after that.
+            engine.command(&json!({"cmd": "transport.play", "at": 0.0}).to_string());
+            for _ in 0..10 { engine.process(Some(&[0.0; 192]), &mut out) }
+            assert_eq!(engine.shared.position.load(Relaxed), 1920);
+            let _ = std::fs::remove_dir_all(&dir);
+            continue
+        }
         assert_eq!(answer["ok"], true, "{name}: {answer}");
         assert!((answer["result"]["medianMs"].as_f64().unwrap() - 104.0).abs() < 0.1, "{name}: {answer}");
         let _ = std::fs::remove_dir_all(&dir);
