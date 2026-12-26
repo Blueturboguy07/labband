@@ -1,5 +1,5 @@
 // Track cards. The mixer and the track icons are one layer: when the mixer is closed, only its icon column shows at the left edge.
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Badge, Icon, Knob, Slider, type IconName } from '../ui'
 import { hold } from '../feel'
 import { levels } from '../engine'
@@ -43,10 +43,16 @@ export const Card = memo(function Card({ t, n, sel, off, tip }: { t: Track; n: n
   </div>
 })
 
-/** Two thin bars of the output level. They move by themselves while the mixer is open. */
+/** Two thin bars of the output level. They move by themselves while they are on the screen: in a closed mixer they cost a new picture of all cards in each frame. */
 function Meter() {
-  const l = useRef<HTMLElement>(null), r = useRef<HTMLElement>(null), run = project.use(p => p.transport !== 'stopped')
+  const box = useRef<HTMLDivElement>(null), l = useRef<HTMLElement>(null), r = useRef<HTMLElement>(null), run = project.use(p => p.transport !== 'stopped'), [seen, setSeen] = useState(false)
   useEffect(() => {
+    const o = new IntersectionObserver(all => setSeen(all.at(-1)!.isIntersecting))
+    o.observe(box.current!)
+    return () => o.disconnect()
+  }, [])
+  useEffect(() => {
+    if (!seen) return
     let frame = 0, a = 0, b = 0
     const show = () => {
       a = Math.max(levels.left, a - .03); b = Math.max(levels.right, b - .03)
@@ -55,8 +61,8 @@ function Meter() {
     }
     show()
     return () => cancelAnimationFrame(frame)
-  }, [run])
-  return <div className="meter"><i /><i /><b ref={l} /><b ref={r} /></div>
+  }, [run, seen])
+  return <div ref={box} className="meter"><i /><i /><b ref={l} /><b ref={r} /></div>
 }
 
 const SEEN = 'mixSeen'

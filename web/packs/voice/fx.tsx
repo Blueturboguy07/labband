@@ -5,7 +5,7 @@ import { makeStore, shelf, ui, type OwnPreset } from '../../store'
 import { Ask, Icon, Sheet } from '../../ui'
 import { OUT, drag, still, useMotion } from '../../feel'
 import type { SlotProps } from '../../routes'
-import { Panel, closePanel, low } from '../../screens/Panel'
+import { Late, Panel, closePanel, low } from '../../screens/Panel'
 import { freeName, presetName, ranked } from '../../rules'
 import { ABOUT, FX, GROUPS } from './data'
 import { chainFor, cover, current, drafts, dropPreset, idOf, kept, link, presetOf, renamePreset, titleOf, toggleFav, vx } from './state'
@@ -69,7 +69,15 @@ function Pager({ ids, value, bottom, onChange, children }: { ids: string[]; valu
 }
 
 function Browser() {
-  const v = vx.use(), { favs, presets } = shelf.use(s => ({ favs: s.favs, presets: s.presets })), t = current(), tabs = useRef<HTMLDivElement>(null), first = useRef(true)
+  vx.use()
+  const t = current()
+  return <Panel close={closePanel} late>
+    <TrackHead name={t?.name ?? 'Voice/Audio'} color={t?.color ?? 1} close={closePanel} />
+    <Late top={150}><Presets /></Late>
+  </Panel>
+}
+function Presets() {
+  const v = vx.use(), { favs, presets } = shelf.use(s => ({ favs: s.favs, presets: s.presets })), tabs = useRef<HTMLDivElement>(null), first = useRef(true)
   const loaded = v.chain.length > 0, custom = loaded && (!v.preset || v.dirty), own = custom || presets.length > 0, ids = [FAV, ...(own ? [MINE] : []), ...PRESET_TABS], tab = ids.includes(v.presetTab) ? v.presetTab : 'New'
   const [tipAt, setTipAt] = useState<string | null>(null)
   useLayoutEffect(() => {
@@ -104,8 +112,7 @@ function Browser() {
       </div>}
     </>
   }
-  return <Panel close={closePanel}>
-    <TrackHead name={t?.name ?? 'Voice/Audio'} color={t?.color ?? 1} close={closePanel} />
+  return <>
     <div ref={tabs} className="vx-scroll-x vx-ptabs" style={at({ x: 0, r: 0, y: 169, h: 48 })}>
       <button aria-label="Favorites" className={tab === FAV ? 'sel' : ''} style={{ marginLeft: 4, width: 64, padding: 0 }} onClick={() => set({ presetTab: FAV })}><I n="star" fill={tab === FAV} /></button>
       {ids.slice(1).map(n => <button key={n} className={tab === n ? 'sel' : ''} onClick={() => set({ presetTab: n })}><span className="vx-t">{n}</span>{(n === 'New' || n === 'Trending') && <sup />}</button>)}
@@ -117,7 +124,7 @@ function Browser() {
       <B r={54} y={5} w={107} h={38} cls="vx-chip2" onClick={() => guard(() => set({ page: 'picker', from: 'editor', preset: null, chain: [], sel: 0, group: '', query: '', searching: false }))}><Icon name="plus" size={20} /><span className="vx-t">Create</span></B>
       <B r={8} y={5} w={38} h={38} label="Search" cls="vx-round" onClick={() => set({ page: 'search', group: '', query: '' })}><I n="search" size={20} /></B>
     </div>
-  </Panel>
+  </>
 }
 
 /** A generated or changed chain that nobody saved would be lost: ask first. */

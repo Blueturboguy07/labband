@@ -1,6 +1,6 @@
 // The lower panels of the studio: track view, effects, AutoPitch, instruments.
-import { useRef, type ReactNode } from 'react'
-import { IN, OUT, useBack, useMotion } from '../feel'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { IN, OUT, still, useBack, useMotion } from '../feel'
 import { edit, project, ui, useUndoScope, type Track } from '../store'
 import { Ask } from '../ui'
 
@@ -21,13 +21,28 @@ export function SetKey({ close }: { close: () => void }) {
   return <Ask title={`Set revision key to ${k.replace(' Major', ' major').replace(' Minor', ' minor')}?`} text="The key can be changed in the Settings" onClose={close} buttons={[['No, thanks', close], ['Set Key', () => { edit({ key: k }); close() }]]} />
 }
 
+/** The heavy parts of a page. The page shows its ground at the touch, and these parts one picture later: under a curtain in the color of the ground, which goes away in 100 ms. `top`: where they start. */
+export function Late({ children, top = 0 }: { children: ReactNode; top?: number }) {
+  const [step, setStep] = useState<'wait' | 'curtain' | 'open'>(still() ? 'open' : 'wait')
+  useEffect(() => {
+    let timer = 0
+    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => setStep(s => s === 'wait' ? 'curtain' : s)) })
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer) }
+  }, [])
+  return step !== 'wait' && <>{children}{step === 'curtain' && <i className="curtain" style={{ top }} onAnimationEnd={() => setStep('open')} />}</>
+}
+
 let swapped = -1e9
 /** The box between the ruler and the chip bar. A panel slides up from the bar and down again. When one panel replaces another, they fade.
- *  Children use the screen y of the 874 px design. From the bottom, use `low(y)`. */
-export function Panel({ children, close = closePanel, bar = 108, className = '' }: { children: ReactNode; close?: () => void; bar?: number; className?: string }) {
+ *  Children use the screen y of the 874 px design. From the bottom, use `low(y)`. `late`: its parts are in a <Late>, so only its head shows at once. */
+export function Panel({ children, close = closePanel, bar = 108, className = '', late }: { children: ReactNode; close?: () => void; bar?: number; className?: string; late?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useMotion(ref,
-    () => performance.now() - swapped < 80 ? [[{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1 }], 200, 'linear'] : [[{ transform: 'translateY(100%)' }, { transform: 'none' }], 220, OUT],
+    () => {
+      if (performance.now() - swapped > 80) return [[{ transform: 'translateY(100%)' }, { transform: 'none' }], 220, OUT]
+      ref.current!.parentElement!.classList.add('swap')
+      return late ? null : [[{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1 }], 200, 'linear']
+    },
     () => {
       if (ui.get().screen === 'create') return null
       if (openPanel()) { swapped = performance.now(); return [[{ opacity: 1 }, { opacity: 0 }], 100, 'linear'] }

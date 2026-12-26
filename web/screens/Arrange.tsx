@@ -1,7 +1,8 @@
 // The arrangement: lanes with regions, track names, and the mixer layer that comes in from the left.
 import { Fragment, memo, useEffect, useLayoutEffect, useRef } from 'react'
 import { Icon } from '../ui'
-import { OUT, drag, hold, muteClick, still } from '../feel'
+import { drag, hold, muteClick, still } from '../feel'
+import { SPRING, spring } from '../spring'
 import { LETTERS } from '../packs/beats/song'
 import { edit, loopSeconds, project, ui, useClock, type Region, type Track } from '../store'
 import { LiveTake, MoveMark, Waveform, colorVar, dragRegion, regionLabel, timeline, usePps, useSong, useWidth, useWindow } from './Timeline'
@@ -85,20 +86,22 @@ export function Arrange() {
   }).current
 
   // The mixer layer
-  const x = useRef(mixer ? 0 : away)
-  const go = (to: number, ms = 280) => {
-    const node = layer.current!, from = x.current
-    x.current = to
+  const x = useRef(mixer ? 0 : away), run = useRef<Animation | null>(null), speed = useRef(0)
+  /** Stops the layer and tells where it is. */
+  const halt = () => { const at = run.current?.playState === 'running' ? new DOMMatrix(getComputedStyle(layer.current!).transform).m41 : x.current; run.current?.cancel(); return at }
+  const go = (to: number) => {
+    const node = layer.current!, from = halt(), v = speed.current
+    x.current = to; speed.current = 0
     node.style.transform = `translateX(${to}px)`
-    if (from !== to && !still()) node.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], { duration: ms * Math.min(1, .4 + Math.abs(from - to) / width), easing: OUT })
+    if (from !== to && !still()) run.current = node.animate(Array.from({ length: 31 }, (_, i) => ({ transform: `translateX(${Math.min(0, Math.max(away, to + spring(from - to, v, i * SPRING / 30)))}px)` })), SPRING)
   }
   useLayoutEffect(() => { go(mixer ? 0 : away) }, [mixer, away])
   const pull = (e: React.PointerEvent) => {
     if (e.button) return
-    const start = x.current
+    let start = 0
     drag(e, {
-      axis: 'x', move: dx => { x.current = Math.min(0, Math.max(away, start + dx - Math.sign(dx) * 8)); layer.current!.style.transform = `translateX(${x.current}px)` },
-      end: ({ vx }) => { const open = Math.abs(vx) > .3 ? vx > 0 : x.current > away / 2; if (open !== ui.get().mixer) ui.set({ mixer: open, ...(open ? { slot: null } : {}) }); else go(open ? 0 : away) },
+      axis: 'x', start: () => { start = halt() }, move: dx => { x.current = Math.min(0, Math.max(away, start + dx - Math.sign(dx) * 8)); layer.current!.style.transform = `translateX(${x.current}px)` },
+      end: ({ vx }) => { const open = Math.abs(vx) > .3 ? vx > 0 : x.current > away / 2; speed.current = vx; if (open !== ui.get().mixer) ui.set({ mixer: open, ...(open ? { slot: null } : {}) }); else go(open ? 0 : away) },
     })
   }
   // Coming back from a panel, the selected track is at the top.

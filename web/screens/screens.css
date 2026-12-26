@@ -6,10 +6,15 @@
 .song { position: absolute; left: 50%; top: 0; bottom: 0; width: 0; will-change: transform; }
 .panel { position: absolute; left: 0; right: 0; top: 80px; z-index: 4; overflow: hidden; }
 .panelbody { position: absolute; inset: -80px 0 0; background: linear-gradient(transparent 80px, var(--bg) 80px); }
+/* One panel replaces another: the tracks do not shine through between them. */
+.panel.swap { background: var(--bg); }
+.panel.swap .curtain { animation-delay: .08s; }
+.curtain { position: absolute; inset: 0; z-index: 9; background: var(--bg); pointer-events: none; animation: curtain .1s linear both; }
+@keyframes curtain { to { opacity: 0; } }
 
 /* children of .arr use screen y minus 56 */
 .arr { position: absolute; inset: 0; overflow: hidden; }
-.clock { left: 0; top: 0; min-width: 56px; height: 24px; padding: 4px 0 0 4px; font-size: 12px; line-height: 16px; letter-spacing: 0; z-index: 3; background: var(--bg); font-variant-numeric: tabular-nums; }
+.clock { left: 0; top: 0; min-width: 56px; height: 24px; padding: 4px 0 0 4px; font-size: 12px; line-height: 16px; letter-spacing: 0; z-index: 3; background: var(--bg); font-variant-numeric: tabular-nums; will-change: transform; }
 .clock em { font-style: normal; color: #808080; }
 .ruler { left: 0; right: 0; top: 0; height: 24px; overflow: hidden; touch-action: none; }
 .ruler i { position: absolute; bottom: 0; width: 1px; height: 8px; background: #5e6875; }
@@ -71,7 +76,7 @@
 .playhead::before { top: -3px; } .playhead::after { bottom: -3px; }
 
 /* The mixer cards and the icon column are one layer. Closed, only the icon column (56 px) is on the screen. */
-.mixlayer { position: absolute; left: 0; top: 0; width: 100%; z-index: 3; background: linear-gradient(90deg, var(--bg) 0 0); will-change: transform; touch-action: pan-y; }
+.mixlayer { position: absolute; left: 0; top: 0; width: 100%; z-index: 3; background: linear-gradient(90deg, var(--bg) 0 0); will-change: transform; touch-action: pan-y; contain: paint; }
 .tcard { position: relative; height: 84px; }
 .tcard.collapsed { height: 32px; }
 .tcard .body { position: absolute; left: 0; width: calc(100% - 56px); top: 1px; bottom: 1px; border-radius: 4px; --tint: var(--c); background: linear-gradient(var(--tint) 0 0) 0 0 / calc(100% - 1px) 100% no-repeat; }
@@ -97,7 +102,7 @@
 .meter { position: absolute; left: 54px; right: 69px; top: 20px; height: 8px; }
 .meter i, .meter b { position: absolute; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, var(--surface-3) calc(100% - 18px), color-mix(in srgb, var(--danger) 45%, #000) 0); }
 .meter i:nth-child(2), .meter b:nth-child(4) { top: 5px; }
-.meter b { background: var(--track-4); transform-origin: 0 0; transform: scaleX(0); }
+.meter b { background: var(--track-4); transform-origin: 0 0; transform: scaleX(0); will-change: transform; }
 .slider.ring::before, .slider.ring i { display: none; }
 .slider.ring b { top: 2px; width: 20px; height: 20px; margin-left: -10px; border-radius: 10px; border: 2px solid var(--text); background: rgba(80, 80, 80, .6); }
 .slider.ring.held b { transform: scale(1.2); }
@@ -132,7 +137,7 @@
 .tv .chips .chip { position: absolute; top: 8px; height: 31px; font-weight: 500; letter-spacing: 0; }
 
 .bar { position: absolute; left: 0; right: 0; z-index: 4; }
-.chipsbar { bottom: 56px; height: 52px; border-radius: 12px 12px 0 0; background: var(--bg); }
+.chipsbar { bottom: 56px; height: 52px; border-radius: 12px 12px 0 0; background: var(--bg); will-change: transform; }
 .chipsbar.flat { border-radius: 0; }
 .chipsbar .pill { position: absolute; left: 8px; top: 8px; width: 199px; height: 36px; border-radius: 18px; background: var(--surface-2); }
 .chipsbar .pill.lit { background: var(--text); transition: left .2s cubic-bezier(.3, .1, .2, 1), width .2s cubic-bezier(.3, .1, .2, 1); }
