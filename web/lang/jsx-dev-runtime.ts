@@ -4,4 +4,4 @@ import { say } from './index'
 export type { JSX } from 'react/jsx-dev-runtime'
 export { Fragment }
 
-export const jsxDEV: typeof dev = (type, props, ...rest) => dev(type, typeof type === 'string' || type === Fragment ? say(props) : props, ...rest)
+export const jsxDEV: typeof dev = (type, props, ...rest) => dev(type, typeof type === 'string' || type === Fragment ? say(props, type) : props, ...rest)

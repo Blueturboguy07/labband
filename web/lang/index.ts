@@ -14,8 +14,8 @@ const read = (column: 1 | 2) => {
   for (const line of TABLE.split('\n')) {
     const row = line.split(' | ')
     if (row.length !== 3) continue
-    const [key, to] = [row[0], row[column] === '=' ? row[0] : row[column]]
-    if (/[*#]/.test(key)) forms.push([new RegExp(`^${key.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '(.+?)').replaceAll('#', '([\\d.,:/]+)')}$`), to, key.length])
+    const [key, to] = [row[0], row[column] === '=' ? row[0] : row[column].replaceAll(' // ', '\n')]
+    if (/[*#]/.test(key)) forms.push([new RegExp(`^${key.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '(.+?)').replaceAll('#', '([\\d.,:/]+)')}$`), to, key.length - (key.includes('*') ? .5 : 0)])
     else exact.set(key, to)
   }
   return { exact, forms: forms.sort((a, b) => b[2] - a[2]) }
@@ -34,17 +34,17 @@ export function speak(choice?: unknown) {
   now = next
   table = now === 'en' ? null : tables[now] ??= read(now === 'es' ? 1 : 2)
   known.clear()
-  document.documentElement.lang = LOCALE[now]
+  document.documentElement.lang = now === 'en' ? now : LOCALE[now]
 }
 export const lang = () => now
 /** For dates. */
 export const locale = () => LOCALE[now]
 
 /** The names that the app itself gives. They are saved in English and show in the language of the user. */
-const GIVEN = new Set(['Voice/Audio', 'Guitar', 'Bass', 'Drum Machine', 'Untitled', 'New Project', 'Imported Song', 'Song', 'Instrument', 'Custom', 'System Preference', 'Phone Microphone',
+const GIVEN = new Set(['Voice/Audio', 'Guitar', 'Bass', 'Drum Machine', 'Untitled', 'My preset', 'New Project', 'Imported Song', 'Song', 'Instrument', 'Custom', 'System Preference', 'Phone Microphone',
   'Vocals', 'Lead Vocals', 'Backing Vocals', 'Drums', 'Others', 'Strings', 'Kick', 'Snare', 'Cymbals', 'Toms', 'Other Drums'])
 /** A name that the user can write: of a project, a track, a preset, a file. */
-export const own = (name: string) => table && name && !GIVEN.has(name) ? MARK + name + MARK : name
+export const own = (name: string) => table && name && !GIVEN.has(name.replace(/ \(\d+\)$/, '')) ? MARK + name + MARK : name
 
 /** undefined = there is no entry. * in the table stands for any text, # for a number. */
 export function look(text: string, from: Table): string | undefined {
@@ -57,13 +57,13 @@ export function look(text: string, from: Table): string | undefined {
     let n = 0
     return to.replace(/[*#]([1-9]?)/g, (_, which) => { const part = m[+which || ++n]; return look(part, from) ?? part })
   }
-  // Two sentences, or a list of words.
-  for (const cut of [/(?<=[.?!]) (?=\p{Lu}|\u2060)/u, / · /, / • /, /, /]) {
-    const parts = text.split(cut)
-    if (parts.length < 2) continue
-    const put = parts.map(p => look(p, from))
-    const sentences = cut.source.startsWith('(')
-    if (sentences ? put.every(p => p !== undefined) : put.some(p => p !== undefined)) return put.map((p, i) => p ?? parts[i]).join(sentences ? ' ' : cut.source)
+  // Two sentences: all of them, or none.
+  const sentences = text.replace(/([.?!]) (?=[\p{Lu}\u2060])/gu, '$1\n').split('\n').map(p => p === text ? undefined : look(p, from))
+  if (sentences.length > 1 && !sentences.includes(undefined)) return sentences.join(' ')
+  // A list of words. A name in it stays.
+  for (const cut of [' · ', ' • ', ', ']) {
+    const parts = text.split(cut), put = parts.length > 1 ? parts.map(p => look(p, from)) : []
+    if (put.some(p => p !== undefined)) return put.map((p, i) => p ?? parts[i]).join(cut)
   }
 }
 export const tableOf = (l: 'es' | 'pt') => tables[l] ??= read(l === 'es' ? 1 : 2)
@@ -76,7 +76,7 @@ export function t(text: string): string {
   let to = text
   if (/\p{L}/u.test(text)) {
     const word = look(flat(text), table)
-    to = (word === undefined ? text : /^\s*/.exec(text)![0] + word + /\s*$/.exec(text)![0]).replaceAll(MARK, '')
+    to = (word === undefined ? text : (/^[.,]/.test(word) ? '' : /^\s*/.exec(text)![0]) + word + /\s*$/.exec(text)![0]).replaceAll(MARK, '')
   }
   if (known.size > 3000) known.clear()
   known.set(text, to)
@@ -86,11 +86,13 @@ export function t(text: string): string {
 const SAID = ['aria-label', 'aria-valuetext', 'placeholder', 'title', 'alt'] as const
 type Props = Record<string, unknown> & { children?: unknown }
 /** The props of an element of the page, with its texts in the language of the user. */
-export function say<P>(props: P): P {
+export function say<P>(props: P, type?: unknown): P {
   if (!table) return props
   const p = { ...props } as Props
   for (const k of SAID) if (typeof p[k] === 'string') p[k] = t(p[k])
   const c = p.children
+  // The value of a choice is its text when nothing else is given. The app must get the English one.
+  if (type === 'option' && p.value === undefined) p.value = c
   if (typeof c === 'string') p.children = t(c)
   else if (Array.isArray(c)) {
     // `{n} tracks` comes in two parts, and the table has it as one text. The length of the list stays, so React finds each part again.

@@ -206,7 +206,7 @@ const Input = () => {
   return <><input ref={ref} autoFocus={!still()} enterKeyHint="done" className="vx-search" aria-label="Search" placeholder="Search..." value={query} onChange={e => set({ query: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} />
     {query && <B r={4} y={4} w={48} h={48} label="Clear" onClick={() => { set({ query: '' }); ref.current?.focus() }}><I n="x" /></B>}</>
 }
-const has = (q: string, ...texts: string[]) => texts.some(t => t.toLowerCase().includes(q))
+const has = (q: string, ...texts: string[]) => [...texts, ...texts.map(t)].some(x => x.toLowerCase().includes(q))
 
 function Search() {
   const v = vx.use(), { favs, extra, presets } = shelf.use(), recent = ((extra.recent as string[]) ?? []).filter(presetOf), q = v.query.trim().toLowerCase(), all = [...presets, ...PRESETS]
@@ -247,7 +247,7 @@ function Picker() {
   }
   const all = Object.entries(GROUPS).map(([name, items]) => ({ name, about: ABOUT[name], items })), names = [...(favFx.length ? ['Favorites'] : []), ...Object.keys(GROUPS)]
   const pool = v.group === 'Recent' ? [{ name: 'Recent', items: recentFx }] : v.group === 'Favorites' ? [{ name: 'Favorites', items: favFx }] : v.group ? all.filter(g => g.name === v.group) : all
-  const found = q ? ranked(q, [...new Set(all.flatMap(g => g.items))], n => n, n => FX[n].cat, n => FX[n].desc) : [], some = (items: string[]) => items.some(n => found.includes(n))
+  const found = q ? ranked(q, [...new Set(all.flatMap(g => g.items))], n => n, n => FX[n].cat, n => FX[n].desc, n => t(FX[n].cat), n => t(FX[n].desc)) : [], some = (items: string[]) => items.some(n => found.includes(n))
   const groups = q ? [{ name: 'Results', items: found.filter(n => pool.some(g => g.items.includes(n))) }] : pool
   // A search shows only the groups in which it finds something.
   const seen = q ? names.filter(n => some(n === 'Favorites' ? favFx : GROUPS[n])) : names
@@ -267,13 +267,15 @@ function Picker() {
 
 function Save() {
   const v = vx.use(), old = presetOf(v.preset), fixed = v.edit || !!drafts.get()[v.preset ?? '']
-  const [first] = useState(() => ({ name: fixed ? titleOf(v.preset!) : v.preset ? presetName(titleOf(v.preset), shelf.get().presets.map(p => p.name)) : t(presetName(null, shelf.get().presets.map(p => p.name))), text: (old?.mine ? old.text : t(old?.text ?? '')).slice(0, 50), tile: old?.tile ?? 1, photo: old?.photo }))
+  // The fields start in the language of the user. What the user does not change is saved in English.
+  const [raw] = useState(() => ({ name: fixed ? titleOf(v.preset!) : presetName(v.preset ? titleOf(v.preset) : null, shelf.get().presets.map(p => p.name)), text: (old?.text ?? '').slice(0, 50) }))
+  const [first] = useState(() => ({ name: t(asIs(raw.name)), text: t(raw.text).slice(0, 50), tile: old?.tile ?? 1, photo: old?.photo }))
   const [name, setName] = useState(first.name), [text, setText] = useState(first.text), [tile, setTile] = useState(first.tile), [photo, setPhoto] = useState(first.photo), [leave, setLeave] = useState(false), file = useRef<HTMLInputElement>(null)
   const away = () => set({ page: v.from === 'editor' ? 'editor' : 'browser', edit: false }), ok = !!name.trim() && v.chain.length > 0
   const back = () => leave || name === first.name && text === first.text && tile === first.tile && photo === first.photo ? away() : setLeave(true)
   const done = () => {
     const was = v.edit || v.preset && drafts.get()[v.preset] ? titleOf(v.preset!) : null, others = shelf.get().presets.filter(p => p.name !== was)
-    const own: OwnPreset = { name: freeName(name.trim(), others.map(p => p.name)), tab: MINE, text, chain: kept(vx.get().chain), mine: true, tile, photo }
+    const own: OwnPreset = { name: freeName(name === first.name ? raw.name : name.trim(), others.map(p => p.name)), tab: MINE, text: text === first.text ? raw.text : text, chain: kept(vx.get().chain), mine: true, tile, photo }
     if (v.edit) { renamePreset(v.preset!, own); away(); return ui.set({ toast: 'Preset saved' }) }
     shelf.set({ presets: [own, ...others] })
     if (v.preset) drafts.set({ [v.preset]: 0 })

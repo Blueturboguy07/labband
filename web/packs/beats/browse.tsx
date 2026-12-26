@@ -13,7 +13,7 @@ import { BEATS, DRUMS, GROUPS, KINDS, KIT_LIST, PACK_LIST, barsOf, exampleOf, li
 import { CHARACTERS, GENRES as SOUND_GENRES, INSTRUMENTS, KEYS, SAMPLES } from './samples'
 import type { MyKit } from './pads'
 import type { Pad } from './song'
-import { own } from '../../lang'
+import { own, t as shown } from '../../lang'
 
 const Page = ({ children, bar, light, back }: { children: ReactNode; bar?: boolean; light?: boolean; back: () => void }) => { useBack(back); return <div className={['page', bar && 'bar24', light && 'light'].filter(Boolean).join(' ')}>{children}</div> }
 const right = (x: number, y: number, w: number, h: number): CSSProperties => ({ position: 'absolute', right: 402 - x - w, top: y, width: w, height: h })
@@ -30,7 +30,8 @@ const Play = ({ id, clip, style, size = 32 }: { id: string; clip?: string; style
     Promise.resolve(engine.preview(clip ?? exampleOf(id))).then(s => { if (s && timer.current && stopLast === off) { clearTimeout(timer.current); timer.current = window.setTimeout(off, Math.min(60, s) * 1000) } }, () => off()) }}><I n={on ? 'pause' : 'play'} s={size / 2} fill /></button> }
 const Search = ({ value, set, close }: { value: string; set: (v: string) => void; close: () => void }) =>
   <div className="bx-search" style={{ ...wide(52, 8, 40), right: 12 }}><I n="search" s={20} /><input autoFocus placeholder="Search" aria-label="Search" value={value} onChange={e => set(e.target.value)} /><button aria-label="Clear" onClick={close}><I n="close" s={18} /></button></div>
-const has = (q: string, ...t: string[]) => !q || t.join(' ').toLowerCase().includes(q.trim().toLowerCase())
+/** A search finds the English words and the words that the user sees. */
+const has = (q: string, ...t: string[]) => !q || [t, t.map(shown)].some(w => w.join(' ').toLowerCase().includes(q.trim().toLowerCase()))
 const Nothing = ({ text }: { text: string }) => <p className="bx-sub" style={{ padding: '120px 24px 0', fontSize: 16 }}>{text}</p>
 const recent = (key: string) => (shelf.get().extra[key] ?? []) as string[]
 const remember = (key: string, id: string) => shelf.set({ extra: { ...shelf.get().extra, [key]: [id, ...recent(key).filter(x => x !== id)].slice(0, 20) } })

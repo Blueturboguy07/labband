@@ -1,4 +1,4 @@
-// One line for each text: English | Español | Português. "=" is the same text as in English. * stands for any text, # for a number.
+// One line for each text: English | Español | Português. "=" is the same text as in English. * stands for any text, # for a number, // for a new line.
 // A new text in the app needs a line here (web/lang/lang.test.ts tells which one). Names of effects, presets, styles, sounds and keys stay as they are: names.txt.
 // Speak like a musician in Latin America and Brazil: short, "tú" and "você". Most buttons have no place for a text that is much longer than in English.
 export const TABLE = `
@@ -39,7 +39,7 @@ Imported Song | Canción importada | Música importada
 Voice/Audio | Voz/Audio | Voz/Áudio
 Guitar | Guitarra | Guitarra
 Bass | Bajo | Baixo
-Drum Machine | Caja de ritmos | Bateria eletrônica
+Drum Machine | Caja de ritmos | Drum Machine
 Song | Canción | Música
 Audio | = | Áudio
 Language | Idioma | Idioma
@@ -176,19 +176,19 @@ Projects | Proyectos | Projetos
 Albums | Álbumes | Álbuns
 Playlists | Listas | Playlists
 Bands | Bandas | Bandas
-Communities | Comunidades | Comunidades
-My Projects | Mis proyectos | Meus projetos
+Communities | Grupos | Grupos
+My Projects | Míos | Meus
 Collaborations | Colaboraciones | Colaborações
-Band Projects | Proyectos de la banda | Projetos da banda
-Liked Music | Música que te gusta | Músicas curtidas
-Deleted Projects | Proyectos eliminados | Projetos excluídos
-Purchased Albums | Álbumes comprados | Álbuns comprados
-Liked Albums | Álbumes que te gustan | Álbuns curtidos
-Liked Playlists | Listas que te gustan | Playlists curtidas
+Band Projects | De la banda | Da banda
+Liked Music | Me gusta | Curtidas
+Deleted Projects | Eliminados | Excluídos
+Purchased Albums | Comprados | Comprados
+Liked Albums | Me gustan | Curtidos
+Liked Playlists | Me gustan | Curtidas
 My Albums | Mis álbumes | Meus álbuns
-Put your best tracks together for everyone to hear. | Junta tus mejores temas para que todos los escuchen. | Junte suas melhores músicas para todo mundo ouvir.
+Put your best tracks together for everyone to hear. | Reúne tus mejores temas para todos. | Reúna suas melhores músicas para todos.
 Create playlists with all the tracks you fancy. | Crea listas con todos los temas que te gusten. | Crie playlists com todas as músicas que você curte.
-Create or join one to meet other users who share your taste in music. | Crea una o únete a una para conocer gente con tus mismos gustos. | Crie ou entre em uma para conhecer gente com o mesmo gosto musical.
+Create or join one to meet other users who share your taste in music. | Crea un grupo o únete a uno que toque lo tuyo. | Crie um grupo ou entre em um do seu gosto.
 Search... | Buscar... | Buscar...
 Search | Buscar | Buscar
 Filter | Filtrar | Filtrar
@@ -203,7 +203,7 @@ No projects in this filter | No hay proyectos con este filtro | Nenhum projeto n
 Your saved projects show here | Aquí verás tus proyectos guardados | Seus projetos salvos aparecem aqui
 Bring songs from BandLab | Traer canciones de BandLab | Trazer músicas do BandLab
 Ready to start your Bands journey? | ¿Listo para tener tu banda? | Pronto para ter sua banda?
-Collaborate with bandmates, expand your creativity, and grow your audience through a combined fanbase. | Colabora con tu banda, prueba ideas nuevas y llega a más público sumando sus seguidores. | Colabore com a banda, teste ideias novas e alcance mais gente somando os fãs de todos.
+Collaborate with bandmates, expand your creativity, and grow your audience through a combined fanbase. | Colabora con tu banda, prueba ideas nuevas y suma los seguidores de todos. | Colabore com a banda, teste ideias novas e some os fãs de todos.
 My Profile | Mi perfil | Meu perfil
 Here you’ll find the projects you’ve joined from other users and bands. | Aquí verás los proyectos de otras personas y bandas a los que te uniste. | Aqui ficam os projetos de outras pessoas e bandas em que você entrou.
 Start a new project, or transfer an existing project to your band from project settings. | Empieza un proyecto o pasa uno a tu banda desde los ajustes del proyecto. | Comece um projeto ou passe um para sua banda nos ajustes do projeto.
@@ -214,9 +214,9 @@ Deleted * | Eliminado: * | Excluído: *
 Description | Descripción | Descrição
 Description text | Texto de la descripción | Texto da descrição
 You have no band yet | Todavía no tienes banda | Você ainda não tem banda
-Anyone with this link can edit this project. | Cualquiera con este enlace puede editar el proyecto. | Quem tiver este link pode editar o projeto.
+Anyone with this link can edit this project. | Quien tenga el enlace puede editar. | Quem tem o link pode editar.
 permissions | permisos | permissões
-Copy Link | Copiar enlace | Copiar link
+Copy Link | Copiar | Copiar
 Current Version | Versión actual | Versão atual
 Publishing is not ready | Publicar aún no está listo | Publicar ainda não está pronto
 Publishing is not available yet | Publicar aún no está disponible | Publicar ainda não está disponível
@@ -275,7 +275,7 @@ Note Value | Valor de la nota | Valor da nota
 OK | = | =
 Project Key | Tonalidad del proyecto | Tom do projeto
 Count In | Cuenta previa | Contagem inicial
-Off | No | Desligado
+Off | Apagado | Desligado
 1 bar | 1 compás | 1 compasso
 # bars | # compases | # compassos
 Loop handle, * | Control de loop, * | Controle de loop, *
@@ -393,7 +393,7 @@ Set Key | Elegir tonalidad | Escolher tom
 Welcome | Bienvenida | Boas-vindas
 
 # Regions, project, AutoMix, mastering
-Drag to adjust speed | Arrastra para cambiar la velocidad | Arraste para mudar a velocidade
+Drag to adjust speed | Ajusta la velocidad | Ajuste a velocidade
 Gain | Ganancia | Ganho
 Semitones | Semitonos | Semitons
 Transpose | Transponer | Transpor
@@ -422,7 +422,7 @@ Select the sampler track to use region as a pad. | Elige la pista del Sampler pa
 Project saved | Proyecto guardado | Projeto salvo
 View | Ver | Ver
 Cover style | Estilo de portada | Estilo da capa
-Swipe to pick how your track will look in Feed and Track Page | Desliza para elegir cómo se verá tu tema en el Feed y en su página | Deslize para escolher como sua música aparece no Feed e na página dela
+Swipe to pick how your track will look in Feed and Track Page | Desliza y elige cómo se verá tu tema en el Feed | Deslize e escolha como sua música aparece no Feed
 Choose the right genre to find your target audience. | Elige el género correcto para encontrar a tu público. | Escolha o gênero certo para encontrar seu público.
 Additional Settings | Más ajustes | Mais ajustes
 Allow Forks | Permitir forks | Permitir forks
@@ -467,7 +467,7 @@ Reference matching applied | Referencia aplicada | Referência aplicada
 Importing | Importando | Importando
 Analyzing | Analizando | Analisando
 Reference Matching | Igualar referencia | Igualar referência
-Import and analyze any song to match its sound | Importa cualquier canción y logra su mismo sonido | Importe qualquer música e chegue no mesmo som
+Import and analyze any song to match its sound | Analiza una canción para sonar igual | Analise uma música para soar igual
 Import reference | Importar referencia | Importar referência
 Reference Track | Tema de referencia | Música de referência
 Remove reference | Quitar referencia | Remover referência
@@ -512,7 +512,7 @@ Intensity | Intensidad | Intensidade
 Intensity * | Intensidad * | Intensidade *
 Bypass | = | =
 Mastering on | Masterización activada | Masterização ligada
-Reset | Restablecer | Redefinir
+Reset | Reset | Zerar
 EQ on | EQ activado | EQ ligado
 Low | Graves | Graves
 Mid | Medios | Médios
@@ -523,7 +523,7 @@ Heavy | Fuerte | Forte
 Preview position | Posición de la escucha | Posição da prévia
 Apply | Aplicar | Aplicar
 Reset All | Restablecer todo | Redefinir tudo
-What is mastering? | ¿Qué es la masterización? | O que é masterização?
+What is mastering? | ¿Para qué sirve? | Para que serve?
 Mastering makes the final mix loud and clear | La masterización hace que la mezcla final suene fuerte y clara | A masterização deixa a mix final alta e clara
 Discard changes without applying? | ¿Descartar los cambios sin aplicarlos? | Descartar as mudanças sem aplicar?
 Your Mastering changes won’t be saved. | No se guardarán los cambios de la masterización. | As mudanças da masterização não serão salvas.
@@ -619,31 +619,31 @@ Flat | Bajar tono | Baixar tom
 Sharp | Subir tono | Subir tom
 SPEED | VELOCIDAD | VELOCIDADE
 PITCH | TONO | TOM
-Import new song | Importar otra canción | Importar outra música
-Reset tooltips | Mostrar ayudas otra vez | Mostrar dicas de novo
+Import new song | Otra canción | Outra música
+Reset tooltips | Ver ayudas | Ver dicas
 Share link | Compartir enlace | Compartilhar link
-What is AudioStretch? | ¿Qué es AudioStretch? | O que é o AudioStretch?
-Transcribe and learn any song with AudioStretch | Saca y aprende cualquier canción con AudioStretch | Tire e aprenda qualquer música com o AudioStretch
+What is AudioStretch? | ¿Cómo funciona? | Como funciona?
+Transcribe and learn any song with AudioStretch | Saca cualquier canción con AudioStretch | Tire qualquer música com o AudioStretch
 Use AudioStretch to speed up or slow down any audio or video file without changing the pitch. Add markers for easy reference. Live–scrub audio or even freeze it at zero speed to work out tricky passages. Identify any note with the spectrum keyboard. | Con AudioStretch aceleras o frenas cualquier audio o video sin cambiar el tono. Pon marcadores para ubicarte. Arrastra el audio o congélalo a velocidad cero para sacar las partes difíciles. El teclado de espectro te muestra cada nota. | Com o AudioStretch você acelera ou desacelera qualquer áudio ou vídeo sem mudar o tom. Coloque marcadores para se achar. Arraste o áudio ou congele em velocidade zero para tirar as partes difíceis. O teclado de espectro mostra cada nota.
 Don’t show again | No mostrar más | Não mostrar mais
 Get Started | Empezar | Começar
 Jumpstart your next hit | Arranca tu próximo éxito | Comece seu próximo hit
 Generate | Generar | Gerar
 Generating your sound... | Creando tu sonido... | Criando seu som...
-Genre: | Género: | Gênero:
+Genre: | Estilo: | Estilo:
 Genre | Género | Gênero
-Regenerate | Generar otra vez | Gerar de novo
+Regenerate | Regenerar | Regenerar
 Save as Project | Guardar como proyecto | Salvar como projeto
 * Idea | Idea * | Ideia *
 Edit in Studio | Editar en el Studio | Editar no Studio
 TEMPO | = | ANDAMENTO
 KEY | TONALIDAD | TOM
 Which of the following best describes your current singing level? | ¿Cuál es tu nivel de canto hoy? | Qual é o seu nível de canto hoje?
-I’m a professional vocalist looking to refine my skills | Canto profesionalmente y quiero pulir mi técnica | Canto profissionalmente e quero melhorar minha técnica
-I’m an aspiring rockstar playing in a band, or seriously considering joining one | Canto en una banda o pienso en serio entrar en una | Canto em uma banda ou penso sério em entrar em uma
+I’m a professional vocalist looking to refine my skills | Canto profesionalmente y quiero // pulir mi técnica | Canto profissionalmente e quero // melhorar minha técnica
+I’m an aspiring rockstar playing in a band, or seriously considering joining one | Canto en una banda o pienso // en serio entrar en una | Canto em uma banda ou penso // sério em entrar em uma
 I’m a regular at the karaoke bar | Voy mucho al karaoke | Vou muito ao karaokê
 I sing, but only in the shower | Canto, pero solo en la ducha | Canto, mas só no chuveiro
-I don’t usually sing, but want to start | Casi no canto, pero quiero empezar | Quase não canto, mas quero começar
+I don’t usually sing, but want to start | Casi no canto, pero quiero empezar | Não canto, mas quero começar
 What do you want to improve first? | ¿Qué quieres mejorar primero? | O que você quer melhorar primeiro?
 Pitch accuracy | Afinación | Afinação
 Breath control | Control del aire | Controle da respiração
@@ -661,17 +661,17 @@ What is your voice range? | ¿Cuál es tu registro de voz? | Qual é o registro 
 Middle | Medio | Médio
 I am not sure | No lo sé | Não sei
 Ready to take your singing to the next level? | ¿Listo para cantar mejor? | Pronto para cantar melhor?
-Whether you’re practicing for a gig, warming up before recording, or out to impress at your next karaoke session, VoiceTrainer is here to help with vocal exercises crafted just for you. | Si te preparas para un show, calientas antes de grabar o quieres lucirte en el karaoke, VoiceTrainer te ayuda con ejercicios de voz hechos para ti. | Se você se prepara para um show, aquece antes de gravar ou quer arrasar no karaokê, o VoiceTrainer ajuda com exercícios de voz feitos para você.
+Whether you’re practicing for a gig, warming up before recording, or out to impress at your next karaoke session, VoiceTrainer is here to help with vocal exercises crafted just for you. | Si te preparas para un show, calientas antes de grabar o quieres lucirte en el karaoke, VoiceTrainer tiene ejercicios de voz para ti. | Para se preparar para um show, aquecer antes de gravar ou arrasar no karaokê, o VoiceTrainer tem exercícios de voz para você.
 I’m In | Me apunto | Tô dentro
 Your plan is ready. | Tu plan está listo. | Seu plano está pronto.
 Video recording is not available yet | Grabar video aún no está disponible | Gravar vídeo ainda não está disponível
-Video Mix needs access to your camera to record video. | Video Mix necesita tu cámara para grabar video. | O Video Mix precisa da sua câmera para gravar vídeo.
-Allow Studio to take pictures and record video? | ¿Permitir que Studio tome fotos y grabe video? | Permitir que o Studio tire fotos e grave vídeo?
+Video Mix needs access to your camera to record video. | Video Mix necesita tu cámara // para grabar video. | O Video Mix precisa da sua // câmera para gravar vídeo.
+Allow Studio to take pictures and record video? | ¿Permitir que Studio tome fotos y videos? | Permitir que o Studio tire fotos e vídeos?
 While using the app | Mientras uso la app | Durante o uso do app
 Only this time | Solo esta vez | Só desta vez
 Don’t allow | No permitir | Não permitir
 Welcome to Studio | Bienvenido al Studio | Boas-vindas ao Studio
-Would you like to learn the basics of Studio? It only takes a minute. | ¿Quieres aprender lo básico del Studio? Solo toma un minuto. | Quer aprender o básico do Studio? Leva só um minuto.
+Would you like to learn the basics of Studio? It only takes a minute. | ¿Quieres ver lo básico del Studio? Es solo un minuto. | Quer ver o básico do Studio? Leva só um minuto.
 Learn The Basics | Aprender lo básico | Aprender o básico
 Skip Tutorial | Omitir tutorial | Pular tutorial
 1. Make a track | 1. Crea una pista | 1. Crie uma faixa
@@ -700,11 +700,11 @@ Record on a sampler pad | Graba en un pad del Sampler | Grave em um pad do Sampl
 Tap an empty pad, then hold the microphone. Pull up to close the lock. | Toca un pad vacío y mantén presionado el micrófono. Desliza hacia arriba para cerrar el candado. | Toque em um pad vazio e segure o microfone. Puxe para cima para fechar o cadeado.
 Every change has an undo step. A wrong tap is no problem. | Puedes deshacer cada cambio. Un toque equivocado no es problema. | Dá para desfazer cada mudança. Um toque errado não é problema.
 Switch back to Auto mode here | Vuelve al modo automático aquí | Volte ao modo automático aqui
-Change the number of beats here | Cambia aquí el número de tiempos | Mude aqui o número de tempos
+Change the number of beats here | Cambia aquí los tiempos | Mude os tempos aqui
 Scroll to access more presets | Desliza para ver más presets | Deslize para ver mais presets
 File saved to Downloads | Archivo guardado en Descargas | Arquivo salvo em Downloads
-Drag the handles to adjust the loop region | Arrastra los bordes para ajustar el loop | Arraste as bordas para ajustar o loop
-Feel free to minimize the app and we‘ll let you know once your tracks are ready | Puedes minimizar la app. Te avisamos cuando tus pistas estén listas | Pode minimizar o app. Avisamos quando suas faixas estiverem prontas
+Drag the handles to adjust the loop region | Arrastra los bordes del loop | Arraste as bordas do loop
+Feel free to minimize the app and we‘ll let you know once your tracks are ready | Puedes minimizar la app. Te // avisamos cuando tus pistas // estén listas | Pode minimizar o app. Avisamos // quando suas faixas estiverem // prontas
 Publish this version 🙌 | Publica esta versión 🙌 | Publique esta versão 🙌
 
 # Splitter, tuner, metronome
@@ -741,7 +741,7 @@ Split any song into high–quality stems. Adjust speed and pitch, loop and more.
 Import a Song | Importa una canción | Importe uma música
 Select any media file up to 15 minutes | Elige un archivo de hasta 15 minutos | Escolha um arquivo de até 15 minutos
 Recently Imported | Importadas hace poco | Importadas há pouco
-Splits have no limit and no price. Your song stays on this phone! | Separa todo lo que quieras, gratis. ¡Tu canción se queda en este teléfono! | Separe quanto quiser, de graça. Sua música fica neste celular!
+Splits have no limit and no price. Your song stays on this phone! | Separa sin límite y gratis. ¡Tu canción se queda en este teléfono! | Separe sem limite e de graça. Sua música fica neste celular!
 * volume | Volumen de * | Volume de *
 Song position | Posición de la canción | Posição da música
 Speed | Velocidad | Velocidade
@@ -754,7 +754,7 @@ All Notes | Todas las notas | Todas as notas
 Chromatic | Cromático | Cromático
 Modes | Modos | Modos
 Display detected frequency | Mostrar la frecuencia | Mostrar a frequência
-Play sound effect when note is in tune | Sonar cuando la nota está afinada | Tocar um som quando a nota está afinada
+Play sound effect when note is in tune | Sonar cuando la nota está afinada | Avisar quando a nota afinar
 Play a note | Toca una nota | Toque uma nota
 In tune | Afinado | Afinado
 Too low | Muy bajo | Muito baixo
@@ -805,7 +805,7 @@ Samples | = | =
 Sample | = | =
 One Shot | One shot | One shot
 One–Shot | One-shot | One-shot
-Newest | Más nuevos | Mais novos
+Newest | Nuevos | Novos
 Studio Sounds | Sonidos del Studio | Sons do Studio
 Search anything | Busca lo que quieras | Busque o que quiser
 Made For You | Para ti | Para você
@@ -855,25 +855,25 @@ No sounds found | No hay sonidos | Nenhum som
 Latest Packs | Últimos packs | Últimos packs
 New | Nuevo | Novo
 Fresh sounds every week | Sonidos nuevos cada semana | Sons novos toda semana
-Try new samples, use them in Studio, and upload your own sounds. | Prueba samples nuevos, úsalos en el Studio y sube tus propios sonidos. | Teste samples novos, use no Studio e envie seus próprios sons.
+Try new samples, use them in Studio, and upload your own sounds. | Prueba samples nuevos, úsalos en el Studio y sube tus propios sonidos. | Teste samples novos no Studio e envie seus próprios sons.
 Browse Samples | Explorar samples | Explorar samples
 Find Similar | Buscar parecidos | Buscar parecidos
 Quickly search for loops and samples in a similar style. | Encuentra rápido loops y samples de un estilo parecido. | Ache rápido loops e samples de um estilo parecido.
 Tap ⋮ on a sound, then Find Similar Sounds | Toca ⋮ en un sonido y luego Buscar sonidos parecidos | Toque em ⋮ em um som e depois em Buscar sons parecidos
 Generate matching loops in your genre for quick inspiration. | Crea loops que combinan en tu género para inspirarte rápido. | Crie loops que combinam no seu gênero para se inspirar rápido.
 Try Now | Probar ahora | Testar agora
-All Beats | Todos los beats | Todos os beats
-Trending | Tendencias | Em alta
+All Beats | Todos | Todos
+Trending | Populares | Em alta
 My Beats | Mis beats | Meus beats
 Use | Usar | Usar
-Monday Releases | Estrenos del lunes | Lançamentos de segunda
+Monday Releases | Estrenos del lunes | Novos de segunda
 Genres | Géneros | Gêneros
 No beats found | No hay beats | Nenhum beat
 No favorites yet | Todavía no hay favoritos | Ainda não há favoritos
 Beats you have favorited will show up here | Aquí verás tus beats favoritos | Seus beats favoritos aparecem aqui
 Show Trending | Ver tendencias | Ver em alta
 Explore Trending | Ver tendencias | Ver em alta
-Find matching loops on Studio | Encuentra loops que combinan en el Studio | Encontre loops que combinam no Studio
+Find matching loops on Studio | Loops que combinan | Loops que combinam
 Sounds for inspiration | Sonidos para inspirarte | Sons para se inspirar
 Pick a genre to discover sounds: | Elige un género para descubrir sonidos: | Escolha um gênero para descobrir sons:
 Remove * | Quitar * | Remover *
@@ -889,7 +889,7 @@ Stop pattern | Detener patrón | Parar padrão
 Play pattern | Reproducir patrón | Tocar padrão
 Swing | = | =
 Copied to clipboard | Copiado | Copiado
-Access sound library here | Aquí está la biblioteca de sonidos | Aqui fica a biblioteca de sons
+Access sound library here | Biblioteca de sonidos | Biblioteca de sons
 Beat Starters | Beats para empezar | Beats para começar
 Select pre–made patterns to kick off your beat. | Elige patrones listos para arrancar tu beat. | Escolha padrões prontos para começar seu beat.
 Recommended tempo included. | Con el tempo recomendado. | Com o andamento recomendado.
@@ -927,15 +927,15 @@ Normalize | Normalizar | Normalizar
 Crop | Recortar | Recortar
 Attack | Ataque | Ataque
 Release | = | =
-Tone | Tono | Timbre
+Tone | Timbre | Timbre
 None | Ninguno | Nenhum
 One sample per group can be heard at a time. | Solo suena un sample por grupo a la vez. | Só toca um sample por grupo de cada vez.
 Organize your sampler with colors. | Organiza tu Sampler con colores. | Organize seu Sampler com cores.
 Group and color | Grupo y color | Grupo e cor
-Browse Sampler Kits | Explorar kits de Sampler | Explorar kits de Sampler
+Browse Sampler Kits | Explorar kits | Explorar kits
 Sampler Starter | Para empezar el Sampler | Para começar o Sampler
 Start with a pre–made kit or create your own. | Empieza con un kit listo o crea el tuyo. | Comece com um kit pronto ou crie o seu.
-Choose from hundreds of | Elige entre cientos de | Escolha entre centenas de
+Choose from hundreds of | Elige entre cientos de | Veja centenas de
 pre–made sampler kits | kits listos para usar | kits prontos para usar
 Build From Scratch | Crear desde cero | Criar do zero
 Craft your own custom | Arma tu propio | Monte seu próprio
@@ -984,7 +984,7 @@ Essentials | Básicos | Básicos
 Lightest | Mínimo | Mínimo
 Medium | Medio | Médio
 Heaviest | Máximo | Máximo
-Custom | Personal | Pessoal
+Custom | Propio | Próprio
 Classic | Clásico | Clássico
 Fast tuning with a strong, artificial sound. | Afinación rápida con un sonido fuerte y artificial. | Afinação rápida com um som forte e artificial.
 Low-Latency | Baja latencia | Baixa latência
@@ -1064,7 +1064,7 @@ Limit | Límite | Limite
 Polarity | Polaridad | Polaridade
 Positive | Positiva | Positiva
 Negative | Negativa | Negativa
-On | Sí | Ligado
+On | = | =
 Fast | Rápido | Rápido
 Slow | Lento | Lento
 Low Octave | Octava baja | Oitava baixa
@@ -1223,7 +1223,7 @@ Combination of a compressor and expander effect. | Compresor y expansor en uno. 
 Mimics the sound of a broken speaker. | Imita un parlante roto. | Imita um alto-falante quebrado.
 Light compression effect. | Compresión ligera. | Compressão leve.
 Fast, responsive compression. | Compresión rápida. | Compressão rápida.
-Feed-forward compressor to reduce dynamics. | Compresor feed-forward para controlar la dinámica. | Compressor feed-forward para controlar a dinâmica.
+Feed-forward compressor to reduce dynamics. | Compresor feed-forward para la dinámica. | Compressor feed-forward para a dinâmica.
 Customizable feedback compressor to reduce dynamics. | Compresor feedback ajustable para la dinámica. | Compressor feedback ajustável para a dinâmica.
 Modelled after the Ross Compressor pedal. | Basado en el pedal Ross Compressor. | Baseado no pedal Ross Compressor.
 Classic limiting amplifier using FET compression. | Limitador clásico con compresión FET. | Limitador clássico com compressão FET.
@@ -1480,4 +1480,17 @@ step # # | paso # # | passo # #
 note * | nota * | nota *
 1 track | 1 pista | 1 faixa
 beat | tiempo | tempo
+voice | voz | voz
+drums | batería | bateria
+instrument | instrumento | instrumento
+guitar | guitarra | guitarra
+bass | bajo | baixo
+looper | = | =
+genre | género | gênero
+pkey | tonalidad | tom
+The microphone gives no sound. Turn on microphone access in the phone settings, or close other apps that use it | El micrófono no da sonido. Activa el acceso al micrófono en los ajustes del teléfono o cierra otras apps que lo usen | O microfone está sem som. Ative o acesso ao microfone nos ajustes do celular ou feche outros apps que o usam
+Monitoring needs wired headphones. Recording also works with Bluetooth | El monitoreo necesita auriculares con cable. También puedes grabar con Bluetooth | O monitoramento precisa de fone com fio. Você também pode gravar com Bluetooth
+A sound file of this song is missing, so its part is silent | Falta un archivo de audio de esta canción, así que su parte no suena | Falta um arquivo de áudio desta música, então essa parte fica sem som
+Your phone’s media volume is 0 | El volumen multimedia de tu teléfono está en 0 | O volume de mídia do seu celular está em 0
+# Packs | # packs | # packs
 `

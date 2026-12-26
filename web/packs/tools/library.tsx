@@ -8,7 +8,7 @@ import { keepPicture, deleteForever, deleteProject, duplicateProject, restorePro
 import { Nav, ago } from '../../screens/Create'
 import type { SlotProps } from '../../routes'
 import { at, B, Box, c, Head, Ic, Para, T, Tri, pc, tx, type P } from './parts'
-import { locale, own } from '../../lang'
+import { lang, locale, own, t } from '../../lang'
 
 const card: CSSProperties = { background: c('light-card') }
 const dark: CSSProperties = { background: c('light-text'), color: c('light-card') }
@@ -36,6 +36,8 @@ const projectItems = (id: string, icons: boolean): Item[] => ([
 ] as [string, P, () => void][]).map(([label, icon, run]) => ({ label, icon: icons ? icon : undefined, run, danger: label === 'Delete' }))
 
 const TABS: [string, number, number][] = [['Projects', 16, 60], ['Albums', 100, 55], ['Playlists', 179, 61], ['Bands', 264, 47], ['Communities', 335, 67]]
+/** Places and widths of the same tabs for longer words. */
+const PLACES: Record<string, [number, number][]> = { es: [[16, 73], [110, 60], [192, 45], [257, 53], [329, 52]], pt: [[16, 64], [101, 50], [172, 64], [257, 53], [329, 52]] }
 const SHIFT: Record<string, number> = { Projects: 0, Albums: 0, Playlists: -7, Bands: -47, Communities: -47 }
 const CHIPS: Record<string, [string, P, number, number, number][]> = {
   Projects: [['My Projects', 'person', 16, 147, 144], ['Collaborations', 'people', 168, 147, 165], ['Band Projects', 'band', 16, 203, 158], ['Liked Music', 'heart', 182, 203, 145], ['Deleted Projects', 'trash', 16, 259, 174]],
@@ -98,7 +100,7 @@ function List({ open }: { open: (o: Opened) => void }) {
       <B x={302} y={28} label="Search" run={() => tx.set({ find: '' })}><Ic n="search" /></B>
       <B x={350} y={28} label="My Profile" run={() => say('Profiles need an account server')}><i style={{ width: 32, height: 32, borderRadius: 16, background: ME }} /></B>
     </>}
-    {TABS.map(([label, x, w]) => <div key={label}>
+    {TABS.map(([label, ...place], i) => [label, ...PLACES[lang()]?.[i] ?? place] as const).map(([label, x, w]) => <div key={label}>
       <B x={x + shift - 12} y={83} w={w + 24} h={47} label={label} on={tab === label} role="tab" run={() => tx.set({ tab: label })} />
       <T x={x + shift} y={96} w={620} color={tab === label ? undefined : c('muted')} style={{ pointerEvents: 'none' }}>{label}</T>
       {tab === label && <Box x={x + shift} y={128} w={w} h={2} style={{ background: c('light-text') }} />}
@@ -137,10 +139,10 @@ function Folder({ name, open, back }: { name: string; open: (o: Opened) => void;
 }
 
 function Settings({ p, back }: { p: Saved; back: () => void }) {
-  const [name, setName] = useState(p.name), [about, setAbout] = useState(p.about ?? ''), [forks, setForks] = useState(!!p.forks), [extra, setExtra] = useState(tx.get().extra), [picture, setPicture] = useState<string>(), cover = useCover(p, picture)
+  const [first] = useState(() => t(own(p.name))), [name, setName] = useState(first), [about, setAbout] = useState(p.about ?? ''), [forks, setForks] = useState(!!p.forks), [extra, setExtra] = useState(tx.get().extra), [picture, setPicture] = useState<string>(), cover = useCover(p, picture)
   return <div className="abs" style={{ inset: '-100px 0', background: c('light-card') }}><div className="abs" style={{ inset: '100px 0' }}>
     <Head title="Project Settings" back light onBack={back} />
-    <B x={350} y={28} label="Save" run={() => { void editSaved(p.id, { name: name.trim() || p.name, about, forks }).then(() => picture ? keepPicture(p.id, picture) : undefined).catch(() => say('This phone could not save the change')); back() }}><Ic n="check" /></B>
+    <B x={350} y={28} label="Save" run={() => { void editSaved(p.id, { name: name === first ? p.name : name.trim() || p.name, about, forks }).then(() => picture ? keepPicture(p.id, picture) : undefined).catch(() => say('This phone could not save the change')); back() }}><Ic n="check" /></B>
     <PickCover onPick={setPicture} className="abs" style={{ ...at(159, 104), width: 84, height: 84, borderRadius: 6, background: cover }}><span className="pen"><Ic n="edit" s={14} /></span></PickCover>
     <T x={16} y={212} h={18} s={14}>Name</T>
     <input className="tx-input" aria-label="Name" value={name} onChange={e => setName(e.target.value)} style={at(16, 235, 370, 38)} />
