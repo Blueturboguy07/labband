@@ -260,6 +260,33 @@ fn autopitch_moves_a_voice_to_the_key() {
     for name in ["Duet", "Big Harmony", "Chip", "Telephone", "Robot", "Futurescape", "Halo", "Drone"] { let x = run(name); assert!(rms(&x[48_000..90_000]) > 0.01 && x.iter().all(|s| s.is_finite()), "{name}") }
 }
 
+/// Report 7de70022: AutoPitch stayed on the old note for a quarter of a second, and vibrato made it jump between two notes.
+#[test]
+fn autopitch_changes_the_note_at_once_and_only_once() {
+    use studio_core::pitch::{mask, Pitch, Tune};
+    // The notes that it takes while a voice sings `midi(seconds)`, with the time of each.
+    let notes = |scale: &str, midi: &dyn Fn(f64) -> f64| {
+        let mut p = Pitch::new(&Tune { key: 0, mask: mask(scale), amount: 1.0, style: 0, harmony: 1.0, algo: 0 });
+        let (mut phase, mut t, mut got) = (0.0f64, 0.0f64, vec![]);
+        while t < 3.0 {
+            let x: [f32; 64] = std::array::from_fn(|_| { t += 1.0 / 48_000.0; phase += 440.0 * ((midi(t) - 69.0) / 12.0).exp2() / 48_000.0; (1..8).map(|k| (phase * k as f64 * std::f64::consts::TAU).sin() / k as f64).sum::<f64>() as f32 * 0.2 });
+            p.run(&x, &mut [0.0; 64], &mut [0.0; 64]);
+            let note = p.reading().1;
+            if t > 0.5 && got.last().is_none_or(|g: &(f64, f32)| g.1 != note) { got.push((t, note)) }
+        }
+        got
+    };
+    for scale in ["Major", "Chromatic"] {
+        // E to F in 60 ms, 30 cents too low.
+        let step = notes(scale, &|t| 64.0 + 0.7 * ((t - 1.0) / 0.06).clamp(0.0, 1.0));
+        println!("{scale}: a semitone {step:?}");
+        assert!(step.len() == 2 && step[1].1 == 65.0 && step[1].0 < 1.13, "{step:?}");
+        let vibrato = notes(scale, &|t| 64.0 + 0.75 * (t * 5.5 * std::f64::consts::TAU).sin());
+        println!("{scale}: vibrato {} changes", vibrato.len() - 1);
+        assert!(vibrato.len() <= 3, "{vibrato:?}");
+    }
+}
+
 #[test]
 fn every_effect_works_and_stays_in_range() {
     let mut seen = vec![];

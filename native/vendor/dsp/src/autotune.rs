@@ -1,6 +1,6 @@
 //! Real-time monophonic pitch CORRECTION control core: detects the input's fundamental (YIN on a
 //! 2:1-decimated mono mix), snaps it to the nearest allowed note of a key/scale mask,
-//! stabilises the decision (35-cent hysteresis — skipped in chromatic — + a 120ms one-pole pitch centre), scales the correction by
+//! stabilises the decision (a new note has to collect evidence first, see `decide`), scales the correction by
 //! `amount`, glides it through a one-pole whose time constant comes from `retune`, and composes the manual
 //! `shift` on top. The result (`current_semitones`) drives the PSOLA shifter (`Psola`); this core
 //! produces CONTROL only, it never touches the audio path. Zero-allocation by
@@ -28,11 +28,8 @@ const TUNER_CLARITY_MAX: f64 = 0.5; // looser gate for the TUNER display: show a
 const RMS_FLOOR: f64 = 1.7782794e-3; // -55 dBFS
 const F0_MIN_HZ: f64 = 80.0;
 const F0_MAX_HZ: f64 = 1100.0;
-// Note selection tracks a SMOOTHED pitch (the sung centre), not the instantaneous pitch — otherwise
-// vibrato that crosses a scale-note boundary makes the target flip notes every cycle (audible warble).
-const NOTE_TAU_SECONDS: f64 = 0.120; // pitch-centre smoothing: averages out ~5 Hz vibrato, still tracks real note changes
+const NOTE_TAU_SECONDS: f64 = 0.120; // pitch-centre smoothing: averages out ~5 Hz vibrato (the reference of the flatten term)
 const OCTAVE_CLAMP_SEMITONES: f64 = 6.0; // the correction never moves the pitch more than a half-octave: stays in the current octave
-const DEADBAND_SEMITONES: f64 = 0.35; // hysteresis: a new note must be 35 cents closer to the centre to win
 const TAU_SLOW_SECONDS: f64 = 0.500; // retune = 0: slow, gentle glide to a new note
 const TAU_FAST_SECONDS: f64 = 0.002; // retune = 1: near-instant note changes
 // `smooth` is an EXTRA one-pole low-pass on the NOTE path only: cascaded after the retune glide it rounds
@@ -46,11 +43,9 @@ const SMOOTH_MAX_TAU_SECONDS: f64 = 0.300; // smooth = 1: heavily damped, rock-s
 // zero-onset feel is unchanged. The vibrato-flatten path sits OUTSIDE this filter and is unaffected.
 const DECLICK_MIN_TAU_SECONDS: f64 = 0.004;
 // The vibrato-flatten term is applied OUTSIDE the retune/smooth one-poles (they would low-pass the ~5Hz
-// anti-vibrato modulation away), and DELAYED one frame so it lines up with the audio the shifter emits.
-// Empirically swept 0..4 on a 5.5Hz ±34c vibrato tone through core+PSOLA (see the ignored sweep test):
-// residual 5.9/3.8/4.7/8.7/11.9 cents RMS for delays 0..4 — 1 frame wins (latency arithmetic predicted
-// 2-3; the PSOLA nearest-mark grain selection eats most of the expected lead).
-const FLATTEN_DELAY_FRAMES: usize = 1;
+// anti-vibrato modulation away). LabBand: no delay, because the detector hears the newest sound now. Measured
+// on eight sung voices: 2.0 / 2.4 / 4.0 / 5.7 cents off the note for 0 / 1 / 2 / 3 frames.
+const FLATTEN_DELAY_FRAMES: usize = 0;
 const DEVIATION_RING: usize = 8;
 // The flatten term only cancels VIBRATO, so bound the deviation it acts on to a vibrato-sized range. Note
 // changes and detector octave-wobble make `folded - m_slow` swing up to the ±6 octave-fold limit; without
@@ -60,16 +55,17 @@ const DEVIATION_RING: usize = 8;
 const FLATTEN_MAX_DEVIATION: f64 = 1.5;
 const VOICED_DEBOUNCE: usize = 2; // consecutive voiced frames to engage
 const HANGOVER_FRAMES: usize = 8; // frames the target survives a momentary clarity loss (~85ms)
-// NOTE-CHANGE RE-SEED (near-zero onset): when the folded instantaneous pitch stays more than
-// RESEED_SEMITONES away from `m_slow` for RESEED_FRAMES consecutive frames, the centre JUMPS to the
-// instantaneous pitch instead of gliding through the 120ms one-pole — so the target re-decides ~11ms
-// after a genuine note move instead of trailing it by up to ~120ms. The threshold sits beyond any
-// vibrato excursion (±34c measured; ±50c worst case), so vibrato never triggers it, and the qualifier
-// window sits inside the ~20ms in which an onset cannot yet sound out of tune. At full-hard retune
-// (hardness >= HARD_ONSET_HARDNESS) the qualifier drops to a single frame and the voiced debounce to
-// one frame: the hard-tune mode locks a note change in ~5ms.
-const RESEED_SEMITONES: f64 = 0.7;
-const RESEED_FRAMES: usize = 2;
+// NOTE CHANGE (LabBand): each frame that is nearer to another note adds the difference of the two squared
+// distances, each frame that is nearer to the held note takes it away. The sum decides. So a clear step
+// changes the note in 10 to 25 ms, an unclear one takes longer, and one bad frame changes nothing.
+const EVIDENCE: f64 = 4.0;
+const SETTLED_SEMITONES: f64 = 0.3; // a frame counts only when the pitch does not race: no steps inside a quick glide
+// A note that comes back at once was vibrato and not a melody. Then the next change needs more evidence for a while.
+const RETURN_FRAMES: u32 = 32; // ~170ms
+const RETURN_EVIDENCE: f64 = 10.0;
+const RETURN_FADE: f64 = 0.995; // per frame, ~1s
+const OCTAVE_FRAMES: usize = 12; // ~64ms: slips of the detector are shorter, a real jump over half an octave stays
+// At full-hard retune (hardness >= HARD_ONSET_HARDNESS) the voiced debounce drops to a single frame.
 const HARD_ONSET_HARDNESS: f64 = 0.95;
 const A4_HZ: f64 = 440.0;
 const MIDI_REF: f64 = 69.0;
@@ -103,7 +99,13 @@ pub struct Autotune {
     shift: f64,
     m_slow: f64,
     prev_target: i32,
-    reseed_run: usize,
+    last_pitch: f64,
+    rival: i32,
+    evidence: f64,
+    wobble: f64,
+    left_note: i32,
+    held: u32,
+    far_run: usize,
     voiced_run: usize,
     hangover: usize,
     engaged: bool,
@@ -209,7 +211,13 @@ impl Autotune {
         self.has_pending = false;
         self.m_slow = 0.0;
         self.prev_target = -1;
-        self.reseed_run = 0;
+        self.last_pitch = 0.0;
+        self.rival = -1;
+        self.evidence = 0.0;
+        self.wobble = 0.0;
+        self.left_note = -1;
+        self.held = 0;
+        self.far_run = 0;
         self.voiced_run = 0;
         self.hangover = 0;
         self.engaged = false;
@@ -244,63 +252,60 @@ impl Autotune {
         }
     }
 
-    /// The stabilised note decision for one detected pitch `m` (fractional MIDI). The target is snapped
-    /// from a SMOOTHED pitch (`m_slow`, the sung centre) rather than the instantaneous pitch, so vibrato
-    /// crossing a scale-note boundary does not flip the target every cycle; a sustained super-vibrato move
-    /// RE-SEEDS the centre instead of gliding (near-zero onset on note changes); `DEADBAND` hysteresis holds
-    /// the current note until the centre moves decisively toward a neighbour (skipped in chromatic, which
-    /// always snaps to the nearest semitone), and the octave FOLD below pulls detector octave slips back
-    /// to the current octave. Public so the golden fixture can drive it.
+    /// The stabilised note decision for one detected pitch `m` (fractional MIDI): the held note stays until
+    /// another allowed note has collected enough evidence. The octave FOLD pulls short octave slips of the
+    /// detector back; a jump that stays moves the centre and the note by whole octaves, so the correction
+    /// does not move with it. Public so the golden fixture can drive it.
     pub fn decide(&mut self, m: f64) -> i32 {
-        // Octave FOLD: a detected pitch more than a half-octave from the running centre is folded by
-        // whole octaves back toward it. This corrects the detector's octave slips AND keeps all pitch
-        // movement inside the current octave (a genuine octave leap is deliberately not followed).
+        if self.prev_target < 0 {return self.take(m);}
+        let mut folded = self.fold(m);
+        self.far_run = if folded == m {0} else {self.far_run + 1};
+        if self.far_run >= OCTAVE_FRAMES {
+            let octaves = libm::round(m - folded);
+            self.m_slow += octaves;
+            self.last_pitch += octaves;
+            self.prev_target += octaves as i32;
+            self.rival = -1;
+            self.left_note = -1;
+            self.far_run = 0;
+            folded = m;
+        }
+        self.m_slow += (folded - self.m_slow) * self.note_alpha;
+        self.wobble *= RETURN_FADE;
+        self.held = self.held.saturating_add(1);
+        let raw = self.nearest_allowed(folded);
+        if raw != self.prev_target {self.rival = raw;}
+        if self.rival >= 0 && libm::fabs(folded - self.last_pitch) < SETTLED_SEMITONES {
+            let (stay, go) = (folded - self.prev_target as f64, folded - self.rival as f64);
+            self.evidence = (self.evidence + stay * stay - go * go).max(0.0);
+        }
+        self.last_pitch = folded;
+        if raw != self.prev_target && self.evidence >= EVIDENCE + self.wobble {
+            if raw == self.left_note && self.held < RETURN_FRAMES {self.wobble = RETURN_EVIDENCE;}
+            self.left_note = self.prev_target;
+            return self.take(folded);
+        }
+        self.prev_target
+    }
+
+    /// Takes the nearest note and starts to count again.
+    fn take(&mut self, m: f64) -> i32 {
+        self.m_slow = m;
+        self.last_pitch = m;
+        self.rival = -1;
+        self.evidence = 0.0;
+        self.held = 0;
+        self.far_run = 0;
+        self.prev_target = self.nearest_allowed(m);
+        self.prev_target
+    }
+
+    /// Whole octaves up or down, until the pitch is at most half an octave away from the sung centre.
+    fn fold(&self, m: f64) -> f64 {
         let mut folded = m;
-        let mut reseeded = false;
-        if self.prev_target >= 0 {
-            while folded - self.m_slow > 6.0 {folded -= 12.0;}
-            while folded - self.m_slow < -6.0 {folded += 12.0;}
-            // Note-change re-seed: a sustained super-vibrato jump snaps the centre to the new pitch so
-            // the target re-decides now, not a 120ms glide later (see RESEED_SEMITONES).
-            if libm::fabs(folded - self.m_slow) > RESEED_SEMITONES {
-                self.reseed_run += 1;
-                let qualifier = if self.hardness >= HARD_ONSET_HARDNESS {1} else {RESEED_FRAMES};
-                if self.reseed_run >= qualifier {
-                    self.m_slow = folded;
-                    self.reseed_run = 0;
-                    reseeded = true;
-                } else {
-                    self.m_slow += (folded - self.m_slow) * self.note_alpha;
-                }
-            } else {
-                self.reseed_run = 0;
-                self.m_slow += (folded - self.m_slow) * self.note_alpha;
-            }
-        } else {
-            self.m_slow = folded;
-        }
-        let raw = self.nearest_allowed(self.m_slow);
-        // The hysteresis is for scales whose note boundaries the centre can hover on. In CHROMATIC mode
-        // every semitone is a target and boundaries sit at 50 cents; the deadband would keep pulling
-        // toward the PREVIOUS semitone until the centre is 67.5 cents past it — audibly not the nearest
-        // note. Chromatic therefore always snaps nearest; vibrato stability still comes from `m_slow`.
-        let chromatic = self.mask == SCALE_MASKS[0];
-        let chosen = if !chromatic && self.prev_target >= 0 && raw != self.prev_target && self.allowed(self.prev_target) {
-            let keep = libm::fabs(self.m_slow - self.prev_target as f64) - libm::fabs(self.m_slow - raw as f64) <= DEADBAND_SEMITONES;
-            if keep {self.prev_target} else {raw}
-        } else {
-            raw
-        };
-        // On a note change, jump the vibrato reference with the note: `m_slow` otherwise catches up at
-        // NOTE_TAU and the step reads as deviation, which the flatten would chase (the hard-retune
-        // settle defect). The intra-note offset is preserved; only the note delta is skipped. Skipped
-        // when the re-seed just fired: the centre already sits AT the sung pitch, and adding the note
-        // delta on top would overshoot it by a full interval (briefly re-targeting a wrong note).
-        if !reseeded && self.prev_target >= 0 && chosen != self.prev_target {
-            self.m_slow += (chosen - self.prev_target) as f64;
-        }
-        self.prev_target = chosen;
-        chosen
+        while folded - self.m_slow > 6.0 {folded -= 12.0;}
+        while folded - self.m_slow < -6.0 {folded += 12.0;}
+        folded
     }
 
     fn retune_to_tau(retune: f64) -> f64 {
@@ -343,9 +348,10 @@ impl Autotune {
     }
 
     fn frame(&mut self) {
-        let start = self.write.wrapping_sub(SPAN as u32);
+        // LabBand: the newest sample comes first. YIN compares its first WINDOW samples with older ones, so it hears
+        // the note that is sung now, up to 10ms earlier than with the oldest sample first.
         for index in 0..SPAN {
-            self.scratch[index] = self.ring[(start.wrapping_add(index as u32) & RING_MASK) as usize];
+            self.scratch[index] = self.ring[(self.write.wrapping_sub(index as u32 + 1) & RING_MASK) as usize];
         }
         let mut energy = 0.0f64;
         for index in 0..SPAN {
@@ -376,9 +382,7 @@ impl Autotune {
             if self.engaged {
                 let m = MIDI_REF + 12.0 * libm::log2(f0 / A4_HZ);
                 let target = self.decide(m);
-                let mut folded = m;
-                while folded - self.m_slow > 6.0 {folded -= 12.0;}
-                while folded - self.m_slow < -6.0 {folded += 12.0;}
+                let folded = self.fold(m);
                 // The note path carries ONLY the note offset (target vs the sung centre); it is glided by
                 // retune and rounded by smooth below — their cascade makes note changes S-curved, not
                 // stepped. The vibrato deviation is handled on a SEPARATE path (ring + flatten, after the
@@ -482,7 +486,7 @@ mod tests {
         // (2) REAL NOTE CHANGE: a sustained move to 64 eventually re-targets (the smoothing tracks it).
         let mut moved = 60;
         for _ in 0..200 {moved = core.decide(64.0);}
-        assert_eq!(moved, 64, "a sustained pitch move re-targets after the smoothing catches up");
+        assert_eq!(moved, 64, "a sustained pitch move re-targets");
         // (3) EXACT TIE breaks to the lower note (deterministic across engines).
         let mut tie = make(48_000.0);
         tie.set_key(0);
@@ -491,52 +495,65 @@ mod tests {
     }
 
     #[test]
-    fn note_change_reseeds_the_centre_within_two_frames() {
-        // A real note move (> RESEED_SEMITONES from the centre) must re-target after RESEED_FRAMES
-        // frames (~11ms), not after the 120ms one-pole catches up. Frame 1 still holds (the qualifier
-        // rejects single-frame detector blips); frame 2 re-seeds and re-decides.
+    fn a_clear_note_change_takes_two_frames() {
+        // Frame 1 still holds (it may be a blip of the detector), frame 2 decides (~11ms).
         let mut core = make(48_000.0);
         core.set_key(0);
         core.set_scale(0);
         for _ in 0..50 {core.decide(60.0);}
         assert_eq!(core.decide(64.0), 60, "first frame of a move holds the old note");
-        assert_eq!(core.decide(64.0), 64, "second frame re-seeds the centre and re-targets");
+        assert_eq!(core.decide(64.0), 64, "second frame re-targets");
     }
 
     #[test]
-    fn hard_retune_locks_a_note_change_in_one_frame() {
-        // At full-hard retune the qualifier drops to one frame: the very first frame of a note move
-        // re-seeds and re-targets (~5ms after the boundary) — the zero-onset hard-tune behavior.
+    fn a_step_of_a_semitone_is_quick_and_vibrato_does_not_flip() {
+        for scale in [0, 1] {
+            // E to F, 30 cents too low: the old centre needed ~230ms.
+            let mut step = make(48_000.0);
+            step.set_scale(scale);
+            for _ in 0..100 {step.decide(64.0);}
+            let frames = (1..100).find(|_| step.decide(64.7) == 65).unwrap();
+            assert!(frames <= 12, "scale {scale}: {frames} frames for a semitone");
+            // One second to settle, then vibrato of +-75 cents around E.
+            let mut wide = make(48_000.0);
+            wide.set_scale(scale);
+            let notes: Vec<i32> = (0..750).map(|k| wide.decide(64.0 + 0.75 * libm::sin(2.0 * core::f64::consts::PI * 5.5 * k as f64 * 256.0 / 48_000.0))).collect();
+            let changes = notes[190..].windows(2).filter(|w| w[0] != w[1]).count();
+            assert!(changes <= 2, "scale {scale}: {changes} note changes in 3 s of vibrato");
+        }
+    }
+
+    #[test]
+    fn a_long_jump_ends_in_its_own_octave_and_a_slip_does_not() {
         let mut core = make(48_000.0);
-        core.set_key(0);
-        core.set_scale(0);
-        core.set_retune(1.0);
-        for _ in 0..50 {core.decide(60.0);}
-        assert_eq!(core.decide(64.0), 64, "hard retune re-targets on the first frame of a move");
+        core.set_scale(1);
+        for _ in 0..100 {core.decide(48.0);}
+        for _ in 0..9 {assert_eq!(core.decide(60.0), 48, "a slip of the detector");}
+        assert_eq!(core.decide(48.0), 48);
+        let mut note = 48;
+        for _ in 0..30 {note = core.decide(57.0);}
+        assert_eq!(note, 57, "nine semitones up");
     }
 
     #[test]
-    fn sub_threshold_moves_keep_the_smoothed_centre() {
-        // Drifts inside the vibrato-sized band (< RESEED_SEMITONES) must NOT re-seed: the centre still
-        // glides through the one-pole, so vibrato/embellishments cannot flip the target early.
+    fn small_moves_change_the_note_late() {
+        // Drifts inside the vibrato-sized band must NOT count at once, so vibrato/embellishments
+        // cannot flip the target early.
         let mut core = make(48_000.0);
         core.set_key(0);
         core.set_scale(0);
         for _ in 0..50 {core.decide(60.0);}
         let mut early = 60;
         for _ in 0..5 {early = core.decide(60.65);}
-        assert_eq!(early, 60, "a sub-threshold move must not jump the centre");
+        assert_eq!(early, 60, "a small move must not change the note at once");
         let mut settled = 60;
         for _ in 0..200 {settled = core.decide(60.65);}
-        assert_eq!(settled, 61, "the one-pole still tracks a sustained drift eventually");
+        assert_eq!(settled, 61, "a sustained drift still changes the note");
     }
 
     #[test]
-    fn reseed_and_note_jump_do_not_double_compensate() {
-        // The re-seed sets the centre AT the sung pitch; the note-change centre jump must then be
-        // skipped, or the centre overshoots by a full interval and briefly re-targets a wrong note
-        // (60 -> 64 would excurse to 68 in chromatic). Across the whole transition only the old and
-        // the new note may ever appear.
+    fn a_note_change_visits_no_other_note() {
+        // Across the whole transition only the old and the new note may ever appear.
         let mut core = make(48_000.0);
         core.set_key(0);
         core.set_scale(0);
@@ -595,7 +612,9 @@ mod tests {
         feed_sine(&mut natural, 220.0, sample_rate, 2100);
         assert!(hard.probe().2, "hard retune engages on the first voiced frame");
         assert!(!natural.probe().2, "default debounce still waits for the second frame");
-        feed_sine(&mut natural, 220.0, sample_rate, 300);
+        let mut natural = make(sample_rate);
+        natural.set_retune(0.5);
+        feed_sine(&mut natural, 220.0, sample_rate, 2400);
         assert!(natural.probe().2, "default engages on the second frame");
     }
 
@@ -633,8 +652,7 @@ mod tests {
 
     #[test]
     fn chromatic_snaps_to_the_nearest_semitone() {
-        // CHROMATIC: no hysteresis — once the sung centre crosses the 50-cent midpoint the target must
-        // be the nearest semitone (the deadband used to hold the old note until 67.5 cents past it).
+        // Once the sung pitch stays past the 50-cent midpoint the target must be the nearest semitone.
         let mut chromatic = make(48_000.0);
         chromatic.set_key(0);
         chromatic.set_scale(0);
@@ -642,15 +660,14 @@ mod tests {
         let mut target = 60;
         for _ in 0..200 {target = chromatic.decide(60.6);}
         assert_eq!(target, 61, "chromatic must re-target the nearest semitone past the midpoint");
-        // DIATONIC contrast: E(64)/F(65) in C major are also 100 cents apart, but there the deadband
-        // still holds the old note at the same 60-cent offset (boundary-hover stability).
+        // The same in a scale: E(64)/F(65) in C major are also 100 cents apart.
         let mut major = make(48_000.0);
         major.set_key(0);
         major.set_scale(1);
         for _ in 0..50 {major.decide(64.2);}
         let mut held = 64;
         for _ in 0..200 {held = major.decide(64.6);}
-        assert_eq!(held, 64, "diatonic keeps the hysteresis at the same offset");
+        assert_eq!(held, 65, "diatonic goes to the nearest note too");
     }
 
     #[test]
