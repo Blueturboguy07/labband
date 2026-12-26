@@ -74,8 +74,8 @@ function pieces(p: Project, r: Region) {
 }
 // A drag changes one track many times: the other tracks keep their finished part.
 let kept = new WeakMap<Track, { p: string; v: object }>()
-const body = (p: Project, t: Track, end: number) => {
-  const sign = `${p.tempo} ${p.beats} ${p.note} ${t.regions.some(r => r.loop === -1) ? end : 0}`, old = kept.get(t)
+const body = (p: Project, t: Track) => {
+  const sign = `${p.tempo} ${p.beats} ${p.note}`, old = kept.get(t)
   if (old?.p === sign) return old.v
   const x = t.pitch, v = {
     id: t.id, vol: t.vol, pan: t.pan, volume: t.auto?.volume ?? [], pans: t.auto?.pan ?? [], sound: sound(t, p),
@@ -89,7 +89,7 @@ const body = (p: Project, t: Track, end: number) => {
 export function specOf(p: Project) {
   const solo = p.tracks.some(t => t.solo), end = songEnd(p), bar = barSeconds(p)
   return {
-    ...(p.live ? { live: true } : {}), tracks: p.tracks.map(t => ({ ...body(p, t, end), silent: t.muted || solo && !t.solo })),
+    ...(p.live ? { live: true } : {}), tracks: p.tracks.map(t => ({ ...body(p, t), silent: t.muted || solo && !t.solo })),
     beat: beatSeconds(p), beats: p.beats, click: p.metronome, clickGain: p.metVol, cycle: p.cycle ? [p.cycleFrom * bar, p.cycleTo * bar] : null, end,
     master: p.master, masterFx: chain(masterChain(p.mastering, p.masterMix), p.tempo), armed: p.selectedTrack ?? '',
   }

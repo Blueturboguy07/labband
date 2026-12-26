@@ -130,15 +130,20 @@ type Time = Pick<Doc, 'tempo' | 'beats' | 'note'>
 export const beatSeconds = (p: Time) => (60 / p.tempo) * (4 / p.note)
 export const barSeconds = (p: Time) => p.beats * beatSeconds(p)
 export const songEnd = (p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>) => Math.max(0, ...p.tracks.flatMap(t => t.regions.map(r => r.start + (r.loop && r.loop > 0 ? loopSeconds(p, r) : r.dur))))
-/** Length with the loop copies. -1 = to the next region or the end of the song. A copy never covers the next region. */
+/** The longest song. A loop "until next" with nothing after it goes on to here. Such a loop does not make the export longer (songEnd). */
+const LONGEST = 900
+/** The loop whose end is under the finger. Its copies lie over the next region; when the finger goes up, they cut it. */
+export const pulled = { id: '' }
+/** How far a region cuts the others when it gets a new place or a new loop. A loop "until next" cuts nothing. */
+export const reach = (p: Time, r: Region) => r.loop && r.loop > 0 ? Math.max(r.dur, r.loop * barSeconds(p)) : r.dur
+/** Length with the loop copies. -1 = to the next region or to the longest song. A copy never covers the next region. */
 export function loopSeconds(p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>, r: Region): number {
   if (!r.loop) return r.dur
+  if (pulled.id === r.id) return reach(p, r)
   const own = p.tracks.find(t => t.regions.some(q => q.id === r.id))?.regions ?? [], next = Math.min(...own.filter(q => q.start > r.start + .001).map(q => q.start)) - r.start
   if (r.loop > 0) return Math.max(r.dur, Math.min(next, r.loop * barSeconds(p)))
-  return Math.max(r.dur, Number.isFinite(next) ? next : songEnd(p) - r.start)
+  return Math.max(r.dur, Number.isFinite(next) ? next : LONGEST - r.start)
 }
-/** Nearest grid line when snap is on. */
-export const snapTo = (t: number, p: Project = project.get()) => p.snap ? Math.round(t / (beatSeconds(p) / 4)) * (beatSeconds(p) / 4) : t
 
 const doc = ({ tracks, tempo, beats, note, key }: Doc): Doc => ({ tracks, tempo, beats, note, key })
 // One drag is one undo step: while a finger is down, only the first change adds a step.
@@ -285,7 +290,7 @@ export const carve = (regions: Region[], from: number, to: number) => regions.fl
 })
 export function placeRegion(trackId: string, r: Region) {
   const p = project.get()
-  edit({ tracks: p.tracks.map(t => t.id === trackId ? { ...t, regions: [...carve(t.regions, r.start, r.start + r.dur), r] } : t) })
+  edit({ tracks: p.tracks.map(t => t.id === trackId ? { ...t, regions: [...carve(t.regions, r.start, r.start + reach(p, r)), r] } : t) })
   project.set({ selectedTrack: trackId, selectedRegion: r.id })
 }
 export const removeRegion = (...ids: string[]) => {

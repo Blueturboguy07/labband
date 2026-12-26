@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon, Pop, Sheet, Solid, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { still, useBack } from '../../feel'
-import { dropTakes, barSeconds, clock, loopSeconds, editRegion, editRegions, edit, freshId, carve, placeRegion, play, project, removeRegion, splitRegion, stop, ui, useClock, type Region, type Track } from '../../store'
+import { dropTakes, reach, barSeconds, clock, loopSeconds, editRegion, editRegions, edit, freshId, carve, placeRegion, play, project, removeRegion, splitRegion, stop, ui, useClock, type Region, type Track } from '../../store'
 import { laneHeight, rowSize } from '../../screens/Arrange'
 import { moving, picked, usePps } from '../../screens/Timeline'
 import { LETTERS, newPad, openPattern, sampler, setPad } from '../beats/song'
@@ -16,6 +16,15 @@ import { Range, T, at } from './common'
 
 const set = (panel: string | null) => ui.set({ panel })
 
+/** Each region sounds `v` times. The copies cut the regions that they cover. */
+const repeat = (all: string[], v: number) => {
+  const p = project.get(), bar = barSeconds(p)
+  edit({ tracks: p.tracks.map(t => {
+    const mine = t.regions.filter(q => all.includes(q.id)).map(q => ({ ...q, loop: v > 0 ? v * q.dur / bar : v || undefined }))
+    return mine.length ? { ...t, regions: [...mine.reduce((l, m) => carve(l, m.start, m.start + reach(p, m)), t.regions.filter(q => !all.includes(q.id))), ...mine] } : t
+  }) })
+}
+
 function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void }) {
   const all = picked(), editRegion = (_: string, patch: Partial<Region>) => editRegions(all, patch)
   const playing = project.use(p => p.transport === 'playing')
@@ -27,9 +36,8 @@ function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void 
   const title = kind[0].toUpperCase() + kind.slice(1)
   const rowY = kind === 'timestretch' ? 1 : height - 42, tall = kind === 'timestretch' ? 48 : 42
   const slider = { position: 'absolute' as const, left: 22, right: 22, top: 47 }
-  // "4" = the region sounds four times. The tile "Unloop" is there only for a region that had a loop already.
+  // "4" = the region sounds four times. The tile "Unloop" is there only for a region that had a loop when the tool opened.
   const [looped] = useState(!!r.loop), times = !r.loop ? null : r.loop < 0 ? -1 : Math.round(loopSeconds(project.get(), r) / r.dur * 100) / 100
-  const repeatAll = (v: number) => edit({ tracks: project.get().tracks.map(t => t.regions.some(q => all.includes(q.id)) ? { ...t, regions: t.regions.map(q => all.includes(q.id) ? { ...q, loop: v > 0 ? v * q.dur / barSeconds(project.get()) : v || undefined } : q) } : t) })
   const gain = r.gain ?? 0, semi = r.transpose ?? 0, speed = r.speed ?? 1
   // Shift moves the regions themselves. It counts from the place where they were when the tool opened, and bar 1 is the border.
   const [places] = useState(() => new Map(project.get().tracks.flatMap(t => t.regions).filter(q => all.includes(q.id)).map(q => [q.id, q.start])))
@@ -46,7 +54,7 @@ function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void 
       {kind === 'fade' && <Range label="Fade" from="pair" values={[(r.fadeIn ?? 0) / r.dur, 1 - (r.fadeOut ?? 0) / r.dur]} style={{ position: 'absolute', left: 22, right: 22, top: 13 }} onChange={([a, b]) => editRegion(r.id, { fadeIn: a * r.dur, fadeOut: (1 - b) * r.dur })} />}
       {kind === 'loop' && <div style={at(8, 7, { right: 8, height: 48, borderRadius: 8, background: 'var(--surface-2)', display: 'flex' })}>
         {([...(looped ? [['Unloop', 0, 'unloop']] : []), ['4', 4], ['8', 8], ['16', 16], ['Loop Until Next', -1, 'next']] as [string, number, IconName?][]).map(([label, v, icon]) =>
-          <button key={label} aria-pressed={times === v} style={{ flex: 1, borderRight: '1px solid var(--bg)', background: times === v ? 'var(--text)' : 'none', color: times === v ? 'var(--ink)' : undefined }} onClick={() => repeatAll(v)}>
+          <button key={label} aria-pressed={times === v} style={{ flex: 1, borderRight: '1px solid var(--bg)', background: times === v ? 'var(--text)' : 'none', color: times === v ? 'var(--ink)' : undefined }} onClick={() => repeat(all, v)}>
             {icon ? <span aria-label={label} style={{ display: 'flex' }}><Icon name={icon} /></span> : <span className="t">{label}</span>}</button>)}
       </div>}
       <button aria-label={playing ? 'Pause' : 'Play'} style={at(2, rowY, { width: 48, height: kind === 'loop' ? 0 : tall, overflow: 'hidden', visibility: kind === 'loop' ? 'hidden' : 'visible' })} onClick={() => playing ? stop() : play()}><Solid name={playing ? 'pause' : 'play'} size={22} /></button>
@@ -109,7 +117,7 @@ export function RegionTools({ close }: SlotProps) {
     const many = ui.get().clips, at = clock.get()
     if (!many || many.length < 2) return placeRegion(track, { ...clip!, id: freshId(), start: at })
     const first = Math.min(...many.map(c => c.region.start))
-    edit({ tracks: project.get().tracks.map(x => { const mine = many.filter(c => c.track === x.id).map(c => ({ ...c.region, id: freshId(), start: c.region.start - first + at })); return mine.length ? { ...x, regions: [...mine.reduce((l, m) => carve(l, m.start, m.start + m.dur), x.regions), ...mine] } : x }) })
+    edit({ tracks: project.get().tracks.map(x => { const mine = many.filter(c => c.track === x.id).map(c => ({ ...c.region, id: freshId(), start: c.region.start - first + at })); return mine.length ? { ...x, regions: [...mine.reduce((l, m) => carve(l, m.start, m.start + reach(project.get(), m)), x.regions), ...mine] } : x }) })
   }
   const also = ui.use(u => u.also.length), many = also > 0, pattern = r?.pattern !== undefined, midi = !pattern && !!r?.notes, samplers = p.tracks.filter(x => x.kind === 'sampler')
   const copy = () => { const ids = picked(); ui.set({ clip: r, clips: project.get().tracks.flatMap(x => x.regions.filter(q => ids.includes(q.id)).map(region => ({ track: x.id, region }))) }); close() }
@@ -123,7 +131,8 @@ export function RegionTools({ close }: SlotProps) {
       project.set({ selectedRegion: project.get().tracks.find(x => x.id === t.id)?.regions.find(q => Math.abs(q.start - at) < .001)?.id ?? r.id })
     }]] as Tool[] : []),
     ...(pattern && !many ? [['Choose Pattern', 'drum', () => ui.set({ slot: 'choosePattern', panel: null })]] as Tool[] : []),
-    ['Loop', 'loop', () => set('loop')],
+    // The first tap makes a loop at once: the region sounds two times.
+    ['Loop', 'loop', () => { if (!r!.loop) repeat(picked(), 2); set('loop') }],
     ...((pattern || midi) && !many ? [['Midi Editor', 'notes', () => { if (pattern) return openPattern(t, r.pattern!); bx.set({ mode: 'midi', pop: '' }); openEditor(t) }]] as Tool[] : []),
     ...(!pattern && !midi && !many ? [['AI Tools', 'ai', () => set('ai')]] as Tool[] : []),
     ...(!pattern && !many && samplers.length ? [['Add to Sampler', 'addsample', () => ui.set({ slot: 'toSampler', panel: null })]] as Tool[] : [])] : []

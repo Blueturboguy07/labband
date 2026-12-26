@@ -13,6 +13,7 @@
 .clock em { font-style: normal; color: #808080; }
 .ruler { left: 0; right: 0; top: 0; height: 24px; overflow: hidden; touch-action: none; }
 .ruler i { position: absolute; bottom: 0; width: 1px; height: 8px; background: #5e6875; }
+.ruler i.part { height: 3px; }
 .ruler i.bar { height: 24px; background: var(--tick-bar); }
 .ruler i.bar small { position: absolute; left: 2px; top: 1px; font: 500 9px/11px 'Albert Sans'; color: var(--muted); }
 .ruler button.band { position: absolute; top: 0; height: 24px; background: var(--brand-band); }

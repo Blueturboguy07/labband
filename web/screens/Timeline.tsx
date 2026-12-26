@@ -5,7 +5,8 @@ import { Icon } from '../ui'
 import { LETTERS, drums, patternSeconds } from '../packs/beats/song'
 import { drag, fling, muteClick, SLOP, still } from '../feel'
 import { engine, levels } from '../engine'
-import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, play, project, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
+import { grid, LINE } from '../grid'
+import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, play, project, pulled, reach, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
 
 /** `off`: no sound comes from the track (mute, or another track is solo). Then its color is almost grey. */
 export const colorVar = (t: Pick<Track, 'color'> & { frozen?: boolean }, off = false) => ({ '--c': off ? `var(--mute-${t.color})` : t.frozen ? 'var(--frozen)' : `var(--track-${t.color})` }) as CSSProperties
@@ -43,7 +44,12 @@ const free = () => { const t = project.get().transport; return t === 'stopped' |
 let resume = false, leftOnly = false
 /** While the song plays, a drag stops it. After the drag it plays on from the new place. */
 const scrub = (t: number) => { if (project.get().transport === 'playing') { resume = true; stop() } seek(t) }
-const release = () => { if (resume) { resume = false; play() } }
+/** With Snap on, the playhead goes to the nearest line of the grid when the song comes to rest. */
+const release = () => {
+  const p = project.get(), g = grid(beatSeconds(p), p.beats, pps())
+  if (p.snap && free()) seek(Math.round(clock.get() / g) * g)
+  if (resume) { resume = false; play() }
+}
 /** The song moves only after 20 px, so a tap on a region stays a tap. */
 const PAN = 20
 function anchor(x: number, y: number) { x0 = x; y0 = y; from = clock.get(); path = [[performance.now(), x]] }
@@ -54,7 +60,7 @@ function onMove(e: PointerEvent) {
   if (mode === 'pinch' && fingers.size > 1) {
     const d = span()
     if (Math.abs(d - d0) > 10) still2 = false
-    if (!still2) ui.set({ zoom: Math.min(8, Math.max(.125, zoom0 * d / d0)) })
+    if (!still2) ui.set({ zoom: Math.min(8, Math.max(.15, zoom0 * d / d0)) })
     return
   }
   if (mode === 'wait') {
@@ -107,7 +113,7 @@ export const timeline = {
     if (fingers.size === 2) { mode = 'pinch'; d0 = span(); zoom0 = ui.get().zoom; still2 = true; down2 = performance.now() }
   },
   onWheel(e: React.WheelEvent) {
-    if (e.ctrlKey) ui.set({ zoom: Math.min(8, Math.max(.125, ui.get().zoom * Math.exp(-e.deltaY / 200))) })
+    if (e.ctrlKey) ui.set({ zoom: Math.min(8, Math.max(.15, ui.get().zoom * Math.exp(-e.deltaY / 200))) })
     else if (e.deltaX && free()) seek(clock.get() + e.deltaX / pps())
   },
 }
@@ -133,7 +139,7 @@ export function Ruler({ automation }: { automation?: boolean }) {
   const p = project.use(s => ({ tempo: s.tempo, beats: s.beats, note: s.note, cycle: s.cycle, cycleFrom: s.cycleFrom, cycleTo: s.cycleTo, snap: s.snap }))
   const px = usePps(), [a, b] = useWindow(px), ref = useRef<HTMLDivElement>(null), auto = ui.use(u => u.slot === 'automation')
   useSong(ref, px, true)
-  const bar = barSeconds(p) * px, beat = beatSeconds(p) * px, step = Math.max(1, 2 ** Math.ceil(Math.log2(36 / bar)))
+  const bar = barSeconds(p) * px, beat = beatSeconds(p) * px, step = beat < LINE ? 4 : 1, parts = beat < LINE ? 0 : [8, 4, 2].find(k => beat / k >= 14) ?? 1
   const first = Math.max(0, Math.floor(a / bar)), count = Math.ceil((b - a) / bar) + 1
   return <>
     <Clock />
@@ -142,9 +148,9 @@ export function Ruler({ automation }: { automation?: boolean }) {
         <button className={p.cycle ? 'band on' : 'band'} aria-label="Cycle" aria-pressed={p.cycle} style={{ left: p.cycleFrom * bar, width: (p.cycleTo - p.cycleFrom) * bar }} onPointerDown={e => e.stopPropagation()} onClick={() => project.set({ cycle: !p.cycle })}>
           {p.cycle && (['cycleFrom', 'cycleTo'] as const).map(k => <span key={k} className="grab" aria-label={k === 'cycleFrom' ? 'Cycle start' : 'Cycle end'} style={k === 'cycleFrom' ? { left: -10 } : { right: -10 }} onPointerDown={e => pullBand(e, k, bar)} />)}
         </button>
-        {Array.from({ length: count }, (_, n) => first + n).filter(n => n % step === 0).map(n => <span key={n}>
-          <i className="bar" style={{ left: n * bar }}><small>{n + 1}</small></i>
-          {step === 1 && Array.from({ length: p.beats - 1 }, (_, b) => <i key={b} style={{ left: n * bar + (b + 1) * beat }} />)}
+        {Array.from({ length: count }, (_, n) => first + n).map(n => <span key={n}>
+          <i className={n % step ? '' : 'bar'} style={{ left: n * bar }}>{n % step === 0 && <small>{n + 1}</small>}</i>
+          {Array.from({ length: Math.max(0, p.beats * parts - 1) }, (_, k) => <i key={k} className={(k + 1) % parts ? 'part' : ''} style={{ left: n * bar + (k + 1) * beat / parts }} />)}
         </span>)}
       </div>
     </div>
@@ -229,8 +235,6 @@ export function regionLabel(p: Project, t: Track, r: Region) {
   return `${r.pattern !== undefined ? `Pattern ${LETTERS[r.pattern]}` : r.notes ? 'MIDI' : 'Audio'} region on ${t.name}, from ${at(r.start)} to ${at(r.start + loopSeconds(p, r))}`
 }
 
-/** Grid for moves: the smallest of 16th, 8th, beat and bar that is at least 10 px wide. */
-export const grid = (p: Pick<Project, 'tempo' | 'beats' | 'note'>, px: number) => { const beat = beatSeconds(p); return [beat / 4, beat / 2, beat].find(g => g * px >= 9.9) ?? barSeconds(p) }
 const AUDIO = new Set(['voice', 'guitar', 'bass'])
 const alike = (a: Track, b: Track) => a.kind === b.kind || AUDIO.has(a.kind) && AUDIO.has(b.kind)
 /** The chosen regions: the main one and the ones that a hold added. */
@@ -243,17 +247,17 @@ const EDGE = 28
  *  When the finger goes up, the region cuts what it covers. One drag is one undo step. */
 export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: number) => string | undefined) {
   e.stopPropagation()
-  const p = project.get(), before = p.tracks, r = before.flatMap(t => t.regions).find(r => r.id === id)!, home = before.find(t => t.regions.includes(r))!, px = pps(), g = grid(p, px)
+  const p = project.get(), before = p.tracks, r = before.flatMap(t => t.regions).find(r => r.id === id)!, home = before.find(t => t.regions.includes(r))!, px = pps(), g = grid(beatSeconds(p), p.beats, px)
   const snap = (t: number) => p.snap ? Math.round(t / g) * g : t
   const also = edge === 'move' && picked().includes(id) ? before.flatMap(t => t.regions).filter(q => q.id !== id && picked().includes(q.id)) : [], first = Math.min(r.start, ...also.map(q => q.start))
-  const whole = loopSeconds(p, r), inside = r.pattern !== undefined ? patternSeconds(p, drums(home).patterns[r.pattern]) : r.dur, room = Math.min(...home.regions.filter(q => q.start > r.start + .001).map(q => q.start)) - r.start
+  const whole = loopSeconds(p, r), inside = r.pattern !== undefined ? patternSeconds(p, drums(home).patterns[r.pattern]) : r.dur
   const least = p.snap ? Math.min(g, r.dur) : .1, wide = window.innerWidth
   let x = e.clientX, y = e.clientY, target = home, frame = 0
   const grabbed = clock.get() + x / px
   const place = () => {
     const d = clock.get() + x / px - grabbed
     if (edge === 'loop') {
-      const long = Math.min(room, Math.max(least, snap(r.start + whole + d) - r.start))
+      const long = Math.max(least, snap(r.start + whole + d) - r.start)
       return edit({ tracks: withRegion(before, id, long > inside + .001 ? { dur: inside, loop: long / barSeconds(p) } : { dur: long, loop: undefined }) })
     }
     if (edge === 'stretch') {
@@ -276,14 +280,15 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
     frame = requestAnimationFrame(roll)
   }
   drag(e, {
-    axis: rowAt ? undefined : 'x', start: () => { gesture.start(); moving.set({ id, edge }); frame = requestAnimationFrame(roll) },
+    axis: rowAt ? undefined : 'x', start: () => { gesture.start(); if (edge === 'loop') pulled.id = id; moving.set({ id, edge }); frame = requestAnimationFrame(roll) },
     move: (_, __, m) => { x = m.clientX; y = m.clientY; place() },
     end: () => {
       cancelAnimationFrame(frame)
-      if (also.length) edit({ tracks: project.get().tracks.map(t => { const mine = t.regions.filter(q => q.id === id || also.some(x => x.id === q.id)); return mine.length ? { ...t, regions: [...mine.reduce((l, m) => carve(l, m.start, m.start + m.dur), t.regions.filter(q => !mine.includes(q))), ...mine] } : t }) })
-      const now = project.get().tracks, own = now.find(t => t.regions.some(q => q.id === id)), mine = own?.regions.find(q => q.id === id)
-      if (own && mine && own.regions.some(q => q !== mine && q.start < mine.start + mine.dur - .001 && q.start + q.dur > mine.start + .001))
-        edit({ tracks: now.map(t => t === own ? { ...t, regions: [...carve(t.regions.filter(q => q !== mine), mine.start, mine.start + mine.dur), mine] } : t) })
+      pulled.id = ''
+      if (also.length) edit({ tracks: project.get().tracks.map(t => { const mine = t.regions.filter(q => q.id === id || also.some(x => x.id === q.id)); return mine.length ? { ...t, regions: [...mine.reduce((l, m) => carve(l, m.start, m.start + reach(p, m)), t.regions.filter(q => !mine.includes(q))), ...mine] } : t }) })
+      const now = project.get().tracks, own = now.find(t => t.regions.some(q => q.id === id)), mine = own?.regions.find(q => q.id === id), far = mine ? mine.start + reach(p, mine) : 0
+      if (own && mine && own.regions.some(q => q !== mine && q.start < far - .001 && q.start + q.dur > mine.start + .001))
+        edit({ tracks: now.map(t => t === own ? { ...t, regions: [...carve(t.regions.filter(q => q !== mine), mine.start, far), mine] } : t) })
       gesture.end()
       moving.set({ id: null })
       if (edge !== 'stretch' && ui.get().slot === 'regionToolbar') ui.set({ slot: null, panel: null })
