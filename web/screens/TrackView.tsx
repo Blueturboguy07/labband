@@ -5,6 +5,7 @@ import { project, ui, type Track } from '../store'
 import type { SlotId } from '../routes'
 import { toNotes } from '../packs/voice/ai'
 import { showTakes } from './Takes'
+import { silent } from '../rules'
 import { Card, TrackIcon } from './Mixer'
 import { Panel, closePanel } from './Panel'
 import { LiveTake, Waveform, colorVar, dragRegion, regionLabel, timeline, usePps, useSong, useWindow } from './Timeline'
@@ -12,7 +13,7 @@ import { LiveTake, Waveform, colorVar, dragRegion, regionLabel, timeline, usePps
 const CHIPS: { label: string; icon: IconName; slot: SlotId; left: number; width: number }[] = [
   { label: 'Retune', icon: 'retune', slot: 'retune', left: 10, width: 98 },
   { label: 'Voice Cleaner', icon: 'cleaner', slot: 'voiceCleaner', left: 165, width: 142 },
-  { label: 'Voice Changer', icon: 'changer', slot: 'voiceChanger', left: 307, width: 142 },
+  { label: 'Voice Changer', icon: 'changer', slot: 'voiceChanger', left: 315, width: 142 },
 ]
 
 function Song({ t }: { t: Track }) {
@@ -32,15 +33,15 @@ function Song({ t }: { t: Track }) {
 }
 
 export function TrackView({ id }: { id: string }) {
-  const t = project.use(p => p.tracks.find(t => t.id === id)), transport = project.use(p => p.transport), n = project.use(p => p.tracks.findIndex(t => t.id === id)), solo = project.use(p => p.tracks.some(t => t.solo))
+  const t = project.use(p => p.tracks.find(t => t.id === id)), transport = project.use(p => p.transport), n = project.use(p => p.tracks.findIndex(t => t.id === id)), off = project.use(p => { const t = p.tracks.find(t => t.id === id); return !!t && silent(t, p.tracks) })
   const { warning, mini } = ui.use(u => ({ warning: u.warning, mini: u.mini })), sel = project.use(p => p.selectedRegion)
   const busy = transport !== 'stopped' && transport !== 'playing'
   if (!t) return null
   const takes = t.regions.some(r => r.take && r.id === sel)
-  return <Panel><div className="tv" style={colorVar(t)}>
+  return <Panel><div className="tv" style={colorVar(t, off)}>
     <span className="grab" />
     <header>
-      <span className="abs" style={{ left: 7, top: 30, color: 'var(--c)', transform: 'scale(1.2)', transformOrigin: '0 0' }}><TrackIcon t={{ kind: t.kind, frozen: false }} /></span>
+      <span className="abs" style={{ left: 8, top: 30, color: 'var(--c)', transform: 'scale(1.2)', transformOrigin: '0 0' }}><TrackIcon t={{ kind: t.kind, frozen: false }} /></span>
       <span className="t abs" style={{ left: 40, top: 34, fontWeight: 500 }}>{t.name}</span>
       {takes && !busy && <><button className="chip abs" style={{ right: 80, top: 27, width: 90, fontWeight: 500 }} onClick={() => { closePanel(); showTakes(t.id, true) }}><Icon name="lines" size={16} /><span className="t">Takes</span></button>
         <button className="abs" aria-label="Info" style={{ right: 48, top: 30, width: 26, height: 26, borderRadius: 13, background: 'var(--surface-2)' }} onClick={() => ui.set({ slot: 'takes' })}><Icon name="info" size={16} /></button></>}
@@ -54,9 +55,9 @@ export function TrackView({ id }: { id: string }) {
     </div>}
     {t.kind !== 'voice' ? <div className="chips" style={{ opacity: transport !== 'stopped' ? .3 : 1 }}><button className="chip" style={{ left: 8, width: 148 }} disabled={transport !== 'stopped'} onClick={() => t.regions.length ? toNotes(t.id) : ui.set({ toast: 'Record something first' })}><Icon name="retune" size={16} /><span className="t">Audio-to-MIDI</span></button></div> : <div className="chips" style={{ opacity: transport !== 'stopped' ? .3 : 1 }}>
       {CHIPS.map(c => <button key={c.label} className="chip" style={{ left: c.left, width: c.width }} disabled={transport !== 'stopped'} onClick={() => ui.set({ slot: c.slot })}><Icon name={c.icon} size={16} /><span className="t">{c.label}</span></button>)}
-      <button className="chip" aria-label="About Retune" style={{ left: 118, width: 31 }} onClick={() => ui.set({ slot: 'retuneHelp' })}><Icon name="info" size={16} /></button>
+      <button className="chip" aria-label="About Retune" style={{ left: 118, top: 6, width: 31, color: 'var(--muted)' }} onClick={() => ui.set({ slot: 'retuneHelp' })}><Icon name="info" size={16} /></button>
     </div>}
-    {mini && <MiniMixer t={t} n={n + 1} off={t.muted || solo && !t.solo} />}
+    {mini && <MiniMixer t={t} n={n + 1} off={off} />}
   </div></Panel>
 }
 /** The mixer button inside an editor shows the card of this one track. */

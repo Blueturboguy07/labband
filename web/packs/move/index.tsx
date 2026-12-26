@@ -53,7 +53,7 @@ const CHECK = {
   levels: 'Checked: every fader and pan knob is set like in your finished song.',
   other: 'Your finished song does not match the sum of the tracks, for example because of mastering. It comes along as a muted track, so you can compare.',
 }
-const FROM: Record<Song['from'], string> = { notes: 'From your MIDI file', file: 'From your files', name: 'From the file name', guess: 'Found by listening. Compare it with BandLab', hand: '', '': 'Not found. Type the tempo from BandLab' }
+const FROM: Record<Song['from'], string> = { notes: 'From your MIDI file', file: 'From your files', name: 'From the file name', guess: 'Estimated from the sound. Change it if it is wrong', hand: '', '': 'Not found. Type the tempo from BandLab' }
 
 function Line({ song, r }: { song: Song; r: Row }) {
   const [part, setPart] = useState(0), work = r.state === 'work', mix = song.mix === r.id

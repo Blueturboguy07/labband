@@ -99,19 +99,20 @@ export function Stepper({ value, min, max, label, onChange }: { value: number; m
   </div>
 }
 
-/** value is 0..1. A tap on the line does nothing. A drag starts after 8 px; then the thumb is under the finger and grows. One drag is one undo step. */
-export function Slider({ label, value, onChange, style, tip, showTip, className = '' }: { label: string; value: number; onChange: (v: number) => void; style?: CSSProperties; tip?: string; showTip?: boolean; className?: string }) {
+/** value is 0..1. A tap on the line does nothing (`tap`: the thumb goes there). A drag starts after 8 px; then the thumb is under the finger and grows. One drag is one undo step. */
+export function Slider({ label, value, onChange, style, tip, showTip, tap, className = '' }: { label: string; tap?: boolean; value: number; onChange: (v: number) => void; style?: CSSProperties; tip?: string; showTip?: boolean; className?: string }) {
   const [held, setHeld] = useState(false)
+  const to = (node: HTMLElement, x: number) => { const box = node.getBoundingClientRect(); onChange(Math.min(1, Math.max(0, (x - box.left) / box.width))) }
   const down = (e: PointerEvent<HTMLDivElement>) => {
     e.stopPropagation()
     const node = e.currentTarget
     drag(e, {
       axis: 'x', start: () => { gesture.start(); setHeld(true) },
-      move: (_, __, m) => { const box = node.getBoundingClientRect(); onChange(Math.min(1, Math.max(0, (m.clientX - box.left) / box.width))) },
+      move: (_, __, m) => to(node, m.clientX),
       end: () => { gesture.end(); setHeld(false) },
     })
   }
-  return <div className={`slider ${held ? 'held' : ''} ${className}`} role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuetext={tip} style={style} onPointerDown={down}>
+  return <div className={`slider ${held ? 'held' : ''} ${className}`} role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuetext={tip} style={style} onPointerDown={down} onClick={tap ? e => { e.stopPropagation(); to(e.currentTarget, e.clientX) } : undefined}>
     {tip && (held || showTip) && <span className="tip" style={{ left: `${value * 100}%` }}>{tip}</span>}
     <i style={{ width: `${value * 100}%` }} /><b style={{ left: `${value * 100}%` }} />
   </div>
@@ -208,11 +209,11 @@ export function DialogButtons({ yes, onYes, onNo, danger, no = 'Cancel' }: { yes
     <button onClick={onYes}><span className="chip on" style={danger ? { background: 'var(--danger)', color: '#fff' } : undefined}>{yes}</span></button>
   </div>
 }
-/** One line of text with a clear button. */
+/** One line of text with a clear button. The unit stands directly after the text. */
 export function Field({ label, value, unit, onChange, onEnter, numeric }: { label: string; value: string; unit?: string; numeric?: boolean; onChange: (v: string) => void; onEnter: () => void }) {
   return <div className="field">
-    <input aria-label={label} value={value} autoFocus inputMode={numeric ? 'decimal' : undefined} onFocus={e => e.currentTarget.select()} onChange={e => onChange(e.target.value)} onKeyDown={e => e.key === 'Enter' && onEnter()} />
-    {unit && <span>{unit}</span>}
+    <input aria-label={label} value={value} autoFocus inputMode={numeric ? 'decimal' : undefined} onFocus={e => e.currentTarget.setSelectionRange(value.length, value.length)} onChange={e => onChange(e.target.value)} onKeyDown={e => e.key === 'Enter' && onEnter()} />
+    {unit && <span><i>{value}</i> {unit}</span>}
     <button aria-label="Clear" onClick={() => onChange('')}><Icon name="close" size={18} /></button>
   </div>
 }

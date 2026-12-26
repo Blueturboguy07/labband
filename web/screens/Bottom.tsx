@@ -28,17 +28,17 @@ export function ChipsBar() {
   const chips: ChipDef[] = [
     { id: 'edit', label: voice ? 'Audio' : t.name, w: 48, body: <Icon name={kindIcon(kind)} size={22} />, run: () => { if (notes) bx.set({ mode: 'keys' }); if (kind === 'looper') bx.set({ fx: 'pads' }); openEditor(t) } },
     { id: 'fx', label: 'Effects Screen', w: 48, body: t.fx ? <span className="fxpic" style={{ background: cover(t.preset ?? t.fx) }}><b>FX</b></span> : <i className="fxword">+FX</i>, run: () => ui.set({ slot: 'fx' }) },
-    ...(voice ? [{ id: 'pitch', label: 'AutoPitch', w: 103, body: <>{pitch ? <span className="onpic"><I n={pitchGlyph(pitch)} size={22} /><b>On</b></span> : <Icon name="autopitch" size={22} />}<span className="t" style={{ fontSize: 12, lineHeight: '16px', fontWeight: 500, width: 63 }}>AutoPitch</span></>, run: () => ui.set({ slot: 'autopitch' }) }] : []),
+    ...(voice ? [{ id: 'pitch', label: 'AutoPitch', w: 103, body: <>{pitch ? <span className="onpic"><I n={pitchGlyph(pitch)} size={22} /><b>On</b></span> : <Icon name="autopitch" size={22} />}<span className="t" style={{ fontSize: 12, lineHeight: '16px', fontWeight: 600, letterSpacing: 0, marginLeft: -1, width: 63 }}>AutoPitch</span></>, run: () => ui.set({ slot: 'autopitch' }) }] : []),
     ...(notes ? [{ id: 'midi', label: 'Midi Roll', w: 48, body: <Icon name="notes" size={22} />, run: () => { bx.set({ mode: 'midi', pop: '' }); openEditor(t) } }] : []),
     ...(kind === 'looper' ? [{ id: 'live', label: 'Live Effects', w: 48, body: <BI n="mesh" s={24} />, run: () => { bx.set({ fx: 'fx', pop: '' }); openEditor(t) } }] : []),
   ]
   const lit = open === 'fx' ? 'fx' : open === 'autopitch' ? 'pitch' : open === editor ? notes && midi ? 'midi' : kind === 'looper' && live ? 'live' : 'edit' : null
   let x = 8
   const at = chips.map(c => { const left = x; x += c.w; return left }), k = chips.findIndex(c => c.id === lit)
-  return <div className="bar chipsbar">
+  return <div className={open ? 'bar chipsbar flat' : 'bar chipsbar'}>
     <span className="pill" style={{ width: x - 8 }} />
     {k >= 0 && <span className="pill lit" style={{ left: at[k], width: chips[k].w }} />}
-    {chips.map((c, i) => <button key={c.id} aria-label={c.label} aria-pressed={i === k} className={i === k ? 'white' : ''} disabled={busy && c.id !== 'edit' && c.id !== 'live' && !voice} style={{ left: at[i], width: c.w, ...(c.id === 'pitch' ? { justifyContent: 'flex-start', gap: 4, paddingLeft: 8 } : {}) }} onClick={() => i === k ? closePanel() : c.run()}>{c.body}</button>)}
+    {chips.map((c, i) => <button key={c.id} aria-label={c.label} aria-pressed={i === k} className={i === k ? 'white' : ''} disabled={busy && c.id !== 'edit' && c.id !== 'live' && !voice} style={{ left: at[i], width: c.w, ...(c.id === 'pitch' ? { justifyContent: 'flex-start', gap: 0, paddingLeft: 7 } : {}) }} onClick={() => i === k ? closePanel() : c.run()}>{c.body}</button>)}
     {kind === 'drums' && open === 'drumMachine' && <Letters t={t} />}
     {kind === 'instrument' && open === 'virtualInstruments' && !midi && <LayoutButton t={t} />}
     {kind === 'sampler' && <>
@@ -46,7 +46,7 @@ export function ChipsBar() {
       <button style={{ left: 'calc(100% - 52px)' }} aria-label="Monitoring" aria-pressed={hear} onClick={toggleMonitor}><span className={hear ? 'circle on' : 'circle lit'}><Icon name="headphones" size={23} /></span></button>
     </>}
     {(voice || kind === 'guitar' || kind === 'bass') && <>
-      <button style={{ left: 'calc(100% - 104px)' }} disabled={busy} aria-label="Tuner" onClick={() => ui.set({ slot: 'tuner' })}><Icon name="tuner" size={26} /></button>
+      <button style={{ left: 'calc(100% - 104px)' }} disabled={busy} aria-label="Tuner" onClick={() => ui.set({ slot: 'tuner' })}><Icon name="tuner" /></button>
       <button style={{ left: 'calc(100% - 52px)' }} aria-label="Monitoring" aria-pressed={hear} onClick={toggleMonitor}><span className={hear ? 'circle on' : 'circle lit'}><Icon name="headphones" size={23} /></span></button>
     </>}
   </div>
@@ -64,7 +64,7 @@ export function Transport() {
   const { mixer, mini, screen, slot, trackView, full } = ui.use(u => ({ mixer: u.mixer, mini: u.mini, screen: u.screen, slot: u.slot, trackView: u.trackView, full: u.full }))
   const kind = project.use(s => (s.tracks.find(t => t.id === s.selectedTrack) ?? s.tracks[0])?.kind)
   const still = p.transport === 'stopped', counting = p.transport === 'countin', recording = p.transport === 'recording', playing = p.transport === 'playing', drums = kind === 'drums'
-  const inside = !!openPanel({ slot, trackView }), away = screen !== 'studio' || full
+  const inside = !!openPanel({ slot, trackView }), away = screen !== 'studio' || full // the chain page has no recording
   const mix = () => {
     if (inside) return ui.set({ mini: !mini })
     ui.set({ mixer: !mixer, slot: null })
@@ -82,9 +82,9 @@ export function Transport() {
       <button style={{ left: 'calc(50% - 76px)', top: 4, width: 40, height: 40 }} aria-label="Rewind" disabled={recording} onClick={rewind}><Solid name="rewind" /></button>
       <button style={{ left: 'calc(50% + 32px)' }} aria-label={playing ? 'Pause' : 'Play'} disabled={recording} onClick={() => playing ? stop() : play()}><Solid name={playing ? 'pause' : 'play'} /></button>
       <button style={{ left: 'calc(100% - 110px)' }} aria-label="Redo" disabled={!p.future || recording} onClick={redo}><Icon name="redo" size={28} stroke={1.8} /></button>
-      <button style={{ left: 'calc(100% - 52px)' }} aria-label="Metronome" aria-pressed={p.metronome} disabled={slot === 'retune'} onClick={() => { project.set({ metronome: !p.metronome }); ui.set({ toast: p.metronome ? 'Metronome disabled' : 'Metronome enabled' }) }}><span className="circle"><Icon name="metronome" size={28} stroke={1.8} />{!p.metronome && <i className="slash" />}</span></button>
+      <button style={{ left: 'calc(100% - 52px)' }} aria-label="Metronome" aria-pressed={p.metronome} disabled={slot === 'retune'} onClick={() => { project.set({ metronome: !p.metronome }); ui.set({ toast: p.metronome ? 'Metronome disabled' : 'Metronome enabled' }) }}><span className={p.metronome ? 'circle on' : 'circle'}><Icon name="metronome" /></span></button>
     </>}
-    <button className={recording ? 'rec stop' : 'rec'} style={{ left: 'calc(50% - 24px)' }} aria-label={recording ? 'Stop' : 'Record'} disabled={still && (!p.tracks || away || slot === 'automation') || playing && drums} onClick={press}>
+    <button className={recording ? 'rec stop' : 'rec'} style={{ left: 'calc(50% - 24px)' }} aria-label={recording ? 'Stop' : 'Record'} disabled={still && (!p.tracks || slot === 'automation') || full && (still || playing) || playing && drums} onClick={press}>
       {counting ? <CountIn /> : <i>{drums && still && <Icon name="plus" size={28} />}</i>}
     </button>
   </div>

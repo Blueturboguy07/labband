@@ -7,7 +7,8 @@ import { drag, fling, muteClick, SLOP, still } from '../feel'
 import { engine, levels } from '../engine'
 import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, play, project, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
 
-export const colorVar = (t: Pick<Track, 'color'> & { frozen?: boolean }) => ({ '--c': t.frozen ? 'var(--frozen)' : `var(--track-${t.color})` }) as CSSProperties
+/** `off`: no sound comes from the track (mute, or another track is solo). Then its color is almost grey. */
+export const colorVar = (t: Pick<Track, 'color'> & { frozen?: boolean }, off = false) => ({ '--c': off ? `var(--mute-${t.color})` : t.frozen ? 'var(--frozen)' : `var(--track-${t.color})` }) as CSSProperties
 export const PPS = 40 // pixels per second at zoom 1 and 120 BPM. A beat has the same width at every tempo.
 export const usePps = () => PPS / 120 * project.use(p => p.tempo) * ui.use(u => u.zoom)
 const sharp = (x: number) => Math.round(x * devicePixelRatio) / devicePixelRatio

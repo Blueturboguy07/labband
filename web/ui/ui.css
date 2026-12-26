@@ -35,7 +35,8 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 .tabs button[aria-selected=true] { color: var(--ink); }
 .tabs svg { position: relative; }
 
-.scrim { position: absolute; inset: calc(0px - var(--st)) 0 calc(0px - var(--sb)); background: var(--scrim); z-index: 20; }
+.scrim { position: absolute; inset: calc(0px - var(--st)) 0 calc(0px - var(--sb)); background: rgba(0, 0, 0, .8); z-index: 20; }
+.fade .scrim { background: rgba(0, 0, 0, .32); }
 .abs.out { inset: calc(0px - var(--st)) 0 0; z-index: 20; }
 .sheet { position: absolute; left: 0; right: 0; bottom: calc(0px - var(--sb)); max-height: calc(100% + var(--sb) - 8px); background: var(--surface-1); border-radius: 24px 24px 0 0; z-index: 21; touch-action: none; transition: bottom .25s cubic-bezier(.2, .8, .2, 1); }
 .sheet > .grip { position: absolute; left: calc(50% - 26px); top: -18px; width: 52px; height: 30px; }
@@ -69,7 +70,7 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 .chip.on { background: var(--text); color: var(--ink); }
 
 .menu { position: absolute; z-index: 21; width: 160px; padding: 3px; background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: 12px; }
-.menu button { width: 152px; height: 48px; padding: 0 12px; justify-content: flex-start; font-weight: 400; font-size: 16px; line-height: 22px; }
+.menu button { width: 152px; height: 48px; padding: 3px 12px 0; justify-content: flex-start; font-weight: 400; font-size: 16px; line-height: 22px; }
 .menu button.danger { color: var(--danger); }
 
 .toast { position: absolute; left: 16px; right: 16px; z-index: 30; min-height: 42px; border-radius: 8px; background: var(--text); color: var(--ink); display: flex; align-items: center; padding: 0 16px; }
@@ -79,22 +80,22 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 .toast .t { flex: 1; width: auto; min-width: 0; padding: 4px 0; white-space: normal; }
 .toast button { height: 42px; padding: 0 16px; margin-right: -16px; font-weight: 500; }
 .toast.update { bottom: 58px; z-index: 5; } .toast.update button + button { margin-left: 16px; }
-.ask { position: absolute; z-index: 21; left: 41px; right: 41px; top: 50%; margin-top: calc((var(--sb) - var(--st)) / 2); transform: translateY(-50%); padding: 24px 16px 3px 24px; background: var(--surface-1); border-radius: 28px; }
+.ask { position: absolute; z-index: 21; left: 41px; right: 41px; top: 50%; transform: translateY(-50%); padding: 24px 16px 3px 24px; background: var(--surface-1); border-radius: 28px; }
 .ask.light { background: var(--light-card); color: var(--light-text); }
 .ask h2 { margin: 0 8px 16px 0; font-size: 20px; line-height: 27px; font-weight: 600; }
-.ask p { margin: 0 8px 20px 0; line-height: 19px; white-space: pre-line; }
+.ask p { margin: 0 8px 18px 0; line-height: 20px; white-space: pre-line; }
 .ask > div { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .ask button { height: 48px; padding: 0 16px; font-weight: 500; }
 .ask button.danger { color: var(--danger); }
-.dialog { position: absolute; z-index: 21; left: 41px; right: 41px; top: 181px; background: var(--surface-1); border-radius: 16px; padding: 21px 24px 16px; }
-.dialog h2 { margin: 0 0 11px; font-size: 18px; line-height: 24px; }
-.dbuttons { display: flex; justify-content: flex-end; gap: 16px; margin-top: 11px; }
+.dialog { position: absolute; z-index: 21; left: 41px; right: 41px; top: 178px; background: var(--surface-1); border-radius: 8px; padding: 24px 24px 15px; }
+.dialog h2 { margin: 0 0 16px; font-size: 18px; line-height: 24px; font-weight: 500; }
+.dbuttons { display: flex; justify-content: flex-end; gap: 16px; margin-top: 16px; }
 .dbuttons button { height: 48px; font-weight: 500; }
-.dbuttons .chip { padding: 0 16px; }
-.field { position: relative; display: flex; align-items: center; height: 48px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-2); }
+.dbuttons .chip { height: 31px; padding: 0 16px; } .dbuttons .chip:not(.on) { background: #343940; }
+.field { position: relative; display: flex; align-items: center; height: 38px; border: 1px solid #384046; border-radius: 8px; background: var(--surface-3); }
 .field input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: 0; padding: 0 15px; font-size: 16px; }
-.field span { color: var(--muted); }
-.field button { width: 48px; height: 48px; flex: none; }
+.field span { position: absolute; left: 15px; top: 0; line-height: 36px; font-size: 16px; color: var(--muted); white-space: pre; pointer-events: none; } .field i { visibility: hidden; font-style: normal; }
+.field button { width: 48px; height: 48px; flex: none; color: var(--muted); }
 
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; width: 100%; text-align: left; }
 .row .title { font-size: 16px; line-height: 22px; }
@@ -107,7 +108,7 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 
 .badge { display: inline-block; height: 16px; padding: 0 2px; min-width: 12px; border-radius: 3px; background: var(--link); color: #fff; font-size: 10px; line-height: 16px; font-weight: 800; text-align: center; }
 .badge.word { padding: 0 4px; font-size: 12px; font-weight: 500; }
-.badge.midi { background: var(--surface-3); height: 12px; line-height: 12px; font-size: 9px; padding: 0 3px; }
+.badge.midi { background: var(--surface-3); width: 32px; font-size: 10.5px; }
 
 /* The reference pictures stand still. */
 .still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }

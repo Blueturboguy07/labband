@@ -8,7 +8,7 @@ import { kindIcon } from '../../screens/Mixer'
 import { place, valueAt, vx } from './state'
 
 const P: Record<string, string> = {
-  adjust: 'M4 7h9 M19 7h1 M16 5a2 2 0 1 0 .01 0 M4 17h1 M11 17h9 M8 15a2 2 0 1 0 .01 0 M4 12h4 M14 12h6 M11 10a2 2 0 1 0 .01 0',
+  adjust: 'M2 8h3 M13.500 8H22 M10 5.500a2.500 2.500 0 1 0 .01 0 M2 16h10.500 M19 16h3 M16 13.500a2.500 2.500 0 1 0 .01 0',
   back: 'M20 12H5 M11 5l-7 7 7 7',
   star: 'M12 3.5l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 17l-5.3 2.8 1.1-5.9-4.4-4.1 6-.8Z',
   trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5',
@@ -28,7 +28,10 @@ const P: Record<string, string> = {
   rings: 'M12 4a8 8 0 1 0 .01 0 M14 10a4 4 0 1 0 .01 0',
   chip: 'M7 7h10v10H7Z M10 3v4 M14 3v4 M10 17v4 M14 17v4 M3 10h4 M3 14h4 M17 10h4 M17 14h4',
   x: 'M6 6l12 12 M18 6 6 18',
-  mic: 'M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0Z M5.5 11a6.500 6.500 0 0 0 13 0 M12 17.500V21',
+  clear: 'M12 3.5a8.5 8.5 0 1 0 .01 0 M9 9l6 6 M15 9l-6 6',
+  check: 'M5 12.500l4.500 4.500L19 7.500',
+  pen: 'M5 19l1-4.500L16 4.500l3.500 3.500L9.500 18Z',
+  mic: 'M8.8 5.700a3.200 3.200 0 0 1 6.400 0v5.600a3.200 3.200 0 0 1-6.400 0Z M5 11.500a7 7 0 0 0 14 0 M12 18.500V22',
 }
 export function I({ n, size = 24, fill }: { n: string; size?: number; fill?: boolean }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={n === 'vdots' ? 3.4 : 2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[n]} /></svg>
@@ -47,12 +50,12 @@ export function T({ children, cls = '', style, ...box }: Box & { children: React
 export const clamp = (v: number) => Math.min(1, Math.max(0, v))
 
 /** The icon of the chosen track: a guitar for guitar and bass. */
-const TrackKind = () => { const kind = project.use(p => p.tracks.find(t => t.id === p.selectedTrack)?.kind ?? 'voice'); return kind === 'voice' ? <I n="mic" size={20} /> : <Icon name={kindIcon(kind)} size={20} /> }
+const TrackKind = () => { const kind = project.use(p => p.tracks.find(t => t.id === p.selectedTrack)?.kind ?? 'voice'); return kind === 'voice' ? <I n="mic" /> : <Icon name={kindIcon(kind)} /> }
 export function TrackHead({ name, color, close, icon }: { name: string; color: number; close: () => void; icon?: ReactNode }) {
   return <>
     <i className="vx-grab" />
-    <span style={{ ...at({ x: 10, y: 113, w: 20, h: 20 }), color: `var(--track-${color})` }}>{icon ?? <TrackKind />}</span>
-    <T x={40} y={113} h={19} cls="vx-m" style={{ maxWidth: 'calc(100% - 100px)', overflow: 'hidden' }}>{name}</T>
+    <span style={{ ...at({ x: 8, y: 110, w: 24, h: 24 }), color: `var(--track-${color})` }}>{icon ?? <TrackKind />}</span>
+    <T x={40} y={114} h={19} cls="vx-m" style={{ maxWidth: 'calc(100% - 100px)', overflow: 'hidden' }}>{name}</T>
     <B r={3} y={99} w={48} h={48} label="Close" onClick={close}><I n="x" size={24} /></B>
   </>
 }
@@ -72,22 +75,22 @@ function Bared() {
 export function Bar({ title, back, children }: { title: ReactNode; back: () => void; children?: ReactNode }) {
   return <>
     <B x={4} y={4} w={48} h={48} label="Go Back" onClick={back}><I n="back" /></B>
-    <T x={52} y={16} h={23} cls="vx-title">{title}</T>
+    <T x={52} y={17} h={23} cls="vx-title">{title}</T>
     {children}
   </>
 }
 
 export const valueText = (p: Param, n: number) => p.u === 'beat' ? BEATS[Math.round(n)] : (p.plus && n > 0 || p.u === 'dB' && p.min < 0 && p.max > 0 && n > 0 ? '+' : '') + n.toFixed(p.dec) + p.suf
 /** Name, value box and slider of one setting. A tap on the value opens the number dialog, a tap on "beat" changes the unit. */
-export function Setting({ p, title, value, onChange, onUnit, info, dim, extra, left }: { p: Param; title?: ReactNode; value: number; onChange: (n: number) => void; onUnit?: () => void; info?: string; dim?: boolean; extra?: ReactNode; left?: ReactNode }) {
-  const open = vx.use().number === p.n
+export function Setting({ of, p, title, value, onChange, onUnit, info, dim, extra, left }: { /** The effect of this setting: two effects can have a setting with the same name. */ of: number; p: Param; title?: ReactNode; value: number; onChange: (n: number) => void; onUnit?: () => void; info?: string; dim?: boolean; extra?: ReactNode; left?: ReactNode }) {
+  const open = vx.view(s => s.number === p.n && vx.isOpen(of))
   return <div className={dim ? 'vx-row dim' : 'vx-row'} style={{ height: info ? 115 : 96 }}>
-    {left ?? <T x={24} y={16} h={19} cls="vx-m">{title ?? p.n}</T>}
-    <span className="vx-vals" style={at({ r: 24, y: 10 })}>{extra}
+    {left ?? <T x={24} y={17.5} h={19} cls="vx-m">{title ?? p.n}</T>}
+    <span className="vx-vals" style={at({ r: 24, y: 11.5 })}>{extra}
       <button className="vx-val" aria-label={`${p.n} value`} disabled={p.u === 'beat'} onClick={() => vx.set({ number: p.n })}>{valueText(p, value)}{!onUnit && p.u && <em> {p.u}</em>}</button>
       {onUnit && <button className="vx-val" aria-label={`${p.n} unit`} onClick={onUnit}>{p.u}</button>}
     </span>
-    <Slider label={p.n} value={place(p, value)} style={at({ x: 22, r: 22, y: 50 })} onChange={x => onChange(valueAt(p, x))} />
+    <Slider label={p.n} value={place(p, value)} style={at({ x: 22, r: 22, y: 51.7 })} onChange={x => onChange(valueAt(p, x))} />
     {info && <T x={24} y={81} h={15} cls="vx-help">{info}</T>}
     {open && <NumberDialog title={p.n} value={Number(value.toFixed(p.dec))} unit={p.u} min={p.min} max={p.max} onSave={n => { gesture.start(); onChange(Number(n.toFixed(p.dec))); gesture.end() }} onClose={() => vx.set({ number: null })} />}
   </div>

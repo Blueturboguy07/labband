@@ -8,6 +8,7 @@
 //   node scripts/drive.mjs stop NAME
 //
 //                                                  SIZE=375,667,20,0 = another screen: width, height, notch, home bar
+//                                                  SCALE=3 HIGH=2622 OUT=folder = pictures as sharp as a phone, in another folder
 //
 // Actions, separated by ";" (units: CSS px = dp, screen 402 x 874):
 //   T(x,y) or T(text)  tap            H(x,y,ms) or H(text,ms)  hold        S(x1,y1,x2,y2,ms)  swipe
@@ -34,7 +35,7 @@ import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const self = fileURLToPath(import.meta.url), root = fileURLToPath(new URL('..', import.meta.url))
-const out = join(root, '../compare'), ref = join(root, '../ref')
+const out = process.env.OUT ? resolve(process.env.OUT) : join(root, '../compare'), ref = join(root, '../ref')
 const dist = process.env.DIST ? resolve(process.env.DIST) : join(root, 'dist')
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const [cmd, ...args] = process.argv.slice(2)
@@ -127,7 +128,7 @@ async function serve(name, flat, sound) {
   const evaluate = async expression => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); return r.exceptionDetails ? `ERROR ${r.exceptionDetails.exception?.description}` : r.result.value }
   await send('Runtime.enable'); await send('Page.enable')
   const [width, height, top, bottom] = (process.env.SIZE ?? '402,874,62,34').split(',').map(Number)
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true })
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: +(process.env.SCALE ?? 2), mobile: true })
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
   if (!flat) await send('Emulation.setSafeAreaInsetsOverride', { insets: { top, topMax: top, bottom, bottomMax: bottom, left: 0, right: 0 } })
   const ready = async () => { for (let i = 0; i < 100; i++) { if (await evaluate(`!!document.querySelector('.app')`) === true) return; await sleep(30) } }
@@ -158,7 +159,7 @@ async function serve(name, flat, sound) {
     for (let i = 1; i <= n; i++) { const wait = t0 + ms * i / n - Date.now(); if (wait > 0) await sleep(wait); await move(x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n) }
     await up()
   }
-  const picture = async (file, height = 700) => {
+  const picture = async (file, height = +(process.env.HIGH ?? 700)) => {
     const { data } = await send('Page.captureScreenshot', { format: 'png' }), raw = join(tmpdir(), `drive-${name}.png`)
     writeFileSync(raw, Buffer.from(data, 'base64'))
     spawnSync('/usr/bin/sips', ['-Z', String(height), raw, '--out', file])
