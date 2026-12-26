@@ -30,6 +30,8 @@ pub struct Shared {
     pub target: AtomicU32,
     pub voiced: AtomicBool,
     pub panicked: AtomicBool,
+    /// So many times the audio part started again after a panic.
+    pub revived: AtomicU32,
     pub progress: AtomicU32,
 }
 impl Shared {
@@ -96,6 +98,10 @@ pub struct Audio {
 }
 
 impl Audio {
+    pub fn new(inbox: Consumer<Msg>, trash: Producer<Trash>, shared: Arc<Shared>) -> Self {
+        Self { inbox, trash, shared, plan: Box::new(Plan::empty()), ear: Ear::new(), master: Master::new(), recording: None, calibration: None, jam: None, preview: None,
+            playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0 }
+    }
     fn discard(&mut self, item: Trash) {
         // A full queue leaks the item. That is safer than a free on this thread.
         if let Err(rtrb::PushError::Full(item)) = self.trash.push(item) { std::mem::forget(item) }

@@ -361,3 +361,25 @@ fn a_fader_that_moved_in_a_rest_counts_at_once() {
     d.song(&[make(0.126)], json!({})); d.hear(0.3); let is = start(&d);
     println!("first 10 ms {is}, right {want}"); assert!((is / want - 1.0).abs() < 0.05, "{is} {want}");
 }
+
+/// Report 9e5777cf: no sound, no recording, no monitoring, and both streams run. A panic in the audio part left the phone silent until the app was closed.
+#[test]
+fn the_sound_comes_back_after_a_fault() {
+    use std::sync::atomic::Ordering::*;
+    let d = Deck::new("fault");
+    // The callback of the phone: after a panic the C side gives silence.
+    let hear = |seconds: f64| {
+        let mut top = 0.0f32;
+        for _ in 0..(seconds * 250.0) as usize { let mut out = [0.0f32; 384]; if !d.engine.shared.panicked.load(Acquire) { d.engine.process(None, &mut out) } top = out.iter().fold(top, |a, s| a.max(s.abs())) }
+        top
+    };
+    d.song(&[d.track("a", &json!([]))], json!({"masterFx": [{"name": "Studio Reverb", "v": [15.0, 50.0, 50.0]}]}));
+    d.say(json!({"cmd": "transport.play", "at": 0}));
+    let before = hear(1.0);
+    d.engine.shared.panicked.store(true, Release);
+    let silent = hear(0.5);
+    d.say(json!({"cmd": "transport.play", "at": 0}));
+    let after = hear(1.0);
+    println!("before {before:.3}, in the fault {silent:.3}, the next play {after:.3}");
+    assert!(before > 0.1 && silent == 0.0 && (after - before).abs() < 0.02, "before {before}, after {after}");
+}

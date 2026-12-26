@@ -2,7 +2,7 @@
 use crate::audio::{Audio, Jam, Msg, RecFlags, Recording, Shared, Trash};
 use crate::bits::CHUNK;
 use crate::fx::{make, Vals, VALS};
-use crate::pitch::{algo, mask, style, Ear, Tune};
+use crate::pitch::{algo, mask, style, Tune};
 use crate::song::{Master, Now, Piece, Plan, Slot, Strip, Track};
 use crate::synth::{dialed, drum, patch, Clip, Hit, Pad, Sound, DRUMS};
 use crate::split::{stems, Splitter};
@@ -106,10 +106,7 @@ impl Engine {
             monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, measured_ms: None, measured_at: None, round: true, measured_route: String::new(), offset_ms: 0.0, notice: None, recovered: None, serial: 0,
         };
         control.load();
-        let audio = Audio {
-            inbox, trash, shared: shared.clone(), plan: Box::new(Plan::empty()), ear: Ear::new(), master: Master::new(), recording: None, calibration: None, jam: None, preview: None,
-            playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0,
-        };
+        let audio = Audio::new(inbox, trash, shared.clone());
         Ok(Self { audio: UnsafeCell::new(audio), control: Mutex::new(control), shared })
     }
 
@@ -122,6 +119,7 @@ impl Engine {
     pub fn command(&self, text: &str) -> String {
         let reply = serde_json::from_str::<Value>(text).map_err(err).and_then(|v| {
             let mut c = self.control.lock().unwrap_or_else(|p| p.into_inner());
+            if self.shared.panicked.load(Acquire) { self.revive(&mut c) }
             c.collect();
             if self.shared.lost.swap(false, Relaxed) { c.stale = true }
             if c.stale { c.resend() }
@@ -134,6 +132,18 @@ impl Engine {
         }.to_string()
     }
 
+    /// A fault stopped the audio part. Before, the phone stayed silent until the user closed the app. Now a new part takes the same song.
+    fn revive(&self, c: &mut Control) {
+        let ((outbox, inbox), (trash, returns)) = (RingBuffer::new(512), RingBuffer::new(1024));
+        (c.outbox, c.returns, c.stale) = (outbox, returns, true);
+        self.shared.playing.store(false, Relaxed);
+        self.shared.revived.fetch_add(1, Relaxed);
+        // SAFETY: the callback does not touch `audio` between the end of its panic and this last line.
+        let old = unsafe { std::mem::replace(&mut *self.audio.get(), Audio::new(inbox, trash, self.shared.clone())) };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(old)));
+        self.shared.panicked.store(false, Release);
+    }
+
     pub fn poll(&self) -> String {
         let s = &self.shared;
         let take = |cell: &std::sync::atomic::AtomicU32| f32::from_bits(cell.swap(0, Relaxed));
@@ -143,7 +153,7 @@ impl Engine {
             "input": take(&s.input_peak), "left": take(&s.left), "right": take(&s.right),
             "tuner": {"voiced": s.voiced.load(Relaxed), "sung": f32::from_bits(s.sung.load(Relaxed)), "target": f32::from_bits(s.target.load(Relaxed))},
             "xruns": s.xruns.load(Relaxed), "callbacks": s.callbacks.load(Relaxed), "bufferFrames": s.frames_max.load(Relaxed),
-            "fault": s.panicked.load(Relaxed), "progress": s.progress.load(Relaxed),
+            "fault": s.panicked.load(Relaxed), "revived": s.revived.load(Relaxed), "progress": s.progress.load(Relaxed),
         }).to_string()
     }
 }
