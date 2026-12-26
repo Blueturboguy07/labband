@@ -358,7 +358,8 @@ internal class Studio private constructor(private val context: Context) {
             // Dead, or alive without callbacks for 2 s. Some phones do that and send no error.
             lastCallbacks = -1
             lastGrowth = now
-            post { if (running) reopenSoon("disconnected") }
+            // The queue can come to this after a new stream opened. That one is good.
+            post { if (running && Native.health() == callbacks) reopenSoon("disconnected") }
         }
     }
 }

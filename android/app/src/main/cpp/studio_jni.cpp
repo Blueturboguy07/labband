@@ -50,7 +50,7 @@ std::atomic<bool> g_taking{false};
 
 #ifndef NDEBUG
 // Tests only: the microphone gives nothing on the first `g_deaf` ways, and each 25th block comes `g_stall` ms late.
-// The microphone gives nothing for `g_hold` of 50 blocks and then all at once. The fast way counts a gap for each block.
+// The microphone gives nothing new for `g_hold` of 50 blocks and then all at once. The fast way counts a gap for each block.
 std::atomic<int> g_deaf{0}, g_stall{0}, g_hold{0};
 std::atomic<bool> g_ghosts{false};
 #endif
@@ -269,22 +269,34 @@ private:
         return all;
     }
 #ifndef NDEBUG
-    bool held() { const int hold = g_hold.load(); return hold > 0 && phase_ == Phase::Run && callbacks.load() % 50 < static_cast<uint32_t>(hold); }
+    /// The microphone is late (g_hold): the app gets only what was there before.
+    int32_t there(int32_t all) {
+        if (phase_ != Phase::Run || callbacks.load() % 50 >= static_cast<uint32_t>(g_hold.load())) { stock_ = -1; return all; }
+        if (stock_ < 0) stock_ = all;
+        return std::min(stock_, all);
+    }
+    int32_t stock_ = -1;
 #endif
     int32_t read(float *to, int32_t frames) {
 #ifndef NDEBUG
-        if (way_ < g_deaf.load() || held()) return 0;
+        if (way_ < g_deaf.load()) return 0;
+        if (g_hold.load() > 0) {
+            frames = std::min(frames, available());
+            if (frames <= 0) return 0;
+            if (stock_ >= 0) stock_ -= frames;
+        }
 #endif
         auto result = in->read(to, frames, 0);
         if (!result) { dead.store(true, std::memory_order_relaxed); return 0; }
         return result.value();
     }
     int32_t available() {
-#ifndef NDEBUG
-        if (held()) return 0;
-#endif
         auto result = in->getAvailableFrames();
-        return result ? std::max(0, result.value()) : 0;
+        const int32_t all = result ? std::max(0, result.value()) : 0;
+#ifndef NDEBUG
+        if (g_hold.load() > 0) return there(all);
+#endif
+        return all;
     }
     int32_t drop(int32_t frames) {
         int32_t dropped = 0;
