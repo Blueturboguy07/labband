@@ -8,7 +8,7 @@ import { engine } from '../../engine'
 import { newProject } from '../../keep'
 import { edit, emptyProject, freshId, makeStore, project, removeRegion, shelf, track, ui, type Project, type Region, type Track } from '../../store'
 import { copyOf, withPrint } from '../voice/print'
-import { clockText, deck, fileSong, load as pickFile, pause, put, seek, toggle } from './deck'
+import { clockText, deck, fileSong, load as pickFile, pause, put, retime, seek, toggle } from './deck'
 import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
 import { corners, ImportCard } from './produce'
 
@@ -211,14 +211,14 @@ export function Splitter({ close }: SlotProps) {
     {(s.sheet === 'speed' || s.sheet === 'pitch') && <Sheet top={655} onClose={() => tx.set({ sheet: null })}>
       {(() => {
         const speed = s.sheet === 'speed'
-        const by = (d: number) => { const next = speed ? Math.min(2, Math.max(.25, Math.round((s.speed + d * .05) * 100) / 100)) : 0; tx.set(speed ? { speed: next } : { pitch: Math.min(12, Math.max(-12, s.pitch + d)) }); if (speed) seek(here / next) }
+        const by = (d: number) => { const next = speed ? Math.min(2, Math.max(.25, Math.round((s.speed + d * .05) * 100) / 100)) : 0; tx.set(speed ? { speed: next } : { pitch: Math.min(12, Math.max(-12, s.pitch + d)) }); if (speed) retime(s.speed / next) }
         return <>
           <T center y={28} h={24} s={18} w={600}>{speed ? 'Speed' : 'Pitch'}</T>
           {speed && !!bpm && <T x={328} y={30} h={19} s={14} color={c('muted')}>{Math.round(bpm * s.speed)} BPM</T>}
           <B x={8} y={72} label="-" run={() => by(-1)}><Ic n="close" s={0} /><svg width="26" height="26" stroke="currentColor" strokeWidth="2"><path d="M1 13h24" /></svg></B>
           <T center y={76} h={41} s={32}>{speed ? `${s.speed.toFixed(2)} x` : `${s.pitch} st`}</T>
           <B x={346} y={72} label="+" run={() => by(1)}><svg width="26" height="26" stroke="currentColor" strokeWidth="2"><path d="M1 13h24M13 1v24" /></svg></B>
-          <B x={173} y={120} w={56} run={() => { if (speed) seek(here); tx.set(speed ? { speed: 1 } : { pitch: 0 }) }} style={{ position: 'absolute', left: 'calc(50% - 28px)', color: c('faint'), fontSize: 16 }}>Reset</B>
+          <B x={173} y={120} w={56} run={() => { if (speed) retime(s.speed); tx.set(speed ? { speed: 1 } : { pitch: 0 }) }} style={{ position: 'absolute', left: 'calc(50% - 28px)', color: c('faint'), fontSize: 16 }}>Reset</B>
         </>
       })()}
     </Sheet>}

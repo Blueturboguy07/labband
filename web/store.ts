@@ -31,6 +31,8 @@ export type Project = Doc & {
   past: Doc[]; future: Doc[]
   transport: Transport
   lyrics?: string; savedTracks?: Track[]; name?: string; mastering?: string; masterMix?: { eq: [number, number, number] | null; level: number }; file?: string
+  /** The song of a tool: the core changes speed and pitch while it plays. */
+  live?: boolean
   countInBars: number; metronome: boolean; metVol: number; snap: boolean; cycle: boolean; cycleFrom: number; cycleTo: number
   selectedTrack: string | null; selectedRegion: string | null; master: number
   settings: { sounds: boolean; overdub: boolean; quantize: boolean; safeMode: boolean }

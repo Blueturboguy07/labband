@@ -121,6 +121,14 @@ impl Audio {
             }
             Msg::Stop => { self.end_recording(); self.playing = false; self.hush() }
             Msg::Plan(mut plan) => {
+                let was = self.pos;
+                self.pos = (was as f64 * plan.scale).round() as i64;
+                // A stretched sound goes on with its new speed and pitch, without a gap.
+                for t in &mut plan.tracks { if let Some(old) = self.plan.tracks.iter_mut().find(|o| o.id == t.id) {
+                    for q in &mut t.pieces { if let Some(f) = &mut q.flow { if let Some(o) = old.pieces.iter_mut().find(|o| o.flow.is_some() && Arc::ptr_eq(&o.clip, &q.clip)) {
+                        if let Some(g) = &mut o.flow { f.follow(g, was - o.at + o.from, self.pos - q.at + q.from) }
+                    } } }
+                } }
                 for t in plan.tracks.iter_mut().chain(std::iter::once(&mut plan.master)) {
                     let old = self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)).find(|o| o.id == t.id);
                     if t.strip.is_none() {

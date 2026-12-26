@@ -8,6 +8,7 @@ pub fn peaks(c: &Clip, rate: usize) -> Vec<u8> {
     c.audio.chunks(step).map(|p| (p.iter().fold(0.0f32, |a, s| a.max(s.abs())).min(1.0) * 255.0) as u8).collect()
 }
 
+const PIECE: usize = 2048; const HOP: usize = PIECE / 2; const SEEK: i64 = 600;
 /// `speed` 2 = half as long. `semis` moves the pitch. Overlapping pieces, each placed where it fits the last one best.
 pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
     let ch = if c.stereo { 2 } else { 1 };
@@ -29,7 +30,6 @@ pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
     let ratio = speed / rate; // input step for each output step
     let frames = src.len() / ch;
     if (ratio - 1.0).abs() < 1e-4 { return Clip { audio: src.into(), stereo: c.stereo } }
-    const PIECE: usize = 2048; const HOP: usize = PIECE / 2; const SEEK: i64 = 600;
     let total = (frames as f64 / ratio).round() as usize;
     let mut out = vec![0.0f32; (total + PIECE) * ch];
     let mono = |i: i64| -> f32 { if i < 0 || i as usize >= frames { 0.0 } else { let i = i as usize * ch; if ch == 2 { src[i] + src[i + 1] } else { src[i] } } };
@@ -58,6 +58,65 @@ pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
     }
     out.truncate(total * ch);
     Clip { audio: out.into(), stereo: c.stereo }
+}
+
+/// The same work while the sound plays, for the tools: a new speed or pitch needs no waiting and sounds with the next piece (21 ms).
+/// It takes no memory on the audio thread.
+pub struct Flow { speed: f64, rate: f64, /** The next sample of the output, and its place in the finished half of `out`. */ next: i64, n: usize, /** Where the last piece began in the file. */ last: Option<f64>, out: Vec<[f32; 2]>, src: Vec<[f32; 2]>, line: Vec<f32>, fade: Vec<f32>, low: [Bq; 2] }
+impl Flow {
+    pub fn new(speed: f64, semis: f64) -> Self {
+        let mut f = Self { speed, rate: 1.0, next: i64::MIN, n: 0, last: None, out: vec![[0.0; 2]; PIECE], src: vec![[0.0; 2]; PIECE * 4 + 160], line: vec![0.0; HOP * 2 + SEEK as usize * 2 + 16], fade: (0..PIECE).map(|i| window((i as f32 + 0.5) / PIECE as f32)).collect(), low: [Bq::default(); 2] };
+        f.rate = (semis.clamp(-24.0, 24.0) / 12.0).exp2();
+        for b in &mut f.low { b.set(Shape::Low, (21_000.0 / f.rate) as f32, 0.6, 0.0) }
+        f
+    }
+    pub fn speed(&self) -> f64 { self.speed }
+    /// Goes on where another one is. Its last piece fades into the first one with the new settings. `from` and `to`: the place in the old and in the new time.
+    pub fn follow(&mut self, old: &mut Self, from: i64, to: i64) {
+        if old.next != from { return }
+        std::mem::swap(&mut self.out, &mut old.out);
+        (self.n, self.last, self.next, old.next) = (old.n, old.last, to, i64::MIN);
+    }
+    #[inline]
+    pub fn at(&mut self, c: &Clip, x: i64) -> [f32; 2] {
+        if x != self.next { self.next = x; self.n = HOP; self.last = None; self.out.fill([0.0; 2]) }
+        if self.n == HOP { self.piece(c, x); self.n = 0 }
+        self.n += 1; self.next += 1;
+        self.out[self.n - 1]
+    }
+    fn piece(&mut self, c: &Clip, x: i64) {
+        self.out.copy_within(HOP.., 0);
+        self.out[HOP..].fill([0.0; 2]);
+        let want = x as f64 * self.speed;
+        let start = match self.last { None => want, Some(last) => {
+            // All tries lie on one line of samples from the place where the last piece goes on.
+            let go_on = last + HOP as f64 * self.rate;
+            let mid = ((want - go_on) / self.rate).round();
+            let near = |x: f64| -> f32 { let y = c.at(x.round() as i64); y[0] + y[1] };
+            let low = mid as i64 - SEEK - 5;
+            let (line, old) = self.line.split_at_mut(HOP + SEEK as usize * 2 + 16);
+            for (i, s) in line.iter_mut().enumerate() { *s = near(go_on + (low + i as i64) as f64 * self.rate) }
+            for i in (0..HOP).step_by(4) { old[i] = near(go_on + i as f64 * self.rate) }
+            let score = |s: i64, step: usize| { let (mut dot, mut e) = (0.0f32, 1e-6f32); for (a, b) in old.iter().step_by(step).zip(line[s as usize..].iter().step_by(step)) { dot += a * b; e += b * b } dot / e.sqrt() };
+            let (mut top, mut best) = (f32::MIN, SEEK + 5);
+            for s in (5..=5 + SEEK * 2).step_by(6) { let v = score(s, 8); if v > top { top = v; best = s } }
+            let around = best; top = f32::MIN;
+            for s in around - 5..=around + 5 { let v = score(s, 4); if v > top { top = v; best = s } }
+            go_on + (low + best) as f64 * self.rate
+        } };
+        // The filter needs a few samples before the piece. It takes the tones away that a higher pitch cannot hold.
+        let first = start.floor() as i64 - 65;
+        let n = ((PIECE as f64 * self.rate) as usize + 70).min(self.src.len());
+        for (i, s) in self.src[..n].iter_mut().enumerate() { *s = c.at(first + i as i64) }
+        if self.rate > 1.0 { for b in &mut self.low { let mut b = *b; for s in &mut self.src[..n] { *s = [b.run(0, s[0]), b.run(1, s[1])] } } }
+        for i in 0..PIECE {
+            let x = start - first as f64 + i as f64 * self.rate; let b = x.floor(); let f = (x - b) as f32; let b = b as usize;
+            let g = if self.last.is_none() && i < HOP { 1.0 } else { self.fade[i] };
+            let [p, q, r, s] = [0, 1, 2, 3].map(|k| self.src[(b + k - 1).min(n - 1)]);
+            for k in 0..2 { self.out[i][k] += g * (q[k] + 0.5 * f * (r[k] - p[k] + f * (2.0 * p[k] - 5.0 * q[k] + 4.0 * r[k] - s[k] + f * (3.0 * (q[k] - r[k]) + s[k] - p[k])))) }
+        }
+        self.last = Some(start);
+    }
 }
 
 /// Takes steady background noise away: it learns the quiet level of 24 bands and turns each band down when only noise is there.

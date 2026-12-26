@@ -25,7 +25,7 @@ export const tx = { ...store, reset: (p: Partial<Tx> = {}) => store.set({ ...sta
 
 /** x and widths are in the 402 px design and stretch with the screen. */
 export const pc = (n: number) => `${(n / 402) * 100}%`
-export const at = (x: number, y: number, w?: number, h?: number): CSSProperties => ({ position: 'absolute', left: pc(x), top: y, width: w === undefined ? undefined : pc(w), height: h })
+export const at = (x: number, y: number, w?: number, h?: number | string): CSSProperties => ({ position: 'absolute', left: pc(x), top: y, width: w === undefined ? undefined : pc(w), height: h })
 export const c = (v: string, pct?: number, mix = 'transparent') => pct === undefined ? `var(--${v})` : `color-mix(in srgb, var(--${v}) ${pct}%, ${mix.startsWith('-') ? `var(${mix})` : mix})`
 
 const PATHS = {
@@ -62,7 +62,7 @@ export const Para = ({ y, s = 14, h = 19, color, children, style }: { y: number;
 export function B({ x, y, w = 48, h = 48, label, on, run, style, children, role }: { x: number; y: number; w?: number; h?: number; label?: string; on?: boolean; run?: () => void; style?: CSSProperties; children?: ReactNode; role?: string }) {
   return <button aria-label={label} aria-pressed={on} role={role} onClick={run} style={{ ...at(x, y, w, h), ...style }}>{children}</button>
 }
-export const Box = ({ x, y, w, h, style, children, className }: { x: number; y: number; w: number; h: number; style?: CSSProperties; children?: ReactNode; className?: string }) => <div className={className} style={{ ...at(x, y, w, h), ...style }}>{children}</div>
+export const Box = ({ x, y, w, h, style, children, className }: { x: number; y: number; w: number; h: number | string; style?: CSSProperties; children?: ReactNode; className?: string }) => <div className={className} style={{ ...at(x, y, w, h), ...style }}>{children}</div>
 export function Head({ title, sub, back, onBack, light }: { title: string; sub?: string; back?: boolean; onBack: () => void; light?: boolean }) {
   return <>
     <B x={4} y={28} label={back ? 'Go Back' : 'Close'} run={onBack} style={{ color: light ? c('light-text') : undefined }}><Ic n={back ? 'back' : 'close'} s={back ? 24 : 22} w={2} /></B>
@@ -84,7 +84,7 @@ export function Pop({ x, y, w, items, right }: { x: number; y: number; w: number
   </>
 }
 /** The real loudness of a file between two places (0..1). */
-export function Peaks({ x, y, w, h, values, from = 0, to = 1, color, bg }: { x: number; y: number; w: number; h: number; values: Uint8Array | null; from?: number; to?: number; color: string; bg?: string }) {
+export function Peaks({ x, y, w, h, values, from = 0, to = 1, color, bg }: { x: number; y: number; w: number; h: number | string; values: Uint8Array | null; from?: number; to?: number; color: string; bg?: string }) {
   const n = 160, a = Array.from({ length: n + 1 }, (_, i) => { if (!values?.length) return 1; const p = (from + (to - from) * i / n) * values.length, q = p + (to - from) / n * values.length; let top = 0; for (let k = Math.floor(p); k < Math.max(p + 1, q); k++) top = Math.max(top, values[k] ?? 0); return 1 + top / 255 * 46 })
   return <svg style={{ ...at(x, y, w, h), background: bg }} viewBox={`0 0 ${n} 100`} preserveAspectRatio="none"><polygon points={[...a.map((v, i) => `${i},${50 - v}`), ...a.map((_, i) => `${n - i},${50 + a[n - i]}`)].join(' ')} fill={color} /></svg>
 }

@@ -20,6 +20,8 @@ export interface Sound {
   sync(p: Project): void
   play(at: number): void
   seek(at: number): void
+  /** The next song is the same one at another speed: its place times `k` is the same sound. */
+  retime(k: number): void
   /** The microphone runs. When it does not start, a message says why. */
   ready(): Promise<boolean>
   record(track: string, at: number, lead: number): Promise<void> | void
@@ -105,6 +107,7 @@ class Silent implements Sound {
   preview() {}
   play(at: number) { this.counting = false; this.run(at) }
   seek(at: number) { this.at = at }
+  retime(k: number) { this.at *= k }
   async ready() { return true }
   record(_: string, at: number, lead: number) { levels.take = []; levels.round = 0; this.length = 0; this.from = at; this.counting = lead > 0; this.run(at - lead) }
   async stop(was: Transport) {
@@ -137,7 +140,7 @@ let sound: Sound = new Silent()
 export const useSound = (s: Sound) => { sound = s }
 export const engine: Sound & { on: (l: Listener) => void; tell: () => Listener } = {
   on: l => { to = l }, tell: () => to,
-  sync: p => sound.sync(p), play: at => sound.play(at), seek: at => sound.seek(at), ready: () => sound.ready(), record: (t, at, lead) => sound.record(t, at, lead), stop: was => sound.stop(was),
+  sync: p => sound.sync(p), play: at => sound.play(at), seek: at => sound.seek(at), retime: k => sound.retime(k), ready: () => sound.ready(), record: (t, at, lead) => sound.record(t, at, lead), stop: was => sound.stop(was),
   sample: on => sound.sample(on), pick: f => sound.pick(f), peaks: c => sound.peaks(c), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t) => sound.share(n, m, t), delay: () => sound.delay(),
   touch: (t, n, v) => sound.touch(t, n, v), loop: (t, n) => sound.loop(t, n), preview: n => sound.preview(n), live: (t, e, x, y) => sound.live(t, e, x, y),
 }

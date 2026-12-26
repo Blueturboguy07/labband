@@ -89,7 +89,7 @@ const body = (p: Project, t: Track, end: number) => {
 export function specOf(p: Project) {
   const solo = p.tracks.some(t => t.solo), end = songEnd(p), bar = barSeconds(p)
   return {
-    tracks: p.tracks.map(t => ({ ...body(p, t, end), silent: t.muted || solo && !t.solo })),
+    ...(p.live ? { live: true } : {}), tracks: p.tracks.map(t => ({ ...body(p, t, end), silent: t.muted || solo && !t.solo })),
     beat: beatSeconds(p), beats: p.beats, click: p.metronome, clickGain: p.metVol, cycle: p.cycle ? [p.cycleFrom * bar, p.cycleTo * bar] : null, end,
     master: p.master, masterFx: chain(masterChain(p.mastering, p.masterMix), p.tempo), armed: p.selectedTrack ?? '',
   }

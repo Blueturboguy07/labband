@@ -3,8 +3,8 @@ import { engine, stage, type Clip, type Listener } from '../../engine'
 import { say } from '../../device'
 import { emptyProject, freshId, makeStore, stop as stopSong, track, ui, type Project, type Region } from '../../store'
 
-type Deck = { file: Clip | null; peaks: { rate: number; values: Uint8Array } | null; playing: boolean; at: number; end: number; loop: [number, number] | null; importing: boolean }
-const empty: Deck = { file: null, peaks: null, playing: false, at: 0, end: 0, loop: null, importing: false }
+type Deck = { file: Clip | null; peaks: { rate: number; values: Uint8Array } | null; playing: boolean; at: number; end: number; loop: [number, number] | null; importing: boolean; /** 0..1 of the import. */ part: number }
+const empty: Deck = { file: null, peaks: null, playing: false, at: 0, end: 0, loop: null, importing: false, part: 0 }
 export const deck = makeStore<Deck>(empty)
 let was: Listener | null = null
 
@@ -33,11 +33,14 @@ function moved(t: number) {
 export function pause() { if (!deck.get().playing) return; deck.set({ playing: false }); engine.stop('playing') }
 export function toggle() { if (deck.get().playing) return pause(); deck.set({ playing: true }); engine.play(deck.get().at) }
 export function seek(t: number) { const at = Math.max(0, Math.min(deck.get().end || Infinity, t)); deck.set({ at }); engine.seek(at) }
+/** Another speed: the same sound has another time. The next `put` brings the song with this speed. */
+export function retime(k: number) { const { at, end } = deck.get(); deck.set({ at: at * k, end: end * k }); engine.retime(k) }
 /** Puts a song under the player. Seconds are the seconds of this song. */
 export function put(song: Project) {
   const end = Math.max(0, ...song.tracks.flatMap(t => t.regions.map(r => r.start + r.dur))), { loop } = deck.get()
   deck.set({ end })
-  stage({ ...song, ...(loop && loop[1] > loop[0] + .05 ? { cycle: true, cycleFrom: loop[0] / 2, cycleTo: loop[1] / 2 } : {}) })
+  // A tool with a speed and a pitch stretches while it plays: a change needs no waiting.
+  stage({ ...song, live: song.tracks.some(t => t.regions.some(r => r.speed !== undefined)), ...(loop && loop[1] > loop[0] + .05 ? { cycle: true, cycleFrom: loop[0] / 2, cycleTo: loop[1] / 2 } : {}) })
 }
 /** One file as a song. */
 export function fileSong(file: Clip, region: Partial<Region> = {}, more: Partial<Project> = {}): Project {
@@ -45,10 +48,10 @@ export function fileSong(file: Clip, region: Partial<Region> = {}, more: Partial
 }
 /** The file picker of the phone. Gives false when the user closed it. */
 export async function load(): Promise<boolean> {
-  if (deck.get().importing) return false
+  if (deck.get().importing) { ui.set({ toast: 'Importing...' }); return false }
   pause()
   try {
-    const file = await engine.pick(() => { if (!deck.get().importing) deck.set({ importing: true }) })
+    const file = await engine.pick(part => deck.set({ importing: true, part }))
     deck.set({ importing: false })
     if (!file) return false
     const name = file.name.replace(/\.[^.]*$/, '')

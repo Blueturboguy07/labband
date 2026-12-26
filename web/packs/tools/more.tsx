@@ -3,7 +3,7 @@ import { Icon, Sheet, Slider } from '../../ui'
 import { drag, still, useBack } from '../../feel'
 import { newProject, saveProject } from '../../keep'
 import { edit, freshId, nextColor, project, ui } from '../../store'
-import { deck, fileSong, load, pause, put, seek, shareFile, toggle } from './deck'
+import { deck, fileSong, load, pause, put, retime, seek, shareFile, toggle } from './deck'
 import { idea, GENRE_NAMES, styleTempo } from './ideas'
 import type { SlotProps } from '../../routes'
 import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
@@ -17,7 +17,7 @@ const Keys = () => <svg style={at(0, 176, 402, 30)} viewBox="0 0 402 30" preserv
 export function Stretch({ close }: SlotProps) {
   const s = tx.use()
   const step = (v: number, d: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round((v + d) * 100) / 100))
-  const d = deck.use(x => ({ file: x.file, peaks: x.peaks, playing: x.playing, end: x.end, at: x.at })), f = d.file, ab = useRef<Record<string, number>>({}), marks = useRef<number[]>([])
+  const d = deck.use(x => ({ file: x.file, peaks: x.peaks, playing: x.playing, end: x.end, at: x.at, busy: x.importing, part: x.part })), f = d.file, ab = useRef<Record<string, number>>({}), marks = useRef<number[]>([])
   // Places are seconds of the file. They stay on their sound when the speed changes.
   const here = d.at * s.speed, looped = s.marks.includes('Loop')
   const song = () => fileSong(f!, { speed: s.speed, transpose: s.pitch || undefined })
@@ -28,7 +28,7 @@ export function Stretch({ close }: SlotProps) {
     put(song())
     if (looped && b > a + .05 && (here > b || here < a)) seek(a / s.speed)
   }, [f, s.speed, s.pitch, s.marks])
-  const speed = (by: number) => { const next = step(s.speed, by, .25, 2); if (next === s.speed) return; tx.set({ speed: next }); if (f) seek(here / next) }
+  const speed = (by: number) => { const next = step(s.speed, by, .25, 2); if (next === s.speed) return; tx.set({ speed: next }); if (f) retime(s.speed / next) }
   const open = () => { load().then(ok => { if (ok) { ab.current = {}; marks.current = []; tx.set({ marks: [], speed: 1, pitch: 0 }) } }) }
   const mark = (k: string) => {
     if (!f) return void ui.set({ toast: 'Import a song first' })
@@ -46,22 +46,26 @@ export function Stretch({ close }: SlotProps) {
     project.set({ selectedTrack: project.get().tracks[0].id })
   }
   const small = (x: number, y: number, label: string, run: () => void, child: React.ReactNode, on?: boolean) => <B x={x} y={y} w={44} h={40} label={label} on={on} run={run}>{child}</B>
+  // A short phone: the wave gets lower, so that speed and pitch stay on the screen.
+  const cut = 'max(0px, var(--short) - 80px)', low = (h: number) => `calc(${h}px - ${cut})`
   return <div className="tx-screen">
     <Head title="AudioStretch" onBack={close} />
     <B x={350} y={28} label="View More" run={() => tx.set({ menu: 'more' })}><svg width="24" height="24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg></B>
     <B x={16} y={88} w={40} h={40} label="Import File" run={open}><svg width="20" height="20" stroke="currentColor" strokeWidth="2"><path d="M1 10h18M10 1v18" /></svg></B>
-    <T x={68} y={99} h={18} s={14} style={{ maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis' }}>{f?.name ?? (still() ? 'beat120' : 'Import a song')}</T>
+    <T x={68} y={99} h={18} s={14} style={{ maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.busy ? 'Importing...' : f?.name ?? (still() ? 'beat120' : 'Import a song')}</T>
     <B x={306} y={84} label="Share" run={() => f ? shareFile(f.name, true) : ui.set({ toast: 'Import a song first' })}><Ic n="download" /></B><B x={354} y={84} label="Open in Studio" run={studio}><Ic n="tracks" /></B>
     <Box x={0} y={136} w={402} h={1} style={{ background: c('line-strong') }} />
+    {d.busy && <Box x={0} y={134} w={402 * d.part} h={3} style={{ background: c('text'), transition: 'width .1s linear' }} />}
     <Keys />
     <T center y={211} h={19} s={16}>{`${String(Math.floor(here / 60)).padStart(2, '0')}:${(here % 60).toFixed(3).padStart(6, '0')}`}</T>
-    <Box x={0} y={253} w={402} h={283} style={{ background: c('surface-1') }} />
-    {f ? <Peaks x={0} y={300} w={402} h={232} values={d.peaks?.values ?? null} from={(here - VIEW / 2) / f.seconds} to={(here + VIEW / 2) / f.seconds} color={c('text', 75)} /> : still() && <Wave x={201} y={300} w={201} h={232} color={c('text', 75)} spikes={16} decay />}
-    {f && looped && <Box x={Math.max(0, x(ab.current.A ?? 0))} y={258} w={Math.max(0, Math.min(402, x(ab.current.B ?? f.seconds)) - Math.max(0, x(ab.current.A ?? 0)))} h={278} style={{ background: c('link', 18) }} />}
-    {f && marks.current.map(m => x(m) > 0 && x(m) < 402 && <Box key={m} x={x(m)} y={258} w={1} h={278} style={{ background: c('warn') }} />)}
-    <div aria-label="Song" onPointerDown={scrub} style={{ ...at(0, 253, 402, 283), touchAction: 'none' }} />
-    <Box x={200} y={258} w={2} h={278} style={{ background: c('danger') }} />
+    <Box x={0} y={253} w={402} h={low(283)} style={{ background: c('surface-1') }} />
+    {f ? <Peaks x={0} y={300} w={402} h={low(232)} values={d.peaks?.values ?? null} from={(here - VIEW / 2) / f.seconds} to={(here + VIEW / 2) / f.seconds} color={c('text', 75)} /> : still() && <Wave x={201} y={300} w={201} h={232} color={c('text', 75)} spikes={16} decay />}
+    {f && looped && <Box x={Math.max(0, x(ab.current.A ?? 0))} y={258} w={Math.max(0, Math.min(402, x(ab.current.B ?? f.seconds)) - Math.max(0, x(ab.current.A ?? 0)))} h={low(278)} style={{ background: c('link', 18) }} />}
+    {f && marks.current.map(m => x(m) > 0 && x(m) < 402 && <Box key={m} x={x(m)} y={258} w={1} h={low(278)} style={{ background: c('warn') }} />)}
+    <div aria-label="Song" onPointerDown={scrub} style={{ ...at(0, 253, 402, low(283)), touchAction: 'none' }} />
+    <Box x={200} y={258} w={2} h={low(278)} style={{ background: c('danger') }} />
     {['A', 'B'].map((k, i) => f ? s.marks.includes(k) && <T key={k} x={Math.max(0, Math.min(388, x(ab.current[k]) - (i ? 0 : 14)))} y={238} h={16} s={11} style={{ background: c('link'), padding: '0 4px', borderRadius: 2 }}>{k}</T> : still() && k === 'A' ? <T key={k} x={186 + i * 60} y={238} h={16} s={11} style={{ background: c('link'), padding: '0 4px', borderRadius: 2 }}>{k}</T> : null)}
+    <div style={{ position: 'absolute', left: 0, right: 0, height: 0, top: `calc(0px - ${cut})` }}>
     {f ? <Peaks x={4} y={542} w={394} h={29} values={d.peaks?.values ?? null} color={c('tick-bar')} bg={c('surface-1')} /> : still() && <Wave x={4} y={542} w={394} h={29} color={c('tick-bar')} bg={c('surface-1')} />}
     <div role="slider" aria-label="Position" aria-valuenow={Math.round(f ? here / f.seconds * 100 : 0)} onPointerDown={e => { if (!f) return; const r = e.currentTarget.getBoundingClientRect(), go = (px: number) => seek(Math.max(0, Math.min(1, (px - r.left) / r.width)) * f.seconds / s.speed), m = (v: PointerEvent) => go(v.clientX); go(e.clientX); window.addEventListener('pointermove', m); window.addEventListener('pointerup', () => window.removeEventListener('pointermove', m), { once: true }) }} style={{ ...at(4, 536, 394, 41), touchAction: 'none' }} />
     <Box x={f ? 4 + here / f.seconds * 392 : 14} y={537} w={2} h={39} style={{ background: c('danger') }} />
@@ -78,6 +82,7 @@ export function Stretch({ close }: SlotProps) {
     <T center x={90} y={711}>{s.pitch.toFixed(2)} st</T>
     {small(327, 702, 'Sharp', () => tx.set({ pitch: step(s.pitch, 1, -12, 12) }), <span style={{ fontSize: 24 }}>♯</span>)}
     <T center x={-90} y={746} h={16} s={12} color={c('muted')}>SPEED</T><T center x={90} y={746} h={16} s={12} color={c('muted')}>PITCH</T>
+    </div>
     {s.menu === 'more' && <Pop x={157} y={76} w={229} items={[{ label: 'Import new song', icon: 'plus', run: open }, { label: 'Settings', icon: 'hex' }, { label: 'Reset tooltips', icon: 'reset' }, { label: 'Share link', icon: 'share' }, { label: 'What is AudioStretch?', icon: 'help', run: () => tx.set({ sheet: 'intro' }) }]} />}
     {s.sheet === 'intro' && <Sheet top={252} onClose={() => tx.set({ sheet: null })}>
       <Para y={44} s={20} h={28} style={{ fontWeight: 600 }}>{'Transcribe and learn any song with\nAudioStretch'}</Para>

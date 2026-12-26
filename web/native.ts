@@ -45,9 +45,11 @@ class Phone implements Sound {
     this.sent = now
     const song = JSON.stringify(specOf(source()))
     this.loopAgain()
+    const scale = this.scale
+    this.scale = 1
     if (song === this.text) return Promise.resolve()
     this.text = song
-    return this.sending = plugin.command({ json: `{"cmd":"session.set","song":${song}}` }).then(r => { read(r.reply) }).catch(e => { this.sent = []; this.text = ''; console.warn('session.set', e) }).finally(() => { this.sending = null; if (this.changed()) this.sync() })
+    return this.sending = plugin.command({ json: `{"cmd":"session.set","scale":${scale},"song":${song}}` }).then(r => { read(r.reply) }).catch(e => { this.sent = []; this.text = ''; console.warn('session.set', e) }).finally(() => { this.sending = null; if (this.changed()) this.sync() })
   }
 
   // ---- transport ----
@@ -68,6 +70,13 @@ class Phone implements Sound {
     this.jam = null
     this.push().then(() => run('transport.play', { at })).catch(e => { tell(e); engine.tell().stopped() })
   }
+  private scale = 1
+  /** The new speed and the new place come in one command, so the sound goes on without a jump. */
+  retime(k: number) {
+    this.scale *= k
+    if (this.aim !== null) this.aim *= k
+    if (this.moving) { this.base = this.now() * k; this.since = performance.now(); this.trust = this.since + 250 }
+  }
   private aim: number | null = null
   private seeking = false
   /** A drag of the song sends many places: only the newest one counts. */
@@ -76,7 +85,8 @@ class Phone implements Sound {
     if (this.moving) { this.base = at; this.since = performance.now(); this.trust = this.since + 250 }
     if (this.seeking) return
     this.seeking = true
-    const next = async () => { while (this.aim !== null) { const to = this.aim; this.aim = null; await run('transport.seek', { at: to }) } }
+    // A place counts in the newest song.
+    const next = async () => { while (this.aim !== null) { if (this.changed()) await this.push(); const to = this.aim; this.aim = null; await run('transport.seek', { at: to }) } }
     next().catch(() => {}).finally(() => { this.seeking = false })
   }
   /** The first start of the microphone takes about a second. On some phones it does not start at all. */

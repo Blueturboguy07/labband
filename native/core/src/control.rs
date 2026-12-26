@@ -27,13 +27,15 @@ const KEEP: usize = 160 << 20;
 
 /// Brings the sound of the next seconds from the disk into memory, so the audio thread never waits for it.
 #[derive(Default)]
-struct Warm { pieces: Mutex<Vec<(i64, i64, i64, bool, Arc<Clip>)>>, cycle: Mutex<Option<i64>>, on: AtomicBool, off: AtomicBool }
+struct Warm { pieces: Mutex<Vec<(i64, i64, i64, bool, f64, Arc<Clip>)>>, cycle: Mutex<Option<i64>>, on: AtomicBool, off: AtomicBool }
 impl Warm {
     fn reach(&self, from: i64, len: i64) {
-        for (at, dur, first, back, c) in self.pieces.lock().unwrap_or_else(|p| p.into_inner()).iter() {
+        for (at, dur, first, back, speed, c) in self.pieces.lock().unwrap_or_else(|p| p.into_inner()).iter() {
             let (a, b) = ((from - at).max(0), (from + len - at).min(*dur));
             if b <= a { continue }
             let (a, b) = if *back { (first + dur - b, first + dur - a) } else { (first + a, first + b) };
+            // A tool stretches while it plays: another part of the file, and a bit more around it.
+            let (a, b) = if *speed > 0.0 { ((a as f64 * speed) as i64 - 4096, (b as f64 * speed) as i64 + 12_288) } else { (a, b) };
             let ch = if c.stereo { 2 } else { 1 };
             c.audio.touch(a.max(0) as usize * ch, b.max(0) as usize * ch);
         }
@@ -171,7 +173,7 @@ impl Control {
         self.stale = false;
         self.shapes.clear();
         let song = std::mem::take(&mut self.song);
-        if !song.is_null() { let _ = self.set_song(song); }
+        if !song.is_null() { let _ = self.set_song(song, 1.0); }
         self.send(Msg::Monitor(self.monitor));
     }
     /// Delay between the sound that the player hears and the recording of what they play.
@@ -323,16 +325,19 @@ impl Control {
                 let name = a["clip"].as_str().unwrap_or("");
                 let (speed, semis) = (or(a, "speed", 1.0), or(a, "semis", 0.0));
                 // A missing file must not stop the other tracks.
-                let Ok((c, from)) = self.part(name, speed, semis, a["quiet"] == true, or(a, "from", 0.0), or(a, "dur", 0.0)) else { continue };
+                let (back, quiet) = (a["back"] == true, a["quiet"] == true);
+                let live = v["live"] == true && !back;
+                let Ok((c, from)) = (if live { let speed = speed.clamp(0.1, 10.0); self.worked(name, 1.0, 0.0, quiet).map(|c| (c, samples(or(a, "from", 0.0) / speed))) } else { self.part(name, speed, semis, quiet, or(a, "from", 0.0), or(a, "dur", 0.0)) }) else { continue };
                 let (at, len) = (samples(or(a, "at", 0.0)), samples(or(a, "dur", 0.0)));
-                let back = a["back"] == true;
-                let mut p = Piece { clip: c.clone(), at, len, from, gain: 10f32.powf(or(a, "gain", 0.0) as f32 / 20.0), rise: samples(or(a, "rise", 0.0)), fall: samples(or(a, "fall", 0.0)), back };
+                let flow = live.then(|| Box::new(clip::Flow::new(speed.clamp(0.1, 10.0), semis)));
+                let frames = if live { (c.frames() as f64 / speed.clamp(0.1, 10.0)) as i64 } else { c.frames() as i64 };
+                let mut p = Piece { clip: c.clone(), at, len, from, gain: 10f32.powf(or(a, "gain", 0.0) as f32 / 20.0), rise: samples(or(a, "rise", 0.0)), fall: samples(or(a, "fall", 0.0)), back, flow };
                 // A cut in the middle of a sound gets a very short fade, but not where the next part goes on.
                 let id = format!("{name}\n{speed}\n{semis}\n{back}\n{:p}", Arc::as_ptr(&c));
                 let joined = ends.iter().rposition(|(e, f, k)| (e - at).abs() <= 2 && (f - from).abs() <= 4 && *k == id && !back);
                 if let Some(j) = joined { if pieces[j].fall == 96 { pieces[j].fall = 0 } } else if from > 0 || back { p.rise = p.rise.max(96) }
                 // A file that plays to its own end stays as it is.
-                let whole = name.starts_with("file-") && !back && from + len >= c.frames() as i64;
+                let whole = name.starts_with("file-") && !back && from + len >= frames;
                 p.fall = p.fall.max(if whole { 0 } else { 96 }).min(len);
                 ends.push((at + len, from + len, id));
                 pieces.push(p);
@@ -356,14 +361,16 @@ impl Control {
         shapes.insert(1, master.shape);
         let beat = or(v, "beat", 0.5).max(0.05) * SR as f64;
         let cycle = v["cycle"].as_array().map(|c| (samples(c[0].as_f64().unwrap_or(0.0)), samples(c[1].as_f64().unwrap_or(0.0)))).filter(|(a, b)| b - a > 480);
-        (Plan { tracks, master, beat, beats: or(v, "beats", 4.0) as i64, click: v["click"] == true, click_gain: or(v, "clickGain", 0.5) as f32, cycle, end: samples(or(v, "end", 0.0)) }, shapes)
+        (Plan { tracks, master, beat, beats: or(v, "beats", 4.0) as i64, click: v["click"] == true, click_gain: or(v, "clickGain", 0.5) as f32, cycle, end: samples(or(v, "end", 0.0)), scale: 1.0 }, shapes)
     }
-    fn set_song(&mut self, v: Value) -> Res<()> {
+    /// `scale`: the song is faster or slower now, and the place in it goes on at the same sound.
+    fn set_song(&mut self, v: Value, scale: f64) -> Res<()> {
         self.turn += 1;
-        let (plan, shapes) = self.plan(&v, false);
+        let (mut plan, shapes) = self.plan(&v, false);
+        plan.scale = scale;
         self.shapes = shapes;
         self.song = v;
-        let near: Vec<_> = plan.tracks.iter().flat_map(|t| &t.pieces).filter(|p| p.clip.audio.on_disk()).map(|p| (p.at, p.len, p.from, p.back, p.clip.clone())).collect();
+        let near: Vec<_> = plan.tracks.iter().flat_map(|t| &t.pieces).filter(|p| p.clip.audio.on_disk()).map(|p| (p.at, p.len, p.from, p.back, p.flow.as_ref().map_or(0.0, |f| f.speed()), p.clip.clone())).collect();
         let any = !near.is_empty();
         *self.warm.pieces.lock().unwrap_or_else(|p| p.into_inner()) = near;
         *self.warm.cycle.lock().unwrap_or_else(|p| p.into_inner()) = plan.cycle.map(|c| c.0);
@@ -393,7 +400,7 @@ impl Control {
         let id = |v: &Value| hash(v["track"].as_str().unwrap_or(""));
         match cmd.as_str() {
             "state.get" => {}
-            "session.set" => self.set_song(v["song"].take())?,
+            "session.set" => { let scale = or(&v, "scale", 1.0).clamp(0.01, 100.0); self.set_song(v["song"].take(), scale)? }
             "transport.play" => { let pos = samples(num(&v, "at")?); self.warm.reach(pos, SR); self.send(Msg::Play { pos }) }
             "transport.seek" => { let pos = samples(num(&v, "at")?); if shared.playing.load(Relaxed) { self.warm.reach(pos, SR / 2) } self.send(Msg::Seek { pos }) }
             // Connectors send record.stop at an interruption, so it stops plain playback too.

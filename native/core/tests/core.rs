@@ -464,3 +464,38 @@ fn prints_measures_and_reads_drums() {
     assert_eq!(d["kind"], "drums");
     assert_eq!(phone.cmd(json!({"cmd": "clip.hits", "clip": clip}))["ok"], true);
 }
+
+/// Report 388776e6: a new pitch or speed in AudioStretch is heard at once, and the pitch does not change the length.
+#[test]
+fn stretches_while_it_plays() {
+    let phone = Phone::new("flow", 0, 0.0, 1.0, Box::new(|_| 0.0));
+    // 60 s: a tone of 330 Hz and a click every half second.
+    let name = phone.file(|i| 0.25 * (i as f32 * std::f32::consts::TAU * 330.0 / 48_000.0).sin() + if i % 24_000 < 40 { 0.7 * (1.0 - (i % 24_000) as f32 / 40.0) } else { 0.0 }, 48_000 * 60, 48_000);
+    let (dir, song) = (phone.dir.clone(), |speed: f64, semis: f64| json!({"live": true, "end": 60.0 / speed, "tracks": [{"id": "tool", "vol": 0.7079458, "audio": [{"clip": name, "at": 0, "dur": 60.0 / speed, "from": 0, "speed": speed, "semis": semis}]}]}));
+    phone.run.store(false, Relaxed);
+    let engine = Engine::open(&dir).unwrap();
+    let ask = |v: Value| { let t = std::time::Instant::now(); let r = engine.command(&v.to_string()); assert!(r.contains("\"ok\":true"), "{r}"); t.elapsed().as_secs_f64() };
+    let hear = |n: usize| { let mut out = vec![0.0f32; n * 2]; IN_CALLBACK.with(|c| c.set(true)); for b in out.chunks_mut(384) { engine.process(None, b) } IN_CALLBACK.with(|c| c.set(false)); out.iter().step_by(2).copied().collect::<Vec<_>>() };
+    let hz = |x: &[f32]| { let up: Vec<usize> = (1..x.len()).filter(|&i| x[i - 1] < 0.0 && x[i] >= 0.0).collect(); 48_000.0 * (up.len() - 1) as f64 / (up[up.len() - 1] - up[0]) as f64 };
+    ask(json!({"cmd": "session.set", "song": song(1.0, 0.0)}));
+    ask(json!({"cmd": "transport.play", "at": 10.1}));
+    hear(9_600);
+    let (mut was, mut place) = (1.0, 10.3);
+    for (speed, semis, tone) in [(1.0, 4.0, 415.8), (1.0, -5.0, 247.2), (1.25, 0.0, 330.0), (1.25, 3.0, 392.4), (0.5, 3.0, 392.4), (1.0, 0.0, 330.0)] {
+        let wait = ask(json!({"cmd": "session.set", "scale": was / speed, "song": song(speed, semis)}));
+        assert!(wait < 0.05, "the change waits {wait} s");
+        let x = hear(48_000);
+        was = speed; place += speed;
+        let state: Value = serde_json::from_str(&engine.poll()).unwrap();
+        assert!((state["position"].as_f64().unwrap() * speed - place).abs() < 0.01, "the song is at another place: {state}, not {place}");
+        // Clicks: they keep their distance. Between them: the new tone, 50 ms after the change at the latest.
+        let clicks: Vec<usize> = (0..x.len()).filter(|&i| x[i] > 0.32).fold(vec![], |mut v, i| { if v.last().is_none_or(|l| i - l > 4_000) { v.push(i) } v });
+        for w in clicks.windows(2) { let part = (w[1] - w[0]) as f64 * speed / 24_000.0; assert!((part - 1.0).abs() < 0.06, "{speed} x, {semis} st: {part} of the time between two clicks") }
+        let calm = |i: usize| clicks.iter().all(|c| i + 4_900 < *c || i > c + 2_100);
+        let heard: Vec<f64> = (2_400..43_000).step_by(1_200).filter(|i| calm(*i)).map(|i| hz(&x[i..i + 4_800])).collect();
+        assert!(heard.len() > 5 && heard.iter().all(|f| (f / tone - 1.0).abs() < 0.03), "{speed} x, {semis} st: {heard:?} Hz, not {tone}");
+        assert!(x.chunks(240).all(|c| c.iter().any(|s| s.abs() > 0.08)), "{speed} x, {semis} st: a gap");
+    }
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&dir);
+}

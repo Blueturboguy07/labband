@@ -1,13 +1,14 @@
 //! The song as the audio thread sees it: a finished plan (what sounds when) and one strip of effects for each track.
 //! Live sound and export use this same code, so they match.
 use crate::bits::*;
+use crate::clip::Flow;
 use crate::fx::{Fx, Svf, Vals};
 use crate::pitch::{Pitch, Tune, WARMUP};
 use crate::synth::{Clip, Hit, Sound, Voices};
 use dsp::simple_limiter::SimpleLimiter;
 use std::sync::Arc;
 
-pub struct Piece { pub clip: Arc<Clip>, pub at: i64, pub len: i64, pub from: i64, pub gain: f32, pub rise: i64, pub fall: i64, pub back: bool }
+pub struct Piece { pub clip: Arc<Clip>, pub at: i64, pub len: i64, pub from: i64, pub gain: f32, pub rise: i64, pub fall: i64, pub back: bool, /** The tools stretch while the sound plays. */ pub flow: Option<Box<Flow>> }
 pub struct Track {
     pub id: u64, pub shape: u64, pub sound: Arc<Sound>, pub pieces: Vec<Piece>, pub hits: Vec<Hit>,
     pub tune: Option<Tune>, pub fx: Vec<(Vals, bool)>, pub blend: f32,
@@ -16,7 +17,7 @@ pub struct Track {
     /// None = the audio thread keeps the strip that it has.
     pub strip: Option<Box<Strip>>,
 }
-pub struct Plan { pub tracks: Vec<Track>, pub master: Track, pub beat: f64, pub beats: i64, pub click: bool, pub click_gain: f32, pub cycle: Option<(i64, i64)>, pub end: i64 }
+pub struct Plan { pub tracks: Vec<Track>, pub master: Track, pub beat: f64, pub beats: i64, pub click: bool, pub click_gain: f32, pub cycle: Option<(i64, i64)>, pub end: i64, /** A new speed of a tool: the place in the song times this. */ pub scale: f64 }
 
 pub fn fader(t: f32) -> f32 { if t <= 0.0005 { 0.0 } else { 1.995_262_3 * t * t } }
 fn along(points: &[(i64, f32)], pos: i64, else_: f32) -> f32 {
@@ -88,9 +89,9 @@ impl Strip {
     }
 }
 impl Track {
-    fn pieces(&self, p: i64, l: &mut [f32], r: &mut [f32]) {
+    fn pieces(&mut self, p: i64, l: &mut [f32], r: &mut [f32]) {
         let n = l.len() as i64;
-        for q in &self.pieces {
+        for q in &mut self.pieces {
             if q.at >= p + n || q.at + q.len <= p { continue }
             let (a, b) = ((q.at - p).max(0), (q.at + q.len - p).min(n));
             for i in a..b {
@@ -98,7 +99,7 @@ impl Track {
                 let mut g = q.gain;
                 if x < q.rise { g *= x as f32 / q.rise as f32 }
                 if q.len - x <= q.fall { g *= (q.len - x) as f32 / q.fall as f32 }
-                let y = q.clip.at(if q.back { q.from + q.len - 1 - x } else { q.from + x });
+                let y = if let Some(f) = &mut q.flow { f.at(&q.clip, q.from + x) } else { q.clip.at(if q.back { q.from + q.len - 1 - x } else { q.from + x }) };
                 l[i as usize] += y[0] * g; r[i as usize] += y[1] * g;
             }
         }
@@ -202,7 +203,7 @@ impl Master {
     }
 }
 impl Plan {
-    pub fn empty() -> Self { Self { tracks: vec![], master: Track::bus(), beat: 24_000.0, beats: 4, click: false, click_gain: 0.5, cycle: None, end: 0 } }
+    pub fn empty() -> Self { Self { tracks: vec![], master: Track::bus(), beat: 24_000.0, beats: 4, click: false, click_gain: 0.5, scale: 1.0, cycle: None, end: 0 } }
     /// Track mix and the master effects, without the click.
     pub fn mix(&mut self, now: Now, l: &mut [f32], r: &mut [f32]) { for t in &mut self.tracks { t.render(now, false, None, self.beat, l, r) } self.bus(now, l, r) }
     pub fn bus(&mut self, now: Now, l: &mut [f32], r: &mut [f32]) {
