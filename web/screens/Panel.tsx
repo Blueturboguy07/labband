@@ -1,6 +1,6 @@
 // The lower panels of the studio: track view, effects, AutoPitch, instruments.
-import { useRef, type ReactNode } from 'react'
-import { IN, OUT, useBack, useMotion } from '../feel'
+import { useRef, type PointerEvent as ReactPointer, type ReactNode } from 'react'
+import { IN, OUT, drag, useBack, useMotion } from '../feel'
 import { edit, project, ui, useUndoScope, type Track } from '../store'
 import { Ask } from '../ui'
 
@@ -21,21 +21,38 @@ export function SetKey({ close }: { close: () => void }) {
   return <Ask title={`Set revision key to ${k.replace(' Major', ' major').replace(' Minor', ' minor')}?`} text="The key can be changed in the Settings" onClose={close} buttons={[['No, thanks', close], ['Set Key', () => { edit({ key: k }); close() }]]} />
 }
 
+/** Handle and name row (px). */
+const HEAD = 67
 let swapped = -1e9
 /** The box between the ruler and the chip bar. A panel slides up from the bar and down again. When one panel replaces another, they fade.
  *  Children use the screen y of the 874 px design. From the bottom, use `low(y)`. */
 export function Panel({ children, close = closePanel, bar = 108, className = '' }: { children: ReactNode; close?: () => void; bar?: number; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null)
+  const ref = useRef<HTMLDivElement>(null), pulled = useRef(0)
+  /** A finger on the head pulls the panel down. A quick pull closes it, a slow one only past the half. */
+  const pull = (e: ReactPointer) => {
+    const node = ref.current!, box = node.parentElement!, { top, height } = box.getBoundingClientRect()
+    if (e.clientY - top > HEAD) return
+    drag(e, {
+      axis: 'y', start: () => box.classList.remove('swap'),
+      move: (_, dy) => { pulled.current = Math.max(0, dy); node.style.transform = `translateY(${pulled.current}px)` },
+      end: ({ vy, ok }) => {
+        node.style.transform = ''
+        if (ok && (Math.abs(vy) > .125 ? vy > 0 : pulled.current > height / 2)) return close()
+        node.animate([{ transform: `translateY(${pulled.current}px)` }, { transform: 'none' }], { duration: 200, easing: OUT })
+        pulled.current = 0
+      },
+    })
+  }
   useMotion(ref,
     () => performance.now() - swapped < 80 ? [[{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1 }], 200, 'linear'] : [[{ transform: 'translateY(100%)' }, { transform: 'none' }], 220, OUT],
     () => {
       if (ui.get().screen === 'create') return null
       if (openPanel()) { swapped = performance.now(); return [[{ opacity: 1 }, { opacity: 0 }], 100, 'linear'] }
-      return [[{ transform: 'none' }, { transform: 'translateY(100%)' }], 200, IN]
+      return [[{ transform: `translateY(${pulled.current}px)` }, { transform: 'translateY(100%)' }], pulled.current ? 160 : 200, pulled.current ? OUT : IN]
     }, true)
   useBack(close)
   useUndoScope()
-  return <div className="panel" style={{ bottom: bar }}><div ref={ref} className={`panelbody ${className}`} data-layer="4">{children}</div></div>
+  return <div className="panel" style={{ bottom: bar }} onPointerDown={pull}><div ref={ref} className={`panelbody ${className}`} data-layer="4">{children}</div></div>
 }
 /** A y of the 874 px design, measured from the bottom edge of a panel that ends at `end`. */
 export const low = (y: number, end = 766) => `calc(100% - ${end - y}px)`

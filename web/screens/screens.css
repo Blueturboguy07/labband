@@ -4,7 +4,7 @@
 @keyframes view-in { from { opacity: 0; } }
 /* The song layer starts at the playhead (the middle) and moves with a transform. */
 .song { position: absolute; left: 50%; top: 0; bottom: 0; width: 0; will-change: transform; }
-.panel { position: absolute; left: 0; right: 0; top: 80px; z-index: 4; overflow: hidden; }
+.panel { touch-action: none; position: absolute; left: 0; right: 0; top: 80px; z-index: 4; overflow: hidden; }
 .panelbody { position: absolute; inset: -80px 0 0; background: linear-gradient(transparent 80px, var(--bg) 80px); }
 
 /* children of .arr use screen y minus 56 */

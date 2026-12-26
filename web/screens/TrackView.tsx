@@ -42,7 +42,7 @@ export function TrackView({ id }: { id: string }) {
     <span className="grab" />
     <header>
       <span className="abs" style={{ left: 8, top: 30, color: 'var(--c)', transform: 'scale(1.2)', transformOrigin: '0 0' }}><TrackIcon t={{ kind: t.kind, frozen: false }} /></span>
-      <span className="t abs" style={{ left: 40, top: 34, fontWeight: 500 }}>{t.name}</span>
+      <span className="t abs" style={{ left: 40, maxWidth: `calc(100% - ${takes && !busy ? 220 : 100}px)`, top: 34, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</span>
       {takes && !busy && <><button className="chip abs" style={{ right: 80, top: 27, width: 90, fontWeight: 500 }} onClick={() => { closePanel(); showTakes(t.id, true) }}><Icon name="lines" size={16} /><span className="t">Takes</span></button>
         <button className="abs" aria-label="Info" style={{ right: 48, top: 30, width: 26, height: 26, borderRadius: 13, background: 'var(--surface-2)' }} onClick={() => ui.set({ slot: 'takes' })}><Icon name="info" size={16} /></button></>}
       <button className="abs" aria-label="Close" style={{ left: 'calc(100% - 51px)', top: 19, width: 48, height: 48 }} onClick={closePanel}><Icon name="close" /></button>
