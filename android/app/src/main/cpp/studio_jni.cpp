@@ -50,7 +50,7 @@ std::atomic<bool> g_taking{false};
 
 #ifndef NDEBUG
 // Tests only: the microphone gives nothing on the first `g_deaf` ways, and each 25th block comes `g_stall` ms late.
-// The microphone gives nothing new for `g_hold` of 50 blocks and then all at once. The fast way counts a gap for each block.
+// For 10 of 50 blocks the newest `g_hold` frames of the microphone are not there yet. The fast way counts a gap for each block.
 std::atomic<int> g_deaf{0}, g_stall{0}, g_hold{0};
 std::atomic<bool> g_ghosts{false};
 #endif
@@ -160,7 +160,7 @@ public:
 
     /// The round trip in ms. Both parts are read at the same moment, so the place inside a block cancels out.
     double latency() {
-        moved_.store(false);
+        moved_.store(waits_.load()); // then measure again a little later
         if (!out) return 0;
         if (!in) {
             auto o = out->calculateLatencyMillis();
@@ -219,6 +219,7 @@ public:
         if (have_input) watch(stream, begin, frames);
         if (phase_ == Phase::Listen) steady.store(true);
         tune(stream, begin, frames);
+        waits_.store(gap_ > 0 || pad_ > 0 || late_ > 0, std::memory_order_relaxed);
         g_in_core.clear(std::memory_order_release);
         callbacks.fetch_add(1, std::memory_order_relaxed);
         return oboe::DataCallbackResult::Continue;
@@ -269,22 +270,11 @@ private:
         return all;
     }
 #ifndef NDEBUG
-    /// The microphone is late (g_hold): the app gets only one block and the cushion.
-    int32_t there(int32_t all) {
-        if (phase_ != Phase::Run || callbacks.load() % 50 >= static_cast<uint32_t>(g_hold.load())) { stock_ = -1; return all; }
-        if (stock_ < 0) stock_ = normal_.load() + out->getFramesPerBurst();
-        return std::min(stock_, all);
-    }
-    int32_t stock_ = -1;
 #endif
     int32_t read(float *to, int32_t frames) {
 #ifndef NDEBUG
         if (way_ < g_deaf.load()) return 0;
-        if (g_hold.load() > 0) {
-            frames = std::min(frames, available());
-            if (frames <= 0) return 0;
-            if (stock_ >= 0) stock_ -= frames;
-        }
+        if (g_hold.load() > 0 && (frames = std::min(frames, available())) <= 0) return 0;
 #endif
         auto result = in->read(to, frames, 0);
         if (!result) { dead.store(true, std::memory_order_relaxed); return 0; }
@@ -294,7 +284,7 @@ private:
         auto result = in->getAvailableFrames();
         const int32_t all = result ? std::max(0, result.value()) : 0;
 #ifndef NDEBUG
-        if (g_hold.load() > 0) return there(all);
+        if (phase_ == Phase::Run && callbacks.load() % 50 < 10) return std::max(0, all - g_hold.load());
 #endif
         return all;
     }
@@ -446,6 +436,7 @@ private:
     std::atomic<int32_t> seen_{0}; // empty buffers of the output
     std::atomic<int32_t> holes_{0}; // moments when the input was empty
     std::atomic<bool> moved_{false}, broken_{false};
+    std::atomic<bool> waits_{false}; // the next blocks change the round trip
     std::atomic<int32_t> load_{0}; // the slowest block of the last window, in percent of its length
     // Only the callback uses the rest.
     Phase phase_ = Phase::Drain;
