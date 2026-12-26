@@ -1,7 +1,7 @@
 // Effects of a track: preset browser, search, effect picker, preset details, generator. The chain editor is in chain.tsx.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { makeStore, shelf, ui, type OwnPreset } from '../../store'
+import { gesture, makeStore, shelf, ui, type OwnPreset } from '../../store'
 import { Ask, Icon, Sheet } from '../../ui'
 import { OUT, drag, still, useMotion } from '../../feel'
 import type { SlotProps } from '../../routes'
@@ -83,9 +83,11 @@ function Browser() {
   const pick = (id: string) => {
     setTipAt(null)
     if (v.preset === id && !custom && loaded) return load(null)
-    load(id)
-    if (tip('tipSelect')) setTipAt(id)
-    else if (!SHARED.has(presetOf(id)?.tab ?? '') && tip('tipEdit')) set({ tooltip: true })
+    guard(() => {
+      load(id)
+      if (tip('tipSelect')) setTipAt(id)
+      else if (!SHARED.has(presetOf(id)?.tab ?? '') && tip('tipEdit')) set({ tooltip: true })
+    })
   }
   const grid = (id: string) => {
     const list = id === FAV ? favs.filter(presetOf) : id === MINE ? presets.map(idOf) : PRESETS.filter(p => p.tab === id).map(idOf)
@@ -129,7 +131,7 @@ const guard = (next: () => void) => unsaved() ? ask.set({ next }) : next()
 function Unsaved() {
   const { next } = ask.use(), shut = () => ask.set({ next: null })
   if (!next) return null
-  return <Ask title="Unsaved Preset" text="Would you like to save it before continuing?" onClose={shut} buttons={[['Discard', () => { shut(); dropDraft(); load(null); next() }], ['Save', () => { shut(); set({ page: 'save', from: 'browser' }) }]]} />
+  return <Ask title="Unsaved Preset" text="Would you like to save it before continuing?" onClose={shut} buttons={[['Discard', () => { shut(); gesture.start(); dropDraft(); load(null); next(); gesture.end() }], ['Save', () => { shut(); set({ page: 'save', from: 'browser' }) }]]} />
 }
 
 /** The loaded preset with its actions. It comes up from the buttons below. */
