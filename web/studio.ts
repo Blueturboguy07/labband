@@ -5,7 +5,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 export type State = {
   recording: boolean; monitor: boolean
   route: { name: string; headphones: boolean; bluetooth: boolean }
-  latency: { reportedMs: number; measuredMs: number | null; offsetMs: number; usedMs: number }
+  latency: { reportedMs: number; measuredMs: number | null; offsetMs: number; usedMs: number; /** From the core to the loudspeaker. */ outMs: number }
   notice: string | null
 }
 /** 30 times a second while the sound runs. */
@@ -48,7 +48,7 @@ export interface StudioPlugin {
   addListener(event: 'picked', cb: () => void): Promise<PluginListenerHandle>
 }
 
-declare global { interface Window { __core?: boolean } }
+declare global { interface Window { __core?: boolean; /** Android: a touch without the queue of the commands. False = not taken. */ studioFingers?: { touch(track: string, note: number, vel: number): boolean } } }
 /** The core is there: on a phone, or in a test browser with scripts/drive.mjs --sound. */
 export const isPhone = Capacitor.isNativePlatform() || !!window.__core
 /** The iPhone part has no Audio Safe Mode yet. */

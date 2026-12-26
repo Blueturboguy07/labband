@@ -11,7 +11,7 @@ export const device = makeStore({
   /** The user allows the microphone, but it did not start: what the phone said. */
   fault: '',
   route: '', headphones: false, bluetooth: false, monitor: false,
-  latency: { reportedMs: 0, measuredMs: null, offsetMs: 0, usedMs: 0 } as State['latency'],
+  latency: { reportedMs: 0, measuredMs: null, offsetMs: 0, usedMs: 0, outMs: 0 } as State['latency'],
 })
 /** The microphones of the phone, and the one that the user chose ('' = the phone decides). */
 export const inputs = makeStore<Inputs>({ list: [], chosen: '' })

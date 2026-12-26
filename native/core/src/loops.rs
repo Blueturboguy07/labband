@@ -226,7 +226,10 @@ pub fn pad(kit: &str, voice: usize, key: Key) -> Clip {
     let set = drums[rng.below(6)];
     match voice {
         0..=3 => drum(set, voice), 8 => drum(set, 6), 9 => drum(set, 8), 10 => drum(set, 10), 11 => drum(set, 9),
-        4..=6 => { let mut s = Song::new(kit, 1, 100.0, key, Style::Soul); s.chords.rotate_left(voice - 4); s.rng.0 = s.rng.0.wrapping_add(voice as u32) | 1; let m = s.melody(["vox", "pluck", "Sax Lead"][voice - 4], 0); level(m[..s.frames.min(76_800) * 2].to_vec(), 0.7) }
+        4..=6 => { let mut s = Song::new(kit, 1, 100.0, key, Style::Soul); s.chords.rotate_left(voice - 4); s.rng.0 = s.rng.0.wrapping_add(voice as u32) | 1; let m = s.melody(["vox", "pluck", "Sax Lead"][voice - 4], 0);
+            // The melody can begin with a rest. A pad must sound at the touch.
+            let from = m.iter().position(|x| *x != 0.0).unwrap_or(0) / 2;
+            level(m[from * 2..(from + 76_800).min(s.frames) * 2].to_vec(), 0.7) }
         7 => level(play(&Sound::Keys(patch("bell")), &[Hit { at: 0, len: 48_000, note: 72 + key.root, vel: 0.8 }], 62_400), 0.6),
         _ => { let step = [0, 3, 4, 5][(voice - 12).min(3)]; let hits: Vec<Hit> = [0, 2, 4].iter().map(|t| Hit { at: 0, len: 26_000, note: key.at(step + t, 4), vel: 0.8 }).collect(); level(play(&Sound::Keys(patch("stab")), &hits, 43_200), 0.65) }
     }

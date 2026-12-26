@@ -30,9 +30,11 @@ The C interface of the core is `native/core/include/studio_core.h`. The commands
 
 On Android the back button runs `window.studioBack()`. When it returns false, the app goes to the back.
 
+On Android, `window.studioFingers.touch(track, note, vel)` brings a finger on a pad to the core (`sc_touch`) without the queue. False = not taken, then the page sends `live.touch`.
+
 ## Core commands that a connector sends
 
-- `{"cmd":"route.set","name":"<port type + name>","headphones":bool,"bluetooth":bool,"latencyMs":n}`: at start and at each route change. `headphones` is true for wired and USB headsets and for Bluetooth output. `latencyMs` is the best round-trip number that the phone reports (input + output + buffers).
+- `{"cmd":"route.set","name":"<port type + name>","headphones":bool,"bluetooth":bool,"latencyMs":n}`: at start and at each route change. `headphones` is true for wired and USB headsets and for Bluetooth output. `latencyMs` is the best round-trip number that the phone reports (input + output + buffers). `outMs` is its part from the core to the loudspeaker.
 - `{"cmd":"record.stop"}`: at an interruption, or when the stream dies during a take. Then send `state`. Its result is `{clip, seconds}` of the saved take, or null.
 - `{"cmd":"clip.import", ...}`: from `pickAudio`.
 

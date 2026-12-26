@@ -18,21 +18,21 @@ export function Fingers({ t, style, className, children }: { t: Track; style: CS
   track.current = t
   const count = (m: number) => [...live.current.values()].filter(x => x === m).length
   const show = (m: number, on: boolean) => box.current?.querySelectorAll(`[data-m="${m}"]`).forEach(e => e.classList.toggle('lit', on))
-  const off = (id: number) => { const m = live.current.get(id); live.current.delete(id); if (m !== undefined && !count(m)) { show(m, false); touchNote(track.current, m, 0) } }
-  const on = (id: number, e: { clientX: number; clientY: number }) => {
+  const off = (id: number, when?: number) => { const m = live.current.get(id); live.current.delete(id); if (m !== undefined && !count(m)) { show(m, false); touchNote(track.current, m, 0, when) } }
+  const on = (id: number, e: { clientX: number; clientY: number; timeStamp: number }) => {
     const key = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-m]'), m = key && box.current?.contains(key) ? +key.dataset.m! : undefined
     if (m === live.current.get(id)) return
-    off(id)
+    off(id, e.timeStamp)
     if (m === undefined) return
     const b = key!.getBoundingClientRect()
     live.current.set(id, m); show(m, true)
-    touchNote(track.current, m, .55 + .4 * Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))) // lower on the key = harder
+    touchNote(track.current, m, .55 + .4 * Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)), e.timeStamp) // lower on the key = harder
   }
   useEffect(() => () => { for (const id of [...live.current.keys()]) off(id) }, [])
   const down = (e: ReactPointer) => {
     if (e.button) return
     const id = e.pointerId, move = (m: PointerEvent) => { if (m.pointerId === id) on(id, m) }
-    const up = (m: PointerEvent) => { if (m.pointerId !== id) return; off(id); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
+    const up = (m: PointerEvent) => { if (m.pointerId !== id) return; off(id, m.timeStamp); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
     ;(e.target as Element).releasePointerCapture?.(id)
     on(id, e)
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)

@@ -1,6 +1,6 @@
 // The sound of the phone: gives the song to the Rust core and brings back position, levels, takes and notices.
 import { engine, levels, source, type Clip, type Look, type Print, type Sound, type Take } from './engine'
-import { barSeconds, clock, freshId, lastTake, placeRegion, project, ui, type Transport } from './store'
+import { barSeconds, clock, freshId, lastTake, placeRegion, project, ui, type Track, type Transport } from './store'
 import { patternHits } from './midi'
 import { specOf } from './spec'
 import { device, ear, noMic, say } from './device'
@@ -48,23 +48,30 @@ class Phone implements Sound {
     this.loopAgain()
     const scale = this.scale
     this.scale = 1
-    if (song === this.text) return Promise.resolve()
+    const tracks = source().tracks
+    if (song === this.text) { this.has = tracks; return Promise.resolve() }
     this.text = song
-    return this.sending = plugin.command({ json: `{"cmd":"session.set","scale":${scale},"song":${song}}` }).then(r => { read(r.reply) }).catch(e => { this.sent = []; this.text = ''; console.warn('session.set', e) }).finally(() => { this.sending = null; if (this.changed()) this.sync() })
+    return this.sending = plugin.command({ json: `{"cmd":"session.set","scale":${scale},"song":${song}}` }).then(r => { read(r.reply); this.has = tracks }).catch(e => { this.sent = []; this.text = ''; this.has = []; console.warn('session.set', e) }).finally(() => { this.sending = null; if (this.changed()) this.sync() })
   }
 
   // ---- transport ----
   private go(at: number) { this.base = at; this.since = performance.now(); this.trust = this.since + 250; this.moving = true; cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(this.tick) }
   private halt() { this.moving = false; cancelAnimationFrame(this.frame); levels.left = levels.right = 0 }
   private now() { return this.base + (performance.now() - this.since) / 1000 }
+  private place(when: number) {
+    const p = source(), bar = p.beats * (60 / p.tempo) * (4 / p.note), end = p.cycleTo * bar, t = this.base + (when - this.since) / 1000
+    // The cycle goes around between two reports too.
+    return p.cycle && !this.counting && this.base < end && t >= end ? p.cycleFrom * bar + (t - end) % Math.max(.01, end - p.cycleFrom * bar) : t
+  }
   private tick = () => {
     if (!this.moving) return
-    const p = source(), bar = p.beats * (60 / p.tempo) * (4 / p.note), end = p.cycleTo * bar
-    let t = this.now()
-    // The cycle goes around between two reports too.
-    if (p.cycle && !this.counting && this.base < end && t >= end) t = p.cycleFrom * bar + (t - end) % Math.max(.01, end - p.cycleFrom * bar)
-    engine.tell().time(t)
+    engine.tell().time(this.place(performance.now()))
     this.frame = requestAnimationFrame(this.tick)
+  }
+  /** The core is ahead of the loudspeaker. */
+  heardAt(when: number) {
+    const p = source(), bar = barSeconds(p), t = this.place(when - device.get().latency.outMs)
+    return levels.round && p.cycle && t < p.cycleFrom * bar ? t + (p.cycleTo - p.cycleFrom) * bar : t
   }
   play(at: number) {
     this.go(at)
@@ -148,7 +155,17 @@ class Phone implements Sound {
   async key(track: string) { await this.push(); return (await run<{ root: number; minor: boolean } | null>('clip.key', { track })).result }
 
   // ---- played by hand ----
-  touch(track: string, note: number, vel: number) { if (this.changed()) this.push(); plugin.command({ json: `{"cmd":"live.touch","track":"${track}","note":${note},"vel":${vel}}` }).catch(() => {}) }
+  /** The tracks that the core has now, and the touches that wait in its queue. */
+  private has: Track[] = []
+  private waiting = 0
+  touch(track: string, note: number, vel: number) {
+    // The short way of Android passes the queue. So it is only for a track that is ready, and no touch may pass an older one.
+    const t = source().tracks.find(t => t.id === track)
+    if (t && !this.waiting && this.has.includes(t) && window.studioFingers?.touch(track, note, vel)) return
+    if (this.changed()) this.push()
+    this.waiting++
+    plugin.command({ json: `{"cmd":"live.touch","track":"${track}","note":${note},"vel":${vel}}` }).catch(() => {}).finally(() => { this.waiting-- })
+  }
   loop(track: string, pattern: number | null) {
     if (pattern === null) { if (this.jam) run('live.loop', { track }).catch(() => {}); this.jam = null; return }
     this.jam = { track, pattern, text: '' }
@@ -254,6 +271,11 @@ export async function open() {
   engineOn = plugin.start({ mic: false, safe: calm }).then(r => { const { state } = read(r.reply); phone.state(state); device.set({ on: true, ...(r.mic ? { mic: true } : {}), fault: r.fault ?? '' }) }).catch(tell)
   project.on(() => phone.sync())
   phone.sync()
+  // The detector of the tuner costs more than a page with pads. It runs only while the tuner shows.
+  let tuner: boolean | null = null
+  const tune = () => { const on = ui.get().slot === 'tuner'; if (on !== tuner) { tuner = on; run('ear.set', { on }).catch(() => {}) } }
+  ui.on(tune)
+  tune()
   // Audio Safe Mode: the phone opens its sound again, in the plain way with large buffers.
   project.on(() => { if (!isIphone && safe() !== calm) { calm = safe(); device.set({ mic: null, fault: '' }); engineOn = engineOn.then(() => start(false)).then(() => {}, tell) } })
   // The Studio opens: now the phone asks for the microphone, like the reference app.

@@ -187,6 +187,13 @@ public:
         return frames * 1000.0 / kRate;
     }
 
+    /// The part of it from the core to the loudspeaker: so late does the player hear the song.
+    double play_latency() {
+        if (!out) return 0;
+        auto o = out->calculateLatencyMillis();
+        return o && o.value() > 0 && o.value() < 1000 ? o.value() : out->getBufferSizeInFrames() * 1000.0 / kRate;
+    }
+
     std::string describe() {
         if (!out) return "{}";
         auto part = [](oboe::AudioStream &s) {
@@ -522,6 +529,9 @@ STUDIO(jlong, create)(JNIEnv *env, jclass, jbyteArray dir) {
 STUDIO(jbyteArray, command)(JNIEnv *env, jclass, jlong handle, jbyteArray json) {
     return give(env, sc_command(engine(handle), from_java(env, json).c_str()));
 }
+STUDIO(jboolean, touch)(JNIEnv *env, jclass, jlong handle, jbyteArray track, jint note, jfloat vel) {
+    return sc_touch(engine(handle), from_java(env, track).c_str(), note, vel);
+}
 STUDIO(jbyteArray, poll)(JNIEnv *env, jclass, jlong handle) { return give(env, sc_poll(engine(handle))); }
 
 /// Opens and starts the streams. Returns null, or the reason of the failure.
@@ -577,6 +587,10 @@ STUDIO(jint, news)(JNIEnv *, jclass) {
 STUDIO(jdouble, latency)(JNIEnv *, jclass) {
     auto duplex = current();
     return duplex ? duplex->latency() : 0;
+}
+STUDIO(jdouble, playLatency)(JNIEnv *, jclass) {
+    auto duplex = current();
+    return duplex ? duplex->play_latency() : 0;
 }
 STUDIO(jint, outputDevice)(JNIEnv *, jclass) {
     auto duplex = current();
