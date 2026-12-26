@@ -320,12 +320,19 @@ export function seek(t: number) {
 }
 /** First to the point where Play started, then to the beginning. */
 export const rewind = () => seek(playFrom < now ? playFrom : 0)
+let arming = false
 export async function record() {
   const p = project.get()
-  if (!p.tracks.length || p.transport !== 'stopped') return
+  if (!p.tracks.length || p.transport !== 'stopped' || arming) return
   const id = p.selectedTrack ?? p.tracks[0].id, lead = p.countInBars * barSeconds(p)
-  Object.assign(lastTake, { start: now, track: id, notes: [] })
   const panel = NOTES[p.tracks.find(t => t.id === id)!.kind] ?? null
+  // The red button shows when the microphone runs. Before, a microphone that did not start looked like a recording that stands still.
+  if (!panel) {
+    arming = true
+    const on = await engine.ready().finally(() => { arming = false }), q = project.get()
+    if (!on || q.transport !== 'stopped' || !q.tracks.some(t => t.id === id)) return
+  }
+  Object.assign(lastTake, { start: now, track: id, notes: [] })
   playFrom = now
   ui.set({ trackView: panel ? null : id, slot: panel, screen: 'studio', mixer: false })
   project.set({ transport: lead ? 'countin' : 'recording', selectedTrack: id, selectedRegion: null })
