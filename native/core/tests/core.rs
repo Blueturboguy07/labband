@@ -165,6 +165,38 @@ fn late_input_makes_no_hole_in_a_take() {
     assert!(take.windows(2).all(|w| w[1] == w[0] + 1.0), "the take has a hole or a cut");
 }
 
+/// A phone that is too slow for the song leaves out parts of the song. The take and the time of the song go on.
+#[test]
+fn a_slow_phone_makes_no_hole_in_a_take() {
+    let dir = std::env::temp_dir().join(format!("studio-core-{}-slow", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let engine = Engine::open(&dir).unwrap();
+    let ask = |v: Value| -> Value { let r: Value = serde_json::from_str(&engine.command(&v.to_string())).unwrap(); assert_eq!(r["ok"], true, "{v} -> {r}"); r };
+    let (mut out, mut next, mut k) = (vec![0.0f32; 192], 0u32, 0);
+    let mut block = || {
+        let mic: Vec<f32> = (0..96).map(|_| { next += 1; next as f32 }).collect();
+        k += 1;
+        // Two of three blocks are not played.
+        if k % 3 == 0 { engine.process(Some(&mic), &mut out) } else { engine.hear(&mic) }
+    };
+    std::thread::scope(|s| {
+        let ready = s.spawn(|| ask(json!({"cmd": "record.start", "track": "v", "at": 1.0, "lead": 0.05})));
+        while !ready.is_finished() { block(); std::thread::sleep(std::time::Duration::from_millis(1)) }
+    });
+    for _ in 0..300 { block() }
+    let place = engine.shared.position.load(Relaxed);
+    for _ in 0..100 { block() }
+    assert_eq!(engine.shared.position.load(Relaxed) - place, 9600);
+    let stop = std::thread::scope(|s| {
+        let end = s.spawn(|| ask(json!({"cmd": "record.stop"})));
+        while !end.is_finished() { block(); std::thread::sleep(std::time::Duration::from_millis(1)) }
+        end.join().unwrap()
+    });
+    let take = wav::read_float(&dir.join(format!("clips/{}.wav", stop["result"]["clip"].as_str().unwrap()))).unwrap().0;
+    assert!(take.len() > 370 * 96, "{}", take.len());
+    assert!(take.windows(2).all(|w| w[1] == w[0] + 1.0), "the take has a hole or a cut");
+}
+
 /// The microphone comes late in the delay test, and the phone puts in silence. The result is the delay that the sound had before.
 #[test]
 fn late_input_does_not_change_the_delay_test() {

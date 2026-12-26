@@ -20,6 +20,9 @@ char *sc_poll(ScEngine *engine);
 void sc_string_free(char *text);
 /* Audio callback. Any `frames`. `input` may be NULL (silence). No allocation, no lock. One thread at a time. */
 void sc_process(ScEngine *engine, const float *input, float *output, uint32_t frames);
+/* In place of sc_process, when the phone is too late for this part of the song: a take gets `frames` of input and the
+   song goes on, but there is no output. It costs almost nothing. The same thread as sc_process. */
+void sc_hear(ScEngine *engine, const float *input, uint32_t frames);
 /* Adds stream glitches that the phone reported. Safe on the audio thread. */
 void sc_add_xruns(ScEngine *engine, uint32_t count);
 /* The next `frames` of the input are silence that makes the input cushion larger: a take leaves them out.

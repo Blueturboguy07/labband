@@ -118,6 +118,11 @@ impl Engine {
         // SAFETY: see `Sync` above.
         unsafe { (*self.audio.get()).process(input, output) }
     }
+    /// In place of `process`, when the phone is too late for this part of the song.
+    pub fn hear(&self, input: &[f32]) {
+        // SAFETY: as above.
+        unsafe { (*self.audio.get()).hear(input) }
+    }
 
     pub fn command(&self, text: &str) -> String {
         let reply = serde_json::from_str::<Value>(text).map_err(err).and_then(|v| {

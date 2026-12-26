@@ -67,6 +67,16 @@ pub unsafe extern "C" fn sc_process(engine: *mut Engine, input: *const f32, outp
 }
 
 /// # Safety
+/// `input` holds `frames` floats. One caller at a time, together with `sc_process`.
+#[no_mangle]
+pub unsafe extern "C" fn sc_hear(engine: *mut Engine, input: *const f32, frames: u32) {
+    if engine.is_null() || input.is_null() || frames == 0 { return }
+    let (engine, input) = (&*engine, std::slice::from_raw_parts(input, frames as usize));
+    if engine.shared.panicked.load(Relaxed) { return }
+    if catch_unwind(AssertUnwindSafe(|| engine.hear(input))).is_err() { engine.shared.panicked.store(true, Relaxed) }
+}
+
+/// # Safety
 /// `engine` came from `sc_create`.
 #[no_mangle]
 pub unsafe extern "C" fn sc_add_xruns(engine: *mut Engine, count: u32) {
