@@ -1,6 +1,6 @@
 // The lower panels of the studio: track view, effects, AutoPitch, instruments.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { IN, OUT, still, useBack, useMotion } from '../feel'
+import { IN, OUT, afterPicture, still, useBack, useMotion } from '../feel'
 import { edit, project, ui, useUndoScope, type Track } from '../store'
 import { Ask } from '../ui'
 
@@ -24,11 +24,7 @@ export function SetKey({ close }: { close: () => void }) {
 /** The heavy parts of a page. The page shows its empty ground at the touch, and these parts one picture later: under a curtain that looks like the ground and goes away in 100 ms. `top`: where they start. */
 export function Late({ children, top = 0 }: { children: ReactNode; top?: number }) {
   const [step, setStep] = useState<'wait' | 'lift' | 'open'>(still() ? 'open' : 'wait')
-  useEffect(() => {
-    let timer = 0
-    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => setStep(s => s === 'wait' ? 'lift' : s)) })
-    return () => { cancelAnimationFrame(frame); clearTimeout(timer) }
-  }, [])
+  useEffect(() => afterPicture(() => setStep(s => s === 'wait' ? 'lift' : s)), [])
   return <>{step !== 'wait' && children}{step !== 'open' && <i className={`curtain ${step}`} style={{ top }} onAnimationEnd={() => setStep('open')} />}</>
 }
 

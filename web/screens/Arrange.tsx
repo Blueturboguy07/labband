@@ -1,7 +1,7 @@
 // The arrangement: lanes with regions, track names, and the mixer layer that comes in from the left.
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../ui'
-import { drag, hold, muteClick, still } from '../feel'
+import { afterPicture, drag, hold, muteClick, still } from '../feel'
 import { SPRING, spring } from '../spring'
 import { LETTERS } from '../packs/beats/song'
 import { edit, loopSeconds, project, ui, useClock, type Region, type Track } from '../store'
@@ -22,7 +22,9 @@ function useLaneColors(off: boolean[], covered: boolean) {
   if (!covered && !was.current || shown.current.length !== now.length) shown.current = now
   useEffect(() => {
     if (shown.current === now) { was.current = covered; return }
-    const t = setTimeout(() => { shown.current = now; was.current = covered; draw(n => n + 1) }, covered ? 1500 : 40)
+    const show = () => { shown.current = now; was.current = covered; draw(n => n + 1) }
+    if (!covered) return afterPicture(show)
+    const t = setTimeout(show, 1500)
     return () => clearTimeout(t)
   }, [now, covered])
   return (i: number) => shown.current[i] === '1'
