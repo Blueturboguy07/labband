@@ -45,6 +45,7 @@ struct Take { bool asked = false, on = false; int64_t skip = 0; std::vector<floa
 static Take take;
 static double place = 0; // the sound chip plays the next frame of the core at this time
 static int64_t moved = 0; // sc_skip_input
+static double back = 1; // after a part that nobody heard, the song comes back from 0 in 240 frames
 extern "C" {
 static void hear(const float *in, uint32_t n, bool sounds) {
     if (take.asked) { take.asked = false; take.on = true; }
@@ -59,11 +60,11 @@ static void hear(const float *in, uint32_t n, bool sounds) {
 }
 void sc_process(ScEngine *, const float *in, float *out, uint32_t n) {
     hear(in, n, true);
-    std::fill(out, out + n * 2, .5f);
+    for (uint32_t i = 0; i < n; i++) { back = std::min(1., back + 1 / 240.); out[i * 2] = out[i * 2 + 1] = static_cast<float>(.5 * back); }
     place += n;
     phone.now += (take.on && phone.heavy ? phone.heavy : phone.load) * n;
 }
-void sc_hear(ScEngine *, const float *in, uint32_t n) { hear(in, n, false); phone.now += .01 * n; }
+void sc_hear(ScEngine *, const float *in, uint32_t n) { hear(in, n, false); back = 0; phone.now += .01 * n; }
 void sc_skip_input(ScEngine *, uint32_t n) { moved += n; }
 void sc_add_xruns(ScEngine *, uint32_t) {}
 ScEngine *sc_create(const char *) { return nullptr; }
@@ -77,7 +78,7 @@ struct Told {
     int gaps = 0, buffer = 0, cushion = 0, holes = 0, cuts = 0, way = 0;
     double longest = 0, silence = 0, wrong = 0, trip = 0, after = 0; // ms
     double lost = 0, usual = 0, song = 0; // ms of the voice that the take does not have; the usual place of the voice; percent of the song that sounds
-    double edge = 0; // the hardest step to a silence that the app makes. The song is .5 all the time
+    double edge = 0; // the hardest step that the app makes. The song is .5 all the time
 };
 
 static std::mt19937 dice;
@@ -90,10 +91,11 @@ static void block(Duplex &d) {
     if (phone.chip) room = (std::ceil((room + phone.burst) / phone.chip) - 1) * phone.chip;
     phone.now = std::max(phone.now, room) + phone.jitter * std::uniform_real_distribution<>(0, 1)(dice);
     for (auto &s : phone.stop) if (phone.now >= s.from && phone.now < s.to) phone.now = s.to;
-    if (phone.now > o.written + o.later) sounded = 0; // the output ran empty: silence
     if (phone.waits && phone.now > o.written + o.later) { o.later = phone.now - o.written; o.gaps++; }
     place = o.written + o.later;
     d.onAudioReady(&o, speaker, phone.burst);
+    // The output ran empty before this block came. If the song sounds again after such a hole, the app cannot change the step.
+    if (phone.now > o.written + o.later - 1) sounded = place > o.written + o.later ? speaker[0] : 0;
     for (int32_t i = 0; i < phone.burst * 2; i += 2) { if (speaker[i] < .5f) edge = std::max(edge, std::abs(speaker[i] - sounded)); sounded = speaker[i]; }
     if ((!phone.waits && phone.now > o.written) || (phone.ghosts && o.sharing == oboe::SharingMode::Exclusive)) o.gaps++;
     o.written += phone.burst;
@@ -241,6 +243,7 @@ int main() {
     check(r.holes <= 4 && r.wrong < 5, "the take stays in time");
     r = phone_with("microphone 0.01 % faster, 60 s", 3, 60, [] { phone.drift = 100; });
     check(r.holes == 0 && r.wrong < 5, "the take stays in time");
+    check(r.edge < .01, "the song jumps without a crack");
 
     r = phone_with("the app stops once for 2 s before the take", 5, 10, [] { phone.stop = each(1, 2, 9, 96000); });
     check(r.buffer <= 5 * 96 && r.way == kFast, "one long stop is not a reason for a large buffer");
@@ -275,7 +278,7 @@ int main() {
         check(r.holes == 0 && r.cuts == 0 && r.lost < 60, "the voice is whole");
         check(r.usual < 25, "the voice is at its place in the song");
         check(r.song > 20, "a part of the song still sounds");
-        check(r.edge < .01, "the song goes down to silence without a crack");
+        check(r.edge < .01, "the song goes down to silence and jumps without a crack");
     }
 
     // Report 1defe3a3 (moto g(10), 0.1.8): the plain mixer takes 4096 frames at once, so 4 or 5 blocks come at once. 813 holes.

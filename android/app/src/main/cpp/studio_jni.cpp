@@ -266,7 +266,7 @@ public:
             if (have_input && g_in.hear(block_, n) > 0) sound_.store(true, std::memory_order_relaxed);
             done += n;
         }
-        if (!silent && frames > 0) { fade_ = kFade; std::copy_n(output + (frames - 1) * 2, 2, last_); }
+        if (!silent && frames > 0) { land(output, frames); fade_ = kFade; std::copy_n(output + (frames - 1) * 2, 2, last_); }
         if ((played_ += frames) >= 10 * kRate) { played_ = 0; g_out.turn(); g_in.turn(); }
         if (have_input) watch(stream, begin, frames);
         if (phase_ == Phase::Listen) steady.store(true);
@@ -389,10 +389,19 @@ private:
             for (int side = 0; side < 2; side++) output[i * 2 + side] = last_[side] * static_cast<float>(fade_) / kFade;
         }
     }
+    /// After a jump the song comes back from 0. What sounded before it goes down to 0 under it.
+    void land(float *output, int32_t frames) {
+        if (away_) { under_ = ready() > 0 ? fade_ : 0; std::copy_n(last_, 2, before_); away_ = false; }
+        for (int32_t i = 0; i < frames && under_ > 0; i++) {
+            under_--;
+            for (int side = 0; side < 2; side++) output[i * 2 + side] += before_[side] * static_cast<float>(under_) / kFade;
+        }
+    }
     /// Frames that wait in the output. Under 0 = the sound chip did not wait for the app, and the app must catch up.
     int32_t ready() { return static_cast<int32_t>(std::clamp<int64_t>(out->getFramesWritten() - out->getFramesRead(), -kStore, kStore)); }
     void hear(int32_t frames) {
         sc_hear(engine_, block_, static_cast<uint32_t>(frames));
+        away_ = true;
         left_out_.fetch_add(frames, std::memory_order_relaxed);
     }
     /// The take gets `frames` of input, and the song goes on without a sound.
@@ -600,6 +609,9 @@ private:
     int64_t caught_ = 0; // frames since then
     float last_[2] = {}; // the last sample of the song
     int32_t fade_ = 0;   // frames until it is silent
+    bool away_ = false;  // the song went on without a sound
+    float before_[2] = {}; // the last sample before a jump
+    int32_t under_ = 0;  // frames until it is silent
     int32_t first_ = 0, stored_ = 0;
     float store_[kStore] = {};
     float block_[kMaxBlock] = {};

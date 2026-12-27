@@ -148,6 +148,8 @@ impl Engine {
         // SAFETY: the callback does not touch `audio` between the end of its panic and this last line.
         let old = unsafe { std::mem::replace(&mut *self.audio.get(), Audio::new(inbox, trash, self.shared.clone())) };
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(old)));
+        // A key that went down before the fault: its up comes with a command now and would pass it.
+        while self.shared.fingers.pop().is_some() {}
         self.shared.panicked.store(false, Release);
     }
 

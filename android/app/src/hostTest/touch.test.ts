@@ -39,6 +39,10 @@ try {
   is.equal(short.length, 0, 'the up passes the down'); await rest(); block()
   is.equal(keys.size, 0, 'the key stops')
 
+  // Two fingers on one key, and a knob between them: the first is on the short way, the second in the queue.
+  phone.touch(track, 63, .8); knob(.3); phone.touch(track, 63, .8); phone.touch(track, 63, 0); phone.touch(track, 63, 0); await rest(); block()
+  is.equal(keys.size, 0, 'two fingers on one key: the key hangs')
+
   phone.touch(track, 64, .8); block(); space = false; phone.touch(track, 64, 0); await rest(); block()
   is.equal(keys.size, 0, 'the short way is full: the up takes the queue')
   console.log('touches ok')

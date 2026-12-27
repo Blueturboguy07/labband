@@ -59,7 +59,7 @@ impl Fingers {
         self.head.store(h + 1, Release);
         true
     }
-    fn pop(&self) -> Option<Msg> {
+    pub(crate) fn pop(&self) -> Option<Msg> {
         let t = self.tail.load(Relaxed);
         if t == self.head.load(Acquire) { return None }
         let slot = &self.slots[t as usize % self.slots.len()];

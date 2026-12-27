@@ -79,3 +79,17 @@ fn the_first_tap_after_a_fault_sounds() {
     println!("before {want:.2}, after the fault {taps:.2?}");
     assert!(taps.iter().all(|y| (y / want - 1.0).abs() < 0.05), "{taps:?}");
 }
+
+/// The down of a key waited on the short way when the fault came. Its up started the audio part again and passed the down.
+#[test]
+fn a_key_that_goes_up_after_a_fault_does_not_hang() {
+    use std::sync::atomic::Ordering::*;
+    let p = Pads::new("hang");
+    p.song(&[json!({"k": "keys", "inst": "Neon Saw"})]);
+    p.hear(1000);
+    assert!(p.engine.touch("t0", 60, 0.8));
+    p.engine.shared.panicked.store(true, Release);
+    assert!(!p.engine.touch("t0", 60, 0.0));
+    p.say(json!({"cmd": "live.touch", "track": "t0", "note": 60, "vel": 0.0}));
+    assert!(p.hear(1500)[60_000..].iter().all(|x| *x < 0.001), "the key hangs");
+}

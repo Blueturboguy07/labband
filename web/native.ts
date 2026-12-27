@@ -172,7 +172,7 @@ class Phone implements Sound {
   private short = new Set<string>()
   touch(track: string, note: number, vel: number) {
     // The short way passes the queue. So a finger comes down on it only when its track is ready, and no touch may pass an older one.
-    const t = source().tracks.find(t => t.id === track), key = `${track} ${note}`, up = this.short.delete(key) && !vel
+    const t = source().tracks.find(t => t.id === track), key = `${track} ${note}`, up = !vel && this.short.delete(key)
     if ((up || t && !this.waiting && this.has.includes(t)) && window.studioFingers?.touch(track, note, vel)) { if (vel) this.short.add(key); return }
     if (this.changed()) this.push()
     this.waiting++
