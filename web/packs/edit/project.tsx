@@ -12,15 +12,26 @@ import { isPhone } from '../../studio'
 import { importFile } from '../move/bring'
 import { tx } from '../tools/parts'
 import { Range, T, at, pc } from './common'
-import { own, t } from '../../lang'
+import { locale, own, t } from '../../lang'
 import { useWide } from '../../wide'
 
 /** Saves a new version and says so. "View" opens the page of the project. */
-async function save(name: string, more?: Partial<Saved>, cover?: string) {
-  const id = await saveProject(name, more)
-  if (cover) await keepPicture(id, cover)
-  ui.set({ toast: { text: 'Project saved', label: 'View', run: () => { tx.set({ page: 'project', id }); ui.set({ screen: 'create', slot: 'library', trackView: null, mixer: false }) } } })
+async function save(name: string, more?: Partial<Saved>, cover?: string, view = true) {
+  const { name: was, file } = project.get()
+  let id: string
+  try {
+    id = await saveProject(name, more)
+    if (cover) await keepPicture(id, cover)
+  } catch {
+    project.set({ name: was, file })
+    ui.set({ toast: 'The project could not be saved' })
+    return false
+  }
+  ui.set({ toast: view ? { text: 'Project saved', label: 'View', run: () => { tx.set({ page: 'project', id }); ui.set({ screen: 'create', slot: 'library', trackView: null, mixer: false }) } } : 'Project saved' })
+  return true
 }
+/** The name of a new song that leaves with "Save", as in BandLab: "Untitled Dec 27, 2026, 7:52 AM". */
+const dated = () => `${t('Untitled')} ${new Date().toLocaleString(locale(), { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}`
 
 const GENRES: [string, number, number, number][] = [
   ['Rock', 46, 568, 31], ['Pop', 125, 568, 26], ['Hip Hop', 199, 568, 54], ['R&B & Soul', 301, 568, 72], ['Electronic', 46, 607, 63], ['Jazz', 157, 607, 30], ['Folk', 236, 607, 27], ['Latin', 311, 607, 33],
@@ -42,14 +53,14 @@ const Row = ({ top, label, icon, onClick }: { top: number; label: string; icon: 
 
 const Label = ({ y, children }: { y: number; children: ReactNode }) => <T x={16} y={y}>{children}</T>
 
-function Form({ publish, start, close }: { publish: boolean; start: number; close: (saved?: boolean) => void }) {
+function Form({ publish, start, close }: { publish: boolean; start: number; close: () => void }) {
   const p = project.use()
   // A name that the user does not change is saved in English.
   const [first] = useState(() => t(own(p.name ?? 'Untitled'))), [name, setName] = useState(first), [about, setAbout] = useState('')
   const [genre, setGenre] = useState(publish ? '' : 'Other'), [more, setMore] = useState(start > 300 && !publish || start >= 450)
   const [flags, setFlags] = useState([false, false]), [style, setStyle] = useState(0), [cover, setCover] = useState<string>()
   const file = library.get().find(f => f.id === p.file), mine = usePicture(file ?? { id: '' }), shown = cover ?? mine
-  const done = () => { if (publish) ui.set({ toast: 'Publishing is not available yet' }); else save(name === first ? p.name ?? 'Untitled' : name.trim() || 'Untitled', { about, genre, forks: flags[0] }, cover); close(true) }
+  const done = () => { if (publish) ui.set({ toast: 'Publishing is not available yet' }); else save(name === first ? p.name ?? 'Untitled' : name.trim() || 'Untitled', { about, genre, forks: flags[0] }, cover); close() }
   const flag = (k: number, label: string, top: number) => <div style={{ position: 'absolute', right: 28, top }}><Toggle label={label} checked={flags[k]} onChange={v => setFlags(flags.map((f, j) => j === k ? v : f))} /></div>
   // Positions are the screen positions of the reference at scroll 0. On a phone on its side, the page is 648 px wide in the middle; `up`: the genres need less height there.
   const g = publish ? 137 : 0, wide = useWide(), up = wide ? 90 : 0, full = wide ? 'calc(100% - 32px)' : pc(370)
@@ -104,7 +115,7 @@ export function Save({ close }: SlotProps) {
   const panel = ui.use(u => u.panel)
   const [page, at0 = '0'] = (panel ?? '').split(':')
   const shut = () => { ui.set({ panel: null }); close() }
-  if (page === 'form' || page === 'publish' || page === 'leave') return <Form publish={page === 'publish'} start={+at0} close={saved => saved && page === 'leave' ? leaveStudio() : shut()} />
+  if (page === 'form' || page === 'publish') return <Form publish={page === 'publish'} start={+at0} close={shut} />
   // A project that is in the Library already gets a new version at once.
   const again = () => { const p = project.get(); if (!p.file) return ui.set({ panel: 'form' }); shut(); save(p.name ?? 'Untitled') }
   const rows: [string, IconName, () => void][] = [['Save', 'save', again], ['Publish', 'globe', () => ui.set({ panel: 'publish' })], ['Record Video', 'target', () => ui.set({ slot: 'videoMix', panel: null })]]
@@ -118,7 +129,8 @@ export function Save({ close }: SlotProps) {
 /** Leaving with changes: save, or discard after a second question. */
 export function Exit({ close }: SlotProps) {
   const [sure, setSure] = useState(false)
-  const keep = () => { const p = project.get(); if (!p.file) return ui.set({ slot: 'save', panel: 'leave' }); leaveStudio(); save(p.name ?? 'Untitled') }
+  // No form, also for a new song. A save that fails keeps the Studio open.
+  const keep = async () => { const p = project.get(); close(); if (await save(p.name ?? (p.file ? 'Untitled' : dated()), undefined, undefined, !p.file)) leaveStudio() }
   if (sure) return <Ask title="Discard all changes?" text="All your changes will be lost." onClose={close} buttons={[['Cancel', close], ['Discard Changes', leaveStudio, true]]} />
   return <Ask text="Do you want to save all changes before leaving Studio?" onClose={close} buttons={[['Cancel', close], ['Discard', () => setSure(true), true], ['Save', keep]]} />
 }

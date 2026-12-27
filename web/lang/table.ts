@@ -425,6 +425,7 @@ Export the track as audio first | Primero exporta la pista como audio | Primeiro
 No free pads | No hay pads libres | Nenhum pad livre
 Select the sampler track to use region as a pad. | Elige la pista del Sampler para usar la región como pad. | Escolha a faixa do Sampler para usar a região como pad.
 Project saved | Proyecto guardado | Projeto salvo
+Stop recording first | Primero detén la grabación | Pare a gravação primeiro
 View | Ver | Ver
 Cover style | Estilo de portada | Estilo da capa
 Swipe to pick how your track will look in Feed and Track Page | Desliza y elige cómo se verá tu tema en el Feed | Deslize e escolha como sua música aparece no Feed

@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.webkit.JavascriptInterface
+import android.view.WindowManager
 import androidx.activity.result.ActivityResult
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
@@ -84,11 +85,27 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         return JSObject().put("file", "import/${target.name}").put("name", name)
     }
 
-    override fun live(json: String) = notifyListeners("live", JSObject().put("json", json))
+    override fun live(json: String) {
+        // A screen that goes off ends a take, so it stays on while the song plays or records.
+        keepAwake("\"playing\":true" in json || "\"recording\":true" in json || "\"counting\":true" in json)
+        notifyListeners("live", JSObject().put("json", json))
+    }
     // Kept for a listener that comes late: a reply can hold a notice, and the core gives each notice only once.
     override fun state(reply: String) = notifyListeners("state", JSObject().put("reply", reply), true)
-    override fun stream(running: Boolean, reason: String, mic: Boolean) =
+    override fun stream(running: Boolean, reason: String, mic: Boolean) {
+        if (!running) keepAwake(false)
         notifyListeners("stream", JSObject().put("running", running).put("reason", reason).put("mic", mic))
+    }
+
+    @Volatile private var awake = false
+    private fun keepAwake(on: Boolean) {
+        if (on == awake) return
+        awake = on
+        activity?.runOnUiThread {
+            if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     private val canRecord get() = getPermissionState("mic") == PermissionState.GRANTED
 

@@ -2,7 +2,7 @@
 import { strict as is } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { FX } from './packs/voice/data.ts'
-import { labelsOf, pointText, tapFour, tapThree } from './rules.ts'
+import { labelsOf, pointText, rewindTo, tapFour, tapThree } from './rules.ts'
 
 /** The number after each tap. "" = the tap changes nothing. */
 const run = (tap: (taps: number[], now: number) => number, ...pauses: number[]) => { const taps: number[] = []; let now = 5000; return [tap(taps, now), ...pauses.map(ms => tap(taps, now += ms))].map(n => n || '').join() }
@@ -20,6 +20,10 @@ is.equal(run(tapThree, 600, 600, 600), ',,100,100')
 is.equal(run(tapThree, 600, 500, 400), ',,109,133')
 is.equal(run(tapThree, 600, 2100, 600), ',,,', 'after 2 s the count starts again')
 is.equal(run(tapThree, 1600, 1600), ',,40'); is.equal(run(tapThree, 180, 180), ',,240')
+
+// Return to start: a second tap within 0.4 s goes to 0:00 also while the song plays. Stopped, there is no limit. Snap moves the mark to the grid.
+is.equal(rewindTo(2.1, .5, true, 4, 9999), 2); is.equal(rewindTo(2.1, .5, true, 2.3, 300), 0); is.equal(rewindTo(2.1, .5, true, 3, 500), 2)
+is.equal(rewindTo(2.1, 0, false, 5, 100), 2.1); is.equal(rewindTo(2.1, 0, false, 2.1, 5000), 0); is.equal(rewindTo(7, 0, false, 3, 5000), 7)
 
 is.deepEqual([.8613, 1, .6716, 0].map(v => pointText('volume', v)), ['+3.4 dB', '+6.0 dB', '-0.9 dB', '-∞ dB'])
 // Points that stand close together: a value has 52 px. The chosen point always shows its value.

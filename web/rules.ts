@@ -67,6 +67,12 @@ export function tapThree(taps: number[], now: number) {
   return taps.length < 3 ? 0 : tempoOf((now - taps[taps.length - 3]) / 2)
 }
 
+/** Where the button "return to start" goes, as in BandLab: to the start mark, then to 0:00. `mark`: where Play was pressed last. `line`: the grid in seconds with Snap, else 0.
+ *  While the song plays, the second tap counts only when it comes within 0.4 s (`since`, ms). */
+export const rewindTo = (mark: number, line: number, playing: boolean, now: number, since: number) => {
+  const to = line ? Math.round(mark / line) * line : mark
+  return (playing ? since < 400 : Math.abs(now - to) < .01) ? 0 : to
+}
 /** Fader position (0..1) to dB: 0 dB at .708, +6 dB at the right end, silence at the left end. */
 export const faderDb = (t: number) => t <= .0005 ? -Infinity : 6 + 40 * Math.log10(t)
 export const dbText = (db: number, plus = true) => db === -Infinity ? '-∞ dB' : `${plus && db > .049 ? '+' : ''}${(Math.abs(db) < .05 ? 0 : db).toFixed(1)} dB`
