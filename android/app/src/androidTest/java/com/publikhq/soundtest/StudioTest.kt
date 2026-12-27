@@ -182,8 +182,8 @@ class StudioTest {
         }
     }
 
-    /** A screen that goes off ends a take, so the window keeps it on while the song plays or records. */
-    @Test fun theScreenStaysOnWhileTheSongRuns() {
+    /** A screen that goes off ends a take. The page tells the phone that the Studio is open (`turn`), and the window keeps the screen on, like BandLab. */
+    @Test fun theScreenStaysOnInTheStudio() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { web = it.bridge.webView }
             waitFor("the bridge") { js("typeof window.Capacitor?.nativePromise") == "\"function\"" }
@@ -193,16 +193,17 @@ class StudioTest {
                 scenario.onActivity { flags = it.window.attributes.flags }
                 return flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
             }
-            assertTrue("on before any sound", !on())
-            ok(command("""{"cmd":"session.set","song":{"tracks":[{"id":"a","vol":0.75,"pan":0.5,"sound":null,"audio":[]}],"end":8,"beat":0.5,"beats":4,"master":0.75}}"""))
-            ok(command("""{"cmd":"record.start","track":"a","at":0,"lead":0}"""))
-            waitFor("the screen stays on during a take") { on() }
-            ok(command("""{"cmd":"record.stop"}"""))
-            waitFor("the screen may go off after a take") { !on() }
+            fun page(awake: Boolean) = js("Capacitor.nativePromise('Studio', 'turn', { free: false, awake: $awake }); 1")
+            page(false)
+            waitFor("the screen may go off on the Create page") { !on() }
+            page(true)
+            waitFor("the screen stays on in the Studio, with no sound") { on() }
             ok(command("""{"cmd":"transport.play","at":0}"""))
-            waitFor("the screen stays on while the song plays") { on() }
             ok(command("""{"cmd":"transport.stop"}"""))
-            waitFor("the screen may go off after Stop") { !on() }
+            Thread.sleep(500)
+            assertTrue("a stop of the song does not change it", on())
+            page(false)
+            waitFor("the screen may go off after the Studio") { !on() }
         }
     }
 

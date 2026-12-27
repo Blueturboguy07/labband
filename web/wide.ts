@@ -59,7 +59,7 @@ export function watchKeys() {
 /** Starts one time. `open` tells what is open; `stores` are the stores that change it. */
 export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unknown }[]) {
   const page = document.documentElement
-  let width = 0, side = false, told: boolean | null = null, free = false, timer = 0
+  let width = 0, side = false, told = '', wish = '', free = false, awake = false, timer = 0
   const measure = () => {
     // Not innerWidth and innerHeight: at a turn, an iPhone can tell the old width together with the new height (iOS 18: 402 x 402 for a page of 874 x 402). The size of the page is always one pair.
     const w = page.clientWidth, h = page.clientHeight - keys
@@ -68,13 +68,17 @@ export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unk
     look()
   }
   look = () => {
-    free = mayTurn({ ...open(), more })
+    const pages = open()
+    free = mayTurn({ ...pages, more })
     const now = view.get(), wide = side && free, low = wide && page.clientHeight - keys < LOW
     if (now.width !== width || now.side !== side || now.wide !== wide || now.low !== low) view.set({ width, side, wide, low })
-    if (free === told || !isPhone) return
+    // The screen of the phone does not go off in the Studio, like BandLab: a screen that goes off ends a take.
+    awake = pages.screen === 'studio'
+    wish = `${free} ${awake}`
+    if (wish === told || !isPhone) return
     // One page closes and the next one opens: only the last word counts.
     clearTimeout(timer)
-    timer = window.setTimeout(() => { if (free !== told) { told = free; plugin.turn({ free }).catch(() => {}) } })
+    timer = window.setTimeout(() => { if (wish !== told) { told = wish; plugin.turn({ free, awake }).catch(() => {}) } })
   }
   for (const s of stores) s.on(() => look())
   window.addEventListener('resize', measure)

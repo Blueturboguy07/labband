@@ -85,27 +85,10 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         return JSObject().put("file", "import/${target.name}").put("name", name)
     }
 
-    override fun live(json: String) {
-        // A screen that goes off ends a take, so it stays on while the song plays or records.
-        keepAwake("\"playing\":true" in json || "\"recording\":true" in json || "\"counting\":true" in json)
-        notifyListeners("live", JSObject().put("json", json))
-    }
+    override fun live(json: String) = notifyListeners("live", JSObject().put("json", json))
     // Kept for a listener that comes late: a reply can hold a notice, and the core gives each notice only once.
     override fun state(reply: String) = notifyListeners("state", JSObject().put("reply", reply), true)
-    override fun stream(running: Boolean, reason: String, mic: Boolean) {
-        if (!running) keepAwake(false)
-        notifyListeners("stream", JSObject().put("running", running).put("reason", reason).put("mic", mic))
-    }
-
-    @Volatile private var awake = false
-    private fun keepAwake(on: Boolean) {
-        if (on == awake) return
-        awake = on
-        activity?.runOnUiThread {
-            if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
+    override fun stream(running: Boolean, reason: String, mic: Boolean) = notifyListeners("stream", JSObject().put("running", running).put("reason", reason).put("mic", mic))
 
     private val canRecord get() = getPermissionState("mic") == PermissionState.GRANTED
 
@@ -280,10 +263,13 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     @PluginMethod
     fun turn(call: PluginCall) {
         val free = call.getBoolean("free") == true
+        val awake = call.getBoolean("awake") == true
         activity.runOnUiThread {
             // A swipe from the edge shows the hidden bars for a moment, over the page. They do not stay and make the page lower.
             WindowCompat.getInsetsController(activity.window, activity.window.decorView).systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             activity.requestedOrientation = if (free) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            // The screen stays on in the whole Studio, like BandLab. A screen that goes off ends a take.
+            if (awake) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             call.resolve()
         }
     }

@@ -170,8 +170,10 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
 
     /// `free`: the open page has a layout for a phone on its side. Else the phone stays upright.
     @objc func turn(_ call: CAPPluginCall) {
-        let free = call.getBool("free") ?? false
+        let free = call.getBool("free") ?? false, awake = call.getBool("awake") ?? false
         DispatchQueue.main.async {
+            // The screen stays on in the whole Studio, like BandLab. A screen lock ends a take.
+            UIApplication.shared.isIdleTimerDisabled = awake
             (self.bridge?.viewController as? StudioViewController)?.turns = free
             call.resolve()
         }

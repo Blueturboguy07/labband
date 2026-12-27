@@ -38,7 +38,6 @@ final class StudioAudio {
     private var seenCallbacks: UInt64 = 0
     private var stillTicks = 0
     private var deadRestarts = 0
-    private var keepsAwake = false
 
     init(projectURL: URL? = nil) {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -198,7 +197,6 @@ final class StudioAudio {
     private func close(reason: String, endTake: Bool = true, _ done: (() -> Void)? = nil) {
         timer?.cancel()
         timer = nil
-        keepAwake(false)
         let wasOpen = io != nil
         if let unit = io {
             io = nil
@@ -291,8 +289,6 @@ final class StudioAudio {
             let json = String(cString: text)
             sc_string_free(text)
             onLive?(json)
-            // A screen lock ends a take, so the screen stays on while the song runs.
-            keepAwake(json.contains(#""playing":true"#) || json.contains(#""recording":true"#))
         }
         let count = studio_io_callbacks(io)
         if count != seenCallbacks {
@@ -307,12 +303,6 @@ final class StudioAudio {
         deadRestarts += 1
         close(reason: "stopped")
         if deadRestarts <= 3 { restart(reason: "restarted") }
-    }
-
-    private func keepAwake(_ on: Bool) {
-        guard on != keepsAwake else { return }
-        keepsAwake = on
-        DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = on }
     }
 
     // MARK: - System events

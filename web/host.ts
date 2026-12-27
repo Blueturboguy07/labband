@@ -31,6 +31,6 @@ class Host extends WebPlugin {
   async volume() { return { volume: (window as { __volume?: number }).__volume ?? 7 } }
   async haptic() {}
   // The hidden browser stays upright while this is false.
-  async turn({ free }: { free: boolean }) { (window as { __free?: boolean }).__free = free }
+  async turn({ free, awake }: { free: boolean; awake: boolean }) { Object.assign(window, { __free: free, __awake: awake }) }
 }
 export const host = new Host() as unknown as StudioPlugin
