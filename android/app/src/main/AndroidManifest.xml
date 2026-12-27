@@ -22,6 +22,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
 
             <!-- Tracks, notes and ZIP files that another app sends to LabBand. -->
             <intent-filter android:label="@string/app_name">
@@ -36,6 +37,14 @@
             </intent-filter>
 
         </activity>
+
+        <!-- Without a task of its own (taskAffinity), the menu of the icon would close the open song. -->
+        <activity
+            android:name=".ReportShortcut"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

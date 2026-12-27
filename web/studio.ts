@@ -48,6 +48,8 @@ export interface StudioPlugin {
   addListener(event: 'stream', cb: (data: { running: boolean; reason: string; mic?: boolean }) => void): Promise<PluginListenerHandle>
   /** Another app sent files to LabBand. */
   addListener(event: 'incoming', cb: (data: { files: Incoming[] }) => void): Promise<PluginListenerHandle>
+  /** The person chose "Report a Bug" in the menu of the app's icon. */
+  addListener(event: 'report', cb: () => void): Promise<PluginListenerHandle>
   /** The file is chosen, its import starts. */
   addListener(event: 'picked', cb: () => void): Promise<PluginListenerHandle>
 }

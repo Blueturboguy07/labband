@@ -89,6 +89,7 @@ private final class SignInPage: UIViewController, WKNavigationDelegate, WKUIDele
             if web.url?.host == "publikhq.com", web.url?.path.hasPrefix("/embed/done") == true { self?.end(true) }
         }
         web.load(URLRequest(url: url))
+        IconMenu.clear = { [weak self] in self?.end(false) }
     }
 
     private func end(_ done: Bool) {

@@ -45,6 +45,17 @@
 	<string>LabBand uses the camera only when you take a picture for a preset or a bug report.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>LabBand records your voice for your song.</string>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>publik.report-a-bug</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Report a Bug</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>ladybug</string>
+		</dict>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -30,9 +30,9 @@ import { JobBar } from './packs/voice/job'
 import { arrive } from './packs/move'
 import { seen } from './packs/move/bring'
 import { Report } from './screens/Report'
-import { report, warned } from './report'
+import { closeReport, report, reportFromIcon, warned } from './report'
 import { followTheme } from './look'
-import { appBox, useWide, view, watchTurn } from './wide'
+import { appBox, useWide, view, watchKeys, watchTurn } from './wide'
 import { bx } from './packs/beats/state'
 
 const TABS = [{ id: 'studio', label: 'Studio', icon: 'wave' }, { id: 'lyrics', label: 'Lyrics', icon: 'pen' }, { id: 'settings', label: 'Settings', icon: 'gear' }] as const
@@ -163,6 +163,7 @@ function watchStatusBar() {
 }
 
 window.studioBack = () => {
+  if (report.get().open) { closeReport(); return true }
   if (goBack()) return true
   const u = ui.get()
   if (u.screen === 'lyrics' || u.screen === 'settings') { openTab('studio'); return true }
@@ -178,6 +179,9 @@ const route = () => {
 }
 async function boot() {
   speak(await language())
+  watchKeys()
+  // Also before the sign-in: a person who cannot sign in can tell that.
+  if (isPhone) plugin.addListener('report', reportFromIcon)
   if (Capacitor.isNativePlatform()) await gate()
   if (isPhone) useSound(phone)
   const again = still() ? false : await start().catch(() => false)

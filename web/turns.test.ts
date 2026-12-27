@@ -1,4 +1,5 @@
 // Which page may turn with the phone.
+import { readFileSync } from 'node:fs'
 import { strict as is } from 'node:assert'
 import { TURNS, mayTurn, pagesOf, type Open } from './turns.ts'
 
@@ -29,4 +30,11 @@ is.equal(mayTurn(open({ trackView: 'the voice track', slot: 'fx', full: true }))
 for (const panel of ['m4a', 'wav']) is.equal(mayTurn(open({ slot: 'exportAudio', panel })), true)
 // A part never stands in the list without its page.
 for (const p of TURNS) if (p.includes('/') && !p.startsWith('sheet/')) is.ok(TURNS.has(p.split('/')[0]), p)
+// The keyboard of an iPhone lies over the page: the phone tells its height, and .app ends above it. Without this, the buttons at the top go behind the clock.
+const text = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+is.match(text('../ios/App/App/CapacitorView.swift'), /triggerWindowJSEvent\(eventName: "keyboard", data: "\{ height: /)
+is.match(text('./wide.ts'), /addEventListener\('keyboard'[^]*height[^]*'--keys'/)
+is.match(text('./ui/ui.css'), /\.app \{[^}]*bottom: calc\(var\(--sb\) \+ var\(--keys, 0px\)\)/)
+// The menu of the app's icon opens "Report a Bug" before the sign-in, so the keyboard is heard from the start.
+is.match(text('./app.tsx'), /watchKeys\(\)[^]*await gate\(\)/)
 console.log('turns: ok')

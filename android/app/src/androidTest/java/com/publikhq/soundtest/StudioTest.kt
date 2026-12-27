@@ -1,6 +1,8 @@
 package com.publikhq.soundtest
 
 import android.Manifest
+import android.content.Intent
+import android.content.pm.ShortcutManager
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
@@ -24,6 +26,7 @@ import kotlin.math.sin
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -175,6 +178,20 @@ class StudioTest {
             assertTrue(seen.getInt("state") > 0)
             assertTrue(seen.getJSONArray("stream").length() >= 3)
             assertTrue(seen.getJSONArray("stream").getJSONObject(0).getBoolean("running"))
+        }
+    }
+
+    /** "Report a Bug" in the menu of the app's icon, with the flags of Android for a static shortcut: the page opens, and the activity with the open song stays. */
+    @Test fun theIconMenuOpensTheReport() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var before: MainActivity? = null
+            scenario.onActivity { before = it; web = it.bridge.webView }
+            waitFor("the page") { js("typeof window.studioBack") == "\"function\"" }
+            assertEquals("false", js("!!document.querySelector('.rp')"))
+            val item = context.getSystemService(ShortcutManager::class.java).manifestShortcuts.single()
+            context.startActivity(item.intent!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_TASK_ON_HOME))
+            waitFor("the report") { js("!!document.querySelector('.rp')") == "true" }
+            scenario.onActivity { assertSame(before, it) }
         }
     }
 

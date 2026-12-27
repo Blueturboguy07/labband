@@ -1,6 +1,6 @@
 // "Report a Bug", and the page after the sign-in that shows where the button is.
 import { useEffect, useRef, useState } from 'react'
-import { BugButton, Icon, useKeyboard } from '../ui'
+import { BugButton, Icon } from '../ui'
 import { useBack } from '../feel'
 import { ui } from '../store'
 import { seen } from '../packs/move/bring'
@@ -8,12 +8,12 @@ import { LEAST, MOST, PICTURES, closeReport, details, markWarned, report, send, 
 import './report.css'
 
 export function Report() {
-  const { text, email, pictures, state, error } = report.use(), keys = useKeyboard(), file = useRef<HTMLInputElement>(null), sent = state === 'sent'
+  const { text, email, pictures, state, error } = report.use(), file = useRef<HTMLInputElement>(null), sent = state === 'sent'
   useBack(closeReport)
   const add = async (files: FileList | null) => {
     for (const f of [...files ?? []].slice(0, PICTURES - report.get().pictures.length)) try { const p = await shrink(f); report.set({ pictures: [...report.get().pictures, p].slice(0, PICTURES) }) } catch { ui.set({ toast: 'This picture does not open' }) }
   }
-  return <div className="page rp" role="dialog" aria-label="Report a Bug" style={{ paddingBottom: keys }}>
+  return <div className="page rp" role="dialog" aria-label="Report a Bug">
     <header><button aria-label="Close" onClick={closeReport}><Icon name="close" /></button><b>Report a Bug</b></header>
     {sent ? <main className="rp-sent">
       <span><Icon name="check" size={32} /></span>
