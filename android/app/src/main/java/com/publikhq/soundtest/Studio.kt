@@ -73,6 +73,7 @@ internal class Studio private constructor(private val context: Context) {
     private var way = first         // the way that worked last
     @Volatile private var left = "" // the ways that broke the sound, for bug reports
     private val zeros = HashSet<Int>() // the ways that gave only zeros from the microphone
+    private val ends = ArrayList<Long>() // when the stream ended by itself in the last minute
     private var failed = 0L         // when the sound last did not start
     private var reopen: ScheduledFuture<*>? = null
     private var ticking = false
@@ -365,14 +366,19 @@ internal class Studio private constructor(private val context: Context) {
         val news = Native.news()
         if (news and 2 != 0 && (way == 0 || way == 3)) {
             val now = JSONObject(describe())
-            left += ", left way $way after ${now.optInt("xruns")} gaps"
             Log.w(TAG, "the sound breaks: ${facts()}")
-            // Without an exclusive way, shared is the way that we have now.
-            way = if (way == 0 && now.optJSONObject("output")?.optString("sharing") == "Exclusive") 3 else 1
-            saved.edit().putInt("way", way).putString("android", Build.FINGERPRINT).apply()
+            leave("after ${now.optInt("xruns")} gaps")
             stopStream("microphone") // the page knows this reason: the same song plays on
             startStream("gaps")
         } else if (news and 1 != 0) sendRoute()
+    }
+
+    /** This way is not good on this phone. The next stream takes the next one. */
+    private fun leave(why: String) {
+        left += ", left way $way $why"
+        // Without an exclusive way, shared is the way that we have now.
+        way = if (way == 0 && JSONObject(describe()).optJSONObject("output")?.optString("sharing") == "Exclusive") 3 else if (way == 1) 2 else 1
+        saved.edit().putInt("way", way).putString("android", Build.FINGERPRINT).apply()
     }
 
     private fun sendRoute() {
@@ -418,6 +424,13 @@ internal class Studio private constructor(private val context: Context) {
 
     private fun reopenNow(reason: String) {
         if (!wanted || !front || interrupted) return
+        // The same headsets, and the stream ended by itself. After the third time in a minute the next way gets its turn.
+        if (reason == "disconnected" && Route.headsets(audio) == headsets) {
+            val now = System.nanoTime()
+            ends.removeAll { now - it > 60_000_000_000 }
+            ends += now
+            if (ends.size >= 3 && way != 2) { ends.clear(); leave("after 3 stops") }
+        }
         // The core ends a take with its own notice when the headphones are gone, so it hears that first.
         if (recording) {
             if ((headsets - Route.headsets(audio)).isNotEmpty()) sendRoute()

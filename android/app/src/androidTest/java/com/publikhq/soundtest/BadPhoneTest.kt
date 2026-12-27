@@ -92,6 +92,7 @@ class BadPhoneTest {
     /** A phone that comes late now and then gets a larger buffer, and then the sound stays whole. */
     @Test fun aSlowPhoneGetsALargerBuffer() {
         phone {
+            Faults.set(0, 0, 2) // a slow computer can have made it larger already
             on("start") { studio.start(false) }
             val before = JSONObject(studio.describe())
             val burst = before.getJSONObject("output").getInt("burst")
@@ -142,6 +143,51 @@ class BadPhoneTest {
             on("normal") { studio.start(true, false) }
             assertEquals(0, way())
         }
+    }
+
+    /** The stream opens without an error, but Android never asks for sound. */
+    @Test fun aWayWithoutCallbacksIsLeft() {
+        for (withMic in listOf(false, true)) {
+            phone {
+                Faults.end(1, 0)
+                on("start, microphone $withMic") { studio.start(withMic) }
+                log(studio.facts())
+                assertEquals(1, way())
+                plays()
+                fast()
+            }
+            good()
+        }
+    }
+
+    /** The sound runs for 3 s and stops without an error, each time. The app leaves this way and does not come back to it. */
+    @Test fun aWayThatStopsAgainAndAgainIsLeft() {
+        val saved = InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("sound", 0)
+        phone {
+            Faults.end(1, 150)
+            on("start") { studio.start(false) }
+            val from = System.nanoTime()
+            while (System.nanoTime() - from < 45_000_000_000 && JSONObject(studio.describe()).optInt("way") == 0) Thread.sleep(200)
+            on("after ${(System.nanoTime() - from) / 1_000_000} ms: ${studio.facts()}") {}
+            assertEquals("the app stays on a way that stops", 1, way())
+            assertEquals("the phone forgets the way", 1, saved.getInt("way", 0))
+            plays()
+            fast()
+        }
+    }
+    /** The next test starts with the fast way. */
+    private fun fast() {
+        Faults.none()
+        on("safe") { studio.start(false, true) }
+        on("normal") { studio.start(false, false) }
+        assertEquals(0, way())
+    }
+    private fun plays() {
+        assertTrue(command("""{"cmd":"transport.play","at":0}""").getBoolean("ok"))
+        Thread.sleep(5_000)
+        val at = live().getDouble("position")
+        command("""{"cmd":"transport.stop"}""")
+        assertTrue("the song stands at $at s", at > 4)
     }
 
     @Test fun safeModeOpensThePlainWay() {
