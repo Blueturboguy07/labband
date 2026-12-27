@@ -38,22 +38,11 @@ function Over({ children }: { children: ReactNode }) {
 }
 
 const DOWN: Keyframe[] = [{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }]
-/** How much of the page the phone's keyboard covers, in px. */
-export function useKeyboard() {
-  const [size, setSize] = useState(0)
-  useEffect(() => {
-    const v = window.visualViewport, read = () => { const n = Math.round(window.innerHeight - v!.height - v!.offsetTop); setSize(n > 80 ? n : 0) }
-    if (!v) return
-    read(); v.addEventListener('resize', read); v.addEventListener('scroll', read)
-    return () => { v.removeEventListener('resize', read); v.removeEventListener('scroll', read) }
-  }, [])
-  return size
-}
 /** Bottom sheet. It stands on the keyboard when one is open. `top` is the sheet's distance from the screen top at 874 px height; the sheet keeps its height on other phones.
  *  It follows a finger that pulls it down. A tap outside closes it.
  *  `whole`: for a sheet with buttons that count from its lower end. On a phone on its side, its parts keep their full height and scroll. */
 export function Sheet({ top, onClose, children, whole }: { top: number; onClose: () => void; children: ReactNode; whole?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null), keys = useKeyboard(), wide = useWide()
+  const ref = useRef<HTMLDivElement>(null), wide = useWide()
   // On a phone on its side, a sheet that is higher than the screen scrolls. Then only the handle pulls it.
   const long = () => wide && ref.current!.scrollHeight > ref.current!.clientHeight + 1
   useLayoutEffect(() => { ref.current!.classList.toggle('long', long()) })
@@ -77,7 +66,7 @@ export function Sheet({ top, onClose, children, whole }: { top: number; onClose:
   return <Over>
     <div className="scrim" />
     <button className="abs out" aria-label="Close sheet" onClick={onClose} />
-    <div ref={ref} className="sheet" role="dialog" style={keys ? { height: 874 - top, bottom: `calc(${keys}px - var(--sb))`, maxHeight: `calc(100% + 2 * var(--sb) - ${keys + 8}px)` } : { height: `calc(${874 - top}px + var(--sb))` }} onPointerDown={pull}>
+    <div ref={ref} className="sheet" role="dialog" style={{ height: `calc(${874 - top}px + var(--sb))` }} onPointerDown={pull}>
       <button className="grip" aria-label="Close sheet" onClick={onClose} />
       {whole && wide ? <div style={{ position: 'relative', height: `calc(${874 - top}px + var(--sb))` }}>{children}</div> : children}
     </div>
@@ -227,7 +216,7 @@ function useTyping() {
 }
 /** It stands in the middle of the free part of the screen. When the keyboard comes or goes, the box moves with it. */
 export function Dialog({ title, onClose, children, style }: { title: string; onClose: () => void; children: ReactNode; style?: CSSProperties }) {
-  const ref = useRef<HTMLDivElement>(null), keys = useKeyboard(), last = useRef(0)
+  const ref = useRef<HTMLDivElement>(null), last = useRef(0)
   useTyping()
   useLayoutEffect(() => {
     const node = ref.current!
@@ -236,12 +225,11 @@ export function Dialog({ title, onClose, children, style }: { title: string; onC
       last.current = node.offsetTop
       if (by && !still() && !view.get().low) node.animate([{ transform: `translateY(calc(-50% + ${by}px))` }, { transform: 'translateY(-50%)' }], { duration: 220, easing: OUT })
     }
-    if (last.current) follow()
-    else last.current = node.offsetTop
+    last.current = node.offsetTop
     window.addEventListener('resize', follow)
     return () => window.removeEventListener('resize', follow)
-  }, [keys])
-  return <Fade onClose={onClose}><div ref={ref} className="dialog" role="dialog" aria-label={title} style={{ ...(keys ? { marginTop: -keys / 2 } : {}), ...style }}><h2><span className="t">{title}</span></h2>{children}</div></Fade>
+  }, [])
+  return <Fade onClose={onClose}><div ref={ref} className="dialog" role="dialog" aria-label={title} style={style}><h2><span className="t">{title}</span></h2>{children}</div></Fade>
 }
 /** The two buttons at the bottom right of a dialog. */
 export function DialogButtons({ yes, onYes, onNo, danger, off, no = 'Cancel' }: { yes: string; no?: string; danger?: boolean; off?: boolean; onYes: () => void; onNo: () => void }) {

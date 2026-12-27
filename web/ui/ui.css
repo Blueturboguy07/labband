@@ -12,8 +12,10 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 :root { --st: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); --sb: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); }
 /* On its side, a phone has the notch at the left or the right: --sl and --sr. They are 0 on an upright phone. */
 :root { --sl: var(--safe-area-inset-left, env(safe-area-inset-left, 0px)); --sr: var(--safe-area-inset-right, env(safe-area-inset-right, 0px)); }
+/* --keys: how much of the page the keyboard of an iPhone covers (web/wide.ts). The home bar is behind it. */
+:root.keys { --sb: 0px; } input, textarea { scroll-margin: 12px; }
 /* --bar: height of the lowest bar (Mixer, Record, Play). The tool row over it is 52 px high in both directions. */
-.app { position: absolute; left: var(--sl); right: var(--sr); top: var(--st); bottom: var(--sb); --bar: 56px; }
+.app { position: absolute; left: var(--sl); right: var(--sr); top: var(--st); bottom: calc(var(--sb) + var(--keys, 0px)); --bar: 56px; }
 .app.wide { --bar: 40px; }
 /* A full page also paints the two safe strips. */
 .page { position: absolute; inset: 0; z-index: 25; background: var(--page); --page: var(--bg); box-shadow: 0 -90px 0 var(--page), 0 90px 0 var(--page); }
@@ -132,7 +134,7 @@ html:not([lang=en]) .tx-p { padding: 0 12px; }
 .wide .sheet > .grip { position: sticky; left: 0; top: -18px; z-index: 2; margin: -18px auto -12px; touch-action: none; }
 .wide .ask, .wide .dialog { left: calc(50% - 160px); right: auto; width: 320px; max-height: calc(100% - 16px); overflow: hidden auto; scrollbar-width: none; }
 .wide .menu { max-height: 100%; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; }
-/* The keyboard of an Android phone on its side leaves 100 to 200 px. The lowest bar is behind it, and a box with a text line is flat: the buttons stand at the right of the line. */
+/* The keyboard of a phone on its side leaves 100 to 200 px. The lowest bar is behind it, and a box with a text line is flat: the buttons stand at the right of the line. */
 .app.low { --bar: 0px; } .low .transport { display: none; }
 .low .dialog { top: 4px; transform: none; left: calc(50% - 260px); width: 520px; padding: 8px 16px; display: grid; grid-template-columns: 1fr auto; column-gap: 16px; align-items: center; }
 .low .dialog h2 { grid-column: 1 / 3; margin: 0 0 4px; font-size: 14px; line-height: 18px; } .low .dbuttons { margin: 0; }
