@@ -374,12 +374,17 @@ impl Control {
                 let mut p = Piece { clip: c.clone(), at, len, from, gain: 10f32.powf(or(a, "gain", 0.0) as f32 / 20.0), rise: samples(or(a, "rise", 0.0)), fall: samples(or(a, "fall", 0.0)), back, flow };
                 // A cut in the middle of a sound gets a very short fade, but not where the next part goes on.
                 let id = format!("{name}\n{speed}\n{semis}\n{back}\n{:p}", Arc::as_ptr(&c));
-                let joined = ends.iter().rposition(|(e, f, k)| (e - at).abs() <= 2 && (f - from).abs() <= 4 && *k == id && !back);
+                // A merged region goes on where its first and its last part went on: `head` and `tail` are these parts.
+                let plain = (speed - 1.0).abs() < 1e-4 && semis.abs() < 0.005 && !back && !quiet && !live;
+                let mut edge = |key: &str, here: bool| if plain && here && a[key].is_object() { self.edge(&a[key]) } else { None };
+                let (head, tail) = (edge("head", from == 0), edge("tail", from + len >= frames));
+                let (start, sign) = head.as_ref().map_or((from, &id), |(f, _, k)| (*f, k));
+                let joined = ends.iter().rposition(|(e, f, k)| (e - at).abs() <= 2 && (f - start).abs() <= 4 && k == sign && !back);
                 if let Some(j) = joined { if pieces[j].fall == 96 { pieces[j].fall = 0 } } else if from > 0 || back { p.rise = p.rise.max(96) }
                 // A file that plays to its own end stays as it is.
                 let whole = name.starts_with("file-") && !back && from + len >= frames;
                 p.fall = p.fall.max(if whole { 0 } else { 96 }).min(len);
-                ends.push((at + len, from + len, id));
+                ends.push(tail.map_or((at + len, from + len, id), |(_, to, k)| (at + len, to, k)));
                 pieces.push(p);
             }
             let pitch = &t["pitch"];
@@ -402,6 +407,13 @@ impl Control {
         let beat = or(v, "beat", 0.5).max(0.05) * SR as f64;
         let cycle = v["cycle"].as_array().map(|c| (samples(c[0].as_f64().unwrap_or(0.0)), samples(c[1].as_f64().unwrap_or(0.0)))).filter(|(a, b)| b - a > 480);
         (Plan { tracks, master, beat, beats: or(v, "beats", 4.0) as i64, click: v["click"] == true, click_gain: or(v, "clickGain", 0.5) as f32, cycle, end: samples(or(v, "end", 0.0)), scale: 1.0 }, shapes)
+    }
+    /// Where a part begins and ends in its sound, and the name of this sound in `plan`.
+    fn edge(&mut self, a: &Value) -> Option<(i64, i64, String)> {
+        let (name, speed, semis, len) = (a["clip"].as_str()?, or(a, "speed", 1.0), or(a, "semis", 0.0), samples(or(a, "dur", 0.0)));
+        if a["back"] == true { return None }
+        let (c, from) = self.part(name, speed, semis, a["quiet"] == true, or(a, "from", 0.0), or(a, "dur", 0.0)).ok()?;
+        Some((from, from + len, format!("{name}\n{speed}\n{semis}\nfalse\n{:p}", Arc::as_ptr(&c))))
     }
     /// `scale`: the song is faster or slower now, and the place in it goes on at the same sound.
     fn set_song(&mut self, v: Value, scale: f64) -> Res<()> {
@@ -526,6 +538,7 @@ impl Control {
                 shared.progress.store(100, Relaxed);
                 return Ok(json!({"clip": name, "seconds": seconds}));
             }
+            "clip.merge" => return self.merge(&v, shared),
             // The Splitter works in steps of 16 s, so the X can stop it between two steps.
             "split.start" => {
                 let c = self.worked(text(&v, "clip")?, 1.0, 0.0, v["quiet"] == true)?;
@@ -807,6 +820,52 @@ impl Control {
         let seconds = c.frames() as f64 / SR as f64;
         if seconds < 0.1 { self.unmark(&format!("\"{}\"", w.clip)); let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", w.clip))); return Ok(Value::Null) }
         Ok(json!({"clip": w.clip, "seconds": seconds}))
+    }
+
+    /// Writes what the parts with `mine` sound like between two places as one new sound: with their gain, fades, speed and pitch, without the effects of the track.
+    /// `audio` = all parts of the track, because a part next to another one can have no short fade. A fade at the outer end is not in the sound: the new region gets it.
+    fn merge(&mut self, v: &Value, shared: &Shared) -> Res<Value> {
+        let (from, to) = (samples(num(v, "from")?).max(0), samples(num(v, "to")?));
+        if to - from < 480 { return Err("nothing_to_export".into()) }
+        let mut audio = vec![];
+        for a in list(&v["audio"]) { match self.clip(text(a, "clip")?) { Ok(_) => audio.push(a.clone()), Err(e) => if a["mine"] == true { return Err(e) } } }
+        let mine: Vec<bool> = audio.iter().map(|a| a["mine"] == true).collect();
+        let (plan, _) = self.plan(&json!({"tracks": [{"audio": audio}]}), true);
+        let mut t = plan.tracks.into_iter().next().ok_or("internal")?;
+        let mut keep = mine.into_iter();
+        t.pieces.retain(|_| keep.next() == Some(true));
+        // The last part ends at its own sample.
+        let to = t.pieces.iter().map(|p| p.at + p.len).max().filter(|e| (e - to).abs() <= 2).unwrap_or(to);
+        // Only when nothing else sounds under the fade.
+        let alone = |a: i64, b: i64| t.pieces.iter().filter(|p| p.at < b && p.at + p.len > a).count() == 1;
+        let rise = t.pieces.iter().position(|p| p.at == from && p.rise > 96 && alone(from, from + p.rise));
+        let fall = t.pieces.iter().position(|p| p.at + p.len == to && p.fall > 96 && alone(to - p.fall, to));
+        let mut fades = [0i64; 2];
+        if let Some(i) = rise { fades[0] = std::mem::take(&mut t.pieces[i].rise) }
+        if let Some(i) = fall { fades[1] = std::mem::take(&mut t.pieces[i].fall) }
+        let stereo = t.pieces.iter().any(|p| p.clip.stereo);
+        let name = self.fresh("file");
+        let path = self.dir.join("clips").join(format!("{name}.wav"));
+        shared.progress.store(0, Relaxed);
+        let mut write = || -> std::io::Result<()> {
+            let mut w = wav::FloatWriter::create(&path, if stereo { 2 } else { 1 })?;
+            let mut block = Vec::with_capacity(CHUNK * 64 * 2);
+            let mut pos = from;
+            while pos < to {
+                let n = CHUNK.min((to - pos) as usize);
+                let (mut l, mut r) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
+                t.pieces(pos, &mut l[..n], &mut r[..n]);
+                for i in 0..n { block.push(l[i]); if stereo { block.push(r[i]) } }
+                pos += n as i64;
+                if block.len() >= CHUNK * 64 || pos >= to { w.write(&block)?; block.clear(); shared.progress.store(((pos - from) * 100 / (to - from)) as u32, Relaxed) }
+            }
+            w.commit()
+        };
+        if let Err(e) = write() { let _ = fs::remove_file(&path); return Err(err(e)) }
+        self.turn += 1;
+        self.tidy_after_preview();
+        let s = |n: i64| n as f64 / SR as f64;
+        Ok(json!({"clip": name, "seconds": s(to - from), "fadeIn": s(fades[0]), "fadeOut": s(fades[1])}))
     }
 
     /// Writes the whole song, one track or a part of the time as a WAV file.

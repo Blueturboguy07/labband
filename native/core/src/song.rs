@@ -295,7 +295,8 @@ impl Strip {
     }
 }
 impl Track {
-    fn pieces(&mut self, p: i64, l: &mut [f32], r: &mut [f32]) {
+    /// The clips from place `p` on, before the tuner and the effects of the track.
+    pub fn pieces(&mut self, p: i64, l: &mut [f32], r: &mut [f32]) {
         let n = l.len() as i64;
         for q in &mut self.pieces {
             if q.at >= p + n || q.at + q.len <= p { continue }

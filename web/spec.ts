@@ -68,16 +68,16 @@ function tuned<P extends Piece>(x: P, tunes: [number, number, number][]): P[] {
   })
 }
 /** A region with all its loop copies. */
-function pieces(p: Project, r: Region) {
+export function pieces(p: Project, r: Region) {
   if (!r.clip) return []
-  const out = [], speed = r.speed ?? 1, whole = loopSeconds(p, r), off = r.offset ?? 0
+  const out = [], edge = r.edge?.of === r.clip ? { head: r.edge.head, tail: r.edge.tail } : {}, speed = r.speed ?? 1, whole = loopSeconds(p, r), off = r.offset ?? 0
   for (let at = 0; at < whole - .001; at += r.dur) {
     const dur = Math.min(r.dur, whole - at)
     // A take can begin after the start of the region or end before its end: the rest is silent.
     const low = r.reversed ? off + (r.dur - dur) * speed : off, a = Math.max(0, -low), b = Math.max(0, low + dur * speed - (r.takes ? r.len ?? Infinity : Infinity))
     if (r.dur < .01) break
     if (a + b >= dur * speed - .01) continue
-    const one = { clip: r.clip, at: r.start + at + (r.shift ?? 0) / 1000 + (r.reversed ? b : a) / speed, dur: dur - (a + b) / speed, from: low + a, speed, semis: r.transpose ?? 0, gain: r.gain ?? 0, rise: r.fadeIn ?? 0, fall: dur < r.dur ? 0 : r.fadeOut ?? 0, back: !!r.reversed, quiet: !!r.denoised }
+    const one = { clip: r.clip, at: r.start + at + (r.shift ?? 0) / 1000 + (r.reversed ? b : a) / speed, dur: dur - (a + b) / speed, from: low + a, speed, semis: r.transpose ?? 0, gain: r.gain ?? 0, rise: r.fadeIn ?? 0, fall: dur < r.dur ? 0 : r.fadeOut ?? 0, back: !!r.reversed, quiet: !!r.denoised, ...edge }
     const tunes = r.tunes?.filter(t => t[2])
     out.push(...tunes?.length ? tuned(one, tunes) : [one])
   }

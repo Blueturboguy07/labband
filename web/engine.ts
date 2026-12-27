@@ -58,6 +58,8 @@ export interface Sound {
   /** Takes a part of a sound apart. One new sound for each name; together they are the part again. `alive` false stops the work. */
   split(clip: string, how: { from: number; to: number; quiet?: boolean }, names: string[], progress: (part: number) => void, alive: () => boolean): Promise<{ clips: string[]; seconds: number }>
   measure(clip: string): Promise<Look>
+  /** Writes what the parts with `mine` sound like between two places of the song into one new file. `parts` = all sound of the track (spec.ts). A fade at an outer end is not in the file. */
+  merge(parts: object[], from: number, to: number, progress?: (part: number) => void): Promise<{ clip: string; seconds: number; fadeIn: number; fadeOut: number }>
   /** How each track sounds by itself, or how all tracks sound together without the mastering. */
   mix(whole: true): Promise<Look>
   mix(whole?: false): Promise<(Look & { track: string })[]>
@@ -131,6 +133,7 @@ class Silent implements Sound {
   async notes() { return [[0, .4, 57, .8], [.5, .4, 60, .8], [1, .4, 64, .8], [1.5, .4, 62, .8]] as [number, number, number, number][] }
   async midi() { return { kind: 'voice' as const, notes: await this.notes() } }
   async print(clip: string, how: Print, progress?: (part: number) => void) { for (let i = 1; i <= 10; i++) { await new Promise(r => setTimeout(r, 90)); progress?.(i / 10) } return { clip, seconds: how.to - how.from } }
+  async merge(parts: object[], from: number, to: number, progress?: (part: number) => void) { const all = parts as { mine?: boolean; clip: string }[]; return { ...await this.print(all.find(x => x.mine)!.clip, { from, to }, progress), fadeIn: 0, fadeOut: 0 } }
   async split(clip: string, how: { from: number; to: number }, names: string[], progress: (part: number) => void, alive: () => boolean) { for (let i = 1; i <= 20; i++) { await new Promise(r => setTimeout(r, 90)); if (!alive()) throw new Error('stopped'); progress(i / 20) } return { clips: names.map(() => clip), seconds: how.to - how.from } }
   async measure() { return { loud: -14, low: -20, mid: -18, high: -30, punch: 10, wide: .1, peak: -3 } }
   mix(whole: true): Promise<Look>
@@ -152,6 +155,6 @@ export const useSound = (s: Sound) => { sound = s }
 export const engine: Sound & { on: (l: Listener) => void; tell: () => Listener } = {
   on: l => { to = l }, tell: () => to,
   sync: p => sound.sync(p), play: at => sound.play(at), seek: at => sound.seek(at), retime: k => sound.retime(k), ready: () => sound.ready(), record: (t, at, lead) => sound.record(t, at, lead), stop: was => sound.stop(was),
-  sample: on => sound.sample(on), pick: f => sound.pick(f), peaks: c => sound.peaks(c), ends: (c, a, b, n) => sound.ends(c, a, b, n), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t) => sound.share(n, m, t), delay: () => sound.delay(), setDelay: ms => sound.setDelay(ms),
+  sample: on => sound.sample(on), pick: f => sound.pick(f), peaks: c => sound.peaks(c), ends: (c, a, b, n) => sound.ends(c, a, b, n), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), merge: (l, a, b, f) => sound.merge(l, a, b, f), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t) => sound.share(n, m, t), delay: () => sound.delay(), setDelay: ms => sound.setDelay(ms),
   touch: (t, n, v) => sound.touch(t, n, v), heardAt: when => sound.heardAt(when), loop: (t, n) => sound.loop(t, n), preview: n => sound.preview(n), live: (t, e, x, y) => sound.live(t, e, x, y),
 }

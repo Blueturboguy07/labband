@@ -16,7 +16,9 @@ export type Region = { id: string; start: number; dur: number; wave: Wave
   /** All recordings of this part, the used one too. `used` is its place in the list. */
   takes?: Layer[]; used?: number
   /** Retune: parts of the sound file (from s, to s) that are moved by semitones. */
-  tunes?: [from: number, to: number, semis: number][] }
+  tunes?: [from: number, to: number, semis: number][]
+  /** A merged sound: the first and the last part in it (as in spec.ts) when a region next to them goes on in the same recording. */
+  edge?: { of: string; head?: object; tail?: object } }
 export type Point = [time: number, value: number]
 export type Link = { uid: number; name: string; on: boolean; vals: Record<string, number | string>; /** Points of its settings, by their names in `vals`. The value is the place of the slider 0..1. */ auto?: Record<string, Point[]>; /** A reverb from before version 0.1.9. It keeps its loud sound until the user takes it out. */ old?: true }
 /** AutoPitch of one track. When it is off, the effect and the knob keep their place. */
@@ -181,19 +183,31 @@ export function useUndoScope() {
 }
 export const canUndo = (p: Project) => p.past.length > 0 && p.past.at(-1) !== scope.get().past
 export const canRedo = (p: Project) => p.future.length > 0 && p.future[0] !== scope.get().future
+/** Some steps also bring back the chosen regions: which ones a state of the song had. */
+const chosen = new WeakMap<Doc, string[]>()
+const chosenNow = () => { const m = project.get().selectedRegion; return m ? [m, ...ui.get().also] : [] }
+const pick = ([main, ...also]: string[]) => { project.set({ selectedRegion: main ?? null }); ui.set({ also }) }
+/** After an edit: these regions are chosen now. Undo chooses the regions of before again. */
+export function choose(ids: string[], before: string[]) { const was = project.get().past.at(-1); if (was) chosen.set(was, before); pick(ids) }
+/** The step goes to the other list. */
+const step = (from: Doc, to: Doc) => { const ids = chosen.get(from); if (ids) chosen.set(to, chosenNow()); return ids }
 export function undo() {
   const p = project.get(), last = p.past.at(-1)
   if (!last || !canUndo(p)) return
   follow(p.tempo, last.tempo)
-  project.set({ ...last, past: p.past.slice(0, -1), future: [doc(p), ...p.future] })
+  const here = doc(p), ids = step(last, here)
+  project.set({ ...last, past: p.past.slice(0, -1), future: [here, ...p.future] })
   settle()
+  if (ids) pick(ids)
 }
 export function redo() {
   const p = project.get(), next = p.future[0]
   if (!next || !canRedo(p)) return
   follow(p.tempo, next.tempo)
-  project.set({ ...next, past: [...p.past, doc(p)], future: p.future.slice(1) })
+  const here = doc(p), ids = step(next, here)
+  project.set({ ...next, past: [...p.past, here], future: p.future.slice(1) })
   settle()
+  if (ids) pick(ids)
 }
 
 export const editTrack = (id: string, patch: Partial<Track>) => edit({ tracks: project.get().tracks.map(t => t.id === id ? { ...t, ...patch } : t) })

@@ -408,6 +408,8 @@ Fade | = | =
 Loop | = | =
 Unloop | Quitar loop | Tirar loop
 Loop Until Next | Loop hasta la próxima | Loop até a próxima
+Merge | Unir | Unir
+Merging... | Uniendo... | Unindo...
 This region is silent | Esta región no suena | Esta região não tem som
 Slice | Cortar | Cortar
 Copy | Copiar | Copiar

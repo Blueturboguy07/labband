@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon, Pop, Sheet, Solid, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { still, useBack } from '../../feel'
-import { dropTakes, reach, barSeconds, clock, loopSeconds, editRegion, editRegions, edit, freshId, carve, placeRegion, play, project, removeRegion, splitRegion, stop, ui, useClock, type Region, type Track } from '../../store'
+import { dropTakes, reach, barSeconds, clock, loopSeconds, editRegions, edit, freshId, carve, placeRegion, play, project, removeRegion, splitRegion, stop, ui, useClock, type Region, type Track } from '../../store'
 import { laneHeight, rowSize } from '../../screens/Arrange'
 import { moving, picked, usePps } from '../../screens/Timeline'
 import { LETTERS, newPad, openPattern, sampler, setPad } from '../beats/song'
@@ -14,6 +14,7 @@ import { toNotes } from '../voice/ai'
 import { openEditor } from '../../screens/tracks'
 import { Range, T, at } from './common'
 import { own } from '../../lang'
+import { jobs, merge } from './merge'
 import { appBox, useTurned, useWide } from '../../wide'
 
 const set = (panel: string | null) => ui.set({ panel })
@@ -68,6 +69,10 @@ function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void 
 }
 
 function OnBack({ run }: { run: () => void }) { useBack(run); return null }
+/** Work on a sound: the page is dark, and nothing on it works. */
+const Busy = ({ text, part }: { text: string; part?: number }) => <div className="ed-busy">{part !== undefined && <OnBack run={() => {}} />}<T x={12} y={16} style={{ top: 'calc(var(--st) + 16px)' }}>{text}</T><i style={at(0, 0, { top: 'calc(var(--st) + 52px)', width: part ? `${part * 100}%` : 20, minWidth: 20, height: 3, background: 'var(--text)' })} /></div>
+/** Width of the menu. */
+const MENU = 235
 /** Keeps the bar next to its region while the song or the list scrolls. The page of one track has one row at a fixed place. */
 function useBeside(r: Region | undefined, row: number, tall: number, width: number) {
   const ref = useRef<HTMLDivElement>(null), px = usePps()
@@ -80,7 +85,10 @@ function useBeside(r: Region | undefined, row: number, tall: number, width: numb
       if (!node) return
       if (page) tall = page.offsetHeight
       const a = wide / 2 + (r.start - clock.get()) * px, b = a + loopSeconds(project.get(), r) * px, top = page ? page.getBoundingClientRect().top - app.top : 80 + row - list.scrollTop, above = top - 47 >= 88
-      node.style.left = `${Math.min(wide - 16 - width, Math.max(16, (Math.max(0, a) + Math.min(wide, b)) / 2 - width / 2))}px`
+      const left = Math.min(wide - 16 - width, Math.max(16, (Math.max(0, a) + Math.min(wide, b)) / 2 - width / 2))
+      node.style.left = `${left}px`
+      // The menu can be wider than a short bar. At the left edge it goes to the right, so that all of it is on the screen.
+      node.style.setProperty('--menu', `${Math.min(0, left + width - MENU - 16)}px`)
       node.style.top = `${above ? top - 47 : top + tall + 7}px`
       // On a phone on its side, the menu ends 8 px over the lowest bar and scrolls. Low on the screen it goes up over the bar of the region.
       const y = above ? top - 47 : top + tall + 7, end = appBox().height - 48
@@ -96,14 +104,27 @@ function useBeside(r: Region | undefined, row: number, tall: number, width: numb
   return ref
 }
 
-/** The loudest place of the region goes to just under the limit. */
-async function normalize(r: Region) {
-  const peaks = r.clip && await engine.peaks(r.clip).catch(e => { ui.set({ toast: say(e) }); return null })
-  if (!peaks) return
-  const from = (r.offset ?? 0) * peaks.rate, top = Math.max(0, ...peaks.values.slice(Math.floor(from), Math.ceil(from + r.dur * (r.speed ?? 1) * peaks.rate))) / 255
-  if (top < .004) return ui.set({ toast: 'This region is silent' })
-  editRegion(r.id, { gain: Math.round(Math.min(24, 20 * Math.log10(.95 / top)) * 10) / 10 })
+/** Regions with sound: no notes and no drum pattern. */
+const isSound = (r: Region) => !r.notes && r.pattern === undefined
+/** One undo step for many regions that change in their own way. */
+const change = (list: Region[], f: (r: Region) => Partial<Region>) => { const ids = list.map(r => r.id); edit({ tracks: project.get().tracks.map(t => t.regions.some(r => ids.includes(r.id)) ? { ...t, regions: t.regions.map(r => ids.includes(r.id) ? { ...r, ...f(r) } : r) } : t) }) }
+/** The loudest place of each region goes to just under the limit. */
+async function normalize(list: Region[]) {
+  const gains = new Map<string, number>()
+  let silent = false
+  for (const r of list) {
+    const peaks = r.clip && await engine.peaks(r.clip).catch(e => { ui.set({ toast: say(e) }); return null })
+    if (!peaks) continue
+    const from = (r.offset ?? 0) * peaks.rate, top = Math.max(0, ...peaks.values.slice(Math.floor(from), Math.ceil(from + r.dur * (r.speed ?? 1) * peaks.rate))) / 255
+    if (top < .004) silent = true
+    else gains.set(r.id, Math.round(Math.min(24, 20 * Math.log10(.95 / top)) * 10) / 10)
+  }
+  if (gains.size) change(list.filter(r => gains.has(r.id)), r => ({ gain: gains.get(r.id) }))
+  else if (silent) ui.set({ toast: 'This region is silent' })
 }
+
+/** The chosen regions with sound. */
+const sounds = () => { const ids = picked(); return project.get().tracks.flatMap(t => t.regions).filter(r => ids.includes(r.id) && isSound(r)) }
 
 export function RegionTools({ close }: SlotProps) {
   const p = project.use(s => ({ tracks: s.tracks, selectedRegion: s.selectedRegion })), { panel, clip, pasteAt, mixer, screen, page } = ui.use(u => ({ panel: u.panel, clip: u.clip, pasteAt: u.pasteAt, mixer: u.mixer, screen: u.screen, page: !!u.trackView }))
@@ -114,9 +135,11 @@ export function RegionTools({ close }: SlotProps) {
   useEffect(() => { if (gone) close() }, [gone, close])
   useEffect(() => {
     if (panel !== 'denoise' || !r || still()) return
-    const h = setTimeout(() => { editRegion(r.id, { denoised: true }); close() }, 1500)
+    const h = setTimeout(() => { editRegions(sounds().map(q => q.id), { denoised: true }); close() }, 1500)
     return () => clearTimeout(h)
   }, [panel, r, close])
+  /** The part of Merge that is done. null = it does not run. */
+  const [part, setPart] = useState<number | null>(null)
   const inside = useClock(s => !!r && s > r.start + .05 && s < r.start + r.dur - .05)
   const busy = project.use(s => s.transport === 'recording' || s.transport === 'countin')
   /** A copy goes in at the playhead. Many copies keep their tracks and their distances. */
@@ -158,29 +181,31 @@ export function RegionTools({ close }: SlotProps) {
     </Pop></div>
   }
   if (!r || !t) return null
-  if (panel === 'denoise') return <div className="ed-busy"><T x={12} y={16} style={{ top: 'calc(var(--st) + 16px)' }}>Removing noise...</T><i style={at(0, 0, { top: 'calc(var(--st) + 52px)', width: 20, height: 3, background: 'var(--text)' })} /></div>
+  if (panel === 'denoise') return <Busy text="Removing noise..." />
   if (panel && !['menu', 'ai', 'toolbar'].includes(panel)) return <div className="ed"><Panel r={r} kind={panel} close={close} /></div>
 
   type Item = [string, IconName, () => void, boolean?]
   const items: Item[] = panel === 'ai'
     ? [['Voice Cleaner', 'cleaner', () => ui.set({ slot: 'voiceCleaner', panel: null }), true], ['Voice Changer', 'changer', () => ui.set({ slot: 'voiceChanger', panel: null }), true], ['Harmonizer', 'mic', () => ui.set({ slot: 'harmonizer', panel: null }), true], ['Splitter', 'splitter', () => ui.set({ slot: 'splitRegion', panel: null }), true], ['Audio-to-MIDI', 'retune', () => { close(); toNotes(t.id) }], ['Similar Sounds', 'wave', () => { bx.set({ like: { label: t.name, clip: r.clip, seconds: r.dur, region: true }, mine: '' }); ui.set({ slot: 'sounds', panel: null }) }, true]]
-    : [['Gain', 'speaker', () => set('gain'), true], ['Normalize', 'normalize', () => { close(); normalize(r) }], ['Transpose', 'transpose', () => set('transpose'), true], ['Timestretch', 'stretch', () => set('timestretch'), true], ['Shift', 'split', () => set('shift'), true], ['Fade', 'fade', () => set('fade'), true], ['Denoise', 'wand', () => set('denoise')], ['Reverse', 'reverse', () => { editRegion(r.id, { reversed: !r.reversed }); close() }]]
+    : [['Gain', 'speaker', () => set('gain'), true], ['Normalize', 'normalize', () => { close(); normalize(sounds()) }], ['Transpose', 'transpose', () => set('transpose'), true], ['Timestretch', 'stretch', () => set('timestretch'), true], ['Shift', 'shift', () => set('shift'), true], ['Fade', 'fade', () => set('fade'), true], ['Denoise', 'wand', () => set('denoise')], ['Reverse', 'reverse', () => { change(sounds(), q => ({ reversed: !q.reversed })); close() }]]
   const takes = panel === 'menu' && !!r.takes && !many
   if (takes) items.splice(6, 0, ['Remove Takes', 'trash', () => { close(); dropTakes(r.id) }])
-  if (panel === 'menu' && (many || pattern || midi)) items.splice(0, items.length, ['Shift', 'split', () => set('shift'), true])
-  return <div className="ed">
+  if (panel === 'menu' && (many || pattern || midi)) { const all = many && sounds().length > 0; items.splice(0, items.length, ...items.filter(([label]) => label === 'Shift' || all && ['Normalize', 'Denoise', 'Reverse'].includes(label))) }
+  // Like in BandLab: a command that has no work does not show.
+  if (panel === 'menu' && jobs(project.get(), picked()).length) items.push(['Merge', 'merge', () => { setPart(0); merge(picked(), setPart).catch(e => ui.set({ toast: say(e) })).finally(close) }])
+  return <>{part !== null && <Busy text="Merging..." part={part} />}<div className="ed">
     {open && <><OnBack run={() => set(null)} /><div className="cover" onClick={() => { if (page) { close(); project.set({ selectedRegion: null }) } else set(null) }} /></>}
     <div ref={place} className="ed-beside" style={{ width: all }}>
       {panel !== 'ai' && !((wide || page) && open) && <div className="ed-bar" style={{ left: 0, top: 0, width: bar }}>
         {icons.map(([label, icon, run], k) => <button key={label} style={{ left: xOf(k), width: k === letter ? 53 : 40 }} onClick={run}><span aria-label={label} style={{ display: 'flex', padding: 2, gap: 4, alignItems: 'center' }}><Icon name={icon} size={20} />{k === letter && <span className="t" style={{ fontWeight: 620 }}>{LETTERS[r.pattern!]}</span>}</span></button>)}
       </div>}
       <div className="ed-bar" style={{ right: 0, top: 0, width: 40 }}><button aria-label={open ? 'Less' : 'View More'} onClick={() => set(open ? null : 'menu')}><Icon name={open ? 'up' : 'dots'} size={20} /></button></div>
-      {open && <div className="ed-pop" role="menu" style={{ right: 0, top: wide ? 'var(--at)' : 48, width: 235 }}>
-        {items.map(([label, icon, run, more], k) => <button key={label} role="menuitem" className={panel === 'menu' && (k === 6 || takes && k === 7) ? 'sep' : ''} onClick={run}>
+      {open && <div className="ed-pop" role="menu" style={{ right: 'var(--menu)', top: wide ? 'var(--at)' : 48, width: MENU }}>
+        {items.map(([label, icon, run, more], k) => <button key={label} role="menuitem" className={panel === 'menu' && k > 0 && ['Remove Takes', 'Denoise', 'Merge'].includes(label) ? 'sep' : ''} onClick={run}>
           <Icon name={icon} size={24} /><span className="t">{label}</span>{more && <Icon name="chevron" size={16} />}</button>)}
       </div>}
     </div>
-  </div>
+  </div></>
 }
 
 /** "Add to Sampler": the sound of the region goes on the next free pad. */

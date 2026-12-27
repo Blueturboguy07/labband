@@ -219,6 +219,7 @@ class Phone implements Sound {
     try { return (await work).result } finally { clearInterval(timer) }
   }
   print(clip: string, how: Print, progress?: (part: number) => void) { return this.slow(run<{ clip: string; seconds: number }>('clip.print', { clip, ...how }), progress) }
+  merge(audio: object[], from: number, to: number, progress?: (part: number) => void) { return this.slow(run<{ clip: string; seconds: number; fadeIn: number; fadeOut: number }>('clip.merge', { audio, from, to }), progress) }
   async split(clip: string, how: { from: number; to: number; quiet?: boolean }, names: string[], progress: (part: number) => void, alive: () => boolean) {
     await run('split.start', { clip, ...how, stems: names })
     for (;;) {
