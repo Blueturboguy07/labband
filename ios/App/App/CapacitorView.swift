@@ -11,9 +11,9 @@ class StudioViewController: CAPBridgeViewController {
         didSet {
             guard turns != oldValue else { return }
             // UIKit asks the root controller and the app delegate, and the app delegate asks this controller (ApplicationDelegateProxy).
+            // Do not ask for upright with requestGeometryUpdate: iOS keeps that wish, and the next page does not turn until the phone moves.
             setNeedsUpdateOfSupportedInterfaceOrientations()
             view.window?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-            if !turns { view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in } }
         }
     }
 
