@@ -45,9 +45,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         method_setImplementation(method, imp_implementationWithBlock(block))
     }
 
-    /// Takes a scene that has the delegate of an older version.
+    /// Takes a scene that has the delegate of an older version. Only one LabBand runs: a second one in the scene of the keyboard took the menu of the icon,
+    /// and the files of other apps, away from the first one.
     static func take(_ scene: UIWindowScene) {
-        if scene.delegate is SceneDelegate { return }
+        if UIApplication.shared.connectedScenes.contains(where: { $0.delegate is SceneDelegate }) { return }
         let delegate = SceneDelegate()
         scene.delegate = delegate
         delegate.open(scene)

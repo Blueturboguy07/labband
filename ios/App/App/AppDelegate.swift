@@ -8,7 +8,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // Up to 0.1.10 this delegate was SwiftUI's own. It opens no window in this app: the page stayed black. So ours takes over the scene.
         for session in application.openSessions { SceneDelegate.listen(to: session.configuration.delegateClass) }
         NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: nil) { note in
-            guard let scene = note.object as? UIWindowScene else { return }
+            // The keyboard has a scene too. It is not a window of the app.
+            guard let scene = note.object as? UIWindowScene, scene.session.role == .windowApplication else { return }
             DispatchQueue.main.async { SceneDelegate.take(scene) }
         }
         return true
