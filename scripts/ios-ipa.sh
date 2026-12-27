@@ -30,6 +30,8 @@ if [ "${1:-}" = --release ]; then
   codesign --force --sign - "$app"
 fi
 codesign --verify --strict "$app"
+# iOS 16 and 17 do not have SwiftUICore. An app that needs it closes at its start there.
+! otool -L "$app/App" | grep SwiftUICore || { echo "The app needs SwiftUICore, so it does not start on iOS 16 and 17. See SceneDelegate.swift." >&2; exit 1; }
 rm -f "$out"
 (cd "$stage" && zip -qry "$root/$out" Payload)
 ls -lh "$out"

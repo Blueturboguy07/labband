@@ -1,15 +1,10 @@
 #if DEBUG
 import AVFoundation
 import Capacitor
-import SwiftUI
+import UIKit
 
 /// Debug only: launch argument `-selftest`, and `-selftest-file <path>` for one more audio file.
 /// It uses no microphone and plays only silence, so it asks for no permission and makes no sound.
-struct SelfTestView: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> SelfTestController { SelfTestController() }
-    func updateUIViewController(_ controller: SelfTestController, context: Context) {}
-}
-
 /// Shows its own empty page in place of the web build, with the real plugin on the real bridge.
 final class SelfTestController: CAPBridgeViewController {
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-\(UUID().uuidString)")
