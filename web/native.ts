@@ -37,6 +37,8 @@ class Phone implements Sound {
   private jam: { track: string; pattern: number; text: string } | null = null
   /** A take that the phone ended (a call, a pulled cable). */
   private rescued: Take | null | undefined
+  /** `stop` waits for the answer of the core. */
+  private ending = false
 
   // ---- the song ----
   sync() { if (this.changed() && !this.timer) this.timer = window.setTimeout(() => { this.timer = 0; this.push() }, PACE) }
@@ -132,7 +134,8 @@ class Phone implements Sound {
     this.halt()
     this.counting = false
     if (this.rescued !== undefined) { const take = this.rescued; this.rescued = undefined; return take }
-    try { return (await run<Take | null>(was === 'playing' ? 'transport.stop' : 'record.stop')).result } catch (e) { tell(e); return null }
+    this.ending = true
+    try { return (await run<Take | null>(was === 'playing' ? 'transport.stop' : 'record.stop')).result ?? this.rescued ?? null } catch (e) { if (this.rescued) return this.rescued; tell(e); return null } finally { this.ending = false; this.rescued = undefined }
   }
 
   async sample(on: boolean): Promise<Take | null> {
@@ -263,8 +266,8 @@ class Phone implements Sound {
     if (s.notice === 'headphones_removed') { if (project.get().transport !== 'stopped') engine.tell().stopped() }
     else if (s.notice) tell(s.notice)
   }
-  /** The connector ended the take by itself. */
-  ended(take: Take | null) { if (this.moving || project.get().transport !== 'stopped') { this.rescued = take; engine.tell().stopped() } }
+  /** The connector ended the take by itself. Its report "not playing" can come before the take: then `stop` already waits for it. */
+  ended(take: Take | null) { if (this.ending) this.rescued = take; else if (this.moving || project.get().transport !== 'stopped') { this.rescued = take; engine.tell().stopped() } }
 }
 export const phone = new Phone()
 
