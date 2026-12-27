@@ -1,6 +1,7 @@
 package com.publikhq.soundtest;
 
 import android.os.Bundle;
+import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
@@ -13,6 +14,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PublikPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        // From version 150 on, the WebView vibrates at every hold, also on a place that does nothing. Only a hold in a text field keeps this vibration.
+        // The holds of the app itself do not use it: they vibrate through StudioPlugin.haptic.
+        WebView web = getBridge().getWebView();
+        web.setOnLongClickListener(view -> {
+            web.setHapticFeedbackEnabled(web.getHitTestResult().getType() == WebView.HitTestResult.EDIT_TEXT_TYPE);
+            return false;
+        });
         // The page closes its own panels and screens first. On the first screen the app goes to the back.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override

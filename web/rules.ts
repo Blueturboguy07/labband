@@ -50,3 +50,26 @@ export function ranked<T>(q: string, list: T[], name: (x: T) => string, ...texts
   const rank = (x: T) => { const n = name(x).toLowerCase(); return n === q ? 0 : word.test(n) ? 1 : n.includes(q) ? 2 : texts.some(t => t(x).toLowerCase().includes(q)) ? 3 : 4 }
   return list.map(x => [rank(x), x] as const).filter(([r]) => r < 4).sort((a, b) => a[0] - b[0] || (a[0] === 3 ? name(a[1]).localeCompare(name(b[1])) : 0)).map(([, x]) => x)
 }
+
+// Tap Tempo adds the time of a tap (ms) to `taps`. It gives the new tempo, or 0 when this tap changes nothing.
+const tempoOf = (ms: number) => Math.min(240, Math.max(40, Math.round(60000 / ms)))
+/** In a project the number changes only at each fourth tap: from 3 pauses, then from the 4 pauses since the last change. After more than 3 s the count starts again. */
+export function tapFour(taps: number[], now: number) {
+  if (now - taps[taps.length - 1] > 3000) taps.length = 0
+  taps.push(now)
+  const last = taps.slice(-5)
+  return taps.length % 4 ? 0 : tempoOf((now - last[0]) / (last.length - 1))
+}
+/** In the Metronome tool it changes at each tap from the third on: from the last 2 pauses. After 2 s the count starts again. */
+export function tapThree(taps: number[], now: number) {
+  if (now - taps[taps.length - 1] > 2000) taps.length = 0
+  taps.push(now)
+  return taps.length < 3 ? 0 : tempoOf((now - taps[taps.length - 3]) / 2)
+}
+
+/** Fader position (0..1) to dB: 0 dB at .708, +6 dB at the right end, silence at the left end. */
+export const faderDb = (t: number) => t <= .0005 ? -Infinity : 6 + 40 * Math.log10(t)
+export const dbText = (db: number, plus = true) => db === -Infinity ? '-∞ dB' : `${plus && db > .049 ? '+' : ''}${(Math.abs(db) < .05 ? 0 : db).toFixed(1)} dB`
+export const panText = (pan: number) => Math.abs(pan - .5) < .005 ? 'C' : `${Math.round(Math.abs(pan - .5) * 200)}% ${pan < .5 ? 'L' : 'R'}`
+/** What an automation point does: "+3.4 dB", "72% R", "Center". */
+export const pointText = (k: 'volume' | 'pan', v: number) => k === 'volume' ? dbText(faderDb(v)) : Math.abs(v - .5) < .005 ? 'Center' : panText(v)

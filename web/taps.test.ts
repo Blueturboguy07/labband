@@ -1,0 +1,25 @@
+// Tap Tempo, the text of automation points, and the start value of every slider. All numbers were measured in BandLab.
+import { strict as is } from 'node:assert'
+import { FX } from './packs/voice/data.ts'
+import { pointText, tapFour, tapThree } from './rules.ts'
+
+/** The number after each tap. "" = the tap changes nothing. */
+const run = (tap: (taps: number[], now: number) => number, ...pauses: number[]) => { const taps: number[] = []; let now = 5000; return [tap(taps, now), ...pauses.map(ms => tap(taps, now += ms))].map(n => n || '').join() }
+// In a project: only each fourth tap counts.
+is.equal(run(tapFour, 600, 600, 600), ',,,100')
+is.equal(run(tapFour, 600, 500, 400), ',,,120')
+is.equal(run(tapFour, 400, 500, 900), ',,,100')
+is.equal(run(tapFour, 600, 600, 600, 800, 400, 400, 400), ',,,100,,,,120')
+is.equal(run(tapFour, 600, 600, 600, 400, 400, 400, 400), ',,,100,,,,150')
+is.equal(run(tapFour, 600, 3300, 500, 500), ',,,,', 'after 3 s the count starts again')
+is.equal(run(tapFour, 600, 600, 2997), ',,,43')
+is.equal(run(tapFour, 180, 180, 180), ',,,240'); is.equal(run(tapFour, 2500, 2500, 2500), ',,,40')
+// The Metronome tool: from the third tap on, the last two pauses.
+is.equal(run(tapThree, 600, 600, 600), ',,100,100')
+is.equal(run(tapThree, 600, 500, 400), ',,109,133')
+is.equal(run(tapThree, 600, 2100, 600), ',,,', 'after 2 s the count starts again')
+is.equal(run(tapThree, 1600, 1600), ',,40'); is.equal(run(tapThree, 180, 180), ',,240')
+
+is.deepEqual([.8613, 1, .6716, 0].map(v => pointText('volume', v)), ['+3.4 dB', '+6.0 dB', '-0.9 dB', '-∞ dB'])
+is.deepEqual([.86, 1, .505, .5, .495, .195, 0].map(v => pointText('pan', v)), ['72% R', '100% R', '1% R', 'Center', '1% L', '61% L', '100% L'])
+console.log('taps ok')

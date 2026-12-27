@@ -131,7 +131,7 @@ export function AutoPitch(_: SlotProps) {
       <T x={44} r={44} y={16} h={22} style={{ textAlign: 'center', fontSize: 16, fontWeight: 600 }}>AutoPitch Settings</T>
       <T x={32} y={70} h={19} cls="vx-m">Harmony Mix</T>
       <div className="vx-val" style={at({ r: 21, y: 62, w: 56, h: 30 })}>{Math.round(v.harmony * 100)} <em>%</em></div>
-      <Slider label="Harmony Mix" value={v.harmony} onChange={harmony => vx.set({ harmony })} style={at({ x: 32, r: 28, y: 104 })} />
+      <Slider label="Harmony Mix" value={v.harmony} start={1} onChange={harmony => vx.set({ harmony })} style={at({ x: 32, r: 28, y: 104 })} />
       {v.info && <T x={32} y={134} h={15} cls="vx-help">Adjusts the amount of harmony in the mix.</T>}
       <T x={32} y={v.info ? 182 : 159} h={19} cls="vx-m">Algorithm</T>
       <button className="vx-select" aria-label="Algorithm" style={at({ r: 32, y: v.info ? 175 : 152, w: 132, h: 32 })} onClick={() => vx.set({ drop: 'Algorithm' })}><span className="vx-t">{algo}</span><I n="down" size={16} /></button>

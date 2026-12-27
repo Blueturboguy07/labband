@@ -174,7 +174,7 @@ function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
       <div className="bx-tools4">{([['norm', 'Normalize', () => set({ loud: true })], ['crop', 'Crop', () => set({ start: 0, end: 1, range: cut(pad) })], ['rev', 'Reverse', () => set({ reversed: !pad.reversed })], ['cut', 'AutoSlice', () => setAsk('slice')]] as const).map(([n, label, run]) => <button key={n} aria-label={label} onClick={run}><I n={n} s={22} /></button>)}</div>
     </>}
     {tab === 'knobs' && ['Volume', 'Pan', 'Pitch', 'Attack', 'Release', 'Tone'].map((l, k) => <div key={l} className="bx-padknob" style={{ left: `${(72 + (k % 3) * 129) / 4.02}%`, top: k < 3 ? 227 : 381 }}>
-      <Knob label={l} size={58} ticks={11} value={pad.knobs[k]} onChange={v => set({ knobs: (sampler(selected()).pads[i]?.knobs ?? KNOBS).map((x, j) => j === k ? v : x) })} />
+      <Knob label={l} size={58} ticks={11} value={pad.knobs[k]} start={KNOBS[k]} onChange={v => set({ knobs: (sampler(selected()).pads[i]?.knobs ?? KNOBS).map((x, j) => j === k ? v : x) })} />
       <span className="t">{l}</span></div>)}
     {tab === 'color' && <>
       <Seg list={['None', '1', '2', '3', '4']} value={pad.group} pick={group => set({ group })} style={{ top: 173 }} />

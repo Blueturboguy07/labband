@@ -20,7 +20,7 @@
 +6.0st
 +FX
 , while * * untouched
--inf dB
+-∞ dB
 0 dB
 120 BPM
 140 BPM

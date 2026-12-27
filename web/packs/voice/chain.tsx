@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom'
 import { device, toggleMonitor } from '../../device'
 import { cardAfter } from '../../rules'
 import { Icon, Pop, Slider, Toggle } from '../../ui'
-import { OUT, SLOP, drag, hold, still } from '../../feel'
+import { OUT, SLOP, drag, hold, still, useTwice } from '../../feel'
 import { BANDS, FX, MS, ONE_KNOB, help, standard, type Drop, type Param } from './data'
 import { ui, type OwnPreset } from '../../store'
 import { own as asIs } from '../../lang'
@@ -17,7 +17,7 @@ export function Blend({ y, label, from, box, edge, info }: { y: number; label: n
   const v = vx.use()
   return <>
     <T x={label} y={y} h={15} style={{ fontSize: 12, lineHeight: '15px', fontWeight: 600, letterSpacing: 0 }}>Blend</T>
-    <Slider label="Blend" value={v.blend} onChange={blend => set({ blend })} style={at({ x: from, y: y - 5, r: box + edge + 14 })} />
+    <Slider label="Blend" value={v.blend} start={1} onChange={blend => set({ blend })} style={at({ x: from, y: y - 5, r: box + edge + 14 })} />
     <div className="vx-val" style={at({ r: edge, y: y - 7, w: box, h: 28 })}>{Math.round(v.blend * 100)} <em>%</em></div>
     {info && <T x={label} r={edge} y={y + 25} h={15} cls="vx-help" style={{ textAlign: 'center' }}>How much of the whole chain you hear</T>}
   </>
@@ -181,7 +181,7 @@ const Effect = memo(function Effect({ l }: { l: Link }) {
         <Special name={l.name} get={get} put={put} band={band} setBand={setBand} />
         {rows.map(({ p, d }) => d ? <Row key={d.n} d={d} value={String(get(d.n))} pick={o => put({ [d.n]: o })} info={v.fxInfo} />
           : p!.n.endsWith('Crossover') ? band < 4 && <div key={p!.n} className="vx-row" style={{ height: 64 }}><T x={24} y={19} h={19} cls="vx-m">{p!.n}</T><div className="vx-val" style={at({ r: 24, y: 14, h: 28 })}>{Math.round(Number(get(p!.n)))} <em>Hz</em></div></div>
-          : <Fragment key={p!.n}>{l.name === 'Multi-Band Comp' && p!.n === 'Input' && <hr className="vx-hr" />}<Line of={l.uid} p={p!} get={get} put={put} info={v.fxInfo} dim={l.name === 'Multi Filter' && p!.n === 'Gain' && !/Peak|shelf|Bell/i.test(String(get('Filter')))}
+          : <Fragment key={p!.n}>{l.name === 'Multi-Band Comp' && p!.n === 'Input' && <hr className="vx-hr" />}<Line of={l.uid} p={p!} start={Number(standard(l.name, p!.n))} get={get} put={put} info={v.fxInfo} dim={l.name === 'Multi Filter' && p!.n === 'Gain' && !/Peak|shelf|Bell/i.test(String(get('Filter')))}
             left={many && p!.n.endsWith('Frequency') ? <span className="vx-bandname"><Toggle label={`Band ${band}`} checked={get(`${band}: On`) !== 'Off'} onChange={on => put({ [`${band}: On`]: on ? 'On' : 'Off' })} />{band}</span> : undefined}
             extra={many && (p!.n.endsWith('Frequency') ? <button className="vx-val type" aria-label="Type" onClick={() => set({ drop: `${band}: Type` })}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.500"><path d={TYPE[String(get(`${band}: Type`))]} /></svg>{get(`${band}: Type`)}</button> : p!.n.endsWith('Threshold') ? <span className="vx-solo"><Toggle label="Solo" checked={get(`${band}: Solo`) === 'On'} onChange={on => put({ [`${band}: Solo`]: on ? 'On' : 'Off' })} />Solo</span> : null)} /></Fragment>)}
       </div>
@@ -191,9 +191,9 @@ const Effect = memo(function Effect({ l }: { l: Link }) {
 })
 
 /** One slider. A time in beats can also be in ms: both values are kept. */
-function Line({ p, get, put, info, ...rest }: { of: number; p: Param; get: Get; put: (v: Link['vals']) => void; info: boolean; dim?: boolean; left?: ReactNode; extra?: ReactNode }) {
+function Line({ p, start, get, put, info, ...rest }: { of: number; p: Param; start: number; get: Get; put: (v: Link['vals']) => void; info: boolean; dim?: boolean; left?: ReactNode; extra?: ReactNode }) {
   const unit = `${p.n} unit`, ms = MS(p), free = `${p.n} ${ms.u}`, other = p.u === 'beat' && get(unit) === ms.u
-  return <Setting p={other ? ms : p} value={Number(get(other ? free : p.n))} onChange={x => put({ [other ? free : p.n]: x })} info={info ? help(p.n) : undefined}
+  return <Setting p={other ? ms : p} value={Number(get(other ? free : p.n))} start={other ? ms.d : start} onChange={x => put({ [other ? free : p.n]: x })} info={info ? help(p.n) : undefined}
     onUnit={p.u === 'beat' ? () => put(other ? { [unit]: 'beat' } : { [unit]: ms.u, [free]: Number(get(free)) || ms.d }) : undefined} {...rest} />
 }
 function Row({ d, value, pick, info }: { d: Drop; value: string; pick: (o: string) => void; info: boolean }) {
@@ -208,9 +208,10 @@ function Row({ d, value, pick, info }: { d: Drop; value: string; pick: (o: strin
 }
 
 function OneKnob({ name, value, onChange }: { name: string; value: number; onChange: (v: number) => void }) {
-  const [turn, setTurn] = useState(false), color = dialColor(name)
+  const [turn, setTurn] = useState(false), color = dialColor(name), twice = useTwice()
   const down = (e: PointerEvent) => {
     e.stopPropagation()
+    if (twice.again(e)) return onChange(0)
     drag(e, { axis: 'y', start: () => { gesture.start(); setTurn(true) }, move: (_, dy) => onChange(clamp(value - (dy - Math.sign(dy) * SLOP) / 260)), end: () => { gesture.end(); setTurn(false) } })
   }
   return <div className="vx-one" role="slider" aria-label="Amount" aria-valuenow={Math.round(value * 100)}>
@@ -219,7 +220,7 @@ function OneKnob({ name, value, onChange }: { name: string; value: number; onCha
       <circle r="64" fill={color} opacity={color === '#000' ? .55 : .45} />
       <line y1="-44" y2="-24" stroke="#fff" strokeWidth="5" style={{ transform: `rotate(${value * 270 - 135}deg)`, transition: turn || still() ? undefined : 'transform .2s ease-out' }} />
     </svg>
-    <b onPointerDown={down} /><span>{Math.round(value * 100)}%</span>
+    <b onPointerDown={down} onClick={twice.tap} /><span>{Math.round(value * 100)}%</span>
   </div>
 }
 

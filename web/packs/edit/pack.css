@@ -1,6 +1,9 @@
 .ed { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
 .ed > * { pointer-events: auto; }
 .ed-auto { overflow: hidden; }
+.ed-held { position: absolute; height: 2000px; width: 1px; margin-left: -.5px; background: var(--text); opacity: .2; }
+.ed-value { position: absolute; z-index: 7; height: 26px; padding: 0 16px; border-radius: 4px; transform: translateX(-50%); display: flex; align-items: center; background: var(--text); color: var(--ink); font: 450 14px/19px 'Albert Sans', sans-serif; white-space: nowrap; pointer-events: none; }
+.ed-value::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -4px; border: 4px solid transparent; border-bottom: 0; border-top-color: var(--text); }
 .ed-lane { position: absolute; left: 0; right: 0; pointer-events: auto; touch-action: pan-y; }
 .ed-beside { position: absolute; height: 0; z-index: 21; }
 .ed .cover { z-index: 20; }

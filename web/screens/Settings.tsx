@@ -4,13 +4,10 @@ import { edit, project, ui } from '../store'
 import { device, inputs, lookInputs, toggleMonitor } from '../device'
 import { Account } from './Account'
 import { own } from '../lang'
+import { tapFour } from '../rules'
 
-let taps: number[] = []
-function tapTempo() {
-  const now = performance.now()
-  taps = [...taps.filter(t => now - t < 3000), now].slice(-5)
-  if (taps.length > 1) edit({ tempo: Math.min(240, Math.max(40, Math.round(60000 * (taps.length - 1) / (now - taps[0])))) })
-}
+const taps: number[] = []
+const tapTempo = (now: number) => { const tempo = tapFour(taps, now); if (tempo && tempo !== project.get().tempo) edit({ tempo }) }
 const clampTempo = (v: number) => edit({ tempo: Math.min(240, Math.max(40, v || 120)) })
 const Title = ({ children, top }: { children: ReactNode; top: number }) => <h2 style={{ marginTop: top }}><span className="t">{children}</span></h2>
 
@@ -38,7 +35,7 @@ export function Settings() {
               style={{ flex: 1, minWidth: 0, height: 48, alignSelf: 'center', padding: 0, textAlign: 'center', background: 'none', border: 0, borderInline: '1px solid var(--line-strong)', fontSize: 32, fontWeight: 620 }} />
             {step('Increase Tempo', 1)}
           </div>
-          <button style={{ width: '100%', height: 47, fontWeight: 620, background: 'var(--surface-2)', borderRadius: '0 0 7px 7px' }} onClick={tapTempo}><span className="t">Tap Tempo</span></button>
+          <button style={{ width: '100%', height: 47, fontWeight: 620, background: 'var(--surface-2)', borderRadius: '0 0 7px 7px' }} onClick={e => tapTempo(e.timeStamp)}><span className="t">Tap Tempo</span></button>
         </div>
       </div>
       <ListRow title="Time Signature" value={`${p.beats}/${p.note}`} height={47} onClick={() => ui.set({ sheet: 'timesig' })} />
