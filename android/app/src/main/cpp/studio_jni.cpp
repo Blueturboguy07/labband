@@ -74,7 +74,8 @@ Loud g_out, g_in;
 // Tests only: the microphone gives nothing on the first `g_deaf` ways, and each 25th block comes `g_stall` ms late.
 // The microphone gives only zeros on the first `g_mute` ways.
 // For 10 of 50 blocks the newest `g_hold` frames of the microphone are not there yet. The fast way counts a gap for each block.
-std::atomic<int> g_deaf{0}, g_stall{0}, g_hold{0}, g_mute{0};
+// On the first `g_ends` ways Android asks for `g_blocks` blocks of sound and then for no more, without an error.
+std::atomic<int> g_deaf{0}, g_stall{0}, g_hold{0}, g_mute{0}, g_ends{0}, g_blocks{0};
 std::atomic<bool> g_ghosts{false};
 #endif
 
@@ -239,6 +240,12 @@ public:
 
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream *stream, void *data, int32_t frames) override {
         auto *output = static_cast<float *>(data);
+#ifndef NDEBUG
+        if (way_ < g_ends.load() && static_cast<int>(callbacks.load()) >= g_blocks.load()) {
+            std::memset(output, 0, sizeof(float) * 2 * static_cast<size_t>(frames));
+            return oboe::DataCallbackResult::Continue;
+        }
+#endif
         if (g_in_core.test_and_set(std::memory_order_acquire)) {
             std::memset(output, 0, sizeof(float) * 2 * static_cast<size_t>(frames));
             return oboe::DataCallbackResult::Continue;
@@ -703,6 +710,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_set(JNIEnv 
     g_bursts.store(bursts);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_mute(JNIEnv *, jclass, jint ways) { g_mute.store(ways); }
+extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_end(JNIEnv *, jclass, jint ways, jint blocks) {
+    g_blocks.store(blocks);
+    g_ends.store(ways);
+}
 extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_late(JNIEnv *, jclass, jint hold, jboolean ghosts) {
     g_hold.store(hold);
     g_ghosts.store(ghosts);
