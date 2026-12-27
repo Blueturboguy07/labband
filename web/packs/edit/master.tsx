@@ -40,7 +40,8 @@ export function Mastering({ close }: SlotProps) {
   const [open, setOpen] = useState(true), [menu, setMenu] = useState(panel === 'menu'), [ask, setAsk] = useState(panel === 'discard'), [tight, setTight] = useState(false)
   const playing = project.use(p => p.transport === 'playing'), end = project.use(songEnd), pos = useClock(t => Math.min(1, Math.round(t / Math.max(.01, end) * 400) / 400)), sec = useClock(Math.floor), [changed, setChanged] = useState(ready)
   const touch = () => { setChanged(true); setOn(true) }
-  const reset = () => { setPreset(0); setBands([.5, .5, .5]); setLevel(.5); setChanged(false); setOn(false) }
+  /** All goes back to the start, also in the sound. A mastering that the song already has goes away with "Apply". */
+  const reset = () => { setPreset(0); setBands([.5, .5, .5]); setLevel(.5); setGain(GAIN0); setOn(false); setChanged(!!old.mastering); if (!still()) project.set({ mastering: undefined }) }
   // The song changes at once, so the player hears each choice. Leaving without "Apply" brings the old sound back.
   const look = { mastering: on ? PRESETS[preset][0] : undefined, masterMix: { eq: eqOn ? eq as [number, number, number] : null, level, ...(gain === GAIN0 ? {} : { gain }) } }, kept = useRef(false)
   useEffect(() => { if (changed && !still()) project.set(look) }, [changed, on, preset, eqOn, eq, level, gain])

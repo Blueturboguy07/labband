@@ -1,8 +1,8 @@
 // The editor of a voice track: a big waveform and the voice tools.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, Pop, type IconName } from '../ui'
-import { project, ui, type Track } from '../store'
+import { chooseOnly, project, ui, type Track } from '../store'
 import type { SlotId } from '../routes'
 import { toNotes } from '../packs/voice/ai'
 import { showTakes } from './Takes'
@@ -61,6 +61,7 @@ export function TrackView({ id }: { id: string }) {
   const t = project.use(p => p.tracks.find(t => t.id === id)), transport = project.use(p => p.transport), n = project.use(p => p.tracks.findIndex(t => t.id === id)), off = project.use(p => { const t = p.tracks.find(t => t.id === id); return !!t && silent(t, p.tracks) })
   const { warning, mini } = ui.use(u => ({ warning: u.warning, mini: u.mini })), sel = project.use(p => p.selectedRegion)
   const busy = transport !== 'stopped' && transport !== 'playing', wide = useWide()
+  useEffect(() => chooseOnly(id), [id])
   if (!t) return null
   const takes = t.regions.some(r => r.take && r.id === sel)
   return <Panel><div className="tv" style={colorVar(t, off)}>

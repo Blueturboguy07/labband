@@ -213,6 +213,12 @@ export function duplicateTrack(id: string) {
   edit({ tracks: withCopy(tracks, id, selectedTrack, { id: copy, color: nextColor(), regions: t.regions.map(r => ({ ...r, id: freshId() })) }) })
   project.set({ selectedTrack: copy, selectedRegion: null })
 }
+/** The page of one track opens: only its own regions stay chosen. Its tools must not change a region that nobody sees. */
+export function chooseOnly(trackId: string) {
+  const own = project.get().tracks.find(t => t.id === trackId)?.regions.map(r => r.id) ?? [], main = project.get().selectedRegion
+  if (main && !own.includes(main)) return project.set({ selectedRegion: null })
+  if (ui.get().also.some(r => !own.includes(r))) ui.set({ also: ui.get().also.filter(r => own.includes(r)) })
+}
 export function moveTrack(id: string, by: number) {
   const t = [...project.get().tracks]
   const i = t.findIndex(x => x.id === id), j = i + by

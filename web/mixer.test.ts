@@ -34,6 +34,10 @@ store.moveTrack('a', 2); is.equal(order(), 'bcad')
 store.undo(); is.equal(order(), 'abcd')
 store.moveTrack('d', -3); is.equal(order(), 'dabc')
 store.moveTrack('d', -1); store.moveTrack('c', 1); store.moveTrack('x', 1); is.equal(order(), 'dabc')
+// The page of a track opens: a chosen region of another track is not chosen any more. The tools of the page deleted it too.
+const region = (id: string) => ({ id, start: 0, dur: 1, clip: 'x', from: 0 })
+const view = (selectedRegion: string, also: string[]) => { store.project.set({ tracks: ['a', 'b'].map(t => ({ ...track(t), regions: [region(`${t}1`), region(`${t}2`)] })), selectedRegion }); store.ui.set({ also }); store.chooseOnly('a'); return [store.project.get().selectedRegion, ...store.ui.get().also] }
+is.deepEqual([view('a1', ['b1', 'a2']), view('b1', ['a1']), view('a2', [])], [['a1', 'a2'], [null], ['a2']])
 // The core gets the gain in front of the limiter.
 const [gain, limiter] = spec.specOf(store.project.get()).masterFx.slice(-2)
 is.deepEqual([gain.name, gain.v.includes(4.5), limiter.name], ['Gain', true, 'Clean Limiter'])
