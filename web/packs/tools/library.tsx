@@ -12,7 +12,7 @@ import { at, B, Box, c, Head, Ic, Para, T, Tri, pc, tx, type P } from './parts'
 import { lang, locale, own, t } from '../../lang'
 
 const card: CSSProperties = { background: c('light-card') }
-const dark: CSSProperties = { background: c('light-text'), color: c('light-card') }
+const dark: CSSProperties = { background: c('light-text'), color: c('light-ink') }
 const Dots = () => <svg width="24" height="24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg>
 const Plus = ({ s = 14 }) => <svg width={s} height={s} viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.8"><path d="M1 7h12M7 1v12" /></svg>
 const ME = 'linear-gradient(160deg, var(--track-6), var(--track-2) 45%, var(--track-3))'
@@ -66,7 +66,7 @@ function List({ open }: { open: (o: Opened) => void }) {
   const list = (s.filter === 'All' || s.filter === 'Private' ? all.filter(p => p.name.toLowerCase().includes(find)) : []).sort((a, b) => s.sort === 'Name' ? a.name.localeCompare(b.name) : s.sort === 'Date Created' ? b.made - a.made : b.date - a.date)
   // The chips are as wide as their words. A narrow phone gets smaller margins.
   const slim = innerWidth < 390 ? 8 : 0
-  const art0 = (y: number, icon: P) => <div style={{ position: 'absolute', left: 'calc(50% - 48px)', top: y, width: 96, height: 94, background: c('light-bg'), clipPath: 'polygon(0 10%,100% 0,92% 100%,6% 92%)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: c('muted') }}><Ic n={icon} s={42} w={1.4} /></div>
+  const art0 = (y: number, icon: P) => <div style={{ position: 'absolute', left: 'calc(50% - 48px)', top: y, width: 96, height: 94, background: c('light-fill'), clipPath: 'polygon(0 10%,100% 0,92% 100%,6% 92%)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: c('muted') }}><Ic n={icon} s={42} w={1.4} /></div>
   return <>
     <div className="tx-scroll" style={{ top: 130, bottom: 50 }}><div style={{ position: 'relative', top: -130, height: projects ? ly + 60 + Math.max(1, list.length) * 72 : 640 }}>
       {CHIPS[tab]?.map(([label, icon, x, y, w]) => <B key={label} x={x} y={y} w={w} label={label} run={() => tx.set({ page: 'folder', id: label })} style={{ ...card, left: x > 16 ? x - slim : x, width: w - slim, borderRadius: 8, justifyContent: 'flex-start', padding: `0 ${16 - slim / 2}px`, gap: 12, fontSize: 14, fontWeight: 600, color: c('light-text') }}><span style={{ color: c('muted'), display: 'flex' }}><Ic n={icon} /></span><span className="t">{label}</span></B>)}
@@ -87,7 +87,7 @@ function List({ open }: { open: (o: Opened) => void }) {
       {!nothing && EMPTY[tab] && (() => { const [title, sub, icon] = EMPTY[tab], y = tab === 'Communities' ? 329 : 393; return <>
         {art0(y - 108, icon)}<T center y={y} h={24} s={18} w={600}>{title}</T><Para y={y + (tab === 'Communities' ? 31 : 32)} h={20}>{sub}</Para></> })()}
       {!nothing && tab === 'Bands' && <>
-        <Box x={16} y={221} w={370} h={358} style={{ background: c('light-bg'), borderRadius: 8 }} />
+        <Box x={16} y={221} w={370} h={358} style={{ background: c('light-fill'), borderRadius: 8 }} />
         <Box x={16} y={221} w={370} h={138} style={{ background: 'radial-gradient(circle at 55% 40%, var(--warn), var(--track-7) 35%, var(--track-3) 100%)', borderRadius: '8px 8px 0 0', clipPath: 'polygon(0 0,100% 0,100% 72%,50% 100%,0 72%)' }} />
         <T center y={371} h={27} s={20} w={600}>Ready to start your Bands journey?</T>
         <Para y={412} s={16} h={24}>{'Collaborate with bandmates, expand your\ncreativity, and grow your audience through a\ncombined fanbase.'}</Para>
@@ -161,7 +161,7 @@ function Settings({ p, back }: { p: Saved; back: () => void }) {
     <T x={16} y={468} h={19} s={14} style={{ pointerEvents: 'none' }}>Additional Settings</T>
     <Box x={370} y={470} w={16} h={16} style={{ pointerEvents: 'none' }}><Ic n={extra ? 'up' : 'down'} s={16} w={2} /></Box>
     {extra && <>
-      <Box x={16} y={495} w={370} h={161} style={{ background: c('light-bg'), borderRadius: 8 }} />
+      <Box x={16} y={495} w={370} h={161} style={{ background: c('light-fill'), borderRadius: 8 }} />
       <T x={32} y={507} h={23}>Allow Forks</T>
       <T x={32} y={532} h={16} s={12} color={c('muted')} style={{ whiteSpace: 'pre' }}>{'Enabling forks lets others start their projects\nusing your published revisions and feature them\nin their videos, helping your music reach more\nlisteners.'}</T>
       <div style={at(318, 527)}><Toggle label="Allow Forks" checked={forks} onChange={setForks} /></div>
@@ -177,11 +177,11 @@ function Settings({ p, back }: { p: Saved; back: () => void }) {
 function ProjectPage({ p, open, back }: { p: Saved; open: (o: Opened) => void; back: () => void }) {
   const cover = useCover(p), thumb = (x: number, y: number, w: number, r = 4, fill = cover) => <Box x={x} y={y} w={w} h={w} style={{ borderRadius: r, background: fill }} />
   const version = (y: number, r: Saved['revs'][number]) => <div key={r.id}>
-    {thumb(16, y, 48)}<B x={16} y={y} label="Play" run={() => openSaved(p.id, r.id)} style={{ color: c('light-card') }}><Tri s={14} /></B>
+    {thumb(16, y, 48)}<B x={16} y={y} label="Play" run={() => openSaved(p.id, r.id)} style={{ color: '#fff' }}><Tri s={14} /></B>
     <T x={76} y={y} h={23}>{when(r.date)}</T><T x={76} y={y + 23} h={19} s={14} color={c('muted')}>You</T>
     <button className="abs" aria-label="View More" style={at(346, y, 48, 48)} onClick={e => open({ kind: 'version', at: box(e), id: p.id, rev: r.id })}><Dots /></button>
   </div>
-  const chip = (x: number, label: string, icon: P, run: () => void, on?: boolean) => <B x={x} y={502} w={50} h={39} label={label} run={run} style={{ borderRadius: 20, background: on ? c('light-text') : c('muted', 14), color: on ? c('light-card') : undefined }}><Ic n={icon} s={20} /></B>
+  const chip = (x: number, label: string, icon: P, run: () => void, on?: boolean) => <B x={x} y={502} w={50} h={39} label={label} run={run} style={{ borderRadius: 20, background: on ? c('light-text') : c('muted', 14), color: on ? c('light-ink') : undefined }}><Ic n={icon} s={20} /></B>
   return <>
     <div className="tx-scroll" style={{ top: 80, bottom: 50 }}><div style={{ position: 'relative', top: -80, height: 500 + Math.max(1, p.revs.length - 1) * 64 }}>
       {thumb(16, 96, 88, 6)}

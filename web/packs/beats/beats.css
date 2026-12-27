@@ -3,7 +3,7 @@
 .bx-pill { display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 16px; background: var(--surface-2); font-weight: 620; white-space: nowrap; }
 .bx-pill.on, .bx-round.on, .bx-etab.on { background: var(--text); color: var(--ink); }
 .bx-etab { border-radius: 18px; color: var(--muted); } .bx-etab.on { background: var(--surface-3); color: var(--text); }
-.bx-round { border-radius: 18px; background: var(--surface-2); } .bx-round.bare { background: none; } .bx-round.light { background: var(--light-bg); color: var(--light-text); }
+.bx-round { border-radius: 18px; background: var(--surface-2); } .bx-round.bare { background: none; } .bx-round.light { background: var(--light-fill); color: var(--light-text); }
 .bx-sub { margin: 0; text-align: center; line-height: 20px; color: var(--muted); }
 .bx-lead { margin: 0; text-align: center; font-size: 20px; line-height: 28px; font-weight: 600; }
 .bx-starter { background: var(--surface-2); border-bottom: 1px solid var(--line); text-align: left; }
@@ -25,15 +25,15 @@
 .bx-play { border-radius: 50%; border: 2px solid var(--text); background: rgba(0,0,0,.25); }
 .bx-feature { position: relative; width: 370px; height: 370px; border-radius: 8px; overflow: hidden; flex: none; } .bx-feature footer { position: absolute; inset: 303px 0 0; background: rgba(0,0,0,.45); }
 .bx-white-pill { border-radius: 20px; background: var(--text); color: var(--ink); gap: 8px; }
-.bx-dark-pill { border-radius: 24px; background: var(--light-text); color: var(--light-card); }
+.bx-dark-pill { border-radius: 24px; background: var(--light-text); color: var(--light-ink); }
 .bx-tab { font-size: 16px; color: var(--muted); border-bottom: 2px solid transparent !important; white-space: nowrap; } .bx-tab.on { color: var(--text); border-bottom-color: var(--text) !important; }
 .bx-banner, .bx-block { background: var(--surface-1); border-radius: 12px; }
 .bx-sw { border-radius: 16px; background: var(--surface-3); justify-content: flex-start !important; padding: 0 7px !important; } .bx-sw::after { content: ''; width: 16px; height: 16px; border-radius: 8px; background: var(--ink); } .bx-sw.on { background: var(--text); justify-content: flex-end !important; }
 .bx-genre { background: var(--surface-2); border-radius: 8px; overflow: hidden; } .bx-genre i { position: absolute; right: 0; bottom: 0; width: 56px; height: 50px; clip-path: polygon(0 25%, 100% 0, 100% 100%, 8% 100%); }
 .bx-empty { display: flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--muted); }
 .bx-gtile { border-radius: 8px; gap: 8px; font-size: 16px; color: var(--text); }
-.bx-drop { display: flex; align-items: center; justify-content: space-between; padding: 0 8px; border-radius: 6px; background: var(--light-bg); } .bx-drop select { appearance: none; border: 0; background: none; font: inherit; color: inherit; flex: 1; }
-.bx-loopcard { border-radius: 8px; background: var(--light-bg); }
+.bx-drop { display: flex; align-items: center; justify-content: space-between; padding: 0 8px; border-radius: 6px; background: var(--light-fill); } .bx-drop select { appearance: none; border: 0; background: none; font: inherit; color: inherit; flex: 1; }
+.bx-loopcard { border-radius: 8px; background: var(--light-fill); }
 
 /* Panel top */
 .bx-grab { position: absolute; left: calc(50% - 17px); top: 84px; width: 34px; height: 4px; border-radius: 2px; background: var(--grip); }
@@ -108,6 +108,11 @@
 .bx-pad.armed { display: flex; flex-direction: column; } .bx-pad.armed button { flex: 1; width: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; touch-action: none; } .bx-pad.armed .line { flex: none; height: 1px; margin: 0 2px; background: var(--line-strong); }
 .bx-pad.tape { background: color-mix(in srgb, var(--rec, var(--danger)) 45%, #000); box-shadow: none; } .bx-pad.tape .whole { position: absolute; inset: 0; flex-direction: column; gap: 6px; } .bx-pad.tape .time { font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; } .bx-pad.locked { background: var(--danger); } .bx-pad .stop { width: 18px; height: 18px; border-radius: 3px; background: #fff; }
 .bx-pads .bx-pad.dim:not(.full) { opacity: .45; }
+.bx-pad.fill b { color: var(--text); } .bx-pad.fill button { position: absolute; left: calc(50% - 15.5px); top: calc(50% - 15.5px); width: 31px; height: 31px; border-radius: 50%; background: #343940; } .bx-pad.fill button::after { content: ''; position: absolute; inset: -9px; }
+.bx-pad.fill path { fill: none; stroke: var(--text); stroke-width: 1.3; stroke-linecap: round; }
+/* The waiting circle of Android: it grows from 36 to 313 degrees and back in 6 s, and turns once in 1.5 s, first fast, then slow. */
+.bx-pad.fill .arc { position: absolute; left: -5.5px; top: -5.5px; animation: bx-arcturn 1.5s linear infinite; } .bx-pad.fill .arc circle { fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 36 360; animation: bx-arc 6s linear infinite; }
+@keyframes bx-arcturn { 0% { transform: rotate(0deg); } 20% { transform: rotate(144deg); } 100% { transform: rotate(360deg); } } @keyframes bx-arc { 50% { stroke-dasharray: 313 360; } }
 .bx-bubble { position: absolute; z-index: 3; width: 44px; height: 52px; border-radius: 22px; background: var(--text); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; pointer-events: none; } .bx-bubble.shut { color: var(--danger); height: 44px; }
 .bx-padknob { position: absolute; width: 90px; margin: -29px 0 0 -45px; display: flex; flex-direction: column; align-items: center; } .bx-padknob > .t { margin-top: 3px; font-size: 12px; line-height: 16px; font-weight: 450; color: var(--muted); } .bx-padknob circle { fill: color-mix(in srgb, var(--track-2) 50%, var(--ink)); } .bx-padknob .knob line { stroke: var(--tick); } .bx-padknob .knob line:last-child { stroke: var(--text); stroke-width: 4; }
 /* Looper */

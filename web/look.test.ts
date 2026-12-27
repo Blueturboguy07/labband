@@ -1,0 +1,18 @@
+// The light pages have a dark theme with the colors of BandLab, and no rule of these pages has a fixed color.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const read = (f: string) => readFileSync(join(import.meta.dirname, f), 'utf8')
+const theme = read('theme.css'), names = (s: string) => Object.fromEntries([...s.matchAll(/(--light-[a-z]+):\s*([^;]+);/g)].map(m => [m[1], m[2]]))
+const [light, dark] = theme.split(':root.dark').map(names)
+assert.deepEqual(Object.keys(dark ?? {}), Object.keys(light), 'every color of the light pages needs a dark one')
+assert.equal(dark['--light-bg'], '#010101'); assert.equal(dark['--light-card'], '#101214'); assert.equal(dark['--light-fill'], '#262a2f'); assert.equal(dark['--light-text'], '#fff')
+
+// White text on --light-text can not be seen in the dark theme: there --light-text is white.
+for (const f of ['ui/ui.css', 'screens/screens.css', 'screens/crop.css', 'packs/tools/tx.css', 'packs/beats/beats.css'])
+  for (const rule of read(f).match(/[^{}]*\{[^}]*background: var\(--light-text\)[^}]*\}/g) ?? []) assert.doesNotMatch(rule, /[; ]color: (#fff|var\(--light-card\))/, `${f}: ${rule.trim()}`)
+
+const { isDark } = await import('./look.ts')
+assert.deepEqual([undefined, '', 'dark', 'light'].map(c => [isDark(c, false), isDark(c, true)]), [[false, true], [false, true], [true, true], [false, false]])
+console.log('look: ok')

@@ -45,8 +45,29 @@
   --mute-7: #433f3d;
   --pink: #fa42c4;
 
-  /* Light theme (Create tab) */
-  --light-bg: #f0f2f4;
-  --light-card: #fff;
-  --light-text: #191b1e;
+  /* The pages that have a light and a dark theme: Create, Library and the pages behind them. The Studio is always dark.
+     A rule for these pages takes only these names, so that it is right in both themes. */
+  --light-bg: #f0f2f4;     /* the page behind the cards */
+  --light-card: #fff;      /* bars, cards, lists, menus */
+  --light-fill: #f0f2f4;   /* buttons and circles on a card */
+  --light-text: #191b1e;   /* text, and the fill of the main button */
+  --light-ink: #fff;       /* text on the main button */
+  --light-muted: var(--muted);
+  --light-line: #f0f2f4;   /* between the rows of a card */
+  --light-rule: transparent; /* above the bottom bar */
+  --light-edge: transparent; /* around a menu */
+  --light-note: #222529;   /* a message at the bottom */
+}
+/* web/look.ts sets this class. The colors are measured in BandLab. */
+:root.dark {
+  --light-bg: #010101;
+  --light-card: #101214;
+  --light-fill: #262a2f;
+  --light-text: #fff;
+  --light-ink: #010101;
+  --light-muted: #828fa2;
+  --light-line: #101214;
+  --light-rule: #252a2f;
+  --light-edge: #2c3238;
+  --light-note: #fff;
 }
