@@ -6,9 +6,9 @@ import { cardAfter } from '../../rules'
 import { Icon, Pop, Slider, Toggle } from '../../ui'
 import { OUT, SLOP, drag, hold, still, useTwice } from '../../feel'
 import { BANDS, FX, MS, ONE_KNOB, help, standard, type Drop, type Param } from './data'
-import { ui, type OwnPreset } from '../../store'
+import { makeStore, ui, type OwnPreset } from '../../store'
 import { own as asIs } from '../../lang'
-import { cover, drafts, dropPreset, gesture, kept, letGo, presetOf, renamePreset, titleOf, vx, type Link } from './state'
+import { cover, drafts, gesture, kept, letGo, presetOf, renamePreset, titleOf, vx, type Link } from './state'
 import { B, Choices, Full, I, Setting, T, at, clamp } from './parts'
 import { Face, Marks, TINT, dialColor } from './faces'
 import { useWide } from '../../wide'
@@ -123,6 +123,9 @@ function Pages({ chain, sel, wait, near, pick }: { chain: Link[]; sel: number; w
   </div></div>
 }
 
+/** Presets that wait for the answer to "Delete this preset?". */
+export const gone = makeStore<{ ids: string[] }>({ ids: [] })
+
 export function Editor() {
   const v = vx.use(), index = Math.min(v.sel, v.chain.length - 1), [mid, setMid] = useState<number | null>(null), sel = v.chain[mid ?? index], name = v.preset ? asIs(titleOf(v.preset)) : v.chain.length ? 'Custom' : 'None', down = v.fxInfo ? 20 : 0, wait = useRef(0), wide = useWide(), up = wide ? 244 : 0
   const loaded = presetOf(v.preset), draft = drafts.use()[v.preset ?? ''], own = loaded?.mine && !draft ? loaded as OwnPreset : null
@@ -156,7 +159,7 @@ export function Editor() {
       own && v.dirty && v.chain.length ? ['check', 'Save', () => { renamePreset(v.preset!, { ...own, chain: kept(v.chain) }); ui.set({ toast: 'Preset saved' }) }] : ['copy', 'Save as', () => set({ page: 'save', from: 'editor' })],
       ...(own && !v.dirty ? [['pen', 'Edit Details', () => set({ page: 'save', from: 'editor', edit: true })] as Item] : []),
       ['clear', 'Clear All', () => change([], { sel: 0 })],
-      ...(own && !v.dirty ? [['trash', 'Delete', () => dropPreset(v.preset!), true] as Item] : [])]} />}
+      ...(own && !v.dirty ? [['trash', 'Delete', () => gone.set({ ids: [v.preset!] }), true] as Item] : [])]} />}
   </Full>
 }
 
@@ -166,7 +169,8 @@ const Effect = memo(function Effect({ l }: { l: Link }) {
   const patch = (q: Partial<Link>) => set({ chain: vx.get().chain.map(x => x.uid === l.uid ? { ...x, ...q } : x) })
   const remove = () => { const { chain } = vx.get(), i = chain.findIndex(x => x.uid === l.uid); set({ chain: chain.filter(x => x.uid !== l.uid), sel: Math.max(0, i - 1) }) }
   const get: Get = k => l.vals[k] ?? standard(l.name, k) ?? 0
-  const put = (vals: Link['vals']) => patch({ vals: { ...vx.get().chain.find(c => c.uid === l.uid)!.vals, ...vals } })
+  // A new value switches an effect on that is off, like in BandLab.
+  const put = (vals: Link['vals']) => patch({ on: true, vals: { ...vx.get().chain.find(c => c.uid === l.uid)!.vals, ...vals } })
   const rows: { y: number; p?: Param; d?: Drop }[] = [...f.params.map(p => ({ y: p.y, p: /^1: /.test(p.n) && band > 1 ? { ...p, n: p.n.replace('1', String(band)) } : p })), ...f.drops.map(d => ({ y: d.y, d }))].sort((a, b) => a.y - b.y)
   const drop = v.drop ? f.drops.find(d => d.n === v.drop) ?? (v.drop.endsWith(': Type') ? { n: v.drop, d: '', y: 0, o: ['Lowshelf', 'Peak', 'Highshelf', 'Lowpass', 'Highpass', 'Notch'].map(x => [x, '']) } : null) : null
   return <section className={`vx-fx ${tint ? 'tint' : ''} ${tint?.ink ? 'ink' : ''} ${zigzag ? 'zigzag' : ''} ${l.on ? '' : 'off'}`} style={tint ? { '--fx': tint.bg, minHeight: flat ? undefined : one ? 502 : 470 } as React.CSSProperties : undefined}>
