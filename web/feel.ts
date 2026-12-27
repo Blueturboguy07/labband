@@ -81,12 +81,13 @@ export function drag(e: Down, on: {
   window.addEventListener('pointercancel', up)
 }
 
-/** A double tap: the finger comes back less than 300 ms after the first tap. `tap` goes to the click, `again` asks at each touch. The second tap makes no click. */
+/** A double tap: the finger comes back less than 300 ms after the first tap. `down` goes to each touch, `tap` to each click: it says if this click is the second one.
+ *  The answer comes when the finger goes up, so a tap and then a quick drag is a drag. `first`: false when this tap cannot be the first of two. */
 export function useTwice() {
-  const last = useRef(-DOUBLE)
+  const last = useRef(-DOUBLE), second = useRef(false)
   return {
-    tap: (e: { timeStamp: number }) => { last.current = e.timeStamp },
-    again: (e: { timeStamp: number }) => { const yes = e.timeStamp - last.current < DOUBLE; last.current = -DOUBLE; if (yes) muteClick(); return yes },
+    down: (e: { timeStamp: number }) => { second.current = e.timeStamp - last.current < DOUBLE; last.current = -DOUBLE },
+    tap: (e: { timeStamp: number }, first = true) => { const yes = second.current; second.current = false; if (!yes && first) last.current = e.timeStamp; return yes },
   }
 }
 

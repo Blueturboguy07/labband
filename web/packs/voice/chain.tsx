@@ -211,7 +211,7 @@ function OneKnob({ name, value, onChange }: { name: string; value: number; onCha
   const [turn, setTurn] = useState(false), color = dialColor(name), twice = useTwice()
   const down = (e: PointerEvent) => {
     e.stopPropagation()
-    if (twice.again(e)) return onChange(0)
+    twice.down(e)
     drag(e, { axis: 'y', start: () => { gesture.start(); setTurn(true) }, move: (_, dy) => onChange(clamp(value - (dy - Math.sign(dy) * SLOP) / 260)), end: () => { gesture.end(); setTurn(false) } })
   }
   return <div className="vx-one" role="slider" aria-label="Amount" aria-valuenow={Math.round(value * 100)}>
@@ -220,7 +220,7 @@ function OneKnob({ name, value, onChange }: { name: string; value: number; onCha
       <circle r="64" fill={color} opacity={color === '#000' ? .55 : .45} />
       <line y1="-44" y2="-24" stroke="#fff" strokeWidth="5" style={{ transform: `rotate(${value * 270 - 135}deg)`, transition: turn || still() ? undefined : 'transform .2s ease-out' }} />
     </svg>
-    <b onPointerDown={down} onClick={twice.tap} /><span>{Math.round(value * 100)}%</span>
+    <b onPointerDown={down} onClick={e => { if (twice.tap(e)) onChange(0) }} /><span>{Math.round(value * 100)}%</span>
   </div>
 }
 

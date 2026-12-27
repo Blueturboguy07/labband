@@ -83,6 +83,7 @@ is.deepEqual(a.core(), ['Univerb 1', 'Gain', 'Univerb'])
 // One of our presets is new, also in an old song. The name of the preset in an old song stays.
 a.set(a.chainFor('Haze'), { preset: 'Haze' })
 is.deepEqual(a.core(), ['Filter Echo +', 'Studio Reverb'])
+a.flush() // no late save of this app into the next file
 put('session', { song: song('Gain'), changed: true, open: true, position: 0, zoom: 1, selected: 't' })
 const haze = get('session'); Object.assign(haze.song.tracks[0], { preset: 'Haze', fx: 'Haze', chain: [{ uid: 1, name: 'Filter Echo +', on: true, vals: { Mix: 34, Feedback: 46, Cutoff: 3400 } }, { uid: 2, name: 'Studio Reverb', on: true, vals: { Mix: 48, Size: 85, Tone: 60 } }] }); put('session', haze)
 a = await app()
