@@ -1019,6 +1019,12 @@ Reverbs, EQs, Distortion, and more to customize your sound. | Reverbs, EQ, disto
 Refine With Prompt | Refinar con texto | Refinar com texto
 Preset saved | Preset guardado | Preset salvo
 Edit Details | Editar detalles | Editar detalhes
+Select Multiple… | Elegir varios… | Selecionar vários…
+1 preset selected | 1 preset elegido | 1 selecionado
+# presets selected | # presets elegidos | # selecionados
+Delete this preset? | ¿Eliminar este preset? | Excluir este preset?
+Delete # presets? | ¿Eliminar # presets? | Excluir # presets?
+You won’t be able to undo this action. | No podrás deshacer esta acción. | Não dá para desfazer esta ação.
 * enabled | * activado | * ligado
 Effect info | Sobre el efecto | Sobre o efeito
 Delete effect | Eliminar efecto | Excluir efeito

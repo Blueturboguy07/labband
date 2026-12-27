@@ -1,8 +1,9 @@
 // The vocal and effects screens. AutoPitch and the effect chain belong to a track, so undo and save include them. The rest is view state.
 import { editTrack, gesture, makeStore, project, shelf, ui, type Link, type OwnPreset, type Pitch, type Track } from '../../store'
 import { art as drawn } from '../../ui/art'
+import { freeName } from '../../rules'
 import { FX, standard, type Param } from './data'
-import { PRESETS, type Preset } from './presets'
+import { PRESETS, SHARED, type Preset } from './presets'
 export type { Link } from '../../store'
 
 type Screen = {
@@ -13,6 +14,8 @@ type Screen = {
   group: string; searching: boolean; query: string; refine: boolean; presetInfo: string | null
   /** The page "Preset Details" changes the loaded own preset and makes no new one. */
   edit: boolean
+  /** Own presets that are chosen to delete them together. */
+  several: string[] | null
 }
 type Sound = Pitch & { preset: string | null; chain: Link[]; blend: number }
 export type View = Screen & Sound & { dirty: boolean }
@@ -23,7 +26,7 @@ const screen0: Screen = {
   keyMenu: false, detect: false, adv: false, info: false,
   page: 'browser', from: 'browser', presetTab: 'New', presetMenu: false, tooltip: false,
   sel: 0, fxInfo: false, menu: false, drop: null, number: null,
-  group: '', searching: false, query: '', refine: false, presetInfo: null, edit: false,
+  group: '', searching: false, query: '', refine: false, presetInfo: null, edit: false, several: null,
 }
 /** Every note of the custom scale is free. */
 export const ALL = '111111111111'
@@ -39,7 +42,7 @@ export const titleOf = (id: string) => id.replace(/^my\//, '')
 export const chainFor = (name: string) => presetOf(name)?.chain.map(([n, vals, on, old]) => link(n, on !== false, vals, old)) ?? []
 /** A chain as a preset keeps it. An effect that is off has the third value, an old reverb the fourth. */
 export const kept = (chain: Link[]): OwnPreset['chain'] => chain.map(l => l.old ? [l.name, l.vals, l.on ? null : false, true] : l.on ? [l.name, l.vals] : [l.name, l.vals, false])
-export const cover = (name: string) => { const p = presetOf(name); return p?.photo ? `center / cover url(${p.photo})` : drawn(p?.tile ? 'tile' + p.tile : titleOf(name)) }
+export const cover = (name: string) => { const p = presetOf(name); return p?.photo ? `center / cover url(${p.photo})` : drawn(p?.tile ? 'tile' + p.tile : p?.from ?? titleOf(name)) }
 /** The chain without the ids of its parts: two chains with the same text have the same settings. Old reverbs count only in own presets, so an old song keeps the name of a preset of ours. */
 const text = (c: Link[], own: boolean) => JSON.stringify(c.map(l => [l.name, l.on, Object.entries(l.vals).filter(([k, v]) => v !== standard(l.name, k)).sort(), own && !!l.old]))
 const isPreset = (chain: Link[], name: string | null | undefined, own = !!name?.startsWith('my/')) => !!name && text(chain, own) === text(chainFor(name), own)
@@ -93,6 +96,16 @@ export function renamePreset(id: string, own: OwnPreset) {
   shelf.set({ presets: presets.map(p => idOf(p) === id ? own : p), favs: [...new Set(favs.map(x => x === id ? to : x))] })
   if (to !== id) for (const t of project.get().tracks) if (t.preset === id) editTrack(t.id, { preset: to, fx: t.fx === titleOf(id) ? own.name : t.fx })
 }
+/** The own copy of a preset of another person. */
+export const savedOf = (id: string) => shelf.get().presets.find(p => p.from === id)
+/** "Save" on a preset of another person: a copy comes into My Presets. Only there its effects can be edited. */
+export function savePreset(id: string) {
+  const { presets, favs } = shelf.get(), own: OwnPreset = { ...presetOf(id)!, name: freeName(titleOf(id), presets.map(p => p.name)), tab: 'My Presets', mine: true, from: id }
+  shelf.set({ presets: [own, ...presets], favs: favs.map(x => x === id ? idOf(own) : x) })
+  return idOf(own)
+}
+/** Until version 0.1.12, "Save" made such a preset a favorite, and nobody could edit it. */
+export const bringSaved = () => shelf.get().favs.filter(id => SHARED.has(presetOf(id)?.tab ?? '')).reverse().forEach(savePreset)
 /** The tracks keep its effects as their own chain. */
 export function dropPreset(id: string) {
   const { presets, favs } = shelf.get()

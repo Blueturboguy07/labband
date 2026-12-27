@@ -96,7 +96,7 @@ export const emptyProject: Project = {
 }
 export const emptyUI: UI = { screen: 'studio', mixer: false, mini: false, trackView: null, sheet: null, rename: null, menu: null, menuAt: null, target: null, slot: null, panel: null, clip: null, clips: null, also: [], pasteAt: null, tip: null, toast: null, warning: false, settingsScroll: 0, zoom: 1, createFilter: 'All', full: false, from: null }
 /** Things of the user that belong to no project: favorites, own presets, what was used last. Kept on the phone. */
-export type OwnPreset = { name: string; tab: string; text: string; chain: [name: string, vals: Link['vals'], on?: false | null, old?: true][]; mine?: boolean; tile?: number; photo?: string }
+export type OwnPreset = { name: string; tab: string; text: string; chain: [name: string, vals: Link['vals'], on?: false | null, old?: true][]; mine?: boolean; tile?: number; photo?: string; /** The preset of another person of which this one is a copy. */ from?: string }
 export type Shelf = { favs: string[]; presets: OwnPreset[]; recentFx: string[]; favFx: string[]; extra: Record<string, unknown>; /** The sign of version 0.1.9 (keep.ts). */ verbs?: 2 }
 export const shelf = makeStore<Shelf>({ favs: [], presets: [], recentFx: [], favFx: [], extra: {}, verbs: 2 })
 export const project = makeStore<Project>(emptyProject)
