@@ -70,6 +70,13 @@ export function tapThree(taps: number[], now: number) {
 /** Fader position (0..1) to dB: 0 dB at .708, +6 dB at the right end, silence at the left end. */
 export const faderDb = (t: number) => t <= .0005 ? -Infinity : 6 + 40 * Math.log10(t)
 export const dbText = (db: number, plus = true) => db === -Infinity ? '-∞ dB' : `${plus && db > .049 ? '+' : ''}${(Math.abs(db) < .05 ? 0 : db).toFixed(1)} dB`
+/** The level of the master, like in the reference: the green part is as long as the sound is high, and 0 dB is its end. `ms`: time since the sound was over 0 dB. The red part stays on for 300 ms and goes out in 200 ms. */
+export const meterOf = (v: number, ms: number) => ({ green: Math.min(1, v), red: Math.min(1, Math.max(0, (500 - ms) / 200)) })
+/** The new place of card `i` when a finger holds it `dy` px away from its place: its middle passed the border of the next cards. */
+export function placeOf(rows: number[], i: number, dy: number) {
+  const top = (k: number) => rows.slice(0, k).reduce((a, h) => a + h, 0), middle = top(i) + rows[i] / 2 + dy
+  return i + rows.filter((_, k) => k > i && top(k) < middle).length - rows.filter((_, k) => k < i && top(k + 1) > middle).length
+}
 export const panText = (pan: number) => Math.abs(pan - .5) < .005 ? 'C' : `${Math.round(Math.abs(pan - .5) * 200)}% ${pan < .5 ? 'L' : 'R'}`
 /** The points that have room for their value: each label is 52 px wide. `first` (the chosen point) always has its label. */
 export function labelsOf(xs: number[], first = -1, room = 52) {

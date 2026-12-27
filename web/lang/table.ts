@@ -515,7 +515,7 @@ Mix Project | Mezclar proyecto | Mixar projeto
 What’s changed | Qué cambió | O que mudou
 Intensity | Intensidad | Intensidade
 Intensity * | Intensidad * | Intensidade *
-Bypass | = | =
+Input Gain | Ganancia | Ganho
 Mastering on | Masterización activada | Masterização ligada
 Reset | Reset | Zerar
 EQ on | EQ activado | EQ ligado

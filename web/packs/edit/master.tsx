@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Ask, Badge, Icon, Knob, Menu, Solid, Toggle, type IconName } from '../../ui'
+import { Ask, Badge, Icon, Knob, Menu, Pop, Solid, Toggle, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
-import { drag, still } from '../../feel'
+import { drag, still, useTwice } from '../../feel'
 import { clock, play, project, seek, songEnd, stop, ui, useClock } from '../../store'
 import { engine } from '../../engine'
+import { say } from '../../device'
 import { Range, T, at } from './common'
+import { GAIN0, autoGain } from './master-sound'
 import { Reference, TINT, tint } from './reference'
 
 const PRESETS: [string, IconName][] = [['Universal', 'mNote'], ['Fire', 'mFlame'], ['Clarity', 'mGem'], ['Tape', 'mTape'], ['Natural', 'mLotus'], ['Spatial', 'mSpiral'], ['Cinematic', 'mReel'], ['Punch', 'mBurst']]
@@ -16,29 +18,45 @@ const Level = ({ value, dim, onChange }: { value: number; dim?: boolean; onChang
 }}>
   {Array.from({ length: 11 }, (_, i) => <i key={i} style={{ left: `${i * 10}%` }} />)}<b style={{ left: `${value * 100}%` }} /></div>
 
+/** The gain before the mastering: -20 dB at the bottom, +20 dB at the top. A double tap sets 0 dB. */
+function InputGain({ value, onChange, auto, close }: { value: number; onChange: (v: number) => void; auto: () => void; close: () => void }) {
+  const middle = { left: '50%', transform: 'translateX(-50%)' }, twice = useTwice(), to = (node: HTMLElement, y: number) => { const box = node.getBoundingClientRect(); onChange(Math.round((20 - Math.min(1, Math.max(0, (y - box.top) / box.height)) * 40) * 10) / 10) }
+  return <Pop onClose={close} className="ed-gain" style={{ right: 28, top: 52 }}>
+    <T x={0} y={15} size={12} line={16} weight={620} style={middle}>Input Gain</T>
+    <T x={0} y={35} line={20} color="var(--muted)" style={middle}>{`${value < 0 ? '' : '+'}${value.toFixed(1)} dB`}</T>
+    <div className="ed-vert" role="slider" aria-label="Input Gain" aria-valuenow={value} onPointerDown={e => { const node = e.currentTarget; twice.down(e); drag(e, { axis: 'y', move: (_, __, m) => to(node, m.clientY) }) }} onClick={e => twice.tap(e) ? onChange(0) : to(e.currentTarget, e.clientY)}>
+      <i style={{ height: `${(value + 20) * 2.5}%` }} /><b style={{ bottom: `${(value + 20) * 2.5}%` }} />
+    </div>
+    <button onClick={auto}><span className="t">Auto</span></button>
+  </Pop>
+}
+
 export function Mastering({ close }: SlotProps) {
   const { panel } = ui.use()
   const ready = !!panel && ['eq', 'light', 'menu', 'discard'].includes(panel), was = useRef({ mastering: project.get().mastering, masterMix: project.get().masterMix, savedTracks: project.get().savedTracks }), old = was.current
   const [on, setOn] = useState(ready || !!old.mastering), [preset, setPreset] = useState(ready ? 1 : Math.max(0, PRESETS.findIndex(x => x[0] === old.mastering))), [eqOn, setEq] = useState(ready || !!old.masterMix?.eq)
   const [eq, setBands] = useState<number[]>(old.masterMix?.eq ?? [.5, .5, .5]), [level, setLevel] = useState(panel === 'light' || panel === 'menu' ? 0 : old.masterMix?.level ?? .5)
+  const [gain, setGain] = useState(old.masterMix?.gain ?? GAIN0), [gaining, setGaining] = useState(false)
   const [open, setOpen] = useState(true), [menu, setMenu] = useState(panel === 'menu'), [ask, setAsk] = useState(panel === 'discard'), [tight, setTight] = useState(false)
   const playing = project.use(p => p.transport === 'playing'), end = project.use(songEnd), pos = useClock(t => Math.min(1, Math.round(t / Math.max(.01, end) * 400) / 400)), sec = useClock(Math.floor), [changed, setChanged] = useState(ready)
   const touch = () => { setChanged(true); setOn(true) }
   const reset = () => { setPreset(0); setBands([.5, .5, .5]); setLevel(.5); setChanged(false); setOn(false) }
   // The song changes at once, so the player hears each choice. Leaving without "Apply" brings the old sound back.
-  const look = { mastering: on ? PRESETS[preset][0] : undefined, masterMix: { eq: eqOn ? eq as [number, number, number] : null, level } }, kept = useRef(false)
-  useEffect(() => { if (changed && !still()) project.set(look) }, [changed, on, preset, eqOn, eq, level])
+  const look = { mastering: on ? PRESETS[preset][0] : undefined, masterMix: { eq: eqOn ? eq as [number, number, number] : null, level, ...(gain === GAIN0 ? {} : { gain }) } }, kept = useRef(false)
+  useEffect(() => { if (changed && !still()) project.set(look) }, [changed, on, preset, eqOn, eq, level, gain])
   useEffect(() => () => { if (!kept.current && !still()) project.set(old) }, [])
   // The preview plays the song again and again. It stops when the page closes.
   useEffect(() => clock.on(t => { if (!still() && project.get().transport === 'playing' && t >= songEnd(project.get())) seek(0) }), [])
   useEffect(() => () => { if (!still()) void stop() }, [])
   const apply = () => { kept.current = true; project.set({ ...look, savedTracks: undefined }); close() }
+  /** Reads the whole mix without the mastering. */
+  const auto = () => { if (on) engine.mix(true).then(l => { setGain(autoGain(l.peak)); setChanged(true) }, e => ui.set({ toast: say(e) })) }
   const time = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`
   const tall = on && eqOn, tuned = level !== .5 || eq.some(x => x !== .5)
-  return <div className="page ed-page" style={{ ...tint(PRESETS[preset][0]), ...(on ? {} : { '--lc': 'var(--text)' }) } as React.CSSProperties}>
+  return <div className={gaining ? 'page ed-page dim' : 'page ed-page'} style={{ ...tint(PRESETS[preset][0]), ...(on ? {} : { '--lc': 'var(--text)' }) } as React.CSSProperties}>
     <button aria-label="Close" style={at(4, 4, { width: 48, height: 48 })} onClick={() => changed ? setAsk(true) : close()}><Icon name="close" /></button>
     <T x={52} y={16} size={18} line={24} weight={620}>Mastering</T>
-    <button aria-label="Bypass" style={{ position: 'absolute', right: 52, top: 4, width: 48, height: 48 }} onClick={() => { setOn(!on); setChanged(true) }}><Icon name="speaker" /></button>
+    <button aria-label="Input Gain" aria-expanded={gaining} style={{ position: 'absolute', right: 52, top: 4, width: 48, height: 48, zIndex: gaining ? 21 : undefined }} onClick={() => setGaining(!gaining)}><Icon name="speaker" /></button>
     <button aria-label="More" style={{ position: 'absolute', right: 4, top: 4, width: 48, height: 48 }} onClick={() => setMenu(true)}><Icon name="dots" /></button>
 
     {/* The preset card takes the height that is free. */}
@@ -79,6 +97,7 @@ export function Mastering({ close }: SlotProps) {
     </div>
 
     {menu && <Menu left={212} top={52} items={[{ label: 'Reset All', run: reset }, { label: 'What is mastering?', run: () => ui.set({ toast: 'Mastering makes the final mix loud and clear' }) }]} onClose={() => setMenu(false)} />}
+    {gaining && <InputGain value={gain} onChange={v => { setGain(v); touch() }} auto={auto} close={() => setGaining(false)} />}
     {ask && <Ask title="Discard changes without applying?" text="Your Mastering changes won’t be saved." onClose={() => setAsk(false)} buttons={[['Apply Changes', apply], ['Discard Changes', close, true]]} />}
   </div>
 }

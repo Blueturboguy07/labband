@@ -74,6 +74,8 @@ function onMove(e: PointerEvent) {
     mode = 'pan'
     muteClick()
     x0 += Math.sign(dx) * PAN
+    // On the page of one track, the tools of a region go away with the first move of the song. The region stays chosen.
+    if (ui.get().trackView && ui.get().slot === 'regionToolbar' && !ui.get().panel) ui.set({ slot: null })
   }
   if (mode === 'pan') {
     const now = performance.now()

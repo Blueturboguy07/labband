@@ -79,6 +79,9 @@
 
 /* The mixer cards and the icon column are one layer. Closed, only the icon column (56 px) is on the screen. */
 .mixlayer { position: absolute; left: 0; top: 0; width: 100%; z-index: 3; background: linear-gradient(90deg, var(--bg) 0 0); will-change: transform; touch-action: pan-y; contain: paint; }
+.mixrow { position: relative; background: var(--bg); transition: transform .15s cubic-bezier(.2, .8, .2, 1); }
+.mixrow.held, .mixrow.down { z-index: 2; } .mixrow.held { transition: none; }
+.mixrow .body { transform-origin: 0 50%; transition: transform .15s, box-shadow .15s; } .mixrow.held .body { transform: scale(1.02); box-shadow: 0 6px 16px rgba(0, 0, 0, .5); }
 .tcard { position: relative; height: 84px; }
 .tcard.collapsed { height: 32px; }
 .tcard .body { position: absolute; left: 0; width: calc(100% - 56px); top: 1px; bottom: 1px; border-radius: 4px; --tint: var(--c); background: linear-gradient(var(--tint) 0 0) 0 0 / calc(100% - 1px) 100% no-repeat; }
@@ -104,8 +107,9 @@
 /* A layer of its own: each step of the level paints only this strip and not all cards. */
 .meter { position: absolute; left: 54px; right: 69px; top: 20px; height: 8px; will-change: transform; }
 .meter i, .meter b { position: absolute; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, var(--surface-3) calc(100% - 18px), color-mix(in srgb, var(--danger) 45%, #000) 0); }
-.meter i:nth-child(2), .meter b:nth-child(4) { top: 5px; }
-.meter b { background: var(--track-4); transform-origin: 0 0; transform: scaleX(0); }
+.meter i:nth-child(2), .meter b:nth-child(4), .meter u:nth-child(6) { top: 5px; }
+.meter b { right: 18px; background: var(--track-4); transform-origin: 0 0; transform: scaleX(0); }
+.meter u { position: absolute; right: 0; width: 18px; height: 3px; background: var(--rec); opacity: 0; }
 .slider.ring::before, .slider.ring i { display: none; }
 .slider.ring b { top: 2px; width: 20px; height: 20px; margin-left: -10px; border-radius: 10px; border: 2px solid var(--text); background: rgba(80, 80, 80, .6); }
 .slider.ring.held b { transform: scale(1.2); }
@@ -125,7 +129,9 @@
 .tk-nums b { position: absolute; right: 17px; width: 22px; height: 17px; border-radius: 9px; background: var(--c); color: #000; font-size: 11px; font-weight: 600; line-height: 17px; text-align: center; }
 .tk-bar { position: absolute; right: 8px; z-index: 2; display: flex; gap: 10px; } .tk-bar button { height: 28px; min-width: 28px; border-radius: 14px; background: var(--surface-2); font-weight: 620; }
 .tk-bar button:first-child { gap: 7px; padding: 0 11px; color: var(--text); } .tk-bar .t { font-size: 13px; }
-.tv .area .region { height: 48.8%; top: 26.7%; }
+.tv .area :is(.region, .loopline, .loopgrip) { height: 48.8%; top: 26.7%; }
+.tv .area .region.sel { background: color-mix(in srgb, var(--c) 50%, #000); } .tv .area .region.sel svg:not(.fade) { fill: var(--c); }
+.tv .song.busy { pointer-events: none; } .tv .song.busy :is(.handle, .loopgrip) { display: none; }
 .tv header .chip.on { background: var(--text); color: var(--ink); }
 .tv .song:has(> div > [role=menu]) { z-index: 9; }
 .takes-pages { position: absolute; inset: 28px 0 132px; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; touch-action: pan-x; }

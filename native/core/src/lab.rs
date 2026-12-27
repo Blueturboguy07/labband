@@ -266,9 +266,9 @@ pub fn loudness(c: &Clip) -> f32 {
     if first <= 0.0 { return -99.0 }
     10.0 * mean(first * 0.1).max(1e-10).log10()
 }
-/// Loudness, the strength of low, middle and high tones, the distance from the middle to the peaks (all dB) and the width 0..1.
+/// Loudness, the strength of low, middle and high tones, the distance from the middle to the peaks (all dB), the width 0..1 and the highest peak (dB).
 #[derive(Clone, Copy, Debug)]
-pub struct Look { pub loud: f32, pub low: f32, pub mid: f32, pub high: f32, pub punch: f32, pub wide: f32 }
+pub struct Look { pub loud: f32, pub low: f32, pub mid: f32, pub high: f32, pub punch: f32, pub wide: f32, pub peak: f32 }
 pub fn measure(c: &Clip) -> Look {
     let ch = if c.stereo { 2 } else { 1 };
     let (mut lo, mut hi) = ([Bq::new(Shape::Low, 220.0, 0.6, 0.0); 2], [Bq::new(Shape::High, 4200.0, 0.6, 0.0); 2]);
@@ -287,11 +287,12 @@ pub fn measure(c: &Clip) -> Look {
     }
     let n = c.frames().max(1) as f64;
     let d = |x: f64| 10.0 * ((x / n).max(1e-10) as f32).log10();
+    let highest = peaks.iter().copied().fold(1e-6, f32::max);
     peaks.retain(|p| *p > 0.002);
     peaks.sort_by(f32::total_cmp);
     let loud = loudness(c);
     let top = peaks.get(peaks.len() * 95 / 100).copied().unwrap_or(0.001);
-    Look { loud, low: d(e[0]), mid: d(e[1]), high: d(e[2]), punch: 20.0 * top.log10() - loud, wide: (e[3] / (e[3] + e[4]).max(1e-12)) as f32 }
+    Look { loud, low: d(e[0]), mid: d(e[1]), high: d(e[2]), punch: 20.0 * top.log10() - loud, wide: (e[3] / (e[3] + e[4]).max(1e-12)) as f32, peak: 20.0 * highest.log10() }
 }
 
 // ---- hits ----

@@ -1,13 +1,14 @@
 // Track cards. The mixer and the track icons are one layer: when the mixer is closed, only its icon column shows at the left edge.
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { Badge, Icon, Knob, Slider, type IconName } from '../ui'
-import { hold } from '../feel'
+import { OUT, hold, letGo } from '../feel'
 import { levels } from '../engine'
-import { VOL0, dbFader, dbText, editTrack, faderDb, project, shelf, ui, type Track } from '../store'
+import { VOL0, dbText, editTrack, faderDb, moveTrack, project, shelf, ui, type Track } from '../store'
 import { colorVar } from './Timeline'
 import { openEditor } from './tracks'
 import { own } from '../lang'
-import { panText } from '../rules'
+import { meterOf, panText, placeOf } from '../rules'
 
 const ICONS: Record<string, IconName> = { voice: 'mic', guitar: 'guitar', bass: 'guitar', drums: 'drum', instrument: 'piano', sampler: 'wave', looper: 'grid' }
 export const kindIcon = (kind: string): IconName => ICONS[kind] ?? 'mic'
@@ -44,9 +45,62 @@ export const Card = memo(function Card({ t, n, sel, off, tip }: { t: Track; n: n
   </div>
 })
 
+/** Hold a card of the mixer and drag it up or down: its track gets another place, like in the reference. The others go out of its way, and the list scrolls at its ends. Gives what runs at the touch of a row. */
+export function useLift(layer: RefObject<HTMLElement | null>) {
+  const busy = useRef(false)
+  useEffect(() => { // the list must not scroll with the finger while a card is held
+    const node = layer.current!, stop = (e: TouchEvent) => { if (busy.current) e.preventDefault() }
+    node.addEventListener('touchmove', stop, { passive: false })
+    return () => node.removeEventListener('touchmove', stop)
+  }, [])
+  return (e: React.PointerEvent<HTMLElement>, id: string) => {
+    if (e.button || busy.current || (e.target as Element).closest('.side, .tk-side, .ms, .knob')) return
+    const row = e.currentTarget, { pointerId, clientY } = e
+    hold(e, () => {
+      const rows = ([...row.parentElement!.children] as HTMLElement[]).filter(r => r.classList.contains('mixrow')), i = rows.indexOf(row), high = rows.map(r => r.offsetHeight), list = row.closest('.lanes')!, from = list.scrollTop
+      let y = clientY, to = i, frame = 0, last = performance.now(), part = 0
+      if (i < 0) return
+      letGo(pointerId)
+      busy.current = true
+      row.classList.add('held')
+      const put = () => {
+        const dy = y - clientY + list.scrollTop - from
+        row.style.transform = `translateY(${dy}px)`
+        to = placeOf(high, i, dy)
+        rows.forEach((r, k) => { if (k !== i) r.style.transform = k > i && k <= to ? `translateY(${-high[i]}px)` : k < i && k >= to ? `translateY(${high[i]}px)` : '' })
+      }
+      // In the last 24 px of the list it scrolls, faster and faster.
+      const roll = (now: number) => {
+        const b = list.getBoundingClientRect(), push = Math.min(1, Math.max(0, (y - b.bottom + 24) / 24)) - Math.min(1, Math.max(0, (b.top + 24 - y) / 24))
+        part += Math.sign(push) * push * push * .9 * Math.min(40, now - last)
+        last = now
+        const step = Math.trunc(part)
+        if (step) { part -= step; list.scrollTop += step; put() }
+        frame = requestAnimationFrame(roll)
+      }
+      const move = (m: PointerEvent) => { if (m.pointerId === pointerId) { y = m.clientY; put() } }
+      const end = (m: PointerEvent) => {
+        if (m.pointerId !== pointerId) return
+        cancelAnimationFrame(frame)
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end)
+        busy.current = false
+        const was = rows.map(r => r.getBoundingClientRect().top)
+        for (const r of rows) { r.style.transition = 'none'; r.style.transform = '' }
+        flushSync(() => { if (to !== i) moveTrack(id, to - i) })
+        row.classList.replace('held', 'down')
+        const moves = rows.map((r, k) => { const d = was[k] - r.getBoundingClientRect().top; r.style.cssText = ''; return d ? r.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 280, easing: OUT }) : null })
+        const over = () => row.classList.remove('down')
+        if (moves[i]) moves[i].finished.then(over, over); else over()
+      }
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end)
+      frame = requestAnimationFrame(roll)
+    }, true)
+  }
+}
+
 /** Two thin bars of the output level. They move by themselves while they are on the screen: in a closed mixer they cost a new picture of all cards in each frame. */
 function Meter() {
-  const box = useRef<HTMLDivElement>(null), l = useRef<HTMLElement>(null), r = useRef<HTMLElement>(null), run = project.use(p => p.transport !== 'stopped'), [seen, setSeen] = useState(false)
+  const box = useRef<HTMLDivElement>(null), l = useRef<HTMLElement>(null), r = useRef<HTMLElement>(null), overL = useRef<HTMLElement>(null), overR = useRef<HTMLElement>(null), run = project.use(p => p.transport !== 'stopped'), [seen, setSeen] = useState(false)
   useEffect(() => {
     const o = new IntersectionObserver(all => setSeen(all.at(-1)!.isIntersecting))
     o.observe(box.current!)
@@ -54,16 +108,23 @@ function Meter() {
   }, [])
   useEffect(() => {
     if (!seen) return
-    let frame = 0, a = 0, b = 0
-    const show = () => {
-      a = Math.max(levels.left, a - .03); b = Math.max(levels.right, b - .03)
-      for (const [e, v] of [[l, a], [r, b]] as const) if (e.current) e.current.style.transform = `scaleX(${Math.min(1, v > .0005 ? dbFader(20 * Math.log10(v)) * .92 : 0)})`
-      if (run || a > 0 || b > 0) frame = requestAnimationFrame(show)
+    let frame = 0
+    const over = [-1e9, -1e9]
+    const show = (now: number) => {
+      let on = run
+      for (const [k, v, e, red] of [[0, levels.left, l, overL], [1, levels.right, r, overR]] as const) {
+        if (v >= 1) over[k] = now // the core cuts every louder sound at 1
+        const m = meterOf(v, now - over[k])
+        on ||= m.green > 0 || m.red > 0
+        if (e.current) e.current.style.transform = `scaleX(${m.green})`
+        if (red.current) red.current.style.opacity = `${m.red}`
+      }
+      if (on) frame = requestAnimationFrame(show)
     }
-    show()
+    show(performance.now())
     return () => cancelAnimationFrame(frame)
   }, [run, seen])
-  return <div ref={box} className="meter"><i /><i /><b ref={l} /><b ref={r} /></div>
+  return <div ref={box} className="meter"><i /><i /><b ref={l} /><b ref={r} /><u ref={overL} /><u ref={overR} /></div>
 }
 
 const SEEN = 'mixSeen'

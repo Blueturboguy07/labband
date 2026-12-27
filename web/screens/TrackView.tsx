@@ -7,11 +7,12 @@ import type { SlotId } from '../routes'
 import { toNotes } from '../packs/voice/ai'
 import { showTakes } from './Takes'
 import { silent } from '../rules'
+import { RegionBox } from './Arrange'
 import { Card, TrackIcon } from './Mixer'
 import { Panel, closePanel } from './Panel'
-import { LiveTake, Waveform, colorVar, dragRegion, regionLabel, timeline, usePps, useSong, useWindow } from './Timeline'
+import { LiveTake, colorVar, timeline, usePps, useSong, useWindow } from './Timeline'
 import { own } from '../lang'
-import { useTurned, useWide } from '../wide'
+import { appBox, useTurned, useWide } from '../wide'
 
 const CHIPS: { label: string; icon: IconName; slot: SlotId; left: number; width: number }[] = [
   { label: 'Retune', icon: 'retune', slot: 'retune', left: 10, width: 98 },
@@ -28,7 +29,7 @@ function SideTools({ t }: { t: Track }) {
   if (t.kind !== 'voice') return <button className="chip abs" style={pill(58, 148)} disabled={off} onClick={midi}><Icon name="retune" size={16} /><span className="t">Audio-to-MIDI</span></button>
   const list: [string, IconName, () => void][] = [['Voice Cleaner', 'cleaner', () => ui.set({ slot: 'voiceCleaner' })], ['Voice Changer', 'changer', () => ui.set({ slot: 'voiceChanger' })], ['Audio-to-MIDI', 'retune', midi]]
   return <>
-    <button className={open ? 'chip abs on' : 'chip abs'} style={pill(215, 123)} aria-label="AI Tools" disabled={off} onClick={() => setOpen(true)}><Icon name="ai" size={18} /><span className="t">AI Tools</span><Icon name={open ? 'up' : 'down'} size={16} /></button>
+    <button className={open ? 'chip abs on' : 'chip abs'} style={pill(215, 123)} aria-label="AI Tools" disabled={off} onClick={() => { ui.set({ slot: null, panel: null }); setOpen(true) }}><Icon name="ai" size={18} /><span className="t">AI Tools</span><Icon name={open ? 'up' : 'down'} size={16} /></button>
     <button className="chip abs" style={pill(99, 98)} disabled={off} onClick={() => ui.set({ slot: 'retune' })}><Icon name="retune" size={16} /><span className="t">Retune</span></button>
     <button className="chip abs" aria-label="About Retune" style={{ ...pill(58, 31), color: 'var(--muted)' }} onClick={() => ui.set({ slot: 'retuneHelp' })}><Icon name="info" size={16} /></button>
     {open && createPortal(<Pop onClose={() => setOpen(false)} className="menu sidetools" style={{ right: 215, top: 149 }}>
@@ -38,15 +39,18 @@ function SideTools({ t }: { t: Track }) {
 }
 
 function Song({ t }: { t: Track }) {
-  const sel = project.use(p => p.selectedRegion), idle = project.use(p => p.transport !== 'recording' && p.transport !== 'countin'), px = usePps(), ref = useRef<HTMLDivElement>(null), [a, b] = useWindow(px), wide = useWide()
+  const sel = project.use(p => p.selectedRegion), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin'), also = ui.use(u => u.also.join(' ')), px = usePps(), ref = useRef<HTMLDivElement>(null), [a, b] = useWindow(px)
   useSong(ref, px)
-  return <div className="area" {...timeline} onClick={() => project.set({ selectedRegion: null })}>
-    <div ref={ref} className="song">
+  /** A tap on an empty place takes the choice away. In the row of the regions it also opens the small box with Paste and Add Sample. */
+  const empty = (e: React.MouseEvent) => {
+    const box = e.currentTarget.getBoundingClientRect(), app = appBox(), row = (e.clientY - box.top) / box.height
+    project.set({ selectedRegion: null })
+    if (row > .267 && row < .755 && project.get().transport === 'stopped') ui.set({ slot: 'regionToolbar', panel: 'paste', pasteAt: { track: t.id, x: e.clientX - app.left, y: e.clientY - app.top } })
+  }
+  return <div className="area" {...timeline} onClick={empty}>
+    <div ref={ref} className={busy ? 'song busy' : 'song'}>
       <i className="mid" />
-      {t.regions.filter(r => (r.start + r.dur) * px > a && r.start * px < b).map(r => <div key={r.id}>
-        <button className={r.id === sel ? 'region sel' : 'region'} aria-label={regionLabel(project.get(), t, r)} style={{ left: r.start * px, width: r.dur * px }} onPointerDown={e => { if (r.id === sel && idle) dragRegion(e, r.id, 'move') }} onClick={e => { e.stopPropagation(); if (idle) project.set({ selectedRegion: r.id }) }}><span className="wave" style={{ transform: `scale(1, ${10 ** ((r.gain ?? 0) / 20)})` }}><Waveform r={r} px={px} /></span></button>
-        {r.id === sel && idle && (['start', 'end'] as const).filter(end => end === 'end' || r.take).map(end => <span key={end} className="handle end" role="button" aria-label={`${end === 'end' ? 'End' : 'Start'} handle, ${regionLabel(project.get(), t, r)}`} style={{ left: (end === 'end' ? r.start + r.dur : r.start) * px - 16, top: wide ? 'calc(51.1% - 16px)' : 'calc(49% - 4px)' }} onPointerDown={e => dragRegion(e, r.id, end)} onClick={e => e.stopPropagation()} />)}
-      </div>)}
+      {t.regions.filter(r => (r.start + (r.loop ? 1e4 : r.dur)) * px > a && r.start * px < b).map(r => <RegionBox key={r.id} r={r} t={t} px={px} sel={r.id === sel} more={also.includes(r.id)} shown page />)}
       <LiveTake track={t.id} style={{}} />
     </div>
     <div className="playhead" style={{ top: 16, bottom: 4 }} />

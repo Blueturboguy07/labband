@@ -92,6 +92,11 @@ fn measures_tell_bass_from_treble() {
     let (a, b) = (measure(&t(80.0, 0.3)), measure(&t(9000.0, 0.3)));
     assert!(a.low > a.high + 30.0 && b.high > b.low + 30.0);
     assert!((measure(&t(1000.0, 0.4)).loud - measure(&t(1000.0, 0.2)).loud - 6.0).abs() < 0.2);
+    // The highest peak is one single hit. Silence has none.
+    let mut hit = vec![0.05f32; 48_000]; hit[30_000] = -0.5;
+    let peak = |audio: Vec<f32>| measure(&Clip { audio: audio.into(), stereo: false }).peak;
+    assert!((peak(hit) + 6.02).abs() < 0.01);
+    assert!(peak(vec![0.0; 48_000]) < -100.0);
 }
 #[test]
 fn hits_and_drums_are_found() {

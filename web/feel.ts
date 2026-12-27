@@ -102,6 +102,9 @@ export function hold(e: Down, run: () => void, quiet = false) {
   window.addEventListener('pointercancel', stop)
 }
 
+/** All other gestures of this finger end here: a hold starts something new. */
+export const letGo = (pointerId: number) => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId }))
+
 /** Runs once at the touch, again after 400 ms, then every 100 ms until the finger goes up. */
 export function repeat(run: () => void) {
   run()

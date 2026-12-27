@@ -13,6 +13,13 @@
 .ed .ed-bar { z-index: 21; }
 .ed .t, .ed-pop .t { white-space: nowrap; }
 .ed-page { overflow: hidden; clip-path: inset(calc(0px - var(--st)) 0 calc(0px - var(--sb))); }
+.ed-page.dim > .cover { background: var(--scrim); }
+.ed-gain { position: absolute; z-index: 21; width: 96px; height: 300px; border: 1px solid #2c3238; border-radius: 16px; background: var(--surface-1); }
+.ed-gain > button { position: absolute; left: 15px; top: 252px; width: 64px; height: 31px; border-radius: 16px; background: #262a2f; font-weight: 500; }
+.ed-vert { position: absolute; left: 25px; top: 60px; width: 44px; height: 174px; touch-action: none; cursor: pointer; }
+.ed-vert::before, .ed-vert i { content: ''; position: absolute; left: 21px; width: 2px; top: 0; bottom: 0; background: #2c3238; }
+.ed-vert i { top: auto; background: #828fa2; }
+.ed-vert b { position: absolute; left: 16px; width: 12px; height: 12px; margin-bottom: -6px; border-radius: 6px; background: var(--text); box-shadow: 0 0 0 2px var(--surface-1); }
 .ed-bar { position: absolute; height: 40px; border-radius: 20px; background: var(--surface-2); }
 .ed-bar button { position: absolute; top: 0; width: 40px; height: 40px; }
 .ed-pop { position: absolute; border-radius: 12px; background: var(--surface-2); padding: 8px 0 3px; }

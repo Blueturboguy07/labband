@@ -7,7 +7,7 @@ export type Clip = { clip: string; name: string; seconds: number }
 /** Work on a part of a sound file (s). "clean": the switches of the Voice Cleaner. "voice": another singer (native/core/src/lab.rs). */
 export type Print = { from: number; to: number; quiet?: boolean; clean?: { noise: boolean; echo: boolean; tone: boolean }; voice?: Partial<Record<'semis' | 'throat' | 'air' | 'grit' | 'bright' | 'double', number>> }
 /** Loudness, low, middle and high tones, distance to the peaks (dB) and width 0..1. */
-export type Look = { loud: number; low: number; mid: number; high: number; punch: number; wide: number }
+export type Look = { loud: number; low: number; mid: number; high: number; punch: number; wide: number; /** The highest peak (dB). */ peak: number }
 export type Listener = {
   time: (t: number) => void
   /** The count-in is over. */
@@ -132,7 +132,7 @@ class Silent implements Sound {
   async midi() { return { kind: 'voice' as const, notes: await this.notes() } }
   async print(clip: string, how: Print, progress?: (part: number) => void) { for (let i = 1; i <= 10; i++) { await new Promise(r => setTimeout(r, 90)); progress?.(i / 10) } return { clip, seconds: how.to - how.from } }
   async split(clip: string, how: { from: number; to: number }, names: string[], progress: (part: number) => void, alive: () => boolean) { for (let i = 1; i <= 20; i++) { await new Promise(r => setTimeout(r, 90)); if (!alive()) throw new Error('stopped'); progress(i / 20) } return { clips: names.map(() => clip), seconds: how.to - how.from } }
-  async measure() { return { loud: -14, low: -20, mid: -18, high: -30, punch: 10, wide: .1 } }
+  async measure() { return { loud: -14, low: -20, mid: -18, high: -30, punch: 10, wide: .1, peak: -3 } }
   mix(whole: true): Promise<Look>
   mix(whole?: false): Promise<(Look & { track: string })[]>
   async mix(whole?: boolean): Promise<never> { const one = await this.measure(); await new Promise(r => setTimeout(r, 900)); return (whole ? one : source().tracks.map(t => ({ ...one, track: t.id }))) as never }

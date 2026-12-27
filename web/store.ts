@@ -32,7 +32,7 @@ export type Transport = 'stopped' | 'playing' | 'countin' | 'recording'
 export type Project = Doc & {
   past: Doc[]; future: Doc[]
   transport: Transport
-  lyrics?: string; savedTracks?: Track[]; name?: string; mastering?: string; masterMix?: { eq: [number, number, number] | null; level: number }; file?: string
+  lyrics?: string; savedTracks?: Track[]; name?: string; mastering?: string; masterMix?: { eq: [number, number, number] | null; level: number; gain?: number }; file?: string
   /** The song of a tool: the core changes speed and pitch while it plays. */
   live?: boolean
   countInBars: number; metronome: boolean; metVol: number; snap: boolean; cycle: boolean; cycleFrom: number; cycleTo: number
@@ -216,8 +216,8 @@ export function duplicateTrack(id: string) {
 export function moveTrack(id: string, by: number) {
   const t = [...project.get().tracks]
   const i = t.findIndex(x => x.id === id), j = i + by
-  if (j < 0 || j >= t.length) return
-  ;[t[i], t[j]] = [t[j], t[i]]
+  if (i < 0 || j < 0 || j >= t.length) return
+  t.splice(j, 0, ...t.splice(i, 1))
   edit({ tracks: t })
 }
 

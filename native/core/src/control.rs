@@ -842,7 +842,7 @@ impl Control {
         Ok(json!({"path": path.to_string_lossy(), "seconds": (pos - from) as f64 / SR as f64, "peak": peak, "rate": 10, "base64": base64(&curve)}))
     }
 }
-fn look(l: &lab::Look) -> Value { json!({"loud": l.loud, "low": l.low, "mid": l.mid, "high": l.high, "punch": l.punch, "wide": l.wide}) }
+fn look(l: &lab::Look) -> Value { json!({"loud": l.loud, "low": l.low, "mid": l.mid, "high": l.high, "punch": l.punch, "wide": l.wide, "peak": l.peak}) }
 /// Effects of a chain: the settings, the working parts and the names. Unknown names are left out.
 fn chain(v: &Value) -> (Vec<(Vals, bool)>, Vec<Slot>, Vec<String>) {
     let (mut fx, mut slots, mut names) = (vec![], vec![], vec![]);

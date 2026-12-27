@@ -1,7 +1,12 @@
 // The mastering presets as effects on the whole mix. All settings are our own.
 import type { Link } from '../../store'
 
-export type MasterMix = { eq: [low: number, mid: number, high: number] | null; level: number }
+/** `gain`: the input gain (dB). Without it, GAIN0 counts. */
+export type MasterMix = { eq: [low: number, mid: number, high: number] | null; level: number; gain?: number }
+/** The start value of the input gain, like in the reference. The presets are made for it. */
+export const GAIN0 = -4.5
+/** "Auto": the highest peak of the mix (dB) comes to the start value. Silence changes nothing. */
+export const autoGain = (peak: number) => peak < -100 ? GAIN0 : Math.round(Math.min(20, Math.max(-20, GAIN0 - peak)) * 10) / 10
 type Fx = Omit<Link, 'uid'>
 /** low, mid, high in dB (EQ3-M), punch 0..1 (Multi-Band Comp), push dB into the limiter, more effects. */
 export const LOOK: Record<string, { eq: [number, number, number, number]; squeeze: number; push: number; more?: Omit<Fx, 'on'>[] }> = {
@@ -23,6 +28,8 @@ export function masterChain(name?: string, mix: MasterMix = { eq: null, level: .
     { name: 'EQ3-M', on, vals: { Low: m.eq[0] * k + own[0], Mid: m.eq[1] * k + own[1], High: m.eq[2] * k + own[2], 'Mid Sweep': m.eq[3] } },
     ...(m.more ?? []).map(x => ({ ...x, on })),
     { name: 'Multi-Band Comp', on, vals: { ...band(1, -18, 3.500), ...band(2, -20, 2.500), ...band(3, -22, 2.500), ...band(4, -24, 2.500), Input: 0, Output: 1.500 * m.squeeze * k } },
+    // Measured with a drum beat: here, in front of the limiter, the loudness goes with the gain more like in the reference than at the start of the chain.
+    ...(mix.gain === undefined ? [] : [{ name: 'Gain', on, vals: { Gain: mix.gain - GAIN0 } }]),
     { name: 'Clean Limiter', on, vals: { Input: m.push * k, Threshold: -.5, Mode: 'Smooth', 'True Peak': 'On', Attack: 'Fast', Release: 'Slow' } },
   ]
 }

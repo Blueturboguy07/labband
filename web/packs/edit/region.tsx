@@ -68,16 +68,18 @@ function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void 
 }
 
 function OnBack({ run }: { run: () => void }) { useBack(run); return null }
-/** Keeps the bar next to its region while the song or the list scrolls. */
+/** Keeps the bar next to its region while the song or the list scrolls. The page of one track has one row at a fixed place. */
 function useBeside(r: Region | undefined, row: number, tall: number, width: number) {
   const ref = useRef<HTMLDivElement>(null), px = usePps()
   useLayoutEffect(() => {
     const list = document.querySelector<HTMLElement>('.lanes')
     if (!r || !list) return
+    const page = document.querySelector<HTMLElement>('.tv .region.sel')
     const put = () => {
-      const node = ref.current, wide = appBox().width
+      const node = ref.current, app = appBox(), wide = app.width
       if (!node) return
-      const a = wide / 2 + (r.start - clock.get()) * px, b = a + loopSeconds(project.get(), r) * px, top = 80 + row - list.scrollTop, above = top - 47 >= 88
+      if (page) tall = page.offsetHeight
+      const a = wide / 2 + (r.start - clock.get()) * px, b = a + loopSeconds(project.get(), r) * px, top = page ? page.getBoundingClientRect().top - app.top : 80 + row - list.scrollTop, above = top - 47 >= 88
       node.style.left = `${Math.min(wide - 16 - width, Math.max(16, (Math.max(0, a) + Math.min(wide, b)) / 2 - width / 2))}px`
       node.style.top = `${above ? top - 47 : top + tall + 7}px`
       // On a phone on its side, the menu ends 8 px over the lowest bar and scrolls. Low on the screen it goes up over the bar of the region.
@@ -104,7 +106,7 @@ async function normalize(r: Region) {
 }
 
 export function RegionTools({ close }: SlotProps) {
-  const p = project.use(s => ({ tracks: s.tracks, selectedRegion: s.selectedRegion })), { panel, clip, pasteAt, mixer, screen } = ui.use(u => ({ panel: u.panel, clip: u.clip, pasteAt: u.pasteAt, mixer: u.mixer, screen: u.screen }))
+  const p = project.use(s => ({ tracks: s.tracks, selectedRegion: s.selectedRegion })), { panel, clip, pasteAt, mixer, screen, page } = ui.use(u => ({ panel: u.panel, clip: u.clip, pasteAt: u.pasteAt, mixer: u.mixer, screen: u.screen, page: !!u.trackView }))
   const i = p.tracks.findIndex(t => t.regions.some(r => r.id === p.selectedRegion)), t: Track | undefined = p.tracks[i], r = t?.regions.find(r => r.id === p.selectedRegion)
   const dragged = moving.use(m => m.id !== null)
   const paste = panel === 'paste' && pasteAt
@@ -149,10 +151,10 @@ export function RegionTools({ close }: SlotProps) {
   useTurned(() => { if (open) set(null) })
   if (gone || busy || dragged) return null
   if (paste) {
-    const drums = p.tracks.find(x => x.id === pasteAt.track)?.kind === 'drums', w = clip && pasteAt.track ? 90 : 50, left = Math.min(appBox().width - 16 - w, Math.max(16, pasteAt.x - 33))
-    return <div className="ed"><Pop onClose={close} className="ed-bar" origin="center" style={{ left, top: pasteAt.y + 56 - 20, width: w, height: 40 }}>
-      {clip && pasteAt.track && <button aria-label="Paste" style={{ left: 5, top: 0 }} onClick={() => doPaste(pasteAt.track!)}><Icon name="paste" size={20} /></button>}
-      <button aria-label={drums ? 'Insert Pattern' : 'Add Sample'} style={{ right: 5, top: 0 }} onClick={() => ui.set({ slot: drums ? 'insertPattern' : 'addSample', panel: null })}><Icon name={drums ? 'drum' : 'addsample'} size={20} /></button>
+    const drums = p.tracks.find(x => x.id === pasteAt.track)?.kind === 'drums', both = clip && pasteAt.track, w = page ? both ? 96 : 56 : both ? 90 : 50, left = Math.min(appBox().width - 16 - w, Math.max(16, pasteAt.x - (page ? w / 2 : 33))), side = page ? 8 : 5
+    return <div className="ed"><Pop onClose={close} className="ed-bar" origin="center" style={{ left, top: page ? pasteAt.y : pasteAt.y + 56 - 20, width: w, height: 40 }}>
+      {clip && pasteAt.track && <button aria-label="Paste" style={{ left: side, top: 0 }} onClick={() => doPaste(pasteAt.track!)}><Icon name="paste" size={20} /></button>}
+      <button aria-label={drums ? 'Insert Pattern' : 'Add Sample'} style={{ right: side, top: 0 }} onClick={() => ui.set({ slot: drums ? 'insertPattern' : 'addSample', panel: null })}><Icon name={drums ? 'drum' : 'addsample'} size={20} /></button>
     </Pop></div>
   }
   if (!r || !t) return null
@@ -167,9 +169,9 @@ export function RegionTools({ close }: SlotProps) {
   if (takes) items.splice(6, 0, ['Remove Takes', 'trash', () => { close(); dropTakes(r.id) }])
   if (panel === 'menu' && (many || pattern || midi)) items.splice(0, items.length, ['Shift', 'split', () => set('shift'), true])
   return <div className="ed">
-    {open && <><OnBack run={() => set(null)} /><div className="cover" onClick={() => set(null)} /></>}
+    {open && <><OnBack run={() => set(null)} /><div className="cover" onClick={() => { if (page) { close(); project.set({ selectedRegion: null }) } else set(null) }} /></>}
     <div ref={place} className="ed-beside" style={{ width: all }}>
-      {panel !== 'ai' && !(wide && open) && <div className="ed-bar" style={{ left: 0, top: 0, width: bar }}>
+      {panel !== 'ai' && !((wide || page) && open) && <div className="ed-bar" style={{ left: 0, top: 0, width: bar }}>
         {icons.map(([label, icon, run], k) => <button key={label} style={{ left: xOf(k), width: k === letter ? 53 : 40 }} onClick={run}><span aria-label={label} style={{ display: 'flex', padding: 2, gap: 4, alignItems: 'center' }}><Icon name={icon} size={20} />{k === letter && <span className="t" style={{ fontWeight: 620 }}>{LETTERS[r.pattern!]}</span>}</span></button>)}
       </div>}
       <div className="ed-bar" style={{ right: 0, top: 0, width: 40 }}><button aria-label={open ? 'Less' : 'View More'} onClick={() => set(open ? null : 'menu')}><Icon name={open ? 'up' : 'dots'} size={20} /></button></div>
