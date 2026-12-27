@@ -14,6 +14,8 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 :root { --sl: var(--safe-area-inset-left, env(safe-area-inset-left, 0px)); --sr: var(--safe-area-inset-right, env(safe-area-inset-right, 0px)); }
 /* --keys: how much of the page the keyboard of an iPhone covers (web/wide.ts). The home bar is behind it. */
 :root.keys { --sb: 0px; } input, textarea { scroll-margin: 12px; }
+/* On an iPhone, the page bar (Home, Feed, Create…) stays behind the keyboard. */
+:root.keys .bar24:has(> .nav) { bottom: -50px; }
 /* --bar: height of the lowest bar (Mixer, Record, Play). The tool row over it is 52 px high in both directions. */
 .app { position: absolute; left: var(--sl); right: var(--sr); top: var(--st); bottom: calc(var(--sb) + var(--keys, 0px)); --bar: 56px; }
 .app.wide { --bar: 40px; }
