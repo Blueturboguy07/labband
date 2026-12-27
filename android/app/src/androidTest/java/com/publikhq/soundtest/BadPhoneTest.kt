@@ -179,8 +179,8 @@ class BadPhoneTest {
     /** The user moves the sound to other headphones and back. Android ends the stream each time, but the way is good. */
     @Test fun aSoundThatMovesKeepsItsWay() {
         phone {
+            fast() // a test before this one can have left another way
             Faults.end(1, 150)
-            on("start") { studio.start(false) }
             val from = System.nanoTime()
             for (stream in 1..4) {
                 Faults.output(1 + stream % 2)
