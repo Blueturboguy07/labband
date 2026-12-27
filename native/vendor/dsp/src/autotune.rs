@@ -188,6 +188,12 @@ impl Autotune {
         if self.engaged && self.inst_period > 0.0 {self.inst_period as f32} else {(sample_rate / 220.0) as f32}
     }
 
+    /// LabBand: a voice with a pitch sounds now, so there is something to tune. A clear consonant ends it at once.
+    pub fn is_tuning(&self) -> bool {self.engaged && self.frame_voiced}
+
+    /// LabBand: no voice for a while. Then `current_period_samples` is only a guess.
+    pub fn is_lost(&self) -> bool {!self.engaged}
+
     /// Tuner telemetry — the detected pitch as a fractional MIDI note (0 before the first detection).
     pub fn detected_midi(&self) -> f32 {
         if self.last_f0 > 0.0 {(MIDI_REF + 12.0 * libm::log2(self.last_f0 / A4_HZ)) as f32} else {0.0}

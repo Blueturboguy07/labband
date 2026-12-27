@@ -56,7 +56,8 @@ pub fn mask(scale: &str) -> u32 {
     SCALE_MASKS[match scale { "Major" => 1, "Minor" => 2, "Major Pentatonic" => 3, "Minor Pentatonic" => 4, _ => 0 }]
 }
 
-pub struct Voicer { core: Autotune, sh: [Psola; 4], phase: usize, set: Tune, wet: f32 }
+/// `wet` = how much of the harmonies and the color sounds. It comes up to 1 at a strength of 20 %, and `now` glides to it.
+pub struct Voicer { core: Autotune, sh: [Psola; 4], phase: usize, set: Tune, wet: f32, now: f32 }
 /// The colors need their own memory, so they stay outside of the zeroed block.
 pub struct Pitch { v: Box<Voicer>, color: Vec<Box<dyn Fx>>, dry: Line, pub plain: bool }
 
@@ -78,15 +79,18 @@ impl Pitch {
         let color = STYLES[set.style].color.iter().filter_map(|(n, p)| { let mut f = make(n)?; let mut w = [0.0; VALS]; w[..p.len()].copy_from_slice(p); f.set(&w); Some(f) }).collect();
         let mut p = Self { v, color, dry: Line::new(0.2), plain: false };
         p.set(set);
+        p.v.now = p.v.wet;
         p
     }
     pub fn set(&mut self, t: &Tune) {
         let s = &STYLES[t.style];
         let v = &mut self.v;
         v.set = *t;
-        v.wet = t.amount.min(0.2) * 5.0;
+        v.wet = (t.amount * 5.0).clamp(0.0, 1.0);
         v.core.set_key(t.key); v.core.set_mask(t.mask);
-        v.core.set_amount(0.35 + 0.65 * t.amount);
+        // Under 20 % the tuning itself gets smaller, down to nothing. A mix with the dry voice is no way to do this: the two are almost the
+        // same tone with another phase, so they take each other away (10 % was up to 17 dB too quiet, and it came and went).
+        v.core.set_amount((0.35 + 0.65 * t.amount) * v.wet.sqrt());
         v.core.set_retune(s.retune * [1.0, 1.0, 0.85][t.algo.min(2)] * (0.45 + 0.55 * t.amount));
         v.core.set_smooth((s.smooth * [1.0, 0.5, 1.0][t.algo.min(2)] + [0.0, 0.0, 0.12][t.algo.min(2)] + 0.25 * (1.0 - t.amount)).min(1.0));
         v.core.set_shift(0.0);
@@ -113,6 +117,9 @@ impl Pitch {
                 let (period, tune) = (v.core.current_period_samples(), v.core.current_semitones());
                 let (sung, target) = (v.core.detected_midi(), v.core.target_note());
                 v.sh[0].set_period(period);
+                v.sh[0].set_plain(v.core.is_lost());
+                // A consonant or a breath has no note. The lead voice lets it through as it is, if the style leaves the note alone.
+                v.sh[0].set_through(matches!(s.lead, Semis(0.0)) && !v.core.is_tuning());
                 for k in 0..voices {
                     let semis = match if k == 0 { s.lead } else { s.more[k - 1].0 } {
                         Semis(x) => tune + x,
@@ -128,20 +135,29 @@ impl Pitch {
             }
             from = to;
         }
-        let g = 1.0 / (1.0 + s.more.iter().map(|m| m.1).sum::<f32>() * 0.35);
+        let sum = s.more.iter().map(|m| m.1).sum::<f32>() * 0.35;
+        let mut wet = [1.0f32; CHUNK];
+        for w in &mut wet[..n] { *w = toward(&mut v.now, v.wet, RAMP) }
         for i in 0..n {
             let (mut a, mut b) = (out[0][i], out[0][i]);
             for (k, (_, level, place)) in s.more.iter().enumerate() {
-                let y = out[k + 1][i] * level * v.set.harmony;
+                let y = out[k + 1][i] * level * v.set.harmony * wet[i];
                 a += y * (1.0 - place.max(0.0)); b += y * (1.0 + place.min(0.0));
             }
+            let g = 1.0 / (1.0 + sum * wet[i]);
             l[i] = a * g; r[i] = b * g;
         }
+        let (mut cl, mut cr) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
+        cl[..n].copy_from_slice(&l[..n]); cr[..n].copy_from_slice(&r[..n]);
         if !self.plain { for c in &mut self.color { c.run(&mut l[..n], &mut r[..n]) } }
-        let late = if v.set.algo == 1 { 2 * NEAR } else { DELAY } as f32;
+        // A style that sings another note (an octave, a robot) fades with the dry voice. These are two different tones: equal power.
+        let (far, late) = (!matches!(s.lead, Semis(0.0)), if v.set.algo == 1 { 2 * NEAR } else { DELAY } as f32);
         for i in 0..n {
             self.dry.push(x[i]);
-            if v.wet < 1.0 { let d = self.dry.read(late) * (1.0 - v.wet); l[i] = l[i] * v.wet + d; r[i] = r[i] * v.wet + d }
+            let w = wet[i];
+            if w == 1.0 { continue }
+            let (w, u) = if far { (cl[i], cr[i]) = (self.dry.read(late), self.dry.read(late)); (w.sqrt(), (1.0 - w).sqrt()) } else { (w, 1.0 - w) };
+            l[i] = l[i] * w + cl[i] * u; r[i] = r[i] * w + cr[i] * u;
         }
     }
     /// (sung note, target note, voiced). Notes are MIDI numbers.

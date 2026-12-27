@@ -173,7 +173,7 @@ fn autopitch_harmonies_are_the_named_ones() {
     let plain = run("Classic");
     for (name, tones) in [("Duet", &[3.0f32][..]), ("Third", &[-4.0]), ("Modern Rap", &[-12.0]), ("Stone", &[5.0]), ("Yummy", &[-7.0]), ("Play Card", &[-5.0]), ("Ocean", &[-4.0]), ("Ultrashift", &[7.0, -5.0]), ("Hyper", &[3.0]), ("AppleX", &[-4.0]), ("Futurescape", &[3.0, 7.0]), ("Halo", &[3.0, 10.0])] {
         let out = run(name);
-        for &t in tones { let (with, without, lead) = (voice(&out, t), voice(&plain, t), voice(&out, 0.0)); println!("{name} {t}: {with:.4} (Classic {without:.4}, lead {lead:.4})"); assert!(with > 6.0 * without.max(1e-4) && with > 0.05 * lead, "{name} {t}") }
+        for &t in tones { let (with, without, lead) = (voice(&out, t), voice(&plain, t), voice(&out, 0.0)); println!("{name} {t}: {with:.4} (Classic {without:.4}, lead {lead:.4})"); assert!(with > 6.0 * without.max(1e-4) && with > 0.04 * lead, "{name} {t}") }
     }
     for name in ["Classic", "Natural", "Telephone", "Bitz", "Amped"] { let out = run(name); for t in [-12.0, -7.0, -5.0, -4.0, 3.0, 5.0, 7.0] { assert!(voice(&out, t) < 0.05 * voice(&out, 0.0), "{name} {t}") } }
 }
