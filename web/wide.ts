@@ -32,10 +32,34 @@ export function useTurned(run: () => void) {
 
 const isTyping = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')
 
+let keys = 0
+/** The keyboard of an iPhone lies over the page. The phone tells its height (ios/App/App/CapacitorView.swift), and .app ends above it. An Android phone makes the window smaller by itself.
+ *  It starts before the sign-in: the menu of the app's icon opens "Report a Bug" there too. */
+export function watchKeys() {
+  const page = document.documentElement
+  let tapped: Element | null = null, down = 0
+  const show = () => {
+    const e = document.activeElement
+    if (!e || !keys || !isTyping()) return
+    e.scrollIntoView({ block: 'nearest' })
+    // A long text gets less high: the line under the finger stays in sight.
+    if (tapped === e && down > e.clientHeight - 28) e.scrollTop += down - e.clientHeight + 28
+    tapped = null
+  }
+  window.addEventListener('pointerdown', e => { tapped = e.target as Element; down = e.clientY - tapped.getBoundingClientRect().top }, true)
+  window.addEventListener('keyboard', e => {
+    keys = (e as Event & { height: number }).height
+    page.style.setProperty('--keys', `${keys}px`); page.classList.toggle('keys', keys > 0)
+    window.dispatchEvent(new Event('resize'))
+    requestAnimationFrame(show)
+  })
+  window.addEventListener('focusin', () => requestAnimationFrame(show)) // the arrows of the keyboard go to the next text line
+}
+
 /** Starts one time. `open` tells what is open; `stores` are the stores that change it. */
 export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unknown }[]) {
   const page = document.documentElement
-  let keys = 0, width = 0, side = false, told: boolean | null = null, free = false, timer = 0
+  let width = 0, side = false, told: boolean | null = null, free = false, timer = 0
   const measure = () => {
     // Not innerWidth and innerHeight: at a turn, an iPhone can tell the old width together with the new height (iOS 18: 402 x 402 for a page of 874 x 402). The size of the page is always one pair.
     const w = page.clientWidth, h = page.clientHeight - keys
@@ -55,23 +79,5 @@ export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unk
   for (const s of stores) s.on(() => look())
   window.addEventListener('resize', measure)
   new ResizeObserver(measure).observe(page) // the `resize` message can come before the page has its new size, and it comes one time only
-  // The keyboard of an iPhone lies over the page. The phone tells its height (ios/App/App/CapacitorView.swift), and .app ends above it. An Android phone makes the window smaller by itself.
-  let tapped: Element | null = null, down = 0
-  const show = () => {
-    const e = document.activeElement
-    if (!e || !keys || !isTyping()) return
-    e.scrollIntoView({ block: 'nearest' })
-    // A long text gets less high: the line under the finger stays in sight.
-    if (tapped === e && down > e.clientHeight - 28) e.scrollTop += down - e.clientHeight + 28
-    tapped = null
-  }
-  window.addEventListener('pointerdown', e => { tapped = e.target as Element; down = e.clientY - tapped.getBoundingClientRect().top }, true)
-  window.addEventListener('keyboard', e => {
-    keys = (e as Event & { height: number }).height
-    page.style.setProperty('--keys', `${keys}px`); page.classList.toggle('keys', keys > 0)
-    window.dispatchEvent(new Event('resize'))
-    requestAnimationFrame(show)
-  })
-  window.addEventListener('focusin', () => requestAnimationFrame(show)) // the arrows of the keyboard go to the next text line
   measure()
 }

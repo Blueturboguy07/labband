@@ -35,4 +35,6 @@ const text = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 is.match(text('../ios/App/App/CapacitorView.swift'), /triggerWindowJSEvent\(eventName: "keyboard", data: "\{ height: /)
 is.match(text('./wide.ts'), /addEventListener\('keyboard'[^]*height[^]*'--keys'/)
 is.match(text('./ui/ui.css'), /\.app \{[^}]*bottom: calc\(var\(--sb\) \+ var\(--keys, 0px\)\)/)
+// The menu of the app's icon opens "Report a Bug" before the sign-in, so the keyboard is heard from the start.
+is.match(text('./app.tsx'), /watchKeys\(\)[^]*await gate\(\)/)
 console.log('turns: ok')

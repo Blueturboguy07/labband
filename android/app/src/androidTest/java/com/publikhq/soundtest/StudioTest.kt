@@ -181,7 +181,6 @@ class StudioTest {
         }
     }
 
-    /** From the finger to the block with its sound: the plugin and its queue, and the short way. A new song for the core holds the queue. */
     /** "Report a Bug" in the menu of the app's icon, with the flags of Android for a static shortcut: the page opens, and the activity with the open song stays. */
     @Test fun theIconMenuOpensTheReport() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -196,6 +195,7 @@ class StudioTest {
         }
     }
 
+    /** From the finger to the block with its sound: the plugin and its queue, and the short way. A new song for the core holds the queue. */
     @Test fun aFingerDoesNotWaitForTheQueue() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { web = it.bridge.webView }

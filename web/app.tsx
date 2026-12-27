@@ -32,7 +32,7 @@ import { seen } from './packs/move/bring'
 import { Report } from './screens/Report'
 import { closeReport, report, reportFromIcon, warned } from './report'
 import { followTheme } from './look'
-import { appBox, useWide, view, watchTurn } from './wide'
+import { appBox, useWide, view, watchKeys, watchTurn } from './wide'
 import { bx } from './packs/beats/state'
 
 const TABS = [{ id: 'studio', label: 'Studio', icon: 'wave' }, { id: 'lyrics', label: 'Lyrics', icon: 'pen' }, { id: 'settings', label: 'Settings', icon: 'gear' }] as const
@@ -179,6 +179,7 @@ const route = () => {
 }
 async function boot() {
   speak(await language())
+  watchKeys()
   // Also before the sign-in: a person who cannot sign in can tell that.
   if (isPhone) plugin.addListener('report', reportFromIcon)
   if (Capacitor.isNativePlatform()) await gate()
