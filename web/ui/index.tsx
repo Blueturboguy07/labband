@@ -1,9 +1,9 @@
 // Shared parts. Screens use these; they hold no project state. Behavior and times come from map/BEHAVIOR.md.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Capacitor } from '@capacitor/core'
 import { Icon, type IconName } from './icons'
-import { IN, OUT, drag, haptic, repeat, still, useBack, useMotion, useTwice } from '../feel'
+import { IN, OUT, SLOP, drag, haptic, muteClick, repeat, still, useBack, useMotion, useTwice } from '../feel'
 import { gesture } from '../store'
 import { openReport } from '../report'
 import './ui.css'
@@ -156,8 +156,26 @@ export function Chip({ on, label, style, onClick, children }: { on?: boolean; la
 }
 export const Pill = Chip
 
+/** `loose`: no cover. A drag, a second finger or a tap next to the box closes it, and the same finger does its work on the page. */
+function useLoose(box: RefObject<HTMLElement | null>, close: () => void, on = false) {
+  const now = useRef(close)
+  now.current = close
+  useEffect(() => {
+    if (!on) return
+    let at: number[] | null = null
+    const inside = (e: Event) => !!box.current?.contains(e.target as Node), shut = () => { at = null; now.current() }
+    const down = (e: globalThis.PointerEvent) => { at = inside(e) ? null : [e.clientX, e.clientY]; if (!e.isPrimary) shut() }
+    const move = (e: globalThis.PointerEvent) => { if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) >= SLOP) { muteClick(); shut() } }
+    const up = () => { at = null }
+    const list = () => { if (at) shut() } // the list scrolls
+    const tap = (e: Event) => { if (!inside(e)) shut() }
+    const all = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: list, click: tap, wheel: tap } as Record<string, (e: never) => void>
+    for (const n in all) window.addEventListener(n, all[n] as EventListener, true)
+    return () => { for (const n in all) window.removeEventListener(n, all[n] as EventListener, true) }
+  }, [on])
+}
 /** A small box that grows from one corner: scale .8 to 1 in 120 ms. It fades out in 75 ms. */
-export function Pop({ onClose, origin = 'top right', className = 'menu', style, children, fit }: { onClose: () => void; origin?: string; className?: string; style: CSSProperties; children: ReactNode; fit?: boolean }) {
+export function Pop({ onClose, origin = 'top right', className = 'menu', style, children, fit, loose }: { onClose: () => void; origin?: string; className?: string; style: CSSProperties; children: ReactNode; fit?: boolean; loose?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { // stay on the screen
     const node = ref.current!, box = node.offsetParent as HTMLElement | null
@@ -165,8 +183,9 @@ export function Pop({ onClose, origin = 'top right', className = 'menu', style, 
   }, [])
   useMotion(ref, () => [[{ transform: 'scale(.8)', opacity: 0 }, { transform: 'none', opacity: 1 }], 120, OUT], () => [[{ opacity: 1 }, { opacity: 0 }], 75, 'linear'])
   useBack(onClose)
+  useLoose(ref, onClose, loose)
   return <>
-    <div className="cover" onClick={onClose} />
+    {!loose && <div className="cover" onClick={onClose} />}
     <div ref={ref} className={className} role="menu" style={{ transformOrigin: origin, ...style }}>{children}</div>
   </>
 }

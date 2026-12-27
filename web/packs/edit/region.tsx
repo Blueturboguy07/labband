@@ -5,7 +5,7 @@ import type { SlotProps } from '../../routes'
 import { still, useBack } from '../../feel'
 import { dropTakes, reach, barSeconds, choose, clock, gesture, loopSeconds, editRegions, edit, freshId, carve, play, project, removeRegion, splitRegion, stop, ui, useClock, type Region, type Track } from '../../store'
 import { laneHeight, rowSize } from '../../screens/Arrange'
-import { alike, moving, picked, spanOf, usePps } from '../../screens/Timeline'
+import { fits, moving, picked, spanOf, usePps } from '../../screens/Timeline'
 import { LETTERS, newPad, openPattern, sampler, setPad } from '../beats/song'
 import { bx } from '../beats/state'
 import { engine } from '../../engine'
@@ -155,8 +155,6 @@ export function RegionTools({ close }: SlotProps) {
   const [part, setPart] = useState<number | null>(null)
   const inside = useClock(s => !!r && s > r.start + .05 && s < r.start + r.dur - .05)
   const busy = project.use(s => s.transport === 'recording' || s.transport === 'countin')
-  /** A track of this kind can have the copied regions. */
-  const fits = (x?: Track) => !!clip && !!x && (!clips || clips.some(c => !c.kind || alike({ kind: c.kind }, x)))
   /** The copies go in at the playhead with their distances, and they are the chosen ones. Copies of one track go to the track of the finger, copies of many tracks each go to their own track. */
   const doPaste = (x: Track) => {
     close()
@@ -172,7 +170,7 @@ export function RegionTools({ close }: SlotProps) {
 
   type Tool = [string, IconName, () => void]
   const icons: Tool[] = r && t ? [['Delete', 'trash', () => { close(); removeRegion(...picked()) }], ['Copy', 'copy', copy],
-    ...(clip ? [['Paste', 'paste', () => doPaste(t)]] as Tool[] : []), ...(inside && !many ? [['Slice', 'split', () => {
+    ...(fits(t) ? [['Paste', 'paste', () => doPaste(t)]] as Tool[] : []), ...(inside && !many ? [['Slice', 'split', () => {
       const at = clock.get()
       close(); splitRegion(r.id, at)
       // The right part is the selected one.
@@ -193,10 +191,10 @@ export function RegionTools({ close }: SlotProps) {
   useTurned(() => { if (open) set(null) })
   if (gone || busy || dragged) return null
   if (paste) {
-    const lane = p.tracks.find(x => x.id === pasteAt.track), drums = lane?.kind === 'drums', both = fits(lane), w = both ? 96 : 56, left = Math.min(appBox().width - 16 - w, Math.max(16, pasteAt.x - w / 2)), side = 8
-    return <div className="ed"><Pop onClose={close} className="ed-bar" origin="center" style={{ left, top: page ? pasteAt.y : pasteAt.y + 56 - 20, width: w, height: 40 }}>
-      {both && <button aria-label="Paste" style={{ left: side, top: 0 }} onClick={() => doPaste(lane!)}><Icon name="paste" size={26} stroke={1.85} /></button>}
-      <button aria-label={drums ? 'Insert Pattern' : 'Add Sample'} style={{ right: side, top: 0 }} onClick={() => ui.set({ slot: drums ? 'insertPattern' : 'addSample', panel: null })}><Icon name={drums ? 'drum' : 'addsample'} size={26} stroke={1.85} /></button>
+    const lane = p.tracks.find(x => x.id === pasteAt.track), drums = lane?.kind === 'drums', notes = lane?.kind === 'instrument', both = fits(lane) && !notes, w = both ? 96 : 56, left = Math.min(appBox().width - 16 - w, Math.max(16, pasteAt.x - w / 2)), side = 8
+    return <div className="ed"><Pop loose onClose={close} className="ed-bar" origin="center" style={{ left, top: page ? pasteAt.y : pasteAt.y + 56 - 20, width: w, height: 40 }}>
+      {fits(lane) && <button aria-label="Paste" style={{ left: side, top: 0 }} onClick={() => doPaste(lane!)}><Icon name="paste" size={26} stroke={1.85} /></button>}
+      {!notes && <button aria-label={drums ? 'Insert Pattern' : 'Add Sample'} style={{ right: side, top: 0 }} onClick={() => ui.set({ slot: drums ? 'insertPattern' : 'addSample', panel: null })}><Icon name={drums ? 'drum' : 'addsample'} size={26} stroke={1.85} /></button>}
     </Pop></div>
   }
   if (!r || !t) return null

@@ -23,7 +23,7 @@ const events = { addEventListener: (n: string, f: () => void) => { if (!hear.has
 Object.assign(globalThis, events, { window: globalThis, innerWidth: 402, innerHeight: 874, location: { hash: '' }, DOMRect: class { left = 0; right = 402; width = 402 }, requestAnimationFrame: () => 0, cancelAnimationFrame: none, document: { addEventListener: none, removeEventListener: none, hidden: false, querySelector: () => null, documentElement: { style: {}, classList: { toggle: none } } }, matchMedia: () => ({ matches: false, addEventListener: none }), localStorage: { getItem: () => null, setItem: none, removeItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
-const [store, { dragRegion, toggle, picked, PPS }] = await Promise.all(['/store.ts', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), { project, ui, undo, pick } = store
+const [store, { dragRegion, fits, toggle, picked, PPS }] = await Promise.all(['/store.ts', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), { project, ui, undo, pick } = store
 const cut = (id: string, start: number, dur: number, more = {}) => ({ id, start, dur, wave: 'loud', clip: 'x', offset: 1, len: 60, ...more })
 const track = (id: string, kind: string, regions: object[]) => ({ id, name: id, kind, color: 1, muted: false, solo: false, vol: .7, pan: .5, regions })
 const open = () => { project.set({ tracks: [track('v', 'voice', [cut('a', 0, 8), cut('b', 8, 8), cut('c', 20, 4)]), track('d', 'drums', [{ id: 'p', start: 4, dur: 8, wave: 'beat', pattern: 0 }])], past: [], future: [], selectedRegion: null }); ui.set({ zoom: 1 }) }
@@ -48,6 +48,10 @@ drag('b', 'move', 2); is.deepEqual([list().at(-1), list(1)], [['b', 10, 8], [['p
 // A hold adds and takes away. The last one closes the bar.
 open(); pick(['a']); toggle('p'); is.deepEqual([picked(), ui.get().slot], [['a', 'p'], 'regionToolbar'])
 toggle('a'); is.deepEqual(picked(), ['p']); toggle('p'); is.deepEqual([picked(), ui.get().slot], [[], null])
+// Paste shows only on a track that can have the copies: sound on sound tracks, notes on tracks of notes.
+const [voice, bass, keys] = ['voice', 'bass', 'instrument'].map(k => track(k, k, [])), copied = (...kinds: string[]) => ui.set({ clip: cut('x', 0, 1), clips: kinds.map(kind => ({ track: kind, kind, region: cut('x', 0, 1) })) }), can = () => [voice, bass, keys].map(fits)
+ui.set({ clip: null, clips: null }); is.deepEqual(can(), [false, false, false])
+copied('voice', 'voice'); is.deepEqual(can(), [true, true, false]); copied('instrument'); is.deepEqual(can(), [false, false, true]); copied('voice', 'instrument'); is.deepEqual(can(), [true, true, true])
 await vite.close()
 console.log('selection ok')
 process.exit(0)

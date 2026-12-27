@@ -35,4 +35,13 @@ is.deepEqual([.86, 1, .505, .5, .495, .195, 0].map(v => pointText('pan', v)), ['
 const lane = readFileSync(`${import.meta.dirname}/screens/Arrange.tsx`, 'utf8')
 for (const edge of ["'loop'", 'end']) is.ok(lane.includes(`onPointerDown={e => grip(e, ${edge})} onClick={dotTap}`), `the dot ${edge} takes a tap`)
 is.ok(readFileSync(`${import.meta.dirname}/screens/TrackView.tsx`, 'utf8').includes('<RegionBox '), 'the page of one track has the same regions, with the same tools')
+// A hold on a dot takes the region away, like a hold on the region.
+is.match(lane, /const id = below\(e\)\?\.dataset\.id \?\? r\.id\n\s+if \(!e\.button\) hold\(/)
+const text = (f: string) => readFileSync(`${import.meta.dirname}/${f}`, 'utf8')
+// Android moves a touch to the nearest element that takes a tap. The ruler takes taps, so its low part does not go to the region under it. Its marks take none, so the top of the region does not go to the ruler.
+is.match(text('screens/Timeline.tsx'), /className="abs ruler" [^>]*onClick=/)
+is.match(text('screens/screens.css'), /\.ruler i \{[^}]*pointer-events: none/)
+// The song scrolls under the small box with Paste and Add Sample. Menus keep their cover.
+const tools = text('packs/edit/region.tsx')
+is.match(tools, /<Pop loose [^>]*className="ed-bar"/); is.match(tools, /fits\(t\) \? \[\['Paste'/); is.match(text('ui/index.tsx'), /\{!loose && <div className="cover"/)
 console.log('taps ok')
