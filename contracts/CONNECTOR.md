@@ -45,6 +45,16 @@ The web side sends the `bring.*` commands (a song from another app). They work o
 
 `route.set` with headphones gone stops a take in the core. The connector does nothing extra.
 
+## Automation in the song
+
+The web side writes the song for the core (`web/spec.ts`). A track in it can hold lines of points. A point is `[seconds, place]`, with the place of the slider from 0 to 1. Between two points the slider moves in a straight line. Before the first and after the last point it stays.
+
+- `volume`, `pans`: Volume and Pan of the track.
+- `blends`: the Blend of the effects. It is there only when it has points.
+- `auto` in an entry of `fx`: `[{"i":n,"min":a,"max":b,"log":bool,"points":[...]}]`. `i` is the place of the setting in `v`, `min` and `max` are the ends of its slider, and `log` is true for a slider in Hz. It is there only when a setting has points. The points are a part of the effect, so they move and go away with it.
+
+A song without points gives the core the same text as before version 0.1.13. The core moves the values inside `sc_process`, and the export uses the same code.
+
 ## Rules
 
 1. All `sc_command` calls go through one serial background queue. A command can block for 12 seconds (the delay test needs 4, or 8 when the microphone gives nothing).

@@ -6,20 +6,22 @@ import { cardAfter } from '../../rules'
 import { Icon, Pop, Slider, Toggle } from '../../ui'
 import { OUT, SLOP, drag, hold, still, useTwice } from '../../feel'
 import { BANDS, FX, MS, ONE_KNOB, help, standard, type Drop, type Param } from './data'
-import { ui, type OwnPreset } from '../../store'
+import { clock, ui, useClock, type OwnPreset } from '../../store'
+import { laneOf, lineAt, settingsOf, valueOn } from '../../auto'
 import { own as asIs } from '../../lang'
-import { cover, drafts, dropPreset, gesture, kept, letGo, presetOf, renamePreset, titleOf, vx, type Link } from './state'
-import { B, Choices, Full, I, Setting, T, at, clamp } from './parts'
+import { cover, current, drafts, dropPreset, gesture, kept, letGo, presetOf, renamePreset, titleOf, vx, type Link } from './state'
+import { B, Choices, Full, I, Mark, Setting, T, at, clamp, type Moving } from './parts'
 import { Face, Marks, TINT, dialColor } from './faces'
 import { useWide } from '../../wide'
 
 const set = vx.set
 export function Blend({ y, label, from, box, edge, info }: { y: number; label: number | string; from: number | string; box: number; edge: number; info?: boolean }) {
-  const v = vx.use()
+  const v = vx.use(), points = current()?.auto?.blend, moves = !!points?.length, now = useClock(t => moves ? Math.round(lineAt(points, t) * 100) / 100 : -1), blend = moves ? now : v.blend, [ask, setAsk] = useState(false)
   return <>
     <T x={label} y={y} h={15} style={{ fontSize: 12, lineHeight: '15px', fontWeight: 600, letterSpacing: 0 }}>Blend</T>
-    <Slider label="Blend" value={v.blend} start={1} onChange={blend => set({ blend })} style={at({ x: from, y: y - 5, r: box + edge + 14 })} />
-    <div className="vx-val" style={at({ r: edge, y: y - 7, w: box, h: 28 })}>{Math.round(v.blend * 100)} <em>%</em></div>
+    <Slider label="Blend" className={moves ? 'moved' : ''} value={blend} start={1} onChange={blend => moves ? setAsk(true) : set({ blend })} style={at({ x: from, y: y - 5, r: box + edge + 14 })} />
+    <div className="vx-val" style={at({ r: edge, y: y - 7, w: box, h: 28 })}>{Math.round(blend * 100)} <em>%</em></div>
+    {moves && ask && <Mark m={{ lane: 'blend', open: ask, ask: setAsk }} bare style={{ ...at({ x: from, y: y - 4 }), zIndex: 5 }} />}
     {info && <T x={label} r={edge} y={y + 25} h={15} cls="vx-help" style={{ textAlign: 'center' }}>How much of the whole chain you hear</T>}
   </>
 }
@@ -165,8 +167,16 @@ const Effect = memo(function Effect({ l }: { l: Link }) {
   const v = vx.view(s => ({ fxInfo: s.fxInfo, drop: s.drop && vx.isOpen(l.uid) ? s.drop : null })), f = FX[l.name], tint = TINT[l.name], one = ONE_KNOB.has(l.name), [band, setBand] = useState(1), many = !!BANDS[l.name], zigzag = l.name === 'Graphic EQ', flat = useWide()
   const patch = (q: Partial<Link>) => set({ chain: vx.get().chain.map(x => x.uid === l.uid ? { ...x, ...q } : x) })
   const remove = () => { const { chain } = vx.get(), i = chain.findIndex(x => x.uid === l.uid); set({ chain: chain.filter(x => x.uid !== l.uid), sel: Math.max(0, i - 1) }) }
-  const get: Get = k => l.vals[k] ?? standard(l.name, k) ?? 0
-  const put = (vals: Link['vals']) => patch({ vals: { ...vx.get().chain.find(c => c.uid === l.uid)!.vals, ...vals } })
+  // A setting with points shows the value of its line at the playhead, and a finger does not change it.
+  const lines = settingsOf(l.name).filter(s => l.auto?.[s.key]?.length), live = (t: number) => lines.map(s => valueOn(s, lineAt(l.auto![s.key], t)))
+  useClock(t => lines.length ? live(t).join() : '')
+  const now = live(clock.get()), [ask, setAsk] = useState(''), moving = (key: string): Moving | undefined => lines.some(s => s.key === key) ? { lane: laneOf(l, key), open: ask === key, ask: open => setAsk(open ? key : '') } : undefined
+  const get: Get = k => { const i = lines.findIndex(s => s.key === k); return i < 0 ? l.vals[k] ?? standard(l.name, k) ?? 0 : now[i] }
+  const put = (vals: Link['vals']) => {
+    const held = Object.keys(vals).find(moving), free = Object.entries(vals).filter(([k]) => !moving(k))
+    if (held) setAsk(held)
+    if (free.length) patch({ vals: { ...vx.get().chain.find(c => c.uid === l.uid)!.vals, ...Object.fromEntries(free) } })
+  }
   const rows: { y: number; p?: Param; d?: Drop }[] = [...f.params.map(p => ({ y: p.y, p: /^1: /.test(p.n) && band > 1 ? { ...p, n: p.n.replace('1', String(band)) } : p })), ...f.drops.map(d => ({ y: d.y, d }))].sort((a, b) => a.y - b.y)
   const drop = v.drop ? f.drops.find(d => d.n === v.drop) ?? (v.drop.endsWith(': Type') ? { n: v.drop, d: '', y: 0, o: ['Lowshelf', 'Peak', 'Highshelf', 'Lowpass', 'Highpass', 'Notch'].map(x => [x, '']) } : null) : null
   return <section className={`vx-fx ${tint ? 'tint' : ''} ${tint?.ink ? 'ink' : ''} ${zigzag ? 'zigzag' : ''} ${l.on ? '' : 'off'}`} style={tint ? { '--fx': tint.bg, minHeight: flat ? undefined : one ? 502 : 470 } as React.CSSProperties : undefined}>
@@ -178,11 +188,11 @@ const Effect = memo(function Effect({ l }: { l: Link }) {
       <span className="vx-cat" style={{ top: 42 }}>{f.cat}</span>
       {v.fxInfo && <T x={16} r={16} y={64} h={15} cls="vx-help" style={{ textAlign: 'center' }}>{f.desc}</T>}
       <div style={{ paddingTop: 74 + (v.fxInfo ? 24 : 0), paddingBottom: zigzag ? 61 : 12 }}>
-        {one && <OneKnob name={l.name} value={Number(get('amount'))} onChange={amount => put({ amount })} />}
+        {one && <OneKnob name={l.name} value={Number(get('amount'))} onChange={amount => put({ amount })} moving={moving('amount')} />}
         <Special name={l.name} get={get} put={put} band={band} setBand={setBand} />
         {rows.map(({ p, d }) => d ? <Row key={d.n} d={d} value={String(get(d.n))} pick={o => put({ [d.n]: o })} info={v.fxInfo} />
           : p!.n.endsWith('Crossover') ? band < 4 && <div key={p!.n} className="vx-row" style={{ height: 64 }}><T x={24} y={19} h={19} cls="vx-m">{p!.n}</T><div className="vx-val" style={at({ r: 24, y: 14, h: 28 })}>{Math.round(Number(get(p!.n)))} <em>Hz</em></div></div>
-          : <Fragment key={p!.n}>{l.name === 'Multi-Band Comp' && p!.n === 'Input' && <hr className="vx-hr" />}<Line of={l.uid} p={p!} start={Number(standard(l.name, p!.n))} get={get} put={put} info={v.fxInfo} dim={l.name === 'Multi Filter' && p!.n === 'Gain' && !/Peak|shelf|Bell/i.test(String(get('Filter')))}
+          : <Fragment key={p!.n}>{l.name === 'Multi-Band Comp' && p!.n === 'Input' && <hr className="vx-hr" />}<Line of={l.uid} moving={moving(p!.n)} p={p!} start={Number(standard(l.name, p!.n))} get={get} put={put} info={v.fxInfo} dim={l.name === 'Multi Filter' && p!.n === 'Gain' && !/Peak|shelf|Bell/i.test(String(get('Filter')))}
             left={many && p!.n.endsWith('Frequency') ? <span className="vx-bandname"><Toggle label={`Band ${band}`} checked={get(`${band}: On`) !== 'Off'} onChange={on => put({ [`${band}: On`]: on ? 'On' : 'Off' })} />{band}</span> : undefined}
             extra={many && (p!.n.endsWith('Frequency') ? <button className="vx-val type" aria-label="Type" onClick={() => set({ drop: `${band}: Type` })}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.500"><path d={TYPE[String(get(`${band}: Type`))]} /></svg>{get(`${band}: Type`)}</button> : p!.n.endsWith('Threshold') ? <span className="vx-solo"><Toggle label="Solo" checked={get(`${band}: Solo`) === 'On'} onChange={on => put({ [`${band}: Solo`]: on ? 'On' : 'Off' })} />Solo</span> : null)} /></Fragment>)}
       </div>
@@ -192,7 +202,7 @@ const Effect = memo(function Effect({ l }: { l: Link }) {
 })
 
 /** One slider. A time in beats can also be in ms: both values are kept. */
-function Line({ p, start, get, put, info, ...rest }: { of: number; p: Param; start: number; get: Get; put: (v: Link['vals']) => void; info: boolean; dim?: boolean; left?: ReactNode; extra?: ReactNode }) {
+function Line({ p, start, get, put, info, ...rest }: { of: number; p: Param; start: number; get: Get; put: (v: Link['vals']) => void; info: boolean; dim?: boolean; left?: ReactNode; extra?: ReactNode; moving?: Moving }) {
   const unit = `${p.n} unit`, ms = MS(p), free = `${p.n} ${ms.u}`, other = p.u === 'beat' && get(unit) === ms.u
   return <Setting p={other ? ms : p} value={Number(get(other ? free : p.n))} start={other ? ms.d : start} onChange={x => put({ [other ? free : p.n]: x })} info={info ? help(p.n) : undefined}
     onUnit={p.u === 'beat' ? () => put(other ? { [unit]: 'beat' } : { [unit]: ms.u, [free]: Number(get(free)) || ms.d }) : undefined} {...rest} />
@@ -208,7 +218,7 @@ function Row({ d, value, pick, info }: { d: Drop; value: string; pick: (o: strin
   </div>
 }
 
-function OneKnob({ name, value, onChange }: { name: string; value: number; onChange: (v: number) => void }) {
+function OneKnob({ name, value, onChange, moving }: { name: string; value: number; onChange: (v: number) => void; moving?: Moving }) {
   const [turn, setTurn] = useState(false), color = dialColor(name), twice = useTwice()
   const down = (e: PointerEvent) => {
     e.stopPropagation()
@@ -221,7 +231,7 @@ function OneKnob({ name, value, onChange }: { name: string; value: number; onCha
       <circle r="64" fill={color} opacity={color === '#000' ? .55 : .45} />
       <line y1="-44" y2="-24" stroke="#fff" strokeWidth="5" style={{ transform: `rotate(${value * 270 - 135}deg)`, transition: turn || still() ? undefined : 'transform .2s ease-out' }} />
     </svg>
-    <b onPointerDown={down} onClick={e => { if (twice.tap(e)) onChange(0) }} /><span>{Math.round(value * 100)}%</span>
+    <b onPointerDown={down} onClick={e => { if (twice.tap(e)) onChange(0) }} /><span>{Math.round(value * 100)}%</span>{moving && <Mark m={moving} />}
   </div>
 }
 

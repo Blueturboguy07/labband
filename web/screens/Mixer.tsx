@@ -8,6 +8,7 @@ import { VOL0, dbText, editTrack, faderDb, moveTrack, project, shelf, ui, type T
 import { colorVar } from './Timeline'
 import { openEditor } from './tracks'
 import { own } from '../lang'
+import { moves } from '../auto'
 import { meterOf, panText, placeOf } from '../rules'
 
 const ICONS: Record<string, IconName> = { voice: 'mic', guitar: 'guitar', bass: 'guitar', drums: 'drum', instrument: 'piano', sampler: 'wave', looper: 'grid' }
@@ -41,7 +42,7 @@ export const Card = memo(function Card({ t, n, sel, off, tip }: { t: Track; n: n
         <span className="t lr" style={{ left: 'calc(100% - 47px)' }}>L</span><span className="t lr" style={{ left: 'calc(100% - 17px)' }}>R</span>
       </>}
     </div>
-    <button className="side" {...trackPress(t)}><TrackIcon t={t} />{t.fx && <span className="fxmark">FX</span>}{!t.collapsed && !!(t.auto?.volume?.length || t.auto?.pan?.length) && <span className="automark"><Icon name="auto" size={16} /></span>}</button>
+    <button className="side" {...trackPress(t)}><TrackIcon t={t} />{t.fx && <span className="fxmark">FX</span>}{!t.collapsed && moves(t) && <span className="automark"><Icon name="auto" size={16} /></span>}</button>
   </div>
 })
 

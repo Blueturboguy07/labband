@@ -338,6 +338,7 @@ Close | Cerrar | Fechar
 Done | Listo | Pronto
 Open in Studio | Abrir en el Studio | Abrir no Studio
 Automation | Automatización | Automação
+Open Automation | Abrir automatización | Abrir automação
 Center | Centro | Centro
 Automation lane, * | Automatización, * | Automação, *
 Automation point on *, bar # beat #, #% | Punto de automatización en *, compás #, tiempo #, #% | Ponto de automação em *, compasso #, tempo #, #%

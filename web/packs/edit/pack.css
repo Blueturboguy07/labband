@@ -26,6 +26,14 @@
 .ed-pop button { position: relative; width: 100%; height: 40px; justify-content: flex-start; padding-left: 47px; font-weight: 620; }
 .ed-pop button > svg:first-child { position: absolute; left: 11px; top: 8px; }
 .ed-pop button > svg:nth-of-type(2) { position: absolute; right: 8px; top: 12px; }
+/* What an automation lane can show. */
+.ed-pop.ed-lanes { padding: 0; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; }
+.ed-lanes button { flex: none; padding-left: 40px; color: var(--muted); font-weight: 450; } .ed-lanes button.on { background: var(--surface-3); color: var(--text); }
+.ed-lanes button > i { position: absolute; left: 0; top: 0; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; } .ed-lanes .vx-face { border-radius: 3px; }
+.ed-lanes button > em { position: absolute; right: 8px; top: 17px; width: 6px; height: 6px; border-radius: 3px; background: var(--c); }
+.ed-lanes .more > em { right: 36px; } .ed-lanes .dot { padding-right: 18px; } .ed-lanes .more { padding-right: 30px; } .ed-lanes .more.dot { padding-right: 46px; } .ed-lanes button > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-lanes button > svg:last-child { position: absolute; left: auto; right: 10px; top: 12px; }
+.ed-lanes button.back { height: 41px; padding-left: 68px; border-bottom: 1px solid var(--line-strong); } .ed-lanes button.back > svg:first-child { left: 10px; top: 12px; transform: scaleX(-1); } .ed-lanes button.back > i { left: 28px; }
 .ed-pop button.sep { border-top: 1px solid var(--line-strong); height: 41px; }
 .ed-panel { position: absolute; left: 0; right: 0; bottom: 0; box-shadow: 0 var(--sb) 0 var(--bg); background: var(--bg); border-top: 1px solid var(--line-strong); }
 .ed-range { position: absolute; height: 24px; touch-action: pan-y; cursor: pointer; }

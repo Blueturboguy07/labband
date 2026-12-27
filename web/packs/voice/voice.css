@@ -59,6 +59,14 @@
 .vx-vals .vx-val:first-child:nth-last-child(2) { min-width: 40px; }
 .vx-row { position: relative; }
 .vx-row.dim { opacity: .4; }
+.slider.moved { opacity: .4; }
+/* A setting with points: the mark right of its name, and the box that opens its lane. */
+.vx-named { display: flex; align-items: center; gap: 5px; }
+.vx-mark { position: relative; display: block; width: 18px; height: 19px; }
+.vx-mark > .vx-dots { position: absolute; left: -14px; top: -14px; width: 46px; height: 47px; }
+.vx-mark > .vx-ask { position: absolute; z-index: 5; left: -1px; top: 27px; height: 55px; padding: 0 15px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-1); color: var(--text); font-size: 16px; font-weight: 450; }
+.vx-row:has(.vx-ask) { z-index: 5; }
+.vx-one .vx-mark { position: absolute; left: calc(50% + 26px); top: 281px; } .vx-one .vx-mark .vx-ask { left: auto; right: -60px; }
 .vx-two { display: flex; height: 32px; padding: 3px; border-radius: 6px; background: var(--bg); font-size: 12px; }
 .vx-two button { height: 26px; min-width: 50px; padding: 0 16px; border-radius: 4px; }
 .vx-two button[aria-pressed=true] { background: var(--text); color: var(--ink); }
@@ -161,8 +169,8 @@
 .vx-fx.zigzag .slider i, .vx-fx.zigzag .slider b, .vx-fx.zigzag .toggle i { background: #282c32; }
 .vx-one { position: relative; height: 414px; text-align: center; font-size: 16px; }
 .vx-one b { position: absolute; left: calc(50% - 64px); top: 126px; width: 128px; height: 128px; touch-action: none; cursor: ns-resize; }
-.vx-one svg { position: absolute; left: calc(50% - 100px); top: 90px; overflow: visible; }
-.vx-one span { position: absolute; left: 0; right: 0; top: 282px; opacity: .8; }
+.vx-one > svg { position: absolute; left: calc(50% - 100px); top: 90px; overflow: visible; }
+.vx-one > span:not(.vx-mark) { position: absolute; left: 0; right: 0; top: 282px; opacity: .8; }
 
 /* Search and effect picker */
 .vx-groups button { position: relative; flex: none; height: 43px; padding: 0 12px; border-radius: 8px; font-weight: 620; color: var(--muted); white-space: nowrap; }
@@ -273,7 +281,7 @@
 .wide .vx-cards { top: 20px; height: 60px; }
 .wide .vx-open { padding: 0 max(16px, 50% - 324px); }
 .wide .vx-graph { width: 370px; margin: 0 auto; }
-.wide .vx-one { height: 226px; } .wide .vx-one svg { top: 0; } .wide .vx-one b { top: 36px; } .wide .vx-one span { top: 192px; }
+.wide .vx-one { height: 226px; } .wide .vx-one > svg { top: 0; } .wide .vx-one b { top: 36px; } .wide .vx-one > span:not(.vx-mark) { top: 192px; } .wide .vx-one .vx-mark { top: 191px; }
 .wide .vx-desc { max-width: none; }
 .wide .vx-tiles { top: 262px; padding: 0 max(20px, 50% - 320px); }
 /* AutoPitch: a line in the place of the knob, one row of voices with the name at the right. */

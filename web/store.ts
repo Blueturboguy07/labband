@@ -18,10 +18,10 @@ export type Region = { id: string; start: number; dur: number; wave: Wave
   /** Retune: parts of the sound file (from s, to s) that are moved by semitones. */
   tunes?: [from: number, to: number, semis: number][] }
 export type Point = [time: number, value: number]
-export type Link = { uid: number; name: string; on: boolean; vals: Record<string, number | string>; /** A reverb from before version 0.1.9. It keeps its loud sound until the user takes it out. */ old?: true }
+export type Link = { uid: number; name: string; on: boolean; vals: Record<string, number | string>; /** Points of its settings, by their names in `vals`. The value is the place of the slider 0..1. */ auto?: Record<string, Point[]>; /** A reverb from before version 0.1.9. It keeps its loud sound until the user takes it out. */ old?: true }
 /** AutoPitch of one track. When it is off, the effect and the knob keep their place. */
 export type Pitch = { tab: number; effect: string; on: boolean; knob: number; keyRoot: string; scale: string; harmony: number; algo: string; /** Custom scale: '1' = free to use, from C to B. */ notes?: string }
-export type Track = { id: string; name: string; kind: string; color: number; muted: boolean; solo: boolean; vol: number; pan: number; fx: string | null; collapsed: boolean; frozen: boolean; regions: Region[]; auto?: { volume?: Point[]; pan?: Point[] }
+export type Track = { id: string; name: string; kind: string; color: number; muted: boolean; solo: boolean; vol: number; pan: number; fx: string | null; collapsed: boolean; frozen: boolean; regions: Region[]; auto?: { volume?: Point[]; pan?: Point[]; blend?: Point[] }
   /** `preset` is the loaded effect preset, `fx` the name that the track shows ("Custom" after a change). */
   pitch?: Pitch; preset?: string | null; chain?: Link[]; blend?: number
   /** Settings of an instrument, drum machine, sampler or looper track. */
@@ -150,8 +150,8 @@ let held = false, stepped = false
 export const gesture = { start() { held = true; stepped = false }, end() { held = false }, /** The next change belongs to the last step. */ join() { held = stepped = true } }
 /** The song counts in beats: with a new tempo every region keeps its bars, and sound is stretched to fit. */
 function retime(tracks: Track[], k: number): Track[] {
-  const points = (l?: Point[]) => l?.map(([t, v]): Point => [t * k, v])
-  return tracks.map(t => ({ ...t, ...(t.auto ? { auto: { volume: points(t.auto.volume), pan: points(t.auto.pan) } } : {}),
+  const moved = (auto: Record<string, Point[] | undefined>) => Object.fromEntries(Object.entries(auto).map(([n, l]) => [n, l?.map(([t, v]): Point => [t * k, v]) ?? []]))
+  return tracks.map(t => ({ ...t, ...(t.auto ? { auto: moved(t.auto) } : {}), ...(t.chain?.some(l => l.auto) ? { chain: t.chain.map(l => l.auto ? { ...l, auto: moved(l.auto) } : l) } : {}),
     regions: t.regions.map(r => ({ ...r, start: r.start * k, dur: r.dur * k, ...(r.fadeIn ? { fadeIn: r.fadeIn * k } : {}), ...(r.fadeOut ? { fadeOut: r.fadeOut * k } : {}), ...(r.clip || r.len !== undefined ? { speed: (r.speed ?? 1) / k } : {}) })) }))
 }
 /** The playhead keeps its bar too. */

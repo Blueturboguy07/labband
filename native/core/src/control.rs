@@ -3,7 +3,7 @@ use crate::audio::{Audio, Jam, Msg, RecFlags, Recording, Shared, Trash};
 use crate::bits::CHUNK;
 use crate::fx::{make, Vals, VALS};
 use crate::pitch::{algo, mask, style, Tune};
-use crate::song::{Master, Now, Piece, Plan, Slot, Strip, Track};
+use crate::song::{Auto, Master, Now, Piece, Plan, Slot, Strip, Track};
 use crate::synth::{dialed, drum, patch, Clip, Hit, Pad, Sound, DRUMS};
 use crate::split::{stems, Splitter};
 use crate::disk::Samples;
@@ -378,18 +378,17 @@ impl Control {
             }
             let pitch = &t["pitch"];
             let tune = (!pitch.is_null()).then(|| Tune { key: or(pitch, "key", 0.0) as i32, mask: mask(pitch["scale"].as_str().unwrap_or("")), amount: or(pitch, "amount", 1.0) as f32, style: style(pitch["effect"].as_str().unwrap_or("")), harmony: or(pitch, "harmony", 1.0) as f32, algo: algo(pitch["algo"].as_str().unwrap_or("")) });
-            let (fx, slots, names) = chain(&t["fx"]);
+            let (fx, slots, names, lines) = chain(&t["fx"]);
             let kind = match &*sound { Sound::None => 0, Sound::Keys(_) => 1, Sound::Drums(_) => 2, Sound::Pads(_) => 3, Sound::Loops(_) => 4 };
             let id = hash(t["id"].as_str().unwrap_or(""));
             let base = hash((kind, tune.map(|t| (t.style, t.algo == 1))));
             let shape = hash((base, &names));
             let new = all || self.shapes.get(&id) != Some(&shape);
             shapes.insert(id, shape);
-            let points = |k: &str| -> Vec<(i64, f32)> { list(&t[k]).iter().filter_map(|p| Some((samples(p[0].as_f64()?), p[1].as_f64()? as f32))).collect() };
             tracks.push(Track { id, shape, base, sound, pieces, hits: hits(&t["hits"]), tune, fx, blend: or(t, "blend", 1.0) as f32, vol: or(t, "vol", 0.707_945_8) as f32, pan: or(t, "pan", 0.5) as f32, silent: t["silent"] == true,
-                volume: points("volume"), pans: points("pans"), strip: new.then(|| Box::new(Strip::new(kind == 1, tune, slots, kind == 4))) });
+                volume: points(&t["volume"]), pans: points(&t["pans"]), blends: points(&t["blends"]), lines, strip: new.then(|| Box::new(Strip::new(kind == 1, tune, slots, kind == 4))) });
         }
-        let (fx, slots, names) = chain(&v["masterFx"]);
+        let (fx, slots, names, _) = chain(&v["masterFx"]);
         let mut master = Track::bus();
         master.shape = hash(("master", &names)); master.fx = fx; master.vol = or(v, "master", 0.707_945_8) as f32;
         master.strip = (all || self.shapes.get(&1) != Some(&master.shape)).then(|| Box::new(Strip::new(false, None, slots, false)));
@@ -843,18 +842,24 @@ impl Control {
     }
 }
 fn look(l: &lab::Look) -> Value { json!({"loud": l.loud, "low": l.low, "mid": l.mid, "high": l.high, "punch": l.punch, "wide": l.wide, "peak": l.peak}) }
-/// Effects of a chain: the settings, the working parts and the names. Unknown names are left out.
-fn chain(v: &Value) -> (Vec<(Vals, bool)>, Vec<Slot>, Vec<String>) {
-    let (mut fx, mut slots, mut names) = (vec![], vec![], vec![]);
+/// Points of a line: `[[seconds, place 0..1], ...]` in the order of the time.
+fn points(v: &Value) -> Vec<(i64, f32)> { list(v).iter().filter_map(|p| Some((samples(p[0].as_f64()?), p[1].as_f64()? as f32))).collect() }
+/// Effects of a chain: the settings, the working parts, the names and the settings that move along points. Unknown names are left out.
+fn chain(v: &Value) -> (Vec<(Vals, bool)>, Vec<Slot>, Vec<String>, Vec<Auto>) {
+    let (mut fx, mut slots, mut names, mut lines) = (vec![], vec![], vec![], vec![]);
     for l in list(v) {
         let name = l["name"].as_str().unwrap_or("");
         let Some(f) = make(name) else { continue };
         let mut vals = [0.0f32; VALS];
         for (a, b) in vals.iter_mut().zip(list(&l["v"])) { *a = b.as_f64().unwrap_or(0.0) as f32 }
         let on = l["on"] != false;
+        for a in list(&l["auto"]) {
+            let (i, min, max, log, points) = (or(a, "i", 99.0) as usize, or(a, "min", 0.0) as f32, or(a, "max", 1.0) as f32, a["log"] == true, points(&a["points"]));
+            if i < VALS && max > min && (!log || min > 0.0) && !points.is_empty() { lines.push(Auto { slot: slots.len(), i, min, max, log, points }) }
+        }
         slots.push(Slot::new(name, f, &vals, on)); fx.push((vals, on)); names.push(name.to_string());
     }
-    (fx, slots, names)
+    (fx, slots, names, lines)
 }
 
 const CODE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

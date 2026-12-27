@@ -110,7 +110,7 @@ fn plays_exact_places_and_never_allocates() {
     let click = &out[60_010..60_190];
     assert!(click.iter().all(|s| (*s - 0.5).abs() < 0.02), "the cut is heard: {:?}", click.iter().cloned().fold(1.0f32, f32::min));
     p.cmd(json!({"cmd": "transport.play", "at": 0.0}));
-    for k in 0..20 { p.cmd(json!({"cmd": "live.touch", "track": "k", "note": 50 + k, "vel": 0.8})); p.song(song_of(vec![track("a", json!({"vol": 0.5 + k as f64 / 100.0, "audio": [a(0.5, 0.0, 0.2)]})), track("k", json!({"sound": keys, "hits": [[0.0, 1.0, 60, 0.8]], "fx": [{"name": "Studio Reverb", "v": [k, 90, 25]}]}))], json!({"end": 2.0}))); }
+    for k in 0..20 { p.cmd(json!({"cmd": "live.touch", "track": "k", "note": 50 + k, "vel": 0.8})); p.song(song_of(vec![track("a", json!({"vol": 0.5 + k as f64 / 100.0, "audio": [a(0.5, 0.0, 0.2)]})), track("k", json!({"sound": keys, "hits": [[0.0, 1.0, 60, 0.8]], "fx": [{"name": "Studio Reverb", "v": [k, 90, 25], "auto": [{"i": 1, "min": 0, "max": 100, "points": [[0.0, k as f64 / 40.0], [1.0, 0.9]]}]}], "blends": [[0.0, 1.0], [1.5, 0.3]]}))], json!({"end": 2.0}))); }
     p.wait(1.5);
     p.cmd(json!({"cmd": "transport.stop"}));
     p.halt();

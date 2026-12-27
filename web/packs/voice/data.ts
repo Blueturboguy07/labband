@@ -530,6 +530,10 @@ export const standard = (fx: string, k: string): number | string | undefined => 
   return f?.params.find(p => p.n === k)?.d ?? f?.drops.find(d => d.n === k)?.d
 }
 export const ONE_KNOB = new Set(GROUPS['One Knobs'])
+/** Slider position 0..1 of a value, and back. */
+export const place = (p: Param, n: number) => Math.min(1, Math.max(0, p.log ? Math.log(n / p.min) / Math.log(p.max / p.min) : (n - p.min) / (p.max - p.min || 1)))
+export const valueAt = (p: Param, x: number) => Number((p.log ? p.min * (p.max / p.min) ** x : p.min + x * (p.max - p.min)).toFixed(p.dec))
+export const valueText = (p: Param, n: number) => p.u === 'beat' ? BEATS[Math.round(n)] : (p.plus && n > 0 || p.u === 'dB' && p.min < 0 && p.max > 0 && n > 0 ? '+' : '') + n.toFixed(p.dec) + p.suf
 /** One line about each group. */
 export const ABOUT: Record<string, string> = {
   'One Knobs': 'One big knob, a finished sound. Fast and easy.', Polish: 'Take hiss, hum and sharp sounds away.', 'Amps & Cabs': 'Play through a guitar amp or a speaker.',
