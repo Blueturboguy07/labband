@@ -168,10 +168,12 @@ class Phone implements Sound {
   /** The tracks that the core has now, and the touches that wait in its queue. */
   private has: Track[] = []
   private waiting = 0
+  /** The keys that went down on the short way of Android. Before each block of sound the core empties the queue first and the short way after it, so their up must not take the queue: the key would hang. */
+  private short = new Set<string>()
   touch(track: string, note: number, vel: number) {
-    // The short way of Android passes the queue. So it is only for a track that is ready, and no touch may pass an older one.
-    const t = source().tracks.find(t => t.id === track)
-    if (t && !this.waiting && this.has.includes(t) && window.studioFingers?.touch(track, note, vel)) return
+    // The short way passes the queue. So a finger comes down on it only when its track is ready, and no touch may pass an older one.
+    const t = source().tracks.find(t => t.id === track), key = `${track} ${note}`, up = this.short.delete(key) && !vel
+    if ((up || t && !this.waiting && this.has.includes(t)) && window.studioFingers?.touch(track, note, vel)) { if (vel) this.short.add(key); return }
     if (this.changed()) this.push()
     this.waiting++
     plugin.command({ json: `{"cmd":"live.touch","track":"${track}","note":${note},"vel":${vel}}` }).catch(() => {}).finally(() => { this.waiting-- })

@@ -59,7 +59,7 @@ static void hear(const float *in, uint32_t n, bool sounds) {
 }
 void sc_process(ScEngine *, const float *in, float *out, uint32_t n) {
     hear(in, n, true);
-    std::fill(out, out + n * 2, 0.f);
+    std::fill(out, out + n * 2, .5f);
     place += n;
     phone.now += (take.on && phone.heavy ? phone.heavy : phone.load) * n;
 }
@@ -77,10 +77,11 @@ struct Told {
     int gaps = 0, buffer = 0, cushion = 0, holes = 0, cuts = 0, way = 0;
     double longest = 0, silence = 0, wrong = 0, trip = 0, after = 0; // ms
     double lost = 0, usual = 0, song = 0; // ms of the voice that the take does not have; the usual place of the voice; percent of the song that sounds
+    double edge = 0; // the hardest step to a silence that the app makes. The song is .5 all the time
 };
 
 static std::mt19937 dice;
-static float speaker[8192];
+static float speaker[8192], sounded = 0, edge = 0;
 
 /// One block of the output, like the callback loop of AAudio.
 static void block(Duplex &d) {
@@ -89,9 +90,11 @@ static void block(Duplex &d) {
     if (phone.chip) room = (std::ceil((room + phone.burst) / phone.chip) - 1) * phone.chip;
     phone.now = std::max(phone.now, room) + phone.jitter * std::uniform_real_distribution<>(0, 1)(dice);
     for (auto &s : phone.stop) if (phone.now >= s.from && phone.now < s.to) phone.now = s.to;
+    if (phone.now > o.written + o.later) sounded = 0; // the output ran empty: silence
     if (phone.waits && phone.now > o.written + o.later) { o.later = phone.now - o.written; o.gaps++; }
     place = o.written + o.later;
     d.onAudioReady(&o, speaker, phone.burst);
+    for (int32_t i = 0; i < phone.burst * 2; i += 2) { if (speaker[i] < .5f) edge = std::max(edge, std::abs(speaker[i] - sounded)); sounded = speaker[i]; }
     if ((!phone.waits && phone.now > o.written) || (phone.ghosts && o.sharing == oboe::SharingMode::Exclusive)) o.gaps++;
     o.written += phone.burst;
 }
@@ -146,11 +149,13 @@ static Told record(double at, double seconds, int takes) {
     g_taking = true;
     take.skip = static_cast<int64_t>(told * 48 + .5);
     take.asked = true;
+    edge = 0;
     until(at + seconds, true);
     const auto microphone = d->in;
     Told r;
     r.way = way;
     r.trip = trip();
+    r.edge = edge;
     r.gaps = d->out->gaps;
     take.on = false;
     g_taking = false;
@@ -258,6 +263,10 @@ int main() {
     r = phone_with("3 s of heavy load in one take", 3, 10, [] { phone.stop = each(5, 8, .1, 12 * 48); }, 2);
     check(r.way == kFast && r.holes == 0 && r.wrong < 1.5, "the phone stays on the fast way");
 
+    // The microphone gives 20 ms at once. The jump of the song took one such group too much, and the voice had 3 holes.
+    r = phone_with("the app stops for 60 ms, microphone 960", 3, 20, [] { phone.jitter = 40; phone.waits = true; phone.group = 960; phone.stop = each(1.5, 50, 3, 60 * 48); }, 2);
+    check(r.holes == 0 && r.cuts == 0, "the voice is whole");
+
     // Report 91a5b6bd: the phone needs three times as long as it has, for the whole take of 60 s.
     for (int way = 0; way < 4; way++) for (double load : {1.3, 3.}) {
         char name[80];
@@ -266,6 +275,7 @@ int main() {
         check(r.holes == 0 && r.cuts == 0 && r.lost < 60, "the voice is whole");
         check(r.usual < 25, "the voice is at its place in the song");
         check(r.song > 20, "a part of the song still sounds");
+        check(r.edge < .01, "the song goes down to silence without a crack");
     }
 
     // Report 1defe3a3 (moto g(10), 0.1.8): the plain mixer takes 4096 frames at once, so 4 or 5 blocks come at once. 813 holes.

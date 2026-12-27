@@ -43,6 +43,7 @@ constexpr int kGiveUp = 20;        // looks with a gap and no calm between them:
 constexpr int32_t kBehind = 1920;  // so much input waits in a take (40 ms): the phone is too slow for the song
 constexpr int32_t kPiece = 256;    // after so many frames of a take, the app looks at the input again
 constexpr int32_t kStore = 65536;  // input that waits in the app, because the phone keeps only 4096 frames
+constexpr int32_t kFade = 192;     // the song goes to silence in 4 ms: a hard edge cracks
 constexpr int kAfterTake = 2;      // the buffer grows by up to this many bursts after a take with gaps
 
 /// Bursts in the output buffer of the fast way. It only grows, and the next stream starts with it.
@@ -248,7 +249,7 @@ public:
 #endif
         const bool have_input = align(frames);
         const bool silent = have_input && behind(begin, frames);
-        if (silent) std::memset(output, 0, sizeof(float) * 2 * static_cast<size_t>(frames));
+        if (silent) quiet(output, frames);
         for (int32_t done = 0; done < frames;) {
             int32_t n = std::min(frames - done, kMaxBlock);
             if (have_input) n = fill(n);
@@ -265,6 +266,7 @@ public:
             if (have_input && g_in.hear(block_, n) > 0) sound_.store(true, std::memory_order_relaxed);
             done += n;
         }
+        if (!silent && frames > 0) { fade_ = kFade; std::copy_n(output + (frames - 1) * 2, 2, last_); }
         if ((played_ += frames) >= 10 * kRate) { played_ = 0; g_out.turn(); g_in.turn(); }
         if (have_input) watch(stream, begin, frames);
         if (phase_ == Phase::Listen) steady.store(true);
@@ -374,9 +376,18 @@ private:
         const double ms = std::chrono::duration<double, std::milli>(begin - behind_at_).count();
         if (extra <= input_burst_) behind_ = false;
         // The blocks do not come faster any more, so the output is in time again. The song stood still for the rest: it jumps.
-        else if (caught_ >= 4 * frames && ms * kRate / 1000 > caught_ * .75) { leap(extra - std::max(0, roof_ - ready())); behind_ = false; }
+        // One group of the input can be here too early, and without it the voice gets a hole. So it stays, and `watch` looks again.
+        else if (caught_ >= 4 * frames && ms * kRate / 1000 > caught_ * .75) { leap(extra - std::max(0, roof_ - ready()) - (top_ - normal)); behind_ = false; }
         caught_ += frames;
         return behind_;
+    }
+    /// No song in this block: its last sample goes down to 0. An output that ran empty is silent before that.
+    void quiet(float *output, int32_t frames) {
+        if (fade_ == kFade && ready() <= 0) fade_ = 0;
+        for (int32_t i = 0; i < frames; i++) {
+            if (fade_ > 0) fade_--;
+            for (int side = 0; side < 2; side++) output[i * 2 + side] = last_[side] * static_cast<float>(fade_) / kFade;
+        }
     }
     /// Frames that wait in the output. Under 0 = the sound chip did not wait for the app, and the app must catch up.
     int32_t ready() { return static_cast<int32_t>(std::clamp<int64_t>(out->getFramesWritten() - out->getFramesRead(), -kStore, kStore)); }
@@ -587,6 +598,8 @@ private:
     bool behind_ = false;
     std::chrono::steady_clock::time_point behind_at_{};
     int64_t caught_ = 0; // frames since then
+    float last_[2] = {}; // the last sample of the song
+    int32_t fade_ = 0;   // frames until it is silent
     int32_t first_ = 0, stored_ = 0;
     float store_[kStore] = {};
     float block_[kMaxBlock] = {};
