@@ -7,6 +7,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let place = scene as? UIWindowScene else { return }
+        open(place)
+        self.scene(scene, openURLContexts: options.urlContexts)
+    }
+
+    func open(_ place: UIWindowScene) {
         let window = UIWindow(windowScene: place)
         self.window = window
         #if DEBUG
@@ -16,7 +21,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #endif
         StudioViewController.isHere = true
         window.makeKeyAndVisible()
-        self.scene(scene, openURLContexts: options.urlContexts)
     }
 
     /// Tracks or ZIPs from another app.
