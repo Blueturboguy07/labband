@@ -1,7 +1,7 @@
 // The song (what you can undo), the view state, and the clock. Sound comes from engine.ts.
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { engine, levels, setSong } from './engine'
-import { withCopy } from './rules'
+import { rewindTo, withCopy } from './rules'
 export { dbText, faderDb } from './rules'
 
 export type Wave = 'silent' | 'beat' | 'melody' | 'loud'
@@ -316,7 +316,9 @@ function placeNotes(t: Track, r: Region, join: boolean) {
 }
 
 // Transport
-let playFrom = 0
+/** The start mark: where Play or Record was pressed last. */
+let playFrom = 0, tapped = -1e9
+export const unmark = () => { playFrom = 0; tapped = -1e9 }
 export const lastTake = { start: 0, track: null as string | null, notes: [] as Note[] }
 /** These tracks record notes, not sound. */
 const NOTES: Record<string, string> = { instrument: 'virtualInstruments', sampler: 'sampler', looper: 'looper' }
@@ -324,6 +326,7 @@ export function play() {
   const p = project.get()
   if (p.transport !== 'stopped') return
   playFrom = now
+  tapped = -1e9
   // The tools of a region go away. The region stays chosen. An open panel (volume, pitch) stays: you hear its change.
   const u = ui.get()
   if (u.slot === 'regionToolbar' && (!u.panel || u.panel === 'menu' || u.panel === 'paste')) ui.set({ slot: null, panel: null })
@@ -335,8 +338,12 @@ export function seek(t: number) {
   clock.set(at)
   engine.seek(at)
 }
-/** First to the point where Play started, then to the beginning. */
-export const rewind = () => seek(playFrom < now ? playFrom : 0)
+export function rewind(line: number, at = performance.now()) {
+  const p = project.get(), to = rewindTo(playFrom, p.snap ? line : 0, p.transport === 'playing', now, at - tapped)
+  tapped = at
+  if (!to) playFrom = 0
+  seek(to)
+}
 let arming = false
 export async function record() {
   const p = project.get()

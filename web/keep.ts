@@ -1,7 +1,7 @@
 // Projects on the phone. The open project is written after each change, so a restart opens the Studio where you left it.
 // Text files live in the app folder (Rust core); a browser uses localStorage.
 import { useEffect } from 'react'
-import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, type Project, type Shelf, type Track } from './store'
+import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, unmark, type Project, type Shelf, type Track } from './store'
 import { isPhone, run } from './studio'
 import { clipsIn } from './spec'
 import { FX } from './packs/voice/data'
@@ -104,6 +104,7 @@ export function load(song: Partial<Song>) {
   const p = project.get()
   project.set({ ...emptyProject, ...prefsOf(p), ...song, ...song.tracks && { tracks: song.tracks.map(settled) }, selectedTrack: song.tracks?.[0]?.id ?? null })
   clock.set(0)
+  unmark()
 }
 const page = () => ui.get().slot === 'library' ? 'library' : null
 export const newProject = () => { load({}); ui.set({ screen: 'studio', mixer: false, trackView: null, from: page(), slot: null, zoom: 1 }) }

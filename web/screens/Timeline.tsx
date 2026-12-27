@@ -47,9 +47,11 @@ const free = () => { const t = project.get().transport; return t === 'stopped' |
 let resume = false, leftOnly = false
 /** While the song plays, a drag stops it. After the drag it plays on from the new place. */
 const scrub = (t: number) => { if (project.get().transport === 'playing') { resume = true; stop() } seek(t) }
+/** The grid of the playhead, in seconds. */
+export const gridLine = () => { const p = project.get(); return grid(beatSeconds(p), p.beats, pps()) }
 /** With Snap on, the playhead goes to the nearest line of the grid when the song comes to rest. */
 const release = () => {
-  const p = project.get(), g = grid(beatSeconds(p), p.beats, pps())
+  const p = project.get(), g = gridLine()
   if (p.snap && free()) seek(Math.round(clock.get() / g) * g)
   if (resume) { resume = false; play() }
 }

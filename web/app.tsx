@@ -12,7 +12,7 @@ import { goBack, still } from './feel'
 import { isPhone, plugin } from './studio'
 import { lang, own, speak, t } from './lang'
 import { hasTakes, showTakes, takeRows } from './screens/Takes'
-import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, shelf, ui, type UI } from './store'
+import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, shelf, stop, ui, type UI } from './store'
 import { changed, language, leaveStudio, start, tidy, wipe } from './keep'
 import { useSound } from './engine'
 import { open, phone, rescue } from './native'
@@ -85,7 +85,13 @@ function Toasts() {
   </>
 }
 
-const exit = () => { if (project.get().transport !== 'stopped') return; if (changed()) ui.set({ slot: 'exit', sheet: null, menu: null, panel: null }); else leaveStudio() }
+/** As in BandLab: a recording must stop first, a song that plays pauses. */
+const exit = () => {
+  const was = project.get().transport
+  if (was === 'recording' || was === 'countin') return ui.set({ toast: 'Stop recording first' })
+  if (was === 'playing') stop()
+  if (changed()) ui.set({ slot: 'exit', sheet: null, menu: null, panel: null }); else leaveStudio()
+}
 const openTab = (id: string) => ui.set({ screen: id as UI['screen'], trackView: null, slot: null, mini: false })
 
 function Studio() {
@@ -166,8 +172,8 @@ window.studioBack = () => {
   if (report.get().open) { closeReport(); return true }
   if (goBack()) return true
   const u = ui.get()
-  if (u.screen === 'lyrics' || u.screen === 'settings') { openTab('studio'); return true }
-  if (u.screen === 'studio') { exit(); return true }
+  if (u.screen === 'settings') { openTab('studio'); return true }
+  if (u.screen === 'studio' || u.screen === 'lyrics') { exit(); return true }
   return false
 }
 window.studioWipe = wipe

@@ -5,6 +5,7 @@ import { pitchGlyph } from '../ui/art'
 import { I } from '../packs/voice/parts'
 import { cover } from '../packs/voice/state'
 import { beatSeconds, canRedo, canUndo, play, project, record, redo, rewind, scope, stop, undo, ui, useClock, lastTake } from '../store'
+import { gridLine } from './Timeline'
 import { addPattern } from '../packs/beats/song'
 import { Letters } from '../packs/beats/drum'
 import { LayoutButton } from '../packs/beats/play'
@@ -83,7 +84,7 @@ export function Transport() {
       {slot === 'retune' ? <SoloButton /> : <button style={{ left: 4 }} aria-label="Mixer" aria-pressed={inside ? mini : mixer} disabled={away} onClick={mix}><span className={(inside ? mini : mixer) && !away ? 'circle on' : 'circle'}><Icon name="mixer" size={28} stroke={1.8} /></span></button>}
       {/* Undo stands halfway between Mixer and Rewind, Redo halfway between Play and Metronome. On a phone on its side, both stand at the right, next to Metronome. */}
       <button style={{ left: wide ? 'calc(100% - 148px)' : 'calc(25% - 38px)' }} aria-label="Undo" disabled={!p.past || recording} onClick={undo}><Icon name="undo" size={28} stroke={1.8} /></button>
-      <button style={{ left: wide ? 'calc(50% - 84px)' : 'calc(50% - 76px)', top: 4, width: 40, height: 40 }} aria-label="Rewind" disabled={recording} onClick={rewind}><Solid name="rewind" /></button>
+      <button style={{ left: wide ? 'calc(50% - 84px)' : 'calc(50% - 76px)', top: 4, width: 40, height: 40 }} aria-label="Rewind" disabled={recording} onClick={() => rewind(gridLine())}><Solid name="rewind" /></button>
       <button style={{ left: wide ? 'calc(50% + 40px)' : 'calc(50% + 32px)' }} aria-label={playing ? 'Pause' : 'Play'} disabled={recording} onClick={() => playing ? stop() : play()}><Solid name={playing ? 'pause' : 'play'} /></button>
       <button style={{ left: wide ? 'calc(100% - 100px)' : 'calc(75% - 10px)' }} aria-label="Redo" disabled={!p.future || recording} onClick={redo}><Icon name="redo" size={28} stroke={1.8} /></button>
       <button style={{ left: 'calc(100% - 52px)' }} aria-label="Metronome" aria-pressed={p.metronome} disabled={slot === 'retune'} onClick={() => { project.set({ metronome: !p.metronome }); ui.set({ toast: p.metronome ? 'Metronome disabled' : 'Metronome enabled' }) }}><span className={p.metronome ? 'circle on' : 'circle'}><Icon name="metronome" /></span></button>

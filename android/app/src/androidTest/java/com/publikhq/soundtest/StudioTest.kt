@@ -10,6 +10,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.util.Log
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -178,6 +179,30 @@ class StudioTest {
             assertTrue(seen.getInt("state") > 0)
             assertTrue(seen.getJSONArray("stream").length() >= 3)
             assertTrue(seen.getJSONArray("stream").getJSONObject(0).getBoolean("running"))
+        }
+    }
+
+    /** A screen that goes off ends a take, so the window keeps it on while the song plays or records. */
+    @Test fun theScreenStaysOnWhileTheSongRuns() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { web = it.bridge.webView }
+            waitFor("the bridge") { js("typeof window.Capacitor?.nativePromise") == "\"function\"" }
+            ok(call("start", JSONObject().put("mic", true)))
+            fun on(): Boolean {
+                var flags = 0
+                scenario.onActivity { flags = it.window.attributes.flags }
+                return flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+            }
+            assertTrue("on before any sound", !on())
+            ok(command("""{"cmd":"session.set","song":{"tracks":[{"id":"a","vol":0.75,"pan":0.5,"sound":null,"audio":[]}],"end":8,"beat":0.5,"beats":4,"master":0.75}}"""))
+            ok(command("""{"cmd":"record.start","track":"a","at":0,"lead":0}"""))
+            waitFor("the screen stays on during a take") { on() }
+            ok(command("""{"cmd":"record.stop"}"""))
+            waitFor("the screen may go off after a take") { !on() }
+            ok(command("""{"cmd":"transport.play","at":0}"""))
+            waitFor("the screen stays on while the song plays") { on() }
+            ok(command("""{"cmd":"transport.stop"}"""))
+            waitFor("the screen may go off after Stop") { !on() }
         }
     }
 
