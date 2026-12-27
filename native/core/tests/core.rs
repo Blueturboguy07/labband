@@ -791,3 +791,29 @@ fn a_wave_shows_its_top_and_bottom() {
     assert_eq!(clip::ends(&c, 0.0, 4_800.0, 4), [128, 128, 128, 128, 230, 96, 230, 96]);
     assert_eq!(clip::ends(&c, 4_800.0, 9_600.0, 1), [128, 128]);
 }
+
+/// The old instrument plays on for 5 ms after a change, also a string, which has a line of its own.
+#[test]
+fn another_instrument_uses_no_memory_in_the_callback() {
+    let dir = std::env::temp_dir().join(format!("studio-core-{}-turn", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let engine = Engine::open(&dir).unwrap();
+    let ask = |v: Value| { let r: Value = serde_json::from_str(&engine.command(&v.to_string())).unwrap(); assert_eq!(r["ok"], true, "{v} -> {r}") };
+    let keys = |i: &str| json!({"k": "keys", "inst": i});
+    let pads = |x: f64| json!({"k": "pads", "kit": "Festival", "key": "E Minor", "pads": (0..16).map(|i| json!({"voice": i, "trig": 1, "knobs": [x]})).collect::<Vec<_>>()});
+    let mut top = 0.0f32;
+    for sound in [keys("Studio Grand"), keys("Pizzicato"), keys("pluck"), keys("guitar"), keys("Neon Saw"), keys("Night Lead"), pads(0.7), pads(0.6), json!({"k": "drums", "kit": "808"}), keys("Pizzicato"), json!({"k": "loops", "pack": "Pack 1", "tempo": 120, "key": "A Minor", "genre": "Trap"}), keys("Glass 808")] {
+        ask(json!({"cmd": "session.set", "song": song_of(vec![track("t", json!({"sound": sound}))], json!({}))}));
+        for note in [2, 40, 44, 48, 60] { for _ in 0..2 {
+            let mut out = [0.0f32; 384];
+            IN_CALLBACK.with(|c| c.set(true));
+            engine.process(None, &mut out);
+            IN_CALLBACK.with(|c| c.set(false));
+            top = out.iter().fold(top, |a, x| a.max(x.abs()));
+            ask(json!({"cmd": "live.touch", "track": "t", "note": note, "vel": 0.8}));
+        } }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(top > 0.05);
+    assert_eq!(BAD_ALLOCS.load(Relaxed), 0, "the audio thread used the allocator");
+}

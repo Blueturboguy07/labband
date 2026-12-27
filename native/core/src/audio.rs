@@ -175,7 +175,7 @@ impl Audio {
                 } }
                 for t in plan.tracks.iter_mut().chain(std::iter::once(&mut plan.master)) {
                     let mut old = self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)).find(|o| o.id == t.id);
-                    if let Some(o) = old.as_mut().filter(|o| !Arc::ptr_eq(&o.sound, &t.sound)) { if let Some(s) = &mut o.strip { s.voices.change(&o.sound, &t.sound) } }
+                    if let Some(o) = old.as_mut().filter(|o| !Arc::ptr_eq(&o.sound, &t.sound) || t.strip.is_some() && o.base != t.base) { if let Some(s) = &mut o.strip { s.voices.change(&o.sound, &t.sound) } }
                     if t.strip.is_none() {
                         match old { Some(o) if o.shape == t.shape => t.strip = o.strip.take(), _ => self.shared.lost.store(true, Relaxed) }
                         if let Some(mut s) = t.strip.take() { s.follow(t); t.strip = Some(s) }

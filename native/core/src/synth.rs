@@ -94,15 +94,27 @@ pub fn dialed(name: &str, v: [f32; 4]) -> Patch {
 }
 
 const PARTIALS: usize = 12;
+const LINE: usize = 2048;
 /// One sounding note.
-struct Tone { on: bool, note: i32, vel: f32, wait: usize, left: i64, freed: bool, live: bool, age: u32, env: f32, stage: u8, hz: f32, from: f32,
+struct Tone { on: bool, /** It sounded at the last change of the sound. */ was: bool, note: i32, vel: f32, wait: usize, left: i64, freed: bool, live: bool, age: u32, env: f32, stage: u8, hz: f32, from: f32,
     ph: [f32; 4], osc: [[f32; 2]; PARTIALS], turn: [[f32; 2]; PARTIALS], place: [f32; 2], f: Svf, lfo: Lfo, rng: Rng, line: Vec<f32>, at: usize, len: f32, lp: f32, damp: f32, held: f32, count: f32 }
 impl Tone {
-    fn new() -> Self { Self { on: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, age: 0, env: 0.0, stage: 0, hz: 0.0, from: 0.0, ph: [0.0; 4], osc: [[0.0; 2]; PARTIALS], turn: [[0.0; 2]; PARTIALS], place: [1.0; 2], f: Svf::default(), lfo: Lfo::default(), rng: Rng(77), line: vec![0.0; 2048], at: 0, len: 100.0, lp: 0.0, damp: 0.5, held: 0.0, count: 0.0 } }
+    fn new() -> Self { Self { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, age: 0, env: 0.0, stage: 0, hz: 0.0, from: 0.0, ph: [0.0; 4], osc: [[0.0; 2]; PARTIALS], turn: [[0.0; 2]; PARTIALS], place: [1.0; 2], f: Svf::default(), lfo: Lfo::default(), rng: Rng(77), line: vec![0.0; LINE], at: 0, len: 100.0, lp: 0.0, damp: 0.5, held: 0.0, count: 0.0 } }
+    /// The next samples, and the note is as before.
+    fn ahead(&mut self, p: &Patch, l: &mut [f32], r: &mut [f32]) {
+        let mut line = [0.0f32; LINE];
+        line.copy_from_slice(&self.line);
+        // `vec![]` takes no memory, and at the end the empty one goes away.
+        let mut now = Tone { line: vec![], ..*self };
+        for (l, r) in l.chunks_mut(CHUNK).zip(r.chunks_mut(CHUNK)) { if self.on { self.run(p, l, r) } }
+        std::mem::swap(&mut now.line, &mut self.line);
+        now.line.copy_from_slice(&line);
+        *self = now;
+    }
     fn start(&mut self, p: &Patch, note: i32, vel: f32, wait: usize, left: i64, live: bool, from: Option<f32>) {
         let hz = 440.0 * ((note as f32 - 69.0) / 12.0).exp2();
         self.on = true; self.note = note; self.vel = vel; self.wait = wait; self.left = left; self.live = live; self.freed = false; self.age = 0; self.stage = 0; self.hz = hz; self.from = from.unwrap_or(hz);
-        if from.is_none() { self.env = 0.0; self.ph = [0.0, 0.33, 0.71, 0.0]; self.f = Svf::default(); }
+        if from.is_none() { self.was = false; self.env = 0.0; self.ph = [0.0, 0.33, 0.71, 0.0]; self.f = Svf::default(); }
         let pan = ((note - 60) as f32 / 90.0).clamp(-0.35, 0.35);
         self.place = [1.0 - pan.max(0.0), 1.0 + pan.min(0.0)];
         match p.body {
@@ -344,7 +356,7 @@ pub struct Hit { pub at: i64, pub len: i64, pub note: i32, pub vel: f32 }
 
 /// A sample that sounds.
 #[derive(Clone, Copy)]
-struct Shot { on: bool, note: i32, vel: f32, wait: usize, left: i64, freed: bool, live: bool, x: f64, env: f32, lp: [f32; 2] }
+struct Shot { on: bool, was: bool, note: i32, vel: f32, wait: usize, left: i64, freed: bool, live: bool, x: f64, env: f32, lp: [f32; 2] }
 impl Shot {
     /// `run` for `n` samples that nobody hears.
     fn skip(&mut self, sound: &Sound, n: usize) {
@@ -370,35 +382,14 @@ impl Shot {
         if hold < n && self.env <= 0.0 || self.x >= len { self.on = false }
     }
 }
-/// After a change of the sound, the first new sample comes out of the level and the direction of the last old ones. What is missing goes away in 5 ms.
-#[derive(Clone, Copy, Default)]
-struct Joint { past: [f32; 3], new: bool, gap: f32, lean: f32, age: f32, w: f32 }
-impl Joint {
-    /// `was` = what `x` held before the voices.
-    fn run(&mut self, x: &mut [f32], was: &[f32]) {
-        let own = |x: &[f32], i: usize| x[i] - was[i];
-        // The step of a saw is no direction.
-        let way = |a: f32, b: f32, c: f32| { let (s, t) = (b - a, c - b); if s * t > 0.0 { s.signum() * s.abs().min(t.abs()) } else { 0.0 } };
-        if std::mem::take(&mut self.new) {
-            let [a, b, c] = self.past;
-            let (old, new) = (way(a, b, c), if x.len() > 2 { way(own(x, 0), own(x, 1), own(x, 2)) } else { 0.0 });
-            (self.gap, self.lean, self.age, self.w) = (c + old - own(x, 0), old - new, 0.0, 1.0);
-        }
-        for s in x.iter_mut() {
-            if self.w == 0.0 { break }
-            *s += (self.gap + self.lean * self.age * soft((1.0 - self.age / 16.0).max(0.0))) * soft(self.w);
-            self.age += 1.0;
-            toward(&mut self.w, 0.0, RAMP * 2.0);
-        }
-        self.past = (x.len().saturating_sub(3)..x.len()).fold(self.past, |p, i| [p[1], p[2], own(x, i)]);
-    }
-}
 const TONES: usize = 20;
 const SHOTS: usize = 24;
-pub struct Voices { tones: Vec<Tone>, shots: [Shot; SHOTS], next: usize, last: Option<f32>, joint: [Joint; 2] }
+/// The old sound plays on for 5 ms after a change.
+const FADE: usize = 240;
+pub struct Voices { tones: Vec<Tone>, shots: [Shot; SHOTS], next: usize, last: Option<f32>, /** The place in the song after the last block. */ song: i64, /** What the old sound plays after a change, and how much of it is left. */ tail: [[f32; FADE]; 2], fade: usize }
 impl Voices {
-    pub fn new(keys: bool) -> Self { Self { tones: if keys { (0..TONES).map(|_| Tone::new()).collect() } else { vec![] }, shots: [Shot { on: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, x: 0.0, env: 0.0, lp: [0.0; 2] }; SHOTS], next: 0, last: None, joint: [Joint::default(); 2] } }
-    pub fn busy(&self) -> bool { self.tones.iter().any(|t| t.on) || self.shots.iter().any(|s| s.on) }
+    pub fn new(keys: bool) -> Self { Self { tones: if keys { (0..TONES).map(|_| Tone::new()).collect() } else { vec![] }, shots: [Shot { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, x: 0.0, env: 0.0, lp: [0.0; 2] }; SHOTS], next: 0, last: None, song: 0, tail: [[0.0; FADE]; 2], fade: 0 } }
+    pub fn busy(&self) -> bool { self.fade > 0 || self.tones.iter().any(|t| t.on) || self.shots.iter().any(|s| s.on) }
     /// `left` = length in samples. `live` notes stay until `off`.
     pub fn on(&mut self, sound: &Sound, note: i32, vel: f32, wait: usize, left: i64, live: bool) {
         match sound {
@@ -418,7 +409,7 @@ impl Voices {
                 for s in self.shots.iter_mut().filter(|s| s.on && (s.note == note && !matches!(sound, Sound::Drums(_)) || g > 0 && group(s.note) == g)) { s.freed = true; s.live = false; s.env = s.env.min(0.6) }
                 self.next = (self.next + 1) % SHOTS;
                 let i = self.shots.iter().position(|s| !s.on).unwrap_or(self.next);
-                self.shots[i] = Shot { on: true, note, vel, wait, left, freed: false, live, x: 0.0, env: 0.0, lp: [0.0; 2] };
+                self.shots[i] = Shot { on: true, was: false, note, vel, wait, left, freed: false, live, x: 0.0, env: 0.0, lp: [0.0; 2] };
             }
         }
     }
@@ -429,26 +420,66 @@ impl Voices {
     /// All notes fade out (stop, jump).
     pub fn quiet(&mut self) { for t in self.tones.iter_mut().filter(|t| t.on && !t.live) { t.free() } for s in self.shots.iter_mut().filter(|s| s.on && !s.live) { s.freed = true; s.left = -1 } }
     /// The track gets another sound. The notes go on in it, but a note of another body ends: a string cannot go on with the numbers of a piano.
+    /// The old sound plays on for 5 ms and goes down while the new one comes up. So nothing jumps, and a sample that did not change stays as it is.
     pub fn change(&mut self, old: &Sound, new: &Sound) {
-        if let (Sound::Keys(a), Sound::Keys(b)) = (old, new) { if a.body != b.body { for t in &mut self.tones { t.on = false } } }
-        for j in &mut self.joint { j.new = true }
+        if !self.busy() { return }
+        // What would sound now: the voices from before the last change (it can be shorter ago than 5 ms), and the others.
+        let mut next = [[[0.0f32; FADE]; 2]; 2];
+        if let Sound::Keys(p) = old {
+            let ends = matches!(new, Sound::Keys(b) if b.body != p.body);
+            for t in self.tones.iter_mut().filter(|t| t.on) {
+                let [l, r] = &mut next[t.was as usize];
+                t.ahead(p, l, r);
+                if ends { t.on = false }
+            }
+        }
+        let shots = self.shots;
+        for (was, [l, r]) in next.iter_mut().enumerate() {
+            for (k, (l, r)) in l.chunks_mut(CHUNK).zip(r.chunks_mut(CHUNK)).enumerate() { self.samples(old, self.song + (k * CHUNK) as i64, Some(was == 1), l, r) }
+        }
+        self.shots = shots;
+        let [fresh, was] = next;
+        for i in 0..FADE {
+            let w = soft(self.fade as f32 / FADE as f32);
+            for c in 0..2 { self.tail[c][i] = fresh[c][i] + was[c][i] * (1.0 - w) + if self.fade > 0 { self.tail[c][FADE - self.fade] * w } else { 0.0 } }
+            self.fade = self.fade.saturating_sub(1);
+        }
+        self.fade = FADE;
+        for t in &mut self.tones { t.was = true }
+        for s in &mut self.shots { s.was = true }
     }
     /// The voices of a new strip: the notes of the old one end.
-    pub fn after(&mut self, old: &Voices) { self.joint = old.joint.map(|j| Joint { past: j.past, new: true, ..Joint::default() }) }
+    pub fn after(&mut self, old: &Voices) { (self.tail, self.fade, self.song) = (old.tail, old.fade, old.song) }
     /// `n` samples are left out. After them, all voices are where they would be.
     pub fn skip(&mut self, sound: &Sound, n: usize) {
         // After this, the whole song comes up from silence.
-        self.joint = Default::default();
+        (self.fade, self.song) = (0, self.song + n as i64);
         if let Sound::Keys(p) = sound { for t in self.tones.iter_mut().filter(|t| t.on) { t.skip(p, n) } }
         for s in self.shots.iter_mut().filter(|s| s.on) { s.skip(sound, n) }
     }
     /// `song` = sample position for the loops.
     pub fn run(&mut self, sound: &Sound, song: i64, l: &mut [f32], r: &mut [f32]) {
         let n = l.len();
-        let mut was = [[0.0f32; CHUNK]; 2];
-        was[0][..n].copy_from_slice(l); was[1][..n].copy_from_slice(r);
-        if let Sound::Keys(p) = sound { for t in self.tones.iter_mut().filter(|t| t.on) { t.run(p, l, r) } }
-        for s in self.shots.iter_mut().filter(|s| s.on) {
+        self.song = song + n as i64;
+        if self.fade == 0 { self.sing(sound, song, None, l, r); return }
+        let (mut a, mut b) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
+        self.sing(sound, song, Some(true), &mut a[..n], &mut b[..n]);
+        // A note that starts now has its full attack.
+        self.sing(sound, song, Some(false), l, r);
+        for i in 0..n {
+            let w = soft(self.fade as f32 / FADE as f32);
+            l[i] += a[i] * (1.0 - w); r[i] += b[i] * (1.0 - w);
+            if self.fade > 0 { let at = FADE - self.fade; l[i] += self.tail[0][at] * w; r[i] += self.tail[1][at] * w; self.fade -= 1 }
+        }
+    }
+    /// `was`: only the voices from before the last change, or only the others.
+    fn sing(&mut self, sound: &Sound, song: i64, was: Option<bool>, l: &mut [f32], r: &mut [f32]) {
+        if let Sound::Keys(p) = sound { for t in self.tones.iter_mut().filter(|t| t.on && was.is_none_or(|w| w == t.was)) { t.run(p, l, r) } }
+        self.samples(sound, song, was, l, r)
+    }
+    fn samples(&mut self, sound: &Sound, song: i64, was: Option<bool>, l: &mut [f32], r: &mut [f32]) {
+        let n = l.len();
+        for s in self.shots.iter_mut().filter(|s| s.on && was.is_none_or(|w| w == s.was)) {
             match sound {
                 Sound::Drums(d) => {
                     let Some(c) = d.get(s.note as usize) else { s.on = false; continue };
@@ -501,7 +532,6 @@ impl Voices {
                 _ => s.on = false,
             }
         }
-        self.joint[0].run(l, &was[0]); self.joint[1].run(r, &was[1]);
     }
 }
 /// Plays notes into a new stereo sound, for loops and pads.

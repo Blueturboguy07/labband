@@ -103,8 +103,8 @@ fn another_instrument_while_a_note_sounds() {
                 let (most, sharp) = (a.top.max(b.top), a.high.max(b.high));
                 // More than both sounds together.
                 if top > (a.top + b.top) * 1.5 { loud.push((top / most, format!("{what} ({})", from.name))) }
-                // 6 dB over the sharpest part of both, and not under -30 dB.
-                if high > sharp * 2.0 && high > most * 0.0316 { cracks.push((20.0 * (high / most).log10(), 20.0 * (sharp / most).log10(), format!("{what} ({})", from.name))) }
+                // 6 dB over the sharpest part of both, and not under -40 dB.
+                if high > sharp * 2.0 && high > most * 0.01 { cracks.push((20.0 * (high / most).log10(), 20.0 * (sharp / most).log10(), format!("{what} ({})", from.name))) }
             }
             if hit { d.play(false) } else { d.touch(a.note, 0.0) }
             let at = d.out.len();
@@ -134,4 +134,58 @@ fn no_voice_gives_a_wrong_number() {
         for (old, new) in [(&a, &b), (&b, &a)] { v.change(old, new); v.on(new, note + 3, 1.0, 5, 9000, false); hear(&mut v, new, 40) }
         assert!(top < 3.0, "{top}");
     } } }
+}
+
+/// The knobs and lists of the app send a new sound every 40 ms. A cymbal is bright: a guess of its next samples was 4 times too loud.
+#[test]
+fn a_knob_or_another_kit_while_a_sample_sounds() {
+    let mut d = Desk::new();
+    let track = |s: &Value| json!({"id": "t", "vol": 0.6, "pan": 0.5, "sound": s, "silent": false});
+    let set = |d: &Desk, s: &[&Value]| { let mut t: Vec<Value> = s.iter().map(|s| track(s)).collect(); for (i, x) in t.iter_mut().enumerate().skip(1) { x["id"] = json!(format!("s{i}")); x["silent"] = json!(true) } d.say(json!({"cmd": "session.set", "song": {"tracks": t, "beat": 0.5, "beats": 4, "master": 0.7, "end": 5.0}})); };
+    let pads = |kit: &str, key: &str, change: Value| json!({"k": "pads", "kit": kit, "key": key, "pads": (0..16).map(|i| { let mut p = json!({"voice": i, "trig": 1}); if change["pad"].is_null() || change["pad"] == i { for (k, v) in change.as_object().unwrap() { if k != "pad" { p[k] = v.clone() } } } p }).collect::<Vec<_>>()});
+    // The volume of pad 1 turns while another pad sounds: nobody hears that.
+    let mut worst = (0.0f32, String::new());
+    // 1 = a change in each block of 4 ms, so the second comes while the first is not finished.
+    for (kit, key) in [("Lowstep", "F Minor"), ("Vinyl Soul", "D Minor"), ("Gumdrop Trap", "G Major"), ("Red Light Drill", "C Minor")] { for (pad, every) in (1..16).flat_map(|p| [(p, 10), (p, 1)]) {
+        let mut go = |turn: bool| {
+            let sound = |x: f64| pads(kit, key, json!({"pad": 0, "knobs": [x]}));
+            d.clean(&[]); set(&d, &[&sound(0.7)]); d.hear(3); d.out.clear();
+            d.touch(36 + pad, 0.8);
+            for k in 1..12 { d.hear(every); if turn { set(&d, &[&sound(0.7 - k as f64 * 0.03)]) } }
+            d.hear(10);
+            d.touch(36 + pad, 0.0); std::mem::take(&mut d.out)
+        };
+        let (still, turned) = (go(false), go(true));
+        let off = still.iter().zip(&turned).map(|(a, b)| (a[0] - b[0]).abs().max((a[1] - b[1]).abs())).fold(0.0, f32::max);
+        if off > worst.0 { worst = (off, format!("{kit}, pad {}", pad + 1)) }
+    } }
+    println!("a knob of another pad: difference {:.5} ({})", worst.0, worst.1);
+    let quiet = worst.0 < 0.001;
+    // One change to another sound of the same kind, at 6 places. The limit is the loudest sample of both sounds together.
+    let kit = |k: &str| json!({"k": "drums", "kit": k});
+    let cut = |x: Value| pads("Lowstep", "F Minor", x);
+    let pack = |t: f64| json!({"k": "loops", "pack": "Pack 1", "tempo": t, "key": "A Minor", "genre": "Trap"});
+    let keys = |i: &str, v: [f64; 4]| json!({"k": "keys", "inst": i, "dials": v});
+    let mut loud = vec![];
+    for (what, a, b, notes) in [
+        ("808 to 909", kit("808"), kit("909"), (0..12).collect::<Vec<i32>>()), ("Brush Jazz to Trap", kit("Brush Jazz"), kit("Trap"), (0..12).collect()),
+        ("start of a pad", cut(json!({"from": 0.0})), cut(json!({"from": 0.02})), (36..52).collect()), ("volume of a pad", cut(json!({"knobs": [0.7]})), cut(json!({"knobs": [0.2]})), (36..52).collect()),
+        ("another kit of pads", pads("Red Light Drill", "C Minor", json!({})), pads("Lowstep", "F Minor", json!({})), (36..52).collect()),
+        ("tempo of the Looper", pack(120.0), pack(121.0), (36..52).collect()), ("dial of Glass 808", keys("Glass 808", [0.35, 0.0, 0.57, 0.43]), keys("Glass 808", [0.4, 0.0, 0.57, 0.43]), vec![36, 48, 60, 84]),
+        ("dial of Radio Code", keys("Radio Code", [1.0, 0.83, 0.0, 0.0]), keys("Radio Code", [0.9, 0.7, 0.0, 0.0]), vec![48, 60, 84]), ("pads to drums", cut(json!({})), kit("808"), (44..48).collect()),
+    ] {
+        let (mut top, mut name) = (0.0f32, String::new());
+        for note in notes { for at in [2, 3, 5, 8, 9, 14] {
+            let mut go = |x: &Value, y: &Value| {
+                d.clean(&[]); set(&d, &[x, &a, &b]); d.hear(3); d.out.clear();
+                d.touch(note, 0.8); d.hear(at); set(&d, &[y, &a, &b]);
+                d.hear(12); d.touch(note, 0.0); d.look((at * BLOCK).saturating_sub(960), (at + 12) * BLOCK).0
+            };
+            let (x, y, z) = (go(&a, &a), go(&b, &b), go(&a, &b));
+            if x + y > 0.01 && z / (x + y) > top { (top, name) = (z / (x + y), format!("note {note}, block {at}")) }
+        } }
+        println!("{what}: at most {top:.2} times both sounds ({name})");
+        if top > 1.02 { loud.push(what) }
+    }
+    assert!(quiet && loud.is_empty(), "{loud:?}");
 }
