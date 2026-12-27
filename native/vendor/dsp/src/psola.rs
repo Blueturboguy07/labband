@@ -204,6 +204,18 @@ impl Ear {
         (best, if curve < 0.0 && curve.is_finite() {math::clamp(0.5 * (a - c) / curve, -0.5, 0.5)} else {0.0})
     }
 
+    /// Silence, or a sound without a start in it: no 2 ms are much louder than the average.
+    fn is_even(&self, from: i64, to: i64) -> bool {
+        let (mut top, mut sum, mut count) = (0.0f32, 0.0f32, 0.0f32);
+        for start in (from..to - 95).step_by(96) {
+            let energy: f32 = (start..start + 96).map(|place| self.input[(place & RING_MASK) as usize]).map(|x| x * x).sum();
+            top = top.max(energy);
+            sum += energy;
+            count += 1.0;
+        }
+        top < 96.0 * 4.0e-6 || top * count < 2.5 * sum
+    }
+
     /// Half of the length of a grain.
     fn half(&self) -> i64 { (libm::round(self.period) as i64).min(self.reach) }
 
@@ -264,6 +276,10 @@ impl Voice<'_> {
             if self.through {
                 // All grains have the same distance from the input, so together they are the input itself.
                 *self.slip = libm::round(*self.slip);
+                // Back to the exact place, or a deep voice has its consonants up to 14 ms late. The grain before fades out while this one
+                // fades in, so there is no click. The sound between the two places gets lost: a "t" in there keeps its shift.
+                let (place, slip) = (libm::round(center) as i64, *self.slip as i64);
+                if slip != 0 && ear.is_even(place + slip.min(0) - ear.half(), place + slip.max(0) + ear.half()) {*self.slip = 0.0;}
                 self.overlap_add(ear, libm::round(center) + *self.slip, libm::round(center), 1.0);
                 *self.next_synth += ear.period;
                 continue;

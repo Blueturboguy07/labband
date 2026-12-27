@@ -384,6 +384,38 @@ fn autopitch_lets_a_sound_without_a_note_through() {
     }
 }
 
+/// The shift in time of the last tuned piece stayed until the next note, also in silence: a deep voice had its consonants up to 14 ms late.
+#[test]
+fn autopitch_keeps_the_consonants_of_a_deep_voice_in_time() {
+    use studio_core::pitch::{mask, Pitch, Tune};
+    for algo in 0..3 {
+        let mut p = Pitch::new(&Tune { key: 0, mask: mask("Chromatic"), amount: 1.0, style: 0, harmony: 1.0, algo });
+        let mut random = 1u32;
+        let mut noise = || { random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (random >> 8) as f32 / 8_388_608.0 - 1.0 };
+        // 24 words of 0.5 s: 0.3 s of a note from 78 to 92 Hz, 0.1 s of silence, and a "t" of 5 ms. Each second word has an "s" right after the note.
+        let x: Vec<f32> = (0..24 * 24_000).map(|i| {
+            let (word, at) = (i / 24_000, i % 24_000);
+            let (t, hz) = (at as f32 / 48_000.0, 78.0 + (word * 7 % 24) as f32 * 0.6);
+            match at { 0..=14_399 => (1..12).map(|k| (t * hz * k as f32 * std::f32::consts::TAU).sin() / k as f32).sum::<f32>() * 0.15 * (at.min(14_400 - at) as f32 / 480.0).min(1.0), 19_200..=19_439 => noise() * 0.2, 14_401..=18_239 if word % 2 == 1 => noise() * 0.1, _ => 0.0 }
+        }).collect();
+        let mut y = vec![];
+        for c in x.chunks(96) { let mut l = [0.0; 96]; p.run(c, &mut l, &mut [0.0; 96]); y.extend_from_slice(&l) }
+        let late = p.delay() as usize;
+        let shifts: Vec<f32> = (0..23).map(|word| {
+            let at = word * 24_000 + 19_200;
+            let first = (at + late - 860..at + late + 1920).find(|i| y[*i].abs() > 0.02).expect("a consonant");
+            (first as f32 - (at + late) as f32) / 48.0
+        }).collect();
+        println!("algorithm {algo}: {shifts:.1?} ms");
+        assert!(shifts.iter().all(|ms| ms.abs() <= 3.0), "{algo}: {shifts:.1?}");
+        for word in (1..23).step_by(2) {
+            // The shifter is one sample earlier than `delay` says.
+            let at = word * 24_000 + 17_000;
+            assert!((at..at + 960).all(|i| (y[i + late - 1] - x[i]).abs() < 1e-4), "{algo}: the s of word {word} is not in time");
+        }
+    }
+}
+
 /// Low-Latency made every voice under 100 Hz sing 100 Hz.
 #[test]
 fn low_latency_tunes_a_deep_voice() {
