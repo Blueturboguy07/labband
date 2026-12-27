@@ -175,6 +175,30 @@ class BadPhoneTest {
             fast()
         }
     }
+
+    /** The user moves the sound to other headphones and back. Android ends the stream each time, but the way is good. */
+    @Test fun aSoundThatMovesKeepsItsWay() {
+        phone {
+            Faults.end(1, 150)
+            on("start") { studio.start(false) }
+            val from = System.nanoTime()
+            for (stream in 1..4) {
+                Faults.output(1 + stream % 2)
+                var last = 0L
+                while (System.nanoTime() - from < 60_000_000_000) {
+                    val now = Native.health()
+                    if (now in 0 until last) break // the next stream
+                    last = maxOf(last, now)
+                    Thread.sleep(20)
+                }
+                log("stream $stream ended after $last blocks, ${(System.nanoTime() - from) / 1_000_000} ms: ${studio.facts()}")
+                assertEquals("a good phone lost the fast way", 0, way())
+            }
+            assertTrue("the streams did not end", System.nanoTime() - from < 60_000_000_000)
+            fast()
+        }
+    }
+
     /** The next test starts with the fast way. */
     private fun fast() {
         Faults.none()

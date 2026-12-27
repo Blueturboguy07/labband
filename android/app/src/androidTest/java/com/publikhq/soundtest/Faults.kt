@@ -11,5 +11,7 @@ internal object Faults {
     @JvmStatic external fun mute(ways: Int)
     /** On the first `ways` ways Android asks for `blocks` blocks of sound and then for no more, without an error. */
     @JvmStatic external fun end(ways: Int, blocks: Int)
-    fun none() { set(0, 0, 2); late(0, false); mute(0); end(0, 0) }
+    /** The stream says that it plays on this device. 0 = the real one. */
+    @JvmStatic external fun output(device: Int)
+    fun none() { set(0, 0, 2); late(0, false); mute(0); end(0, 0); output(0) }
 }

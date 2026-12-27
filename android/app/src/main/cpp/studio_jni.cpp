@@ -75,7 +75,8 @@ Loud g_out, g_in;
 // The microphone gives only zeros on the first `g_mute` ways.
 // For 10 of 50 blocks the newest `g_hold` frames of the microphone are not there yet. The fast way counts a gap for each block.
 // On the first `g_ends` ways Android asks for `g_blocks` blocks of sound and then for no more, without an error.
-std::atomic<int> g_deaf{0}, g_stall{0}, g_hold{0}, g_mute{0}, g_ends{0}, g_blocks{0};
+// With `g_output`, the stream says that it plays on this device.
+std::atomic<int> g_deaf{0}, g_stall{0}, g_hold{0}, g_mute{0}, g_ends{0}, g_blocks{0}, g_output{0};
 std::atomic<bool> g_ghosts{false};
 #endif
 
@@ -714,6 +715,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_end(JNIEnv 
     g_blocks.store(blocks);
     g_ends.store(ways);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_output(JNIEnv *, jclass, jint device) { g_output.store(device); }
 extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_late(JNIEnv *, jclass, jint hold, jboolean ghosts) {
     g_hold.store(hold);
     g_ghosts.store(ghosts);
@@ -740,6 +742,9 @@ STUDIO(jdouble, playLatency)(JNIEnv *, jclass) {
     return duplex ? duplex->play_latency() : 0;
 }
 STUDIO(jint, outputDevice)(JNIEnv *, jclass) {
+#ifndef NDEBUG
+    if (g_output.load() != 0) return g_output.load();
+#endif
     auto duplex = current();
     return duplex && duplex->out ? duplex->out->getDeviceId() : 0;
 }

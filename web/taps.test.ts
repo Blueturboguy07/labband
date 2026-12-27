@@ -30,4 +30,5 @@ is.deepEqual([.86, 1, .505, .5, .495, .195, 0].map(v => pointText('pan', v)), ['
 // A tap on a dot of the chosen region counts as a tap on the region. Before, it took the choice away, and the next drag moved the song and not the region.
 const lane = readFileSync(`${import.meta.dirname}/screens/Arrange.tsx`, 'utf8')
 for (const edge of ["'loop'", 'end']) is.ok(lane.includes(`onPointerDown={e => dragRegion(e, r.id, ${edge})} onClick={dotTap}`), `the dot ${edge} takes a tap`)
+is.ok(readFileSync(`${import.meta.dirname}/screens/TrackView.tsx`, 'utf8').includes('onPointerDown={e => dragRegion(e, r.id, end)} onClick={e => e.stopPropagation()}'), 'the dot of the track page keeps the choice')
 console.log('taps ok')

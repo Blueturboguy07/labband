@@ -45,7 +45,7 @@ function Song({ t }: { t: Track }) {
       <i className="mid" />
       {t.regions.filter(r => (r.start + r.dur) * px > a && r.start * px < b).map(r => <div key={r.id}>
         <button className={r.id === sel ? 'region sel' : 'region'} aria-label={regionLabel(project.get(), t, r)} style={{ left: r.start * px, width: r.dur * px }} onPointerDown={e => { if (r.id === sel && idle) dragRegion(e, r.id, 'move') }} onClick={e => { e.stopPropagation(); if (idle) project.set({ selectedRegion: r.id }) }}><span className="wave" style={{ transform: `scale(1, ${10 ** ((r.gain ?? 0) / 20)})` }}><Waveform r={r} px={px} /></span></button>
-        {r.id === sel && idle && (['start', 'end'] as const).filter(end => end === 'end' || r.take).map(end => <span key={end} className="handle end" role="button" aria-label={`${end === 'end' ? 'End' : 'Start'} handle, ${regionLabel(project.get(), t, r)}`} style={{ left: (end === 'end' ? r.start + r.dur : r.start) * px - 16, top: wide ? 'calc(51.1% - 16px)' : 'calc(49% - 4px)' }} onPointerDown={e => dragRegion(e, r.id, end)} />)}
+        {r.id === sel && idle && (['start', 'end'] as const).filter(end => end === 'end' || r.take).map(end => <span key={end} className="handle end" role="button" aria-label={`${end === 'end' ? 'End' : 'Start'} handle, ${regionLabel(project.get(), t, r)}`} style={{ left: (end === 'end' ? r.start + r.dur : r.start) * px - 16, top: wide ? 'calc(51.1% - 16px)' : 'calc(49% - 4px)' }} onPointerDown={e => dragRegion(e, r.id, end)} onClick={e => e.stopPropagation()} />)}
       </div>)}
       <LiveTake track={t.id} style={{}} />
     </div>
