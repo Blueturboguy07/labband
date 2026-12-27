@@ -370,11 +370,34 @@ impl Shot {
         if hold < n && self.env <= 0.0 || self.x >= len { self.on = false }
     }
 }
+/// After a change of the sound, the first new sample comes out of the level and the direction of the last old ones. What is missing goes away in 5 ms.
+#[derive(Clone, Copy, Default)]
+struct Joint { past: [f32; 3], new: bool, gap: f32, lean: f32, age: f32, w: f32 }
+impl Joint {
+    /// `was` = what `x` held before the voices.
+    fn run(&mut self, x: &mut [f32], was: &[f32]) {
+        let own = |x: &[f32], i: usize| x[i] - was[i];
+        // The step of a saw is no direction.
+        let way = |a: f32, b: f32, c: f32| { let (s, t) = (b - a, c - b); if s * t > 0.0 { s.signum() * s.abs().min(t.abs()) } else { 0.0 } };
+        if std::mem::take(&mut self.new) {
+            let [a, b, c] = self.past;
+            let (old, new) = (way(a, b, c), if x.len() > 2 { way(own(x, 0), own(x, 1), own(x, 2)) } else { 0.0 });
+            (self.gap, self.lean, self.age, self.w) = (c + old - own(x, 0), old - new, 0.0, 1.0);
+        }
+        for s in x.iter_mut() {
+            if self.w == 0.0 { break }
+            *s += (self.gap + self.lean * self.age * soft((1.0 - self.age / 16.0).max(0.0))) * soft(self.w);
+            self.age += 1.0;
+            toward(&mut self.w, 0.0, RAMP * 2.0);
+        }
+        self.past = (x.len().saturating_sub(3)..x.len()).fold(self.past, |p, i| [p[1], p[2], own(x, i)]);
+    }
+}
 const TONES: usize = 20;
 const SHOTS: usize = 24;
-pub struct Voices { tones: Vec<Tone>, shots: [Shot; SHOTS], next: usize, last: Option<f32> }
+pub struct Voices { tones: Vec<Tone>, shots: [Shot; SHOTS], next: usize, last: Option<f32>, joint: [Joint; 2] }
 impl Voices {
-    pub fn new(keys: bool) -> Self { Self { tones: if keys { (0..TONES).map(|_| Tone::new()).collect() } else { vec![] }, shots: [Shot { on: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, x: 0.0, env: 0.0, lp: [0.0; 2] }; SHOTS], next: 0, last: None } }
+    pub fn new(keys: bool) -> Self { Self { tones: if keys { (0..TONES).map(|_| Tone::new()).collect() } else { vec![] }, shots: [Shot { on: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, x: 0.0, env: 0.0, lp: [0.0; 2] }; SHOTS], next: 0, last: None, joint: [Joint::default(); 2] } }
     pub fn busy(&self) -> bool { self.tones.iter().any(|t| t.on) || self.shots.iter().any(|s| s.on) }
     /// `left` = length in samples. `live` notes stay until `off`.
     pub fn on(&mut self, sound: &Sound, note: i32, vel: f32, wait: usize, left: i64, live: bool) {
@@ -405,14 +428,25 @@ impl Voices {
     }
     /// All notes fade out (stop, jump).
     pub fn quiet(&mut self) { for t in self.tones.iter_mut().filter(|t| t.on && !t.live) { t.free() } for s in self.shots.iter_mut().filter(|s| s.on && !s.live) { s.freed = true; s.left = -1 } }
+    /// The track gets another sound. The notes go on in it, but a note of another body ends: a string cannot go on with the numbers of a piano.
+    pub fn change(&mut self, old: &Sound, new: &Sound) {
+        if let (Sound::Keys(a), Sound::Keys(b)) = (old, new) { if a.body != b.body { for t in &mut self.tones { t.on = false } } }
+        for j in &mut self.joint { j.new = true }
+    }
+    /// The voices of a new strip: the notes of the old one end.
+    pub fn after(&mut self, old: &Voices) { self.joint = old.joint.map(|j| Joint { past: j.past, new: true, ..Joint::default() }) }
     /// `n` samples are left out. After them, all voices are where they would be.
     pub fn skip(&mut self, sound: &Sound, n: usize) {
+        // After this, the whole song comes up from silence.
+        self.joint = Default::default();
         if let Sound::Keys(p) = sound { for t in self.tones.iter_mut().filter(|t| t.on) { t.skip(p, n) } }
         for s in self.shots.iter_mut().filter(|s| s.on) { s.skip(sound, n) }
     }
     /// `song` = sample position for the loops.
     pub fn run(&mut self, sound: &Sound, song: i64, l: &mut [f32], r: &mut [f32]) {
         let n = l.len();
+        let mut was = [[0.0f32; CHUNK]; 2];
+        was[0][..n].copy_from_slice(l); was[1][..n].copy_from_slice(r);
         if let Sound::Keys(p) = sound { for t in self.tones.iter_mut().filter(|t| t.on) { t.run(p, l, r) } }
         for s in self.shots.iter_mut().filter(|s| s.on) {
             match sound {
@@ -440,7 +474,8 @@ impl Voices {
                         if s.wait > 0 { s.wait -= 1; continue }
                         if p.trig != 1 && !s.live { s.left -= 1; if s.left <= 0 { s.freed = true } }
                         if s.freed && p.trig != 1 || s.freed && s.left < 0 { s.env -= down; if s.env <= 0.0 { s.on = false; break } } else if s.env < 1.0 { s.env = (s.env + up).min(1.0) }
-                        if s.x >= len { if p.trig == 2 && !s.freed { s.x -= len } else { s.on = false; break } }
+                        // After a change, the place can be many rounds behind the end of the new cut.
+                        if s.x >= len { if p.trig == 2 && !s.freed && len > 0.0 { s.x %= len } else { s.on = false; break } }
                         let y = p.clip.between(if p.back { a + len - 1.0 - s.x } else { a + s.x });
                         // Short fades at the ends of the cut.
                         let e = ((len - s.x) / 96.0).min(1.0) as f32 * s.env * g;
@@ -466,6 +501,7 @@ impl Voices {
                 _ => s.on = false,
             }
         }
+        self.joint[0].run(l, &was[0]); self.joint[1].run(r, &was[1]);
     }
 }
 /// Plays notes into a new stereo sound, for loops and pads.

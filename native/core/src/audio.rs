@@ -174,7 +174,8 @@ impl Audio {
                     } } }
                 } }
                 for t in plan.tracks.iter_mut().chain(std::iter::once(&mut plan.master)) {
-                    let old = self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)).find(|o| o.id == t.id);
+                    let mut old = self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)).find(|o| o.id == t.id);
+                    if let Some(o) = old.as_mut().filter(|o| !Arc::ptr_eq(&o.sound, &t.sound)) { if let Some(s) = &mut o.strip { s.voices.change(&o.sound, &t.sound) } }
                     if t.strip.is_none() {
                         match old { Some(o) if o.shape == t.shape => t.strip = o.strip.take(), _ => self.shared.lost.store(true, Relaxed) }
                         if let Some(mut s) = t.strip.take() { s.follow(t); t.strip = Some(s) }
@@ -184,7 +185,7 @@ impl Audio {
                             s.follow(t); t.strip = Some(s);
                         }
                     } else {
-                      if let (Some(s), Some(o)) = (&mut t.strip, self.plan.tracks.iter().find(|o| o.id == t.id).and_then(|o| o.strip.as_ref())) { s.after(o) }
+                      if let (Some(s), Some(o)) = (&mut t.strip, self.plan.tracks.iter().find(|o| o.id == t.id).and_then(|o| o.strip.as_ref())) { s.after(o); s.voices.after(&o.voices) }
                       if self.playing && self.counting < WARMUP && self.taking != Some(t.id) { t.warm(self.pos, plan.cycle) } }
                 }
                 for t in plan.tracks.iter_mut().filter(|t| t.pieces.iter().any(|q| q.flow.is_some())) { if let Some(s) = &mut t.strip { s.moved(self.pos - was) } }
