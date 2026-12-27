@@ -57,3 +57,10 @@
 .tx-card { top: calc(263px + var(--short)) !important; height: calc(506px - var(--short)) !important; } .tx-mid { position: absolute; inset: 0; transform: translateY(calc(min(90px, var(--short)) / 2)); }
 @media (max-height: 780px) { .tx-free { display: none; } .tx-card { top: calc(150px + var(--short)) !important; height: calc(619px - var(--short)) !important; } }
 .tx-find { position: absolute; border: 0; outline: 0; padding: 0; background: none; color: var(--light-text); font: 450 16px/22px 'Albert Sans', system-ui, sans-serif; } .tx-find::placeholder { color: var(--muted); opacity: 1; }
+
+/* Tuner on a phone on its side */
+.tn-page, .tn-page > div, .tn-set { display: contents; }
+.wide .tx-screen.tn { top: -24px; bottom: 0; }
+.wide .tn-page { display: block; position: absolute; left: 0; right: 0; top: 80px; bottom: 0; overflow-y: auto; scrollbar-width: none; } .wide .tn-page > div { display: block; position: relative; top: -80px; height: 534px; }
+.wide .tn-set { display: block; position: absolute; left: calc(50% - 201px); width: 402px; top: 0; }
+.wide .tn > button:first-child { left: 4px !important; width: 48px !important; } .wide .tn > .t { left: 52px !important; }

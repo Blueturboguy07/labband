@@ -60,7 +60,7 @@ function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void 
             {icon ? <span aria-label={label} style={{ display: 'flex' }}><Icon name={icon} /></span> : <span className="t">{label}</span>}</button>)}
       </div>}
       <button aria-label={playing ? 'Pause' : 'Play'} style={at(2, rowY, { width: 48, height: kind === 'loop' ? 0 : tall, overflow: 'hidden', visibility: kind === 'loop' ? 'hidden' : 'visible' })} onClick={() => playing ? stop() : play()}><Solid name={playing ? 'pause' : 'play'} size={22} /></button>
-      {kind === 'timestretch' && <button style={at(54, rowY + 15, { height: 19 })} onClick={() => editRegion(r.id, { speed: 1, dur: r.dur * speed })}><span className="t">{`${speed.toFixed(2)}x`}</span></button>}
+      {kind === 'timestretch' && <button style={at(54, rowY + (wide ? 9 : 15), { height: wide ? 31 : 19 })} onClick={() => editRegion(r.id, { speed: 1, dur: r.dur * speed })}><span className="t">{`${speed.toFixed(2)}x`}</span></button>}
       <span className="t" style={at(0, rowY + 15, { ...middle, pointerEvents: 'none' })}>{title}</span>
       <button aria-label="Done" style={{ position: 'absolute', right: 2, top: rowY, width: 48, height: tall }} onClick={close}><Icon name="check" size={20} /></button>
     </div>
@@ -161,7 +161,7 @@ export function RegionTools({ close }: SlotProps) {
 
   type Item = [string, IconName, () => void, boolean?]
   const items: Item[] = panel === 'ai'
-    ? [['Voice Cleaner', 'cleaner', () => ui.set({ slot: 'voiceCleaner' }), true], ['Voice Changer', 'changer', () => ui.set({ slot: 'voiceChanger' }), true], ['Harmonizer', 'mic', () => ui.set({ slot: 'harmonizer' }), true], ['Splitter', 'splitter', () => ui.set({ slot: 'splitRegion' }), true], ['Audio-to-MIDI', 'retune', () => { close(); toNotes(t.id) }], ['Similar Sounds', 'wave', () => { bx.set({ like: { label: t.name, clip: r.clip, seconds: r.dur, region: true }, mine: '' }); ui.set({ slot: 'sounds' }) }, true]]
+    ? [['Voice Cleaner', 'cleaner', () => ui.set({ slot: 'voiceCleaner', panel: null }), true], ['Voice Changer', 'changer', () => ui.set({ slot: 'voiceChanger', panel: null }), true], ['Harmonizer', 'mic', () => ui.set({ slot: 'harmonizer', panel: null }), true], ['Splitter', 'splitter', () => ui.set({ slot: 'splitRegion', panel: null }), true], ['Audio-to-MIDI', 'retune', () => { close(); toNotes(t.id) }], ['Similar Sounds', 'wave', () => { bx.set({ like: { label: t.name, clip: r.clip, seconds: r.dur, region: true }, mine: '' }); ui.set({ slot: 'sounds', panel: null }) }, true]]
     : [['Gain', 'speaker', () => set('gain'), true], ['Normalize', 'normalize', () => { close(); normalize(r) }], ['Transpose', 'transpose', () => set('transpose'), true], ['Timestretch', 'stretch', () => set('timestretch'), true], ['Shift', 'split', () => set('shift'), true], ['Fade', 'fade', () => set('fade'), true], ['Denoise', 'wand', () => set('denoise')], ['Reverse', 'reverse', () => { editRegion(r.id, { reversed: !r.reversed }); close() }]]
   const takes = panel === 'menu' && !!r.takes && !many
   if (takes) items.splice(6, 0, ['Remove Takes', 'trash', () => { close(); dropTakes(r.id) }])

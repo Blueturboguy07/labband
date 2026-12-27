@@ -9,7 +9,11 @@ export const TURNS = new Set([
   'regionToolbar', 'regionToolbar/toolbar', 'regionToolbar/menu', 'regionToolbar/ai', 'regionToolbar/paste',
   'regionToolbar/gain', 'regionToolbar/transpose', 'regionToolbar/timestretch', 'regionToolbar/shift', 'regionToolbar/fade', 'regionToolbar/loop', 'regionToolbar/denoise',
   'virtualInstruments',
-  'sheet/new', 'sheet/color',
+  'fx', 'fx/full', 'autopitch', 'retune', 'retune/full', 'retuneHelp', 'takes', 'toSampler',
+  'voiceCleaner', 'voiceChanger', 'harmonizer', 'splitRegion',
+  'lyrics', 'settings', 'tuner', 'latency', 'latency/step2', 'inputDevice', 'exportAudio', 'import',
+  'save', 'save/form', 'save/publish', 'save/leave',
+  'sheet/new', 'sheet/color', 'sheet/timesig', 'sheet/key', 'sheet/countin',
 ])
 
 export type Open = { screen: string; slot: string | null; trackView: string | null; sheet: string | null; panel?: string | null; full?: boolean
@@ -19,7 +23,7 @@ export type Open = { screen: string; slot: string | null; trackView: string | nu
 
 /** Everything that is open now, from the bottom to the top. */
 export function pagesOf(u: Open) {
-  const parts = u.slot ? [u.panel, u.view, u.midi && /^(virtualInstruments|sampler)$/.test(u.slot) && 'midi', u.full && 'full'].filter(p => !!p) : []
+  const parts = u.slot ? [u.panel?.replace(/:.*/, ''), u.view, u.midi && /^(virtualInstruments|sampler)$/.test(u.slot) && 'midi', u.full && 'full'].filter(p => !!p) : []
   return [u.screen, u.trackView && 'track', u.slot, ...parts.map(p => `${u.slot}/${p}`), u.sheet && `sheet/${u.sheet}`, u.report && 'report', ...u.more ?? []].filter(p => !!p) as string[]
 }
 /** One open page without a wide layout is enough to hold the phone upright. So a tool on top decides, and a sheet over an upright page does not turn it. */

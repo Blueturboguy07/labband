@@ -1,6 +1,6 @@
 // Effects of a track: preset browser, search, effect picker, preset details, generator. The chain editor is in chain.tsx.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { flushSync } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { gesture, makeStore, shelf, ui, type OwnPreset } from '../../store'
 import { Ask, Icon, Sheet } from '../../ui'
 import { OUT, drag, still, useMotion } from '../../feel'
@@ -14,6 +14,7 @@ import { B, Bar, Full, I, T, TrackHead, at } from './parts'
 import { MOST, PRESETS, PRESET_TABS, SHARED, fromWords, refine, titleFrom } from './presets'
 import { Blend, Editor, Items } from './chain'
 import { Face } from './faces'
+import { useWide } from '../../wide'
 
 const set = vx.set, MINE = 'My Presets', FAV = 'fav'
 const load = (id: string | null) => {
@@ -78,7 +79,7 @@ function Browser() {
   </Panel>
 }
 function Presets() {
-  const v = vx.use(), { favs, presets } = shelf.use(s => ({ favs: s.favs, presets: s.presets })), tabs = useRef<HTMLDivElement>(null), first = useRef(true)
+  const v = vx.use(), { favs, presets } = shelf.use(s => ({ favs: s.favs, presets: s.presets })), tabs = useRef<HTMLDivElement>(null), first = useRef(true), wide = useWide()
   const loaded = v.chain.length > 0, custom = loaded && (!v.preset || v.dirty), own = custom || presets.length > 0, ids = [FAV, ...(own ? [MINE] : []), ...PRESET_TABS], tab = ids.includes(v.presetTab) ? v.presetTab : 'New'
   const [tipAt, setTipAt] = useState<string | null>(null)
   useLayoutEffect(() => {
@@ -115,6 +116,11 @@ function Presets() {
       </div>}
     </>
   }
+  if (wide) return <>
+    <OneRow mine={presets.map(idOf)} favs={favs.filter(presetOf)} custom={custom} sel={loaded && !custom ? v.preset : null} pick={pick} />
+    {loaded && <PresetBar />}
+    {tipAt && <B x={16} y={low(698)} h={38} cls="vx-tip" onClick={() => setTipAt(null)}>Select again to unselect the preset</B>}
+  </>
   return <>
     <div ref={tabs} className="vx-scroll-x vx-ptabs" style={at({ x: 0, r: 0, y: 169, h: 48 })}>
       <button aria-label="Favorites" className={tab === FAV ? 'sel' : ''} style={{ marginLeft: 4, width: 64, padding: 0 }} onClick={() => set({ presetTab: FAV })}><I n="star" fill={tab === FAV} /></button>
@@ -128,6 +134,22 @@ function Presets() {
       <B r={8} y={5} w={38} h={38} label="Search" cls="vx-round" onClick={() => set({ page: 'search', group: '', query: '' })}><I n="search" size={20} /></B>
     </div>
   </>
+}
+
+/** On a phone on its side, all presets stand in one row: the own ones and the favorites, a line, and then the others. */
+function OneRow({ mine, favs, custom, sel, pick }: { mine: string[]; favs: string[]; custom: boolean; sel: string | null; pick: (id: string) => void }) {
+  const row = useRef<HTMLDivElement>(null), own = [...new Set([...mine, ...favs])]
+  // The chosen preset is in sight.
+  useLayoutEffect(() => { const r = row.current!, el = r.querySelector<HTMLElement>('.sel'); if (el && (el.offsetLeft < r.scrollLeft || el.offsetLeft + 58 > r.scrollLeft + r.clientWidth)) r.scrollLeft = el.offsetLeft - 90 }, [sel, custom])
+  const card = (id: string, isNew?: boolean) => <button key={id} aria-label={titleOf(id)} aria-pressed={id === sel} className={id === sel ? 'sel' : ''} style={{ background: cover(id) }} onClick={() => pick(id)}>
+    {isNew && <sup />}{id !== sel && <>{favs.includes(id) && <I n="star" size={12} fill />}<span>{asIs(titleOf(id))}</span></>}
+  </button>
+  return <div ref={row} className="vx-scroll-x vx-onerow">
+    {custom && <button aria-label="Custom" aria-pressed className="sel" style={{ background: cover('Custom') }} onClick={() => load(null)} />}
+    {own.map(id => card(id))}
+    {(custom || own.length > 0) && <hr />}
+    {PRESETS.map(p => ({ id: idOf(p), isNew: p.tab === 'New' })).filter(p => !own.includes(p.id)).map(p => card(p.id, p.isNew))}
+  </div>
 }
 
 /** A generated or changed chain that nobody saved would be lost: ask first. */
@@ -144,13 +166,16 @@ function Unsaved() {
 
 /** The loaded preset with its actions. It comes up from the buttons below. */
 function PresetBar() {
-  const v = vx.use(), favs = shelf.use(s => s.favs), ref = useRef<HTMLDivElement>(null), draft = drafts.use()[v.preset ?? ''], custom = (!v.preset || v.dirty) && !draft, id = custom ? 'Custom' : v.preset!, p = custom ? undefined : presetOf(id), shared = !!p && !p.mine && SHARED.has(p.tab)
+  const v = vx.use(), favs = shelf.use(s => s.favs), ref = useRef<HTMLDivElement>(null), draft = drafts.use()[v.preset ?? ''], custom = (!v.preset || v.dirty) && !draft, id = custom ? 'Custom' : v.preset!, p = custom ? undefined : presetOf(id), shared = !!p && !p.mine && SHARED.has(p.tab), wide = useWide()
   useMotion(ref, () => [[{ transform: 'translateY(100%)' }, { transform: 'none' }], 220, OUT], () => null)
   const tweak = () => set({ page: 'gen', from: 'browser', refine: true, query: '' }), edit = () => set({ page: 'editor', tooltip: false })
+  const menu = v.presetMenu && <Items origin="85% 100%" onClose={() => set({ presetMenu: false })} style={wide ? { right: 60, bottom: 100, width: 210 } : { right: 16, bottom: 145, width: 210 }} items={[
+    ['spark', 'Refine With Prompt', tweak], ['adjust', 'Edit FX Chain', edit], ['star', favs.includes(id) ? 'Remove from Favorites' : 'Add to Favorites', () => toggleFav(id)], ['copy', 'Save as', () => set({ page: 'save', from: 'browser' })],
+    ...(p?.mine ? [['trash', 'Delete', () => dropPreset(id), true] as [string, string, () => void, boolean]] : [])]} />
   return <>
     <div className="vx-slot"><div ref={ref} className="vx-pbar">
       <i style={{ ...at({ x: 12, y: 12, w: 40, h: 40 }), background: cover(id), borderRadius: 6 }} />
-      <T x={60} y={shared || draft || p?.mine ? 15 : 23.5} h={19} cls="vx-m" style={{ maxWidth: `calc(100% - ${draft ? 226 : 215}px)`, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 16 }}>{asIs(titleOf(id))}</T>
+      <T x={60} y={shared || draft || p?.mine ? 15 : 23.5} h={19} cls="vx-m" style={{ maxWidth: wide ? 'calc(45% - 68px)' : `calc(100% - ${draft ? 226 : 215}px)`, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 16 }}>{asIs(titleOf(id))}</T>
       {shared ? <>
         <button className="vx-by" style={at({ x: 60, y: 35 })} onClick={() => set({ presetInfo: id })}>by @studio<Icon name="info" size={14} /></button>
         <button className="vx-save" style={{ right: 12, top: 16.5 }} onClick={() => toggleFav(id)}>{favs.includes(id) ? 'Saved' : 'Save'}</button>
@@ -165,12 +190,10 @@ function PresetBar() {
         {custom ? <button className="vx-save" style={{ right: 12, top: 16.5 }} onClick={() => set({ page: 'save', from: 'browser' })}>Save</button>
           : <B r={6} y={8.5} w={48} h={48} label="View More" onClick={() => set({ presetMenu: true, tooltip: false })}><I n="vdots" /></B>}
       </>}
-      <Blend y={70.5} label={12} from={58} box={53} edge={12} />
+      {wide ? <Blend y={25} label="45%" from="calc(45% + 46px)" box={53} edge={shared ? 116 : draft || custom ? 184 : 156} /> : <Blend y={70.5} label={12} from={58} box={53} edge={12} />}
     </div></div>
     {v.tooltip && !shared && <B r={5} y={low(657)} h={38} cls="vx-tip" onClick={() => set({ tooltip: false })}>Edit the preset here</B>}
-    {v.presetMenu && <Items origin="85% 100%" onClose={() => set({ presetMenu: false })} style={{ right: 16, bottom: 145, width: 210 }} items={[
-      ['spark', 'Refine With Prompt', tweak], ['adjust', 'Edit FX Chain', edit], ['star', favs.includes(id) ? 'Remove from Favorites' : 'Add to Favorites', () => toggleFav(id)], ['copy', 'Save as', () => set({ page: 'save', from: 'browser' })],
-      ...(p?.mine ? [['trash', 'Delete', () => dropPreset(id), true] as [string, string, () => void, boolean]] : [])]} />}
+    {menu && (wide ? createPortal(menu, document.querySelector('.app')!) : menu)}
     {v.presetInfo && <About id={v.presetInfo} />}
   </>
 }
@@ -272,6 +295,7 @@ function Save() {
   const [first] = useState(() => ({ name: t(asIs(raw.name)), text: t(raw.text).slice(0, 50), tile: old?.tile ?? 1, photo: old?.photo }))
   const [name, setName] = useState(first.name), [text, setText] = useState(first.text), [tile, setTile] = useState(first.tile), [photo, setPhoto] = useState(first.photo), [leave, setLeave] = useState(false), file = useRef<HTMLInputElement>(null)
   const away = () => set({ page: v.from === 'editor' ? 'editor' : 'browser', edit: false }), ok = !!name.trim() && v.chain.length > 0
+  const wide = useWide(), side = wide ? 'max(16px, 50% - 324px)' : 16
   const back = () => leave || name === first.name && text === first.text && tile === first.tile && photo === first.photo ? away() : setLeave(true)
   const done = () => {
     const was = v.edit || v.preset && drafts.get()[v.preset] ? titleOf(v.preset!) : null, others = shelf.get().presets.filter(p => p.name !== was)
@@ -294,11 +318,11 @@ function Save() {
   }
   return <Full back={back}>
     <Bar title="Preset Details" back={back}><B r={4} y={4} w={48} h={48} label="Done" off={!ok} style={{ opacity: ok ? 1 : .35 }} onClick={done}><Icon name="check" /></B></Bar>
-    <T x={16} y={64} h={18}>Name</T>
-    <input className="vx-field" aria-label="Name" maxLength={50} style={at({ x: 16, r: 16, y: 87, h: 38 })} value={name} onChange={e => setName(e.target.value)} />
-    <T x={16} y={159} h={19}>Description</T>
-    <T r={16} y={159} h={19} cls="vx-mute">{text.length}/50</T>
-    <textarea className="vx-field" aria-label="Description" maxLength={50} placeholder="Describe your preset in a few words…" style={at({ x: 16, r: 16, y: 182, h: 116 })} value={text} onChange={e => setText(e.target.value)} />
+    <T x={side} y={64} h={18}>Name</T>
+    <input className="vx-field" aria-label="Name" maxLength={50} style={at({ x: side, r: side, y: 87, h: 38 })} value={name} onChange={e => setName(e.target.value)} />
+    <T x={side} y={wide ? 141 : 159} h={19}>Description</T>
+    <T r={side} y={wide ? 141 : 159} h={19} cls="vx-mute">{text.length}/50</T>
+    <textarea className="vx-field" aria-label="Description" maxLength={50} placeholder="Describe your preset in a few words…" style={at({ x: side, r: side, y: wide ? 164 : 182, h: wide ? 82 : 116 })} value={text} onChange={e => setText(e.target.value)} />
     <div className="vx-scroll-x vx-tiles">
       <button aria-label="Photo" className={!tile ? 'sel' : ''} style={photo ? { background: `center / cover url(${photo})` } : undefined} onClick={() => file.current?.click()}><I n="camera" /></button>
       {Array.from({ length: 10 }, (_, i) => i + 1).map(i => <button key={i} aria-label={`Tile ${i}`} className={tile === i ? 'sel' : ''} style={{ background: cover(`tile${i}`) }} onClick={() => setTile(i)} />)}

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useWide } from '../../wide'
 import { tapThree } from '../../rules'
 import { still } from '../../feel'
 import { engine } from '../../engine'
@@ -45,7 +46,7 @@ function useEar() {
 }
 export function Tuner({ close }: SlotProps) {
   const s = tx.use()
-  if (s.page === 'modes') return <div className="tx-screen">
+  if (s.page === 'modes') return <div className="tx-screen tn">
     <Head title="Modes" back onBack={() => tx.set({ page: '' })} />
     <div style={{ position: 'absolute', left: 0, right: 0, top: 96, bottom: 24, overflowY: 'auto', padding: '0 16px' }}>
       <Row icon="fork" label="Chromatic: All Notes" run={() => tx.set({ page: '', mode: 'Chromatic', string: -1, auto: true })} />
@@ -59,14 +60,16 @@ export function Tuner({ close }: SlotProps) {
       </div>)}
     </div>
   </div>
-  if (s.page === 'settings') return <div className="tx-screen tx-blue">
+  if (s.page === 'settings') return <div className="tx-screen tx-blue tn">
     <Head title="Settings" back onBack={() => tx.set({ page: '' })} />
+    <div className="tn-set">
     <Box x={16} y={96} w={370} h={133} style={{ background: c('surface-1'), borderRadius: 6 }} />
     <Box x={16} y={150} w={370} h={1} style={{ background: c('line-strong') }} />
     <T x={32} y={112}>Display detected frequency</T>
     <T x={32} y={167} h={23} style={{ whiteSpace: 'pre' }}>{'Play sound effect when note is in\ntune'}</T>
     <div style={at(318, 99)}><Toggle label="Display detected frequency" checked={s.freq} onChange={freq => tx.set({ freq })} /></div>
     <div style={at(318, 166)}><Toggle label="Play sound effect when note is in tune" checked={s.chime} onChange={chime => tx.set({ chime })} /></div>
+    </div>
   </div>
   return <Needle close={close} />
 }
@@ -83,26 +86,30 @@ function Needle({ close }: SlotProps) {
   useEffect(() => { if (good && s.chime) { const t = setTimeout(() => engine.preview('play:ding|'), 300); return () => clearTimeout(t) } }, [good])
   const near = (d: number) => order[(flat(picked!) + d + 12) % 12] ?? ''
   const step = notes.length > 6 ? 44 : 48
-  return <div className="tx-screen">
+  // On a phone on its side, the ticks go over the full width and are half as high. The page scrolls to the card.
+  const wide = useWide(), end = wide ? 302 : 530, up = wide ? 261 : 0, side = (style: CSSProperties) => wide ? style : undefined, tick = (n: number) => wide ? `calc(50% + ${n / 4} * (50% - 24px)` : `calc(50% + ${n * 44.3}px`
+  return <div className="tx-screen tn">
     <Head title="Tuner" onBack={close} />
-    <B x={350} y={28} label="Settings" run={() => tx.set({ page: 'settings' })}><Ic n="hex" /></B>
-    {picked ? <T center y={214} h={100} s={96} w={700} color={c('muted')}>{picked}</T> : <svg width="86" height="90" viewBox="0 0 86 90" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" style={{ position: 'absolute', left: 'calc(50% - 40px)', top: 220, color: c('tick-bar') }}>
+    <B x={350} y={28} label="Settings" style={side({ left: 'auto', right: 4, width: 48 })} run={() => tx.set({ page: 'settings' })}><Ic n="hex" /></B>
+    <div className="tn-page"><div>
+    {picked ? <T center y={wide ? 86 : 214} h={wide ? 72 : 100} s={wide ? 68 : 96} w={700} color={c('muted')}>{picked}</T> : <svg width={wide ? 57 : 86} height={wide ? 60 : 90} viewBox="0 0 86 90" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" style={{ position: 'absolute', left: `calc(50% - ${wide ? 26 : 40}px)`, top: wide ? 90 : 220, color: c('tick-bar') }}>
       <path d="M2 74 30 62 66 14c6-14 24-6 14 6L46 70 16 88z M2 74l14 14 M30 62l16 8" />{[0, 1, 2, 3, 4, 5].map(i => <circle key={i} cx={14 + i * 8.6} cy={50 - i * 9.6} r="3.2" fill="currentColor" />)}</svg>}
-    <T center y={379} h={30} s={24} w={620} color={good ? c('track-4') : undefined}>{diff === null ? 'Play a note' : good ? 'In tune' : diff < 0 ? 'Too low' : 'Too high'}</T>
-    {diff !== null && <i style={{ position: 'absolute', left: `calc(50% + ${needle * 177 - 2}px)`, top: 434, width: 4, height: 96, borderRadius: 2, background: good ? c('track-4') : c('warn'), transition: 'left .09s linear' }} />}
-    {diff !== null && s.freq && <T center y={414} h={16} s={12} color={c('muted')}>{`${(440 * 2 ** ((heard! - 69) / 12)).toFixed(1)} Hz`}</T>}
-    {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map(i => { const h = [87, 49, 37, 25, 16][Math.abs(i)]; return <i key={i} style={{ position: 'absolute', left: `calc(50% + ${i * 44.3 - 1}px)`, top: 530 - h, width: 2, height: h, background: c('text') }} /> })}
-    {picked ? <><T center x={-177} y={537} h={19} s={14} color={c('muted')}>{near(-2)}</T><T center y={537} h={19} s={14} color={c('muted')}>{picked}</T><T center x={177} y={537} h={19} s={14} color={c('muted')}>{near(2)}</T></> : <T center y={537} h={19} s={14} color={c('muted')}>—</T>}
-    <Box x={16} y={614} w={370} h={164} style={{ background: c('surface-2'), borderRadius: 8 }} />
-    <button onClick={() => tx.set({ page: 'modes' })} style={{ ...at(28, 626, 120, 70), justifyContent: 'flex-start' }} aria-label={inst} />
-    <T x={40} y={638} h={24} s={18} w={620} style={{ pointerEvents: 'none' }}><span style={{ display: 'flex', alignItems: 'center', gap: 8, pointerEvents: 'none' }}>{inst}<Icon name="chevron" size={16} /></span></T>
-    <T x={40} y={662} color={c('muted')}>{tuning.join(' ') || 'All Notes'}</T>
-    <T x={309} y={638}>Auto</T>
-    <B x={297} y={625} w={77} label="Auto" on={s.auto} run={() => tx.set({ auto: true, string: -1 })} style={{ justifyContent: 'flex-end', paddingRight: 11 }}>
+    <T center y={wide ? 209 : 379} h={30} s={24} w={620} color={good ? c('track-4') : undefined}>{diff === null ? 'Play a note' : good ? 'In tune' : diff < 0 ? 'Too low' : 'Too high'}</T>
+    {diff !== null && <i style={{ position: 'absolute', left: wide ? `${tick(needle * 4)} - 2px)` : `calc(50% + ${needle * 177 - 2}px)`, top: wide ? 252 : 434, width: 4, height: wide ? 50 : 96, borderRadius: 2, background: good ? c('track-4') : c('warn'), transition: 'left .09s linear' }} />}
+    {diff !== null && s.freq && <T center y={wide ? 238 : 414} h={16} s={12} color={c('muted')}>{`${(440 * 2 ** ((heard! - 69) / 12)).toFixed(1)} Hz`}</T>}
+    {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map(i => { const h = (wide ? [44, 25, 19, 13, 9] : [87, 49, 37, 25, 16])[Math.abs(i)]; return <i key={i} style={{ position: 'absolute', left: `${tick(i)} - 1px)`, top: end - h, width: 2, height: h, background: c('text') }} /> })}
+    {picked ? <><T center x={-177} y={end + 7} style={side({ left: 24 })} h={19} s={14} color={c('muted')}>{near(-2)}</T><T center y={end + 7} h={19} s={14} color={c('muted')}>{picked}</T><T center x={177} y={end + 7} style={side({ left: 'calc(100% - 24px)' })} h={19} s={14} color={c('muted')}>{near(2)}</T></> : <T center y={wide ? 306 : 537} h={19} s={14} color={c('muted')}>—</T>}
+    <Box x={16} y={614 - up} w={370} h={164} style={{ background: c('surface-2'), borderRadius: 8, ...side({ left: 16, width: 'calc(100% - 32px)' }) }} />
+    <button onClick={() => tx.set({ page: 'modes' })} style={{ ...at(28, 626 - up, 120, 70), justifyContent: 'flex-start', ...side({ left: 28, width: 160 }) }} aria-label={inst} />
+    <T x={40} y={638 - up} h={24} s={18} w={620} style={{ pointerEvents: 'none', ...side({ left: 40 }) }}><span style={{ display: 'flex', alignItems: 'center', gap: 8, pointerEvents: 'none' }}>{inst}<Icon name="chevron" size={16} /></span></T>
+    <T x={40} y={662 - up} color={c('muted')} style={side({ left: 40 })}>{tuning.join(' ') || 'All Notes'}</T>
+    <T x={309} y={638 - up} style={side({ left: 'auto', right: 60 })}>Auto</T>
+    <B x={297} y={625 - up} w={77} label="Auto" on={s.auto} run={() => tx.set({ auto: true, string: -1 })} style={{ justifyContent: 'flex-end', paddingRight: 11, ...side({ left: 'auto', right: 28, width: 77 }) }}>
       <i style={{ width: 12, height: 12, borderRadius: 6, background: s.auto ? c('track-4') : 'none', border: s.auto ? 0 : `1px solid ${c('tick')}` }} /></B>
-    {notes.map((n, i) => <button key={i} aria-label={n} aria-pressed={s.string === i} onClick={() => tx.set({ string: i, auto: false })} style={{ position: 'absolute', top: 710, height: 48, width: 48, left: `calc(50% + ${(i - (notes.length - 1) / 2) * step - 24}px)` }}>
+    {notes.map((n, i) => <button key={i} aria-label={n} aria-pressed={s.string === i} onClick={() => tx.set({ string: i, auto: false })} style={{ position: 'absolute', top: 710 - up, height: 48, width: 48, left: `calc(50% + ${(i - (notes.length - 1) / 2) * step - 24}px)` }}>
       <span style={{ width: 40, height: 40, borderRadius: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 450, background: s.string === i ? c('text') : c('line-strong'), color: s.string === i ? c('ink') : undefined }}>{n}</span></button>)}
-    {s.tip && <button className="tx-tip up" onClick={() => tx.set({ tip: null })} style={{ ...at(169, 680), ['--ax' as string]: '162px' }}>{s.tip}</button>}
+    {s.tip && <button className="tx-tip up" onClick={() => tx.set({ tip: null })} style={{ ...at(169, 680 - up), ['--ax' as string]: '162px' }}>{s.tip}</button>}
+    </div></div>
   </div>
 }
 function Row({ icon, label, expand, open, run }: { icon: P; label: string; expand?: boolean; open?: boolean; run: () => void }) {

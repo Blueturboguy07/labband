@@ -210,3 +210,8 @@
 .wide .transport .circle.on { width: 40px; height: 40px; border-radius: 20px; }
 .wide .tv header { height: 81px; } .wide .tv .warn { height: 48px; }
 .menu.sidetools { width: 192px; } .menu.sidetools button { width: 184px; gap: 12px; padding-top: 0; }
+/* Time Signature on its side: the title and the two buttons stay, the middle scrolls. */
+.sig, .sig > div { display: contents; }
+.wide .sig { display: block; position: absolute; left: 0; right: 0; top: 64px; bottom: 62px; overflow-y: auto; scrollbar-width: none; touch-action: pan-y; } .wide .sig > div { display: block; position: relative; top: -64px; height: 392px; }
+/* Pages of help on its side: the picture at the left, the text at the right. */
+.wide .takes-pages section { display: grid; grid-template: auto 1fr / 200px 1fr; column-gap: 24px; text-align: left; } .wide .takes-pages section svg { grid-row: 1 / 3; width: 200px; height: auto; align-self: center; } .wide .takes-pages h2 { margin-top: 12px; }

@@ -13,6 +13,7 @@ import { importFile } from '../move/bring'
 import { tx } from '../tools/parts'
 import { Range, T, at, pc } from './common'
 import { own, t } from '../../lang'
+import { useWide } from '../../wide'
 
 /** Saves a new version and says so. "View" opens the page of the project. */
 async function save(name: string, more?: Partial<Saved>, cover?: string) {
@@ -29,6 +30,7 @@ const GENRES: [string, number, number, number][] = [
 const ICONS: IconName[] = ['guitar', 'mic', 'headphones', 'drum', 'sliders', 'note', 'wave', 'keys']
 
 function Genres({ dy, value, pick }: { dy: number; value: string; pick: (g: string) => void }) {
+  if (useWide()) return <div className="ed-genres" style={{ top: 562 + dy }}>{GENRES.map(([name], k) => <button key={name} className="ed-chip" aria-pressed={value === name} onClick={() => pick(name)}><Icon name={ICONS[k % ICONS.length]} size={14} /><span className="t">{name}</span></button>)}</div>
   return <>{GENRES.map(([name, x, y, w], k) => <button key={name} className="ed-chip" aria-pressed={value === name} style={{ left: pc(x - 30), width: pc(w + 38), top: y + dy - 6, padding: 0, background: value === name ? 'var(--text)' : undefined, color: value === name ? 'var(--ink)' : undefined, fontWeight: 620 }} onClick={() => pick(name)}>
     <Icon name={ICONS[k % ICONS.length]} size={14} /><span className="t">{name}</span></button>)}</>
 }
@@ -49,45 +51,45 @@ function Form({ publish, start, close }: { publish: boolean; start: number; clos
   const file = library.get().find(f => f.id === p.file), mine = usePicture(file ?? { id: '' }), shown = cover ?? mine
   const done = () => { if (publish) ui.set({ toast: 'Publishing is not available yet' }); else save(name === first ? p.name ?? 'Untitled' : name.trim() || 'Untitled', { about, genre, forks: flags[0] }, cover); close(true) }
   const flag = (k: number, label: string, top: number) => <div style={{ position: 'absolute', right: 28, top }}><Toggle label={label} checked={flags[k]} onChange={v => setFlags(flags.map((f, j) => j === k ? v : f))} /></div>
-  // Positions are the screen positions of the reference at scroll 0.
-  const g = publish ? 137 : 0
+  // Positions are the screen positions of the reference at scroll 0. On a phone on its side, the page is 648 px wide in the middle; `up`: the genres need less height there.
+  const g = publish ? 137 : 0, wide = useWide(), up = wide ? 90 : 0, full = wide ? 'calc(100% - 32px)' : pc(370)
   const scroll = (e: HTMLDivElement | null) => { if (e && !e.dataset.set) { e.scrollTop = start; e.dataset.set = '1' } }
   const bars = Array.from({ length: 48 }, (_, i) => 30 + Math.abs(Math.sin(i * (1.7 + style))) * 130)
   return <div className="page ed-page">
     <div ref={scroll} style={at(0, 56, { right: 0, bottom: 0, overflowY: 'auto', scrollbarWidth: 'none' })}>
-      <div style={{ position: 'relative', top: -56, height: publish ? 1370 : more ? 1200 : 1000 }}>
+      <div style={{ position: 'relative', top: -56, height: (publish ? 1370 : more ? 1200 : 1000) - up, ...(wide && { width: 'min(100%, 680px)', margin: '0 auto' }) }}>
         {publish ? <>
           <button aria-label="Cover style" style={at(16, 140, { right: 16, height: 240, gap: 3 })} onClick={() => setStyle((style + 1) % 4)}>
             {bars.map((h, i) => <i key={i} style={{ width: 4, height: h, borderRadius: 2, background: 'var(--grip)' }} />)}
             <i style={{ position: 'absolute', left: 'calc(50% - 73px)', top: 47, width: 146, height: 146, background: 'var(--tick)' }} /></button>
-          <span className="ed-tip" style={at(85, 392, { height: 55, lineHeight: '19px', padding: '8px 13px', whiteSpace: 'pre-line', width: 232, letterSpacing: 0 })}>{'Swipe to pick how your track\nwill look in Feed and Track Page'}</span>
-          {[0, 1, 2, 3].map(k => <i key={k} style={at(182 + k * 12, 473, { width: 6, height: 6, borderRadius: 3, background: k === style ? 'var(--text)' : 'var(--tick)' })} />)}
+          <span className="ed-tip" style={at(85, 392, { ...(wide && { left: 'calc(50% - 116px)' }), height: 55, lineHeight: '19px', padding: '8px 13px', whiteSpace: 'pre-line', width: 232, letterSpacing: 0 })}>{'Swipe to pick how your track\nwill look in Feed and Track Page'}</span>
+          {[0, 1, 2, 3].map(k => <i key={k} style={at(182 + k * 12, 473, { ...(wide && { left: `calc(50% + ${k * 12 - 19}px)` }), width: 6, height: 6, borderRadius: 3, background: k === style ? 'var(--text)' : 'var(--tick)' })} />)}
           <Label y={550}>Description</Label><T x={0} y={550} color="var(--muted)" style={{ left: 'auto', right: 16 }}>{`${about.length}/250`}</T>
-          <textarea className="ed-field" aria-label="Description" maxLength={250} value={about} onChange={e => setAbout(e.target.value)} style={{ top: 581, height: 116 }} />
+          <textarea className="ed-field" aria-label="Description" maxLength={250} value={about} onChange={e => setAbout(e.target.value)} style={{ top: 581, height: 116, ...(wide && { width: full }) }} />
         </> : <>
-          <PickCover onPick={setCover} style={at(0, 80, { left: 'calc(50% - 42px)', width: 84, height: 84, borderRadius: 8, background: shown ? `url(${shown}) center / cover` : 'var(--surface-1)', color: 'var(--muted)' })}>{!shown && <Icon name="note" size={36} />}</PickCover>
+          <PickCover onPick={setCover} style={at(0, 80, { left: 'calc(50% - 42px)', width: wide ? 80 : 84, height: wide ? 80 : 84, borderRadius: 8, background: shown ? `url(${shown}) center / cover` : 'var(--surface-1)', color: 'var(--muted)' })}>{!shown && <Icon name="note" size={36} />}</PickCover>
           <Label y={188}>Name</Label>
-          <input className="ed-field" aria-label="Name" value={name} onChange={e => setName(e.target.value)} style={{ top: 206, height: 48, width: pc(370) }} />
+          <input className="ed-field" aria-label="Name" value={name} onChange={e => setName(e.target.value)} style={wide ? { top: 211, height: 38, width: full, padding: '7px 12px' } : { top: 206, height: 48, width: full }} />
           <Label y={273}>Description</Label><T x={0} y={273} color="var(--muted)" style={{ left: 'auto', right: 16 }}>{`${about.length}/250`}</T>
-          <textarea className="ed-field" aria-label="Description" maxLength={250} value={about} onChange={e => setAbout(e.target.value)} style={{ top: 298, height: 116, width: pc(370) }} />
+          <textarea className="ed-field" aria-label="Description" maxLength={250} value={about} onChange={e => setAbout(e.target.value)} style={{ top: 298, height: 116, width: full }} />
           <Label y={436}>Mastering</Label>
           <Row top={463} label={p.mastering ?? 'None'} icon="sliders" onClick={() => ui.set({ slot: 'studioMastering' })} />
         </>}
         <Label y={535 + (publish ? 170 : 0)}>Genres</Label>
         <Genres dy={publish ? 166 : g} value={genre} pick={setGenre} />
-        <T x={0} y={publish ? 1040 : 874} size={12} line={16} color="var(--muted)" style={{ left: publish ? 16 : '50%', transform: publish ? undefined : 'translateX(-50%)' }}>Choose the right genre to find your target audience.</T>
-        {publish && <><Label y={1071}>Mastering</Label><Row top={1094} label={p.mastering ?? 'Universal'} icon="note" onClick={() => ui.set({ slot: 'studioMastering' })} /></>}
-        <button style={at(16, publish ? 1158 : 926, { right: 16, height: 19, justifyContent: 'space-between' })} onClick={() => setMore(!more)}><span className="t" style={{ fontWeight: 450 }}>Additional Settings</span><Icon name={more ? 'up' : 'down'} size={16} /></button>
-        {more && !publish && <div className="ed-card" style={at(16, 953, { right: 16, height: 200 })}>
+        <T x={0} y={(publish ? 1040 : 874) - up} size={12} line={16} color="var(--muted)" style={{ left: publish ? 16 : '50%', transform: publish ? undefined : 'translateX(-50%)' }}>Choose the right genre to find your target audience.</T>
+        {publish && <><Label y={1071 - up}>Mastering</Label><Row top={1094 - up} label={p.mastering ?? 'Universal'} icon="note" onClick={() => ui.set({ slot: 'studioMastering' })} /></>}
+        <button style={at(16, (publish ? 1158 : 926) - (wide ? 97 : 0), { right: 16, height: wide ? 33 : 19, justifyContent: 'space-between' })} onClick={() => setMore(!more)}><span className="t" style={{ fontWeight: 450 }}>Additional Settings</span><Icon name={more ? 'up' : 'down'} size={16} /></button>
+        {more && !publish && <div className="ed-card" style={at(16, 953 - up, { right: 16, height: 200 })}>
           <T x={16} y={12} size={16} line={22}>Allow Forks</T><span style={{ position: 'absolute', left: 16, top: 36, width: 270, color: 'var(--muted)', fontSize: 12, lineHeight: '16px' }}>Enabling forks lets others start their projects using your published revisions and feature them in their videos, helping your music reach more listeners.</span>
           {flag(0, 'Allow Forks', -941)}
           <T x={16} y={125} size={16} line={22}>Explicit Content</T><T x={56} y={174} size={16} line={22}>Select Band</T><span style={at(16, 173, { display: 'flex' })}><Icon name="people" /></span>
         </div>}
-        {more && !publish && <>{flag(0, 'Allow Forks', 989)}{flag(1, 'Explicit Content', 1065)}</>}
-        {more && publish && <><div className="ed-card" style={at(16, 1194, { right: 16, height: 130 })} />
-          <T x={28} y={1207} size={16} line={22}>Explicit Content</T>{flag(0, 'Explicit Content', 1194)}
-          <T x={28} y={1258} size={16} line={22}>Unlisted</T>{flag(1, 'Unlisted', 1258)}
-          <span style={{ position: 'absolute', left: 28, top: 1281, width: 290, color: 'var(--muted)' }}>An unlisted track will be public but it won’t appear in public feeds. <u>Learn More</u></span></>}
+        {more && !publish && <>{flag(0, 'Allow Forks', 989 - up)}{flag(1, 'Explicit Content', 1065 - up)}</>}
+        {more && publish && <><div className="ed-card" style={at(16, 1194 - up, { right: 16, height: 130 })} />
+          <T x={28} y={1207 - up} size={16} line={22}>Explicit Content</T>{flag(0, 'Explicit Content', 1194 - up)}
+          <T x={28} y={1258 - up} size={16} line={22}>Unlisted</T>{flag(1, 'Unlisted', 1258 - up)}
+          <span style={{ position: 'absolute', left: 28, top: 1281 - up, width: wide ? 'calc(100% - 140px)' : 290, color: 'var(--muted)' }}>An unlisted track will be public but it won’t appear in public feeds. <u>Learn More</u></span></>}
       </div>
     </div>
     <div style={at(0, 0, { right: 0, height: 56, background: 'var(--bg)' })}>
@@ -176,7 +178,7 @@ export function InputDevice({ close }: SlotProps) {
 }
 
 export function Latency({ close }: SlotProps) {
-  const { panel } = ui.use()
+  const { panel } = ui.use(), wide = useWide()
   const [step, setStep] = useState(panel === 'step2' ? 2 : 1), [ms, setMs] = useState(0), { latency } = device.use()
   const own = () => { setMs(Math.round(latency.usedMs)); setStep(5) }, move = (by: number) => setMs(v => Math.min(500, Math.max(0, v + by)))
   const save = (v: number | null) => engine.setDelay(v).then(close, e => ui.set({ toast: say(e) }))
@@ -189,13 +191,15 @@ export function Latency({ close }: SlotProps) {
   const link = (top: number, label: string, run: () => void) => <button style={at(0, top, { left: 'calc(50% - 80px)', width: 160, height: 40, fontWeight: 620 })} onClick={run}><span className="t">{label}</span></button>
   return <div className="page ed-page">
     <button aria-label="Back" style={at(4, 4, { width: 48, height: 48 })} disabled={step === 3} onClick={() => step === 2 || step === 5 ? setStep(1) : close()}><Icon name="back" /></button>
+    {/* On its side, all parts stand under each other and the page scrolls. */}
+    <div className={wide ? 'ed-flow' : 'contents'}>
     {step === 1 ? <>
-      <i style={at(0, 56, { right: 0, height: 140, background: 'linear-gradient(165deg, var(--link) 0 45%, transparent 45% 55%, var(--track-3) 55% 80%, transparent 80%)', opacity: .7 })} />
+      {!wide && <i style={at(0, 56, { right: 0, height: 140, background: 'linear-gradient(165deg, var(--link) 0 45%, transparent 45% 55%, var(--track-3) 55% 80%, transparent 80%)', opacity: .7 })} />}
       {centre(232, 354, 'Keep your recordings in sync with your project', { fontSize: 22, lineHeight: '29px', fontWeight: 620 })}
       {centre(314, 338, 'Latency is the delay between you playing a sound and the Studio recording it. Therefore, even if the timing of your performance is tight, your recordings may be delayed, causing an echo during playback.')}
       {centre(427, 338, 'By testing your device’s latency, Studio can correct it automatically. Just keep in mind that using wireless headphones will introduce additional latency that Studio cannot compensate for. It is recommended to only use wired connections when recording in Studio!')}
       {button(549, 183, latency.measuredMs === null ? 'Set Up Latency Test' : 'Retake Test', () => setStep(2))}
-      <button style={at(0, 631, { left: 'calc(50% - 72px)', width: 144, height: 16, fontSize: 12, fontWeight: 450, gap: 8 })} onClick={() => ui.set({ toast: 'Use wired headphones for the best result' })}><Icon name="info" size={20} /><span className="t">Learn more about latency</span></button>
+      <button style={at(0, 631, { left: 'calc(50% - 72px)', width: wide ? 'auto' : 144, height: wide ? 32 : 16, fontSize: 12, fontWeight: 450, gap: 8 })} onClick={() => ui.set({ toast: 'Use wired headphones for the best result' })}><Icon name="info" size={20} /><span className="t">Learn more about latency</span></button>
       {link(659, 'Advanced Settings', own)}
     </> : step === 3 ? <>
       <i className="vx-spin" style={at(0, 300, { left: 'calc(50% - 16px)', width: 32, height: 32 })} />
@@ -209,16 +213,17 @@ export function Latency({ close }: SlotProps) {
     </> : step === 5 ? <>
       {centre(232, 330, 'Advanced Settings', { fontSize: 22, lineHeight: '30px', fontWeight: 620 })}
       {centre(274, 320, 'Set the delay by hand when the test does not work. Record a short clap to a beat, then change the number until both are together. A higher number moves new recordings earlier.')}
-      {centre(388, 160, `${ms} ms`, { fontSize: 28, lineHeight: '48px', fontWeight: 620 })}
-      {([['minus', -1, 'calc(50% - 128px)'], ['plus', 1, 'calc(50% + 80px)']] as [IconName, number, string][]).map(([icon, by, left]) => <Repeat key={icon} style={{ position: 'absolute', top: 388, left, width: 48, height: 48 }} run={() => move(by)}><span aria-label={by > 0 ? '1 ms more' : '1 ms less'} style={{ display: 'flex' }}><Icon name={icon} /></span></Repeat>)}
-      <Range label="Delay" values={[ms / 500]} style={{ position: 'absolute', left: 32, right: 32, top: 460 }} onChange={([v]) => setMs(Math.round(v * 500))} />
+      <div className={wide ? 'ed-flowrow' : 'contents'}>{centre(388, 160, `${ms} ms`, { fontSize: 28, lineHeight: '48px', fontWeight: 620 })}
+      {([['minus', -1, 'calc(50% - 128px)'], ['plus', 1, 'calc(50% + 80px)']] as [IconName, number, string][]).map(([icon, by, left]) => <Repeat key={icon} style={{ position: 'absolute', top: 388, left, width: 48, height: 48 }} run={() => move(by)}><span aria-label={by > 0 ? '1 ms more' : '1 ms less'} style={{ display: 'flex' }}><Icon name={icon} /></span></Repeat>)}</div>
+      <Range label="Delay" values={[ms / 500]} style={wide ? { width: '100%' } : { position: 'absolute', left: 32, right: 32, top: 460 }} onChange={([v]) => setMs(Math.round(v * 500))} />
       {button(549, 111, 'Save', () => save(ms))}
       {latency.measuredMs !== null && link(611, 'Remove', () => save(null))}
     </> : <>
       {centre(297, 250, 'Before We Begin', { fontSize: 22, lineHeight: '30px', fontWeight: 620 })}
-      {([['headphones', 'Unplug any headphones'], ['target', 'Find a quiet location'], ['speaker', 'A few beeps will be played.']] as [IconName, string][]).map(([icon, text], k) => <div key={text}>
+      {([['headphones', 'Unplug any headphones'], ['target', 'Find a quiet location'], ['speaker', 'A few beeps will be played.']] as [IconName, string][]).map(([icon, text], k) => <div key={text} className={wide ? 'ed-flowstep' : undefined}>
         <span style={at(49, 379 + k * 64, { display: 'flex' })}><Icon name={icon} /></span><T x={102} y={381 + k * 64}>{text}</T></div>)}
       {button(587, 111, 'Start Test', test)}{link(645, 'Advanced Settings', own)}
     </>}
+    </div>
   </div>
 }

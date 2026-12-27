@@ -125,7 +125,7 @@ export function Harmonizer({ close }: SlotProps) {
     })
   }
   const random = () => { const used = parts.filter(p => !!p).map(p => p.singer), free = CHOIR.map((_, k) => k).filter(k => !used.includes(k)); return free[Math.floor(Math.random() * free.length)] }
-  return <Sheet top={266} onClose={close}><div className="ai-harm">
+  return <Sheet top={266} whole onClose={close}><div className="ai-harm">
     <Shut run={close} y={12} /><Title y={24}>Harmonizer</Title><p>Adds harmony vocal tracks based on your vocal</p>
     <div className="chips3">{PRESETS.map(([name, p]) => <button key={name} onClick={() => setParts(p)}><span className="t">{name}</span></button>)}</div>
     <div className="cols">{parts.map((p, i) => <Column key={i} part={p} set={x => put1(i, x)} open={() => { if (p) setMenu(i); else put1(i, { singer: random(), step: 3, vol: LOUD[i] }) }} />)}</div>

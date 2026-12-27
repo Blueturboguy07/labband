@@ -12,6 +12,7 @@ import { keysData, kitPads } from '../beats/song'
 import { runJob } from './job'
 import { copyOf, printAll, printed, target, withPrint } from './print'
 import { Face, SINGERS } from './singers'
+import { useWide } from '../../wide'
 
 export const Title = ({ children, y = 13 }: { children: string; y?: number }) => <span className="sheet-title" style={{ top: y }}>{children}</span>
 export const Shut = ({ run, y = 1 }: { run: () => void; y?: number }) => <button className="ai-x" aria-label="Close" style={{ top: y }} onClick={run}><Icon name="close" size={24} /></button>
@@ -37,10 +38,10 @@ export function VoiceCleaner({ close }: SlotProps) {
     if (!id || !own.length) return nothing()
     void runJob('Voice Cleaner', tell => printAll(own, { clean: on }, tell), made => { putBack(id, own, made); return 'Voice Cleaner applied. Your vocals have been cleaned.' })
   }
-  const rows = [['noise', 'Noise Remover', 'Removes background noise'], ['echo', 'DeReverb', 'Reduces echoes'], ['tone', 'AutoEQ', 'Makes vocals balanced']] as const
-  return <Sheet top={426} onClose={close}><Shut run={close} y={16} /><Title y={28}>Voice Cleaner</Title>
+  const wide = useWide(), rows = [['noise', 'Noise Remover', 'Removes background noise'], ['echo', 'DeReverb', 'Reduces echoes'], ['tone', 'AutoEQ', 'Makes vocals balanced']] as const
+  return <Sheet top={wide ? 480 : 426} whole onClose={close}><Shut run={close} y={16} /><Title y={28}>Voice Cleaner</Title>
     <div className="ai-rows" style={goal.t && colorVar(goal.t)}>{rows.map(([k, name, sub]) => <div key={k}><i><svg width="26" height="26" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.200" strokeLinecap="round"><path d={GLYPHS[k]} /></svg></i><span><b>{name}</b><em>{sub}</em></span><Toggle label={name} checked={on[k]} onChange={v => setOn({ ...on, [k]: v })} /></div>)}</div>
-    <Whole text="Clean all regions in this track" y={302} on={all} set={setAll} />
+    <Whole text="Clean all regions in this track" y={wide ? 268 : 302} on={all} set={setAll} />
     <button className="ai-apply" disabled={!any} onClick={apply}><span className="t">Apply</span></button></Sheet>
 }
 
@@ -85,15 +86,15 @@ export function VoiceChanger({ close }: SlotProps) {
     const box = e.currentTarget.getBoundingClientRect(); let now = semis
     drag(e, { axis: 'x', move: (_, __, m) => { const by = Math.max(-12, Math.min(12, Math.round(((m.clientX - box.left) / box.width * 2 - 1) * 12))); if (by !== now) { now = by; change(() => setSemis(by)) } } })
   }
-  const part = d.on && d.end ? Math.min(1, d.at / d.end) : 0
-  return <Sheet top={357} onClose={close}><Shut run={close} y={16} /><Title y={28}>Voice Changer</Title>
-    <span className="t ai-label" style={{ top: 84 }}>Choose Voice</span>
+  const wide = useWide(), part = d.on && d.end ? Math.min(1, d.at / d.end) : 0
+  return <Sheet top={wide ? 462 : 357} whole onClose={close}><Shut run={close} y={16} /><Title y={28}>Voice Changer</Title>
+    <span className="t ai-label" style={{ top: wide ? 58 : 84 }}>Choose Voice</span>
     <div className="ai-voices">{SINGERS.map((s, k) => <button key={s.name} aria-label={s.name} aria-pressed={k === pick} onClick={() => { if (k !== pick) change(() => setPick(k)) }}><i><Face s={s} size={84} /></i><span className="t">{s.name}</span></button>)}</div>
-    <span className="t ai-label" style={{ top: 258 }}>Adjust Pitch</span>
+    <span className="t ai-label" style={{ top: wide ? 200 : 258 }}>Adjust Pitch</span>
     <div className="ai-pitch" role="slider" aria-label="Adjust Pitch" aria-valuenow={semis} style={t && colorVar(t)} onPointerDown={pull}>{[0, 1, 2, 3, 4].map(i => <u key={i} style={{ left: `${7 + i * 21.500}%` }} />)}<b style={{ left: `${(semis + 12) / 24 * 100}%` }}><Icon name="wave" size={20} /></b></div>
     <span className="t ai-end" style={{ left: 16 }}>Deeper</span><span className="t ai-end" style={{ right: 16 }}>Higher</span>
     {tip && <button className="ai-tip" onClick={seen}>Slide to adjust the pitch of the voice.</button>}
-    <Whole text="Change voice for the entire track" y={369} on={all} set={v => change(() => setAll(v))} />
+    <Whole text="Change voice for the entire track" y={wide ? 287 : 369} on={all} set={v => change(() => setAll(v))} />
     <button className="ai-hear" disabled={busy} onClick={() => { void hear() }}><em style={{ width: `${part * 100}%` }} />{busy ? <i className="vx-spin" /> : d.on ? <Solid name="pause" size={20} /> : <Icon name="note" size={22} />}<span className="t">Preview</span></button>
     <button className="ai-apply beside" onClick={apply}><span className="t">Apply</span></button>
   </Sheet>
