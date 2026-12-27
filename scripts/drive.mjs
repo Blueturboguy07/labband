@@ -8,6 +8,7 @@
 //   node scripts/drive.mjs stop NAME
 //
 //                                                  SIZE=375,667,20,0 = another screen: width, height, notch, home bar
+//                                                  SIZE=402,874,62,34,62,21 = also for the phone on its side: notch at both sides, home bar
 //                                                  LOCALE=es-MX = the language of the phone
 //                                                  SCALE=3 HIGH=2622 OUT=folder = pictures as sharp as a phone, in another folder
 //
@@ -21,6 +22,7 @@
 //   shot(NAME) or shot(NAME,REF)      picture 700 px high in ../compare; with REF: ../ref/behavior/REF.png or ../ref/REF.png on the left
 //   film(NAME,ms,...actions without ";": use "|")   contact sheet of what moves during the actions
 //   tree or tree(text)                visible texts and controls: x1 y1 x2 y2 C=button|name
+//   turn                              the phone goes on its side, or upright again. Like a real phone, the screen follows only when the open page may turn
 //   eval(js)                          prints a value
 //   slow(6)                           a processor that is 6 times slower (1 = normal)
 //   fps(NAME,...actions with "|")      frames over 33 ms and the time from each touch to the next picture (ms) during the actions
@@ -128,10 +130,19 @@ async function serve(name, flat, sound) {
   const send = (method, params = {}) => new Promise((res, rej) => { waiting.set(++id, m => m.error ? rej(new Error(`${method}: ${m.error.message}`)) : res(m.result)); socket.send(JSON.stringify({ id, method, params })) })
   const evaluate = async expression => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); return r.exceptionDetails ? `ERROR ${r.exceptionDetails.exception?.description}` : r.result.value }
   await send('Runtime.enable'); await send('Page.enable')
-  const [width, height, top, bottom] = (process.env.SIZE ?? '402,874,62,34').split(',').map(Number)
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: +(process.env.SCALE ?? 2), mobile: true })
+  const [width, height, top, bottom, side = 0, low = 0] = (process.env.SIZE ?? '402,874,62,34').split(',').map(Number)
+  // `turned`: the phone is on its side now. `shown`: the screen shows it.
+  let turned = false, shown = null
+  const settle = async () => {
+    const on = turned && await evaluate('window.__free') !== false
+    if (on === shown) return
+    shown = on
+    const [w, h] = on ? [height, width] : [width, height]
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: +(process.env.SCALE ?? 2), mobile: true, screenOrientation: w > h ? { type: 'landscapePrimary', angle: 90 } : { type: 'portraitPrimary', angle: 0 } })
+    if (!flat) await send('Emulation.setSafeAreaInsetsOverride', { insets: on ? { top: 0, topMax: 0, bottom: low, bottomMax: low, left: side, right: side } : { top, topMax: top, bottom, bottomMax: bottom, left: 0, right: 0 } })
+  }
+  await settle()
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
-  if (!flat) await send('Emulation.setSafeAreaInsetsOverride', { insets: { top, topMax: top, bottom, bottomMax: bottom, left: 0, right: 0 } })
   const ready = async () => { for (let i = 0; i < 100; i++) { if (await evaluate(`!!document.querySelector('.app')`) === true) return; await sleep(30) } }
   const load = async url => { await send('Page.navigate', { url }); await sleep(150); await ready(); await sleep(250) }
   await load(base)
@@ -216,6 +227,7 @@ async function serve(name, flat, sound) {
         return evaluate(`(() => { const m = window.__fps; m.run = false; m.seen.disconnect(); const g = m.gaps, t = [...m.taps.values()]
           return ${JSON.stringify(a[0])} + ': ' + g.length + ' frames, ' + g.filter(x => x > 34).length + ' over 33 ms, ' + g.filter(x => x > 100).length + ' over 100 ms, longest ' + Math.round(Math.max(0, ...g)) + ' ms; touch to picture: ' + (t.join(' ') || 'under 16') + ' ms' })()`)
       }
+      case 'turn': turned = !turned; await settle(); return void await sleep(250)
       case 'eval': return `= ${JSON.stringify(await evaluate(inner))}`
       case 'tree': return tree(inner || undefined)
       case 'shot': {
@@ -257,7 +269,7 @@ async function serve(name, flat, sound) {
           const parts = []; let depth = 0, part = ''
           for (const c of list) { if (c === '(') depth++; if (c === ')') depth--; if (c === ';' && !depth) { parts.push(part); part = '' } else part += c }
           parts.push(part)
-          try { for (const p of parts.filter(x => x.trim())) { const r = await act(p); if (r) lines.push(r) } } catch (e) { lines.push(`STOPPED: ${e.message}`) }
+          try { for (const p of parts.filter(x => x.trim())) { const r = await act(p); if (r) lines.push(r); if (turned) await settle() } } catch (e) { lines.push(`STOPPED: ${e.message}`) }
           await sleep(30)
           const h = await evaluate(`(window.__haptics ?? []).map(([t, k]) => '+' + Math.round(t - window.__t0) + 'ms ' + k).join(' | ')`)
           lines.push(`${list.length > 90 ? list.slice(0, 87) + '...' : list}  ->  vibration: ${h || 'NONE'}${errors.length ? `\n  ERRORS: ${errors.join(' || ')}` : ''}`)

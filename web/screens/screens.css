@@ -4,7 +4,7 @@
 @keyframes view-in { from { opacity: 0; } }
 /* The song layer starts at the playhead (the middle) and moves with a transform. */
 .song { position: absolute; left: 50%; top: 0; bottom: 0; width: 0; will-change: transform; }
-.panel { touch-action: none; position: absolute; left: 0; right: 0; top: 80px; z-index: 4; overflow: hidden; }
+.panel { touch-action: none; position: absolute; left: 0; right: 0; top: 80px; bottom: calc(var(--bar) + 52px); z-index: 4; overflow: hidden; }
 .panelbody { position: absolute; inset: -80px 0 0; background: linear-gradient(transparent 80px, var(--bg) 80px); }
 /* One panel replaces another: the tracks do not shine through between them. */
 .panel.swap { background: var(--bg); }
@@ -25,7 +25,7 @@
 .ruler button.band { position: absolute; top: 0; height: 24px; background: var(--brand-band); }
 .ruler button.band.on { background: var(--brand-band-on); }
 .ruler .grab { position: absolute; top: 0; bottom: 0; width: 24px; }
-.mark { position: absolute; left: 50%; top: 0; bottom: 108px; width: 0; z-index: 2; pointer-events: none; }
+.mark { position: absolute; left: 50%; top: 0; bottom: calc(var(--bar) + 52px); width: 0; z-index: 2; pointer-events: none; }
 .mark div { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255, 255, 255, .11); }
 .tool { position: absolute; top: 0; width: 40px; height: 24px; z-index: 3; background: var(--bg); }
 .tool span { width: 32px; height: 20px; border-radius: 10px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
@@ -140,7 +140,7 @@
 .tv .chips .chip { position: absolute; top: 8px; height: 31px; font-weight: 620; letter-spacing: 0; }
 
 .bar { position: absolute; left: 0; right: 0; z-index: 4; }
-.chipsbar { bottom: 56px; height: 52px; border-radius: 12px 12px 0 0; background: var(--bg); will-change: transform; }
+.chipsbar { bottom: var(--bar); height: 52px; border-radius: 12px 12px 0 0; background: var(--bg); will-change: transform; }
 .chipsbar.flat { border-radius: 0; }
 .chipsbar .pill { position: absolute; left: 8px; top: 8px; width: 199px; height: 36px; border-radius: 18px; background: var(--surface-2); }
 .chipsbar .pill.lit { background: var(--text); transition: left .2s cubic-bezier(.3, .1, .2, 1), width .2s cubic-bezier(.3, .1, .2, 1); }
@@ -167,7 +167,7 @@
 
 .rec i svg { stroke-width: 2.6; }
 
-.settings { position: absolute; left: 0; right: 0; top: 0; bottom: 56px; overflow-y: auto; scrollbar-width: none; padding: 0 16px 16px; }
+.settings { position: absolute; left: 0; right: 0; top: 0; bottom: var(--bar); overflow-y: auto; scrollbar-width: none; padding: 0 16px 16px; }
 .settings h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 620; }
 .settings h3 { margin: 24px 0 8px; font-size: 14px; line-height: 19px; font-weight: 620; color: var(--muted); }
 .kbd { display: flex; gap: 8px; color: var(--muted); font-size: 16px; }
@@ -200,3 +200,13 @@
 .looks .list button { width: 100%; height: 48px; padding: 0 16px; justify-content: space-between; font-size: 16px; line-height: 22px; } .looks .list svg { color: var(--link); }
 /* The ruler is under this box: only the parts of the box take touches. */
 .arr { pointer-events: none; } .arr > * { pointer-events: auto; } .arr > .playhead, .arr > .mark { pointer-events: none; }
+
+/* The Studio on a phone on its side: the lowest bar is 40 px high, all else keeps its size. */
+.wide .names > div { --half: calc((100vw - var(--sl) - var(--sr)) / 2); left: calc(56px - var(--half)); width: calc(var(--half) - 59px); }
+.wide .transport { bottom: -4px; }
+.wide .rec i { width: 32px; height: 32px; border-radius: 16px; }
+.wide .rec.stop i::after { width: 15px; height: 15px; border-radius: 1px; }
+.wide .rec i svg { width: 20px; height: 20px; }
+.wide .transport .circle.on { width: 40px; height: 40px; border-radius: 20px; }
+.wide .tv header { height: 81px; } .wide .tv .warn { height: 48px; }
+.menu.sidetools { width: 192px; } .menu.sidetools button { width: 184px; gap: 12px; padding-top: 0; }

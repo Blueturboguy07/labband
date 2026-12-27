@@ -5,7 +5,7 @@ const EDITORS: Record<string, string> = { drums: 'drumMachine', instrument: 'vir
 export const editorSlot = (kind: string) => EDITORS[kind] ?? null
 export function openEditor(t: Track) {
   project.set({ selectedTrack: t.id })
-  ui.set({ mini: false, ...(EDITORS[t.kind] ? { slot: EDITORS[t.kind], trackView: null } : { trackView: t.id, slot: null }) })
+  ui.set({ mini: false, panel: null, ...(EDITORS[t.kind] ? { slot: EDITORS[t.kind], trackView: null } : { trackView: t.id, slot: null }) })
 }
 /** A new voice track opens its editor at once. */
 export function newVoice(name = 'Voice/Audio', kind = 'voice') { const id = addTrack(name, kind); ui.set({ screen: 'studio', trackView: id, slot: null, mixer: false }); return id }

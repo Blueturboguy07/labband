@@ -175,3 +175,11 @@
 .bx-wait { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--text); animation: bx-turn .8s linear infinite; } @keyframes bx-turn { to { transform: rotate(1turn); } }
 .bx-over { position: absolute; inset: 0; z-index: 27; }
 .bx-over .menu, .bx-over [role=menu] { width: 176px; }
+
+/* The keys on a phone on its side: the knobs stand at the left of the keys, the notes and the scales are one row that scrolls. */
+.wide .bx-dials { left: 8px; right: auto; width: 240px; top: 149px; bottom: 8px; align-items: center; }
+.wide .bx-pop.bx-keys { display: flex; top: 141px !important; height: 60px !important; padding: 7px 0; overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; }
+.wide .bx-keys > div { flex: none; overflow: visible; padding: 0 0 0 8px; }
+.wide .bx-inst > .bx-sound { margin-top: 3px; } .wide .bx-inst > button:not(.bx-sound) { margin-top: 4px; color: var(--muted); }
+.wide .bx-headpills { right: 52px; gap: 4px; } .wide .bx-headpills .bx-pill { height: 32px; gap: 4px; } .wide .bx-headpills .bx-oct { gap: 0; } .wide .bx-headpills svg { color: var(--muted); } .wide .bx-headpills .on svg { color: inherit; } .wide .bx-oct button { width: 24.5px; height: 32px; }
+.wide .bx-white, .wide .bx-black { border-radius: 0 0 3.5px 3.5px; } .wide .bx-white small { bottom: 22px; font-weight: 400; }

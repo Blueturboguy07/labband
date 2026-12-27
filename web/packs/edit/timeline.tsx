@@ -8,6 +8,7 @@ import { laneHeight, rowSize } from '../../screens/Arrange'
 import { colorVar, timeline, usePps, useSong } from '../../screens/Timeline'
 import { at, T } from './common'
 import { own } from '../../lang'
+import { appBox, middle, useWide } from '../../wide'
 import { pointText } from '../../rules'
 
 type Param = 'volume' | 'pan'
@@ -24,7 +25,7 @@ export function Automation({ close }: SlotProps) {
   /** The chosen point of the selected track. `held`: a finger moves it. */
   const [mark, setMark] = useState<{ k: number; held?: boolean } | null>(null)
   useEffect(() => setMark(null), [param, p.selectedTrack])
-  const px = usePps(), song = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null), bar = barSeconds(p)
+  const wide = useWide(), px = usePps(), song = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null), bar = barSeconds(p)
   useSong(song, px)
   // The lanes of this layer scroll with the track list under it.
   useLayoutEffect(() => {
@@ -36,7 +37,7 @@ export function Automation({ close }: SlotProps) {
   if (away) return null
   const sel = Math.max(0, p.tracks.findIndex(t => t.id === p.selectedTrack))
   const save = (t: Track, next: Point[]) => editTrack(t.id, { auto: { ...t.auto, [param]: [...next].sort((a, b) => a[0] - b[0]) } })
-  const read = (e: { clientX: number; clientY: number }, top: number, h: number): Point => [Math.max(0, clock.get() + (e.clientX - window.innerWidth / 2) / px), Math.min(1, Math.max(0, 1 - (e.clientY - top - 8) / (h - 16)))]
+  const read = (e: { clientX: number; clientY: number }, top: number, h: number): Point => [Math.max(0, clock.get() + (e.clientX - middle()) / px), Math.min(1, Math.max(0, 1 - (e.clientY - top - 8) / (h - 16)))]
   const grab = (e: PointerEvent<HTMLElement>, t: Track, k: number) => {
     e.stopPropagation()
     const top = e.currentTarget.parentElement!.getBoundingClientRect().top, h = laneHeight(t), points = pointsOf(t, param)
@@ -47,11 +48,11 @@ export function Automation({ close }: SlotProps) {
   }
   const tops = p.tracks.map((_, i) => p.tracks.slice(0, i).reduce((h, x) => h + rowSize(x), 0)), chipTop = tops[sel] + rowSize(p.tracks[sel])
   const held = mark?.held ? pointsOf(p.tracks[sel], param)[mark.k] : undefined, heldY = held && tops[sel] + yOf(held[1], laneHeight(p.tracks[sel]))
-  return <><div className="ed ed-auto" style={{ top: 80, bottom: 108 }}>
+  return <><div className="ed ed-auto" style={{ top: 80, bottom: 'calc(var(--bar) + 52px)' }}>
     {/* As high as all tracks: a part of the page would cut the lines of the lower tracks after a scroll. */}
     <div ref={inner} style={{ position: 'absolute', inset: 0, height: `calc(100% + ${tops.at(-1)}px)` }}>
       {p.tracks.map((t, i) => <div key={t.id} className="ed-lane" aria-label={`Automation lane, ${own(t.name)}`} style={{ top: tops[i], height: laneHeight(t) }} {...timeline}
-        onClick={e => { if (i !== sel) return project.set({ selectedTrack: t.id }); const s = clock.get() + (e.clientX - window.innerWidth / 2) / px; if (s >= 0 && e.clientX > 56) setMark(null), save(t, [...pointsOf(t, param), read(e, e.currentTarget.getBoundingClientRect().top, laneHeight(t))]) }} />)}
+        onClick={e => { if (i !== sel) return project.set({ selectedTrack: t.id }); const s = clock.get() + (e.clientX - middle()) / px; if (s >= 0 && e.clientX - appBox().left > 56) setMark(null), save(t, [...pointsOf(t, param), read(e, e.currentTarget.getBoundingClientRect().top, laneHeight(t))]) }} />)}
       <div className="clip" style={{ pointerEvents: 'none' }}><div ref={song} className="song">
         {p.tracks.map((t, i) => {
           const h = laneHeight(t), points = pointsOf(t, param), base = param === 'volume' ? t.vol : t.pan, line: Point[] = points.length ? [[0, points[0][1]], ...points, [9999, points.at(-1)![1]]] : [[0, base], [9999, base]]
@@ -68,7 +69,7 @@ export function Automation({ close }: SlotProps) {
       <button className="ed-chip" style={{ right: 44, top: chipTop, background: menu ? 'var(--text)' : undefined, color: menu ? 'var(--ink)' : undefined, fontWeight: menu ? 450 : 620 }} onClick={() => setMenu(!menu)}>
         <Icon name="auto" size={16} /><span className="t">{param === 'volume' ? 'Volume' : 'Pan'}</span><Icon name={menu ? 'up' : 'down'} size={16} /></button>
       <button aria-label="Close automation" className="ed-chip" style={{ right: 4, top: chipTop, width: 32, padding: 0 }} onClick={close}><Icon name="close" size={16} /></button>
-      {menu && <><div className="cover" onClick={() => setMenu(false)} /><div className="ed-pop" role="menu" style={{ left: 195, top: chipTop + 40, width: 167, padding: 0, overflow: 'hidden' }}>
+      {menu && <><div className="cover" onClick={() => setMenu(false)} /><div className="ed-pop" role="menu" style={{ ...(wide ? { right: 40 } : { left: 195 }), top: chipTop + 40, width: 167, padding: 0, overflow: 'hidden' }}>
         {(['volume', 'pan'] as const).map(k => <button key={k} role="menuitem" style={{ paddingLeft: 40, background: k === param ? 'var(--surface-3)' : 'none', color: k === param ? undefined : 'var(--muted)' }} onClick={() => { setParam(k); setMenu(false) }}>
           <Icon name="auto" size={16} /><span className="t">{k === 'volume' ? 'Volume' : 'Pan'}</span></button>)}
       </div></>}
@@ -83,7 +84,7 @@ const Bubble = ({ x, y, text }: { x: number; y: number; text: string }) => <span
 export function Lyrics() {
   const lyrics = project.use(p => p.lyrics), panel = ui.use(u => u.panel), [focus, setFocus] = useState(false)
   const empty = !lyrics && !focus && panel !== 'keyboard'
-  return <div style={at(0, 24, { right: 0, bottom: 56, background: 'var(--bg)' })}>
+  return <div style={at(0, 24, { right: 0, bottom: 'var(--bar)', background: 'var(--bg)' })}>
     <textarea aria-label={lyrics || 'Lyrics'} value={lyrics ?? ''} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} onChange={e => project.set({ lyrics: e.target.value })}
       style={at(16, 8, { width: 'calc(100% - 32px)', height: 'calc(100% - 16px)', background: 'none', border: 0, outline: 0, resize: 'none', padding: 0, color: 'var(--text)', font: "400 16px/22px 'Albert Sans', sans-serif" })} />
     {empty && <T x={0} y={0} size={16} line={22} color="var(--muted)" style={{ left: '50%', top: 'calc(49.8% - 11px)', transform: 'translateX(-50%)', pointerEvents: 'none' }}>Add lyrics/notes here…</T>}

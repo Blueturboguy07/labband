@@ -207,8 +207,8 @@
 .vx-field, .vx-prompt, .vx-search { font-family: inherit; letter-spacing: inherit; color: var(--text); user-select: text; -webkit-user-select: text; }
 .vx-field::placeholder, .vx-prompt::placeholder, .vx-search::placeholder { color: var(--muted); }
 /* Slow work: the bar over the top of the Studio */
-.jobdim { position: absolute; inset: calc(0px - var(--st)) 0 calc(0px - var(--sb)); z-index: 39; background: rgba(0, 0, 0, .75); }
-.job { position: absolute; left: 0; right: 0; top: calc(0px - var(--st)); height: calc(var(--st) + 48px); z-index: 40; background: #000; }
+.jobdim { position: absolute; inset: calc(0px - var(--st)) calc(0px - var(--sr)) calc(0px - var(--sb)) calc(0px - var(--sl)); z-index: 39; background: rgba(0, 0, 0, .75); }
+.job { position: absolute; left: calc(0px - var(--sl)); right: calc(0px - var(--sr)); padding: 0 var(--sr) 0 var(--sl); top: calc(0px - var(--st)); height: calc(var(--st) + 48px); z-index: 40; background: #000; }
 .job > span { position: absolute; left: 12px; right: 60px; bottom: 15px; font-size: 14px; line-height: 19px; font-weight: 620; }
 .job > button { position: absolute; right: 2px; bottom: 0; width: 48px; height: 48px; }
 .job > i { position: absolute; left: 0; right: 0; bottom: -3px; height: 3px; background: color-mix(in srgb, var(--text) 25%, #000); overflow: hidden; } .job > i b { position: absolute; top: 0; bottom: 0; background: var(--text); animation: job-one 1.8s cubic-bezier(.4, 0, .6, 1) infinite; } .job > i b + b { animation-name: job-two; }

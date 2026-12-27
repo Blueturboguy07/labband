@@ -14,6 +14,7 @@ import { toNotes } from '../voice/ai'
 import { openEditor } from '../../screens/tracks'
 import { Range, T, at } from './common'
 import { own } from '../../lang'
+import { appBox, useTurned, useWide } from '../../wide'
 
 const set = (panel: string | null) => ui.set({ panel })
 
@@ -28,7 +29,7 @@ const repeat = (all: string[], v: number) => {
 
 function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void }) {
   const all = picked(), editRegion = (_: string, patch: Partial<Region>) => editRegions(all, patch)
-  const playing = project.use(p => p.transport === 'playing')
+  const playing = project.use(p => p.transport === 'playing'), wide = useWide()
   useBack(close)
   const n = (v: number, unit: string, digits = 0) => `${v > 0 ? '+' : v < 0 ? '' : '±'}${v.toFixed(digits)} ${unit}`
   const middle = { left: '50%', transform: 'translateX(-50%)' }
@@ -47,7 +48,7 @@ function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void 
   const shift = !places.has(r.id) || Math.abs(placed(r.id, moved) - r.start) < .0005 ? moved : Math.round((r.start - places.get(r.id)!) * 1000)
   const shiftAll = (ms: number) => { setMoved(ms); edit({ tracks: project.get().tracks.map(t => t.regions.some(q => places.has(q.id)) ? { ...t, regions: t.regions.map(q => places.has(q.id) ? { ...q, start: placed(q.id, ms) } : q) } : t) }) }
   return <>
-    {kind === 'timestretch' && <span className="ed-tip" style={at(227, 311, { right: 16, height: 36, textAlign: 'center', padding: 0 })}>Drag to adjust speed</span>}
+    {kind === 'timestretch' && <span className="ed-tip" style={at(227, 311, { ...(wide ? { left: undefined, width: 168, top: undefined, bottom: 55 } : {}), right: 16, height: 36, textAlign: 'center', padding: 0 })}>Drag to adjust speed</span>}
     <div className="ed-panel" style={{ height }}>
       {kind === 'gain' && <>{value(15, gain ? n(gain, 'dB', 1) : '+0.0 dB')}<Range label="Gain" values={[(gain + 24) / 48]} from={0} style={slider} onChange={([v]) => editRegion(r.id, { gain: Math.round((v * 48 - 24) * 10) / 10 })} /></>}
       {kind === 'transpose' && <>{value(15, n(semi, 'Semitones'))}<Range label="Transpose" ticks values={[(semi + 12) / 24]} style={slider} onChange={([v]) => editRegion(r.id, { transpose: Math.round(v * 24 - 12) || undefined })} /></>}
@@ -74,11 +75,15 @@ function useBeside(r: Region | undefined, row: number, tall: number, width: numb
     const list = document.querySelector<HTMLElement>('.lanes')
     if (!r || !list) return
     const put = () => {
-      const node = ref.current, wide = window.innerWidth
+      const node = ref.current, wide = appBox().width
       if (!node) return
       const a = wide / 2 + (r.start - clock.get()) * px, b = a + loopSeconds(project.get(), r) * px, top = 80 + row - list.scrollTop, above = top - 47 >= 88
       node.style.left = `${Math.min(wide - 16 - width, Math.max(16, (Math.max(0, a) + Math.min(wide, b)) / 2 - width / 2))}px`
       node.style.top = `${above ? top - 47 : top + tall + 7}px`
+      // On a phone on its side, the menu ends 8 px over the lowest bar and scrolls. Low on the screen it goes up over the bar of the region.
+      const y = above ? top - 47 : top + tall + 7, end = appBox().height - 48
+      node.style.setProperty('--at', `${Math.min(48, end - 120 - y)}px`)
+      node.style.setProperty('--room', `${end - y - Math.min(48, end - 120 - y)}px`)
       node.style.visibility = b < 56 || a > wide || top + tall < 80 ? 'hidden' : ''
     }
     put()
@@ -140,10 +145,11 @@ export function RegionTools({ close }: SlotProps) {
   const letter = icons.findIndex(i => i[0] === 'Choose Pattern'), xOf = (k: number) => 8 + k * 40 + (letter >= 0 && k > letter ? 13 : 0)
   const bar = icons.length * 40 + 8 + (letter >= 0 ? 13 : 0), all = bar + 55
   const row = p.tracks.slice(0, Math.max(0, i)).reduce((h, x) => h + rowSize(x), 0)
-  const place = useBeside(r, row, t ? laneHeight(t) : 84, all)
+  const place = useBeside(r, row, t ? laneHeight(t) : 84, all), wide = useWide(), open = panel === 'menu' || panel === 'ai'
+  useTurned(() => { if (open) set(null) })
   if (gone || busy || dragged) return null
   if (paste) {
-    const drums = p.tracks.find(x => x.id === pasteAt.track)?.kind === 'drums', w = clip && pasteAt.track ? 90 : 50, left = Math.min(window.innerWidth - 16 - w, Math.max(16, pasteAt.x - 33))
+    const drums = p.tracks.find(x => x.id === pasteAt.track)?.kind === 'drums', w = clip && pasteAt.track ? 90 : 50, left = Math.min(appBox().width - 16 - w, Math.max(16, pasteAt.x - 33))
     return <div className="ed"><Pop onClose={close} className="ed-bar" origin="center" style={{ left, top: pasteAt.y + 56 - 20, width: w, height: 40 }}>
       {clip && pasteAt.track && <button aria-label="Paste" style={{ left: 5, top: 0 }} onClick={() => doPaste(pasteAt.track!)}><Icon name="paste" size={20} /></button>}
       <button aria-label={drums ? 'Insert Pattern' : 'Add Sample'} style={{ right: 5, top: 0 }} onClick={() => ui.set({ slot: drums ? 'insertPattern' : 'addSample', panel: null })}><Icon name={drums ? 'drum' : 'addsample'} size={20} /></button>
@@ -153,7 +159,6 @@ export function RegionTools({ close }: SlotProps) {
   if (panel === 'denoise') return <div className="ed-busy"><T x={12} y={16} style={{ top: 'calc(var(--st) + 16px)' }}>Removing noise...</T><i style={at(0, 0, { top: 'calc(var(--st) + 52px)', width: 20, height: 3, background: 'var(--text)' })} /></div>
   if (panel && !['menu', 'ai', 'toolbar'].includes(panel)) return <div className="ed"><Panel r={r} kind={panel} close={close} /></div>
 
-  const open = panel === 'menu' || panel === 'ai'
   type Item = [string, IconName, () => void, boolean?]
   const items: Item[] = panel === 'ai'
     ? [['Voice Cleaner', 'cleaner', () => ui.set({ slot: 'voiceCleaner' }), true], ['Voice Changer', 'changer', () => ui.set({ slot: 'voiceChanger' }), true], ['Harmonizer', 'mic', () => ui.set({ slot: 'harmonizer' }), true], ['Splitter', 'splitter', () => ui.set({ slot: 'splitRegion' }), true], ['Audio-to-MIDI', 'retune', () => { close(); toNotes(t.id) }], ['Similar Sounds', 'wave', () => { bx.set({ like: { label: t.name, clip: r.clip, seconds: r.dur, region: true }, mine: '' }); ui.set({ slot: 'sounds' }) }, true]]
@@ -164,11 +169,11 @@ export function RegionTools({ close }: SlotProps) {
   return <div className="ed">
     {open && <><OnBack run={() => set(null)} /><div className="cover" onClick={() => set(null)} /></>}
     <div ref={place} className="ed-beside" style={{ width: all }}>
-      {panel !== 'ai' && <div className="ed-bar" style={{ left: 0, top: 0, width: bar }}>
+      {panel !== 'ai' && !(wide && open) && <div className="ed-bar" style={{ left: 0, top: 0, width: bar }}>
         {icons.map(([label, icon, run], k) => <button key={label} style={{ left: xOf(k), width: k === letter ? 53 : 40 }} onClick={run}><span aria-label={label} style={{ display: 'flex', padding: 2, gap: 4, alignItems: 'center' }}><Icon name={icon} size={20} />{k === letter && <span className="t" style={{ fontWeight: 620 }}>{LETTERS[r.pattern!]}</span>}</span></button>)}
       </div>}
       <div className="ed-bar" style={{ right: 0, top: 0, width: 40 }}><button aria-label={open ? 'Less' : 'View More'} onClick={() => set(open ? null : 'menu')}><Icon name={open ? 'up' : 'dots'} size={20} /></button></div>
-      {open && <div className="ed-pop" role="menu" style={{ right: 0, top: 48, width: 235 }}>
+      {open && <div className="ed-pop" role="menu" style={{ right: 0, top: wide ? 'var(--at)' : 48, width: 235 }}>
         {items.map(([label, icon, run, more], k) => <button key={label} role="menuitem" className={panel === 'menu' && (k === 6 || takes && k === 7) ? 'sep' : ''} onClick={run}>
           <Icon name={icon} size={24} /><span className="t">{label}</span>{more && <Icon name="chevron" size={16} />}</button>)}
       </div>}

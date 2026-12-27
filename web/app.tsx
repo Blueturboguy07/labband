@@ -32,6 +32,8 @@ import { seen } from './packs/move/bring'
 import { Report } from './screens/Report'
 import { report, warned } from './report'
 import { followTheme } from './look'
+import { appBox, useWide, view, watchTurn } from './wide'
+import { bx } from './packs/beats/state'
 
 const TABS = [{ id: 'studio', label: 'Studio', icon: 'wave' }, { id: 'lyrics', label: 'Lyrics', icon: 'pen' }, { id: 'settings', label: 'Settings', icon: 'gear' }] as const
 
@@ -57,7 +59,7 @@ function TrackMenu({ id }: { id: string }) {
     ['drums', 'instrument', 'sampler'].includes(t.kind) && { label: 'Export as MIDI', run: () => { exportMidi(t).catch(() => ui.set({ toast: 'Export failed' })) } },
     { label: 'Remove', danger: true, run: () => removeTrack(id) },
   ].filter(x => !!x)
-  return <Menu left={at?.left ?? Math.min(177, window.innerWidth - 168)} top={at?.top ?? top} origin={at ? 'top left' : 'top right'} items={items} onClose={() => ui.set({ menu: null, menuAt: null })} />
+  return <Menu left={at?.left ?? (view.get().wide ? appBox().width - 225 : Math.min(177, window.innerWidth - 168))} top={at?.top ?? top} origin={at ? 'top left' : 'top right'} items={items} onClose={() => ui.set({ menu: null, menuAt: null })} />
 }
 
 function Rename({ id }: { id: string }) {
@@ -74,7 +76,7 @@ function Toasts() {
   const [list, drop] = useToasts(useCallback(push => ui.on(() => { const t = ui.get().toast; if (t && !still()) { ui.set({ toast: null }); push(t) } }), []))
   const u = ui.use(u => ({ toast: u.toast, screen: u.screen, slot: u.slot, open: openPanel(u) })), shown = u.toast, some = project.use(p => p.tracks.length > 0)
   // 8 px above the lowest bar that shows: page bar, transport, chip bar or voice tools.
-  const base = u.slot === 'move' ? 80 : u.screen === 'create' ? 58 : u.open === 'track' ? 163 : u.screen === 'studio' && some ? 116 : 64
+  const less = useWide() ? 16 : 0, base = u.slot === 'move' ? 80 : u.screen === 'create' ? 58 : u.open === 'track' ? 163 - less : u.screen === 'studio' && some ? 116 - less : 64 - less
   // The light pages keep 24 px free below their bar (see .bar24).
   const at = (px: number) => u.screen === 'create' ? `calc(${px}px + max(0px, 24px - var(--sb)))` : px
   return <>
@@ -110,12 +112,12 @@ function Studio() {
 }
 
 function App() {
-  const u = ui.use(u => ({ screen: u.screen, slot: u.slot, menu: u.menu, rename: u.rename })), reporting = report.use(r => r.open)
+  const u = ui.use(u => ({ screen: u.screen, slot: u.slot, menu: u.menu, rename: u.rename })), reporting = report.use(r => r.open), wide = useWide(), side = view.use(v => v.side)
   useEffect(() => { window.dispatchEvent(new Event('studio-ready')) }, [])
-  // On Android the Studio takes the whole screen. The clock of the phone shows on the Create page only.
-  const full = u.screen !== 'create'
-  useEffect(() => { if (Capacitor.getPlatform() === 'android') SystemBars[full ? 'hide' : 'show']({ bar: SystemBarType.StatusBar }).catch(() => {}) }, [full])
-  return <div className="app">
+  // On Android the Studio takes the whole screen. The clock of the phone shows on the Create page only. A phone on its side has no clock.
+  const full = side || u.screen !== 'create' && Capacitor.getPlatform() === 'android'
+  useEffect(() => { if (Capacitor.isNativePlatform()) SystemBars[full ? 'hide' : 'show']({ bar: SystemBarType.StatusBar }).catch(() => {}) }, [full])
+  return <div className={wide ? 'app wide' : 'app'}>
     {u.screen === 'create' ? <Create /> : <Studio />}
     <Sheets />
     {u.slot && u.slot !== 'lyrics' && <SlotHost key={u.slot} id={u.slot} close={() => ui.set({ slot: null, panel: null })} />}
@@ -180,6 +182,7 @@ async function boot() {
   ui.set({ screen: again ? 'studio' : 'create' })
   followTheme(shelf)
   route()
+  watchTurn(() => ({ ...ui.get(), view: bx.get().view, midi: bx.get().mode === 'midi', report: report.get().open }), [ui, bx, report])
   window.addEventListener('hashchange', route)
   createRoot(document.getElementById('root')!).render(<Root />)
   requestAnimationFrame(watchStatusBar)

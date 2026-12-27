@@ -8,6 +8,7 @@ import { bx } from '../packs/beats/state'
 import { newVoice } from './tracks'
 import { Appearance } from './Appearance'
 import type { SlotId } from '../routes'
+import { useWide } from '../wide'
 
 const close = () => ui.set({ sheet: null })
 const at = (top: number, left: number, more?: CSSProperties): CSSProperties => ({ position: 'absolute', top, left, ...more })
@@ -25,7 +26,10 @@ const ROWS: Row[] = [
   ['Palette', 'Find matching loops', 'palette', '--pink', 'palette', 546],
 ]
 
+/** On a phone on its side: two columns (left, y). The title stays and the rest scrolls, so y counts from under the title. */
+const WIDE: Record<string, [number, number]> = { 'Voice/Audio': [0, 0], Guitar: [0, 64], Bass: [0, 128], Looper: [0, 192], 'Virtual Instruments': [1, 0], Sampler: [1, 64], 'Drum Machine': [1, 128], Palette: [0, 278] }
 function NewTrack() {
+  const wide = useWide()
   // Instruments and loops: first the list, then the track. The other kinds make the track at once.
   const MAKE: Record<string, () => void> = {
     'Voice/Audio': () => newVoice(), Guitar: () => newVoice('Guitar', 'guitar'), Bass: () => newVoice('Bass', 'bass'),
@@ -35,26 +39,29 @@ function NewTrack() {
   const pick = (name: string, slot: SlotId | null) => { close(); bx.reset(); if (MAKE[name]) MAKE[name](); else ui.set({ slot, mixer: false, trackView: null }) }
   return <Sheet top={153} onClose={close}>
     <span className="t" style={at(39, 24, { fontSize: 20, lineHeight: '27px', fontWeight: 620, width: 268 })}>New Track</span>
-    <span className="t" style={at(525, 24, { fontSize: 16, lineHeight: '22px', fontWeight: 620, letterSpacing: 0 })}>Discover</span>
+    <div className="newlist" style={wide ? at(76, 0, { right: 0, bottom: 0, overflow: 'hidden auto', scrollbarWidth: 'none', overscrollBehavior: 'contain', touchAction: 'pan-y' }) : { display: 'contents' }}>
+    <span className="t" style={at(wide ? 258 : 525, 24, { fontSize: 16, lineHeight: '22px', fontWeight: 620, letterSpacing: 0 })}>Discover</span>
     {ROWS.map(([name, sub, icon, color, slot, top, badge]) =>
-      <button key={name} style={at(top, 24, { right: 48, height: 56 })} onClick={() => pick(name, slot)}>
+      <button key={name} style={wide ? at(WIDE[name][1], WIDE[name][0] ? 270 : 24, { width: 222, height: 56 }) : at(top, 24, { right: 48, height: 56 })} onClick={() => pick(name, slot)}>
         <span className="abs" style={{ left: 0, top: 8, width: 40, height: 40, borderRadius: 20, background: `var(${color})`, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={25} /></span>
         <span className="abs" style={{ left: 56, top: 11, display: 'flex', gap: 5, alignItems: 'center' }}><span className="t" style={{ fontWeight: 620 }}>{name}</span>{badge && <Badge kind={badge} />}</span>
-        <span className="t" style={at(29, 56, { fontSize: 12, lineHeight: '16px', letterSpacing: 0, color: 'var(--muted)' })}>{sub}</span>
+        <span className="t" style={at(29, 56, { ...(wide ? { width: 166, whiteSpace: 'normal', textAlign: 'left' } : {}), fontSize: 12, lineHeight: '16px', letterSpacing: 0, color: 'var(--muted)' })}>{sub}</span>
       </button>)}
     {([['Import', 'import', 'import', 24, 113], ['Sounds', 'sounds', 'sounds', 145, 112], ['Beats', 'beats', 'beats', 265, 113]] as const).map(([label, icon, slot, left, width]) =>
-      <button key={label} style={{ position: 'absolute', top: 626, left: `${left / 4.02}%`, width: `${width / 4.02}%`, height: 71, borderRadius: 8, background: 'var(--surface-3)', flexDirection: 'column' }} onClick={() => pick(label, slot)}>
+      <button key={label} style={{ position: 'absolute', ...(wide ? { top: 358, left: 24 + 166.67 * ['Import', 'Sounds', 'Beats'].indexOf(label), width: 158.67 } : { top: 626, left: `${left / 4.02}%`, width: `${width / 4.02}%` }), height: 71, borderRadius: 8, background: 'var(--surface-3)', flexDirection: 'column' }} onClick={() => pick(label, slot)}>
         <Icon name={icon} size={28} /><span className="t" style={{ marginTop: 3, marginBottom: 1, fontWeight: 620 }}>{label}</span></button>)}
+    {wide && <i style={at(429, 0, { width: 1, height: 48 })} />}
+    </div>
   </Sheet>
 }
 
 function TrackColor() {
   const p = project.use(), { target } = ui.use()
-  const t = p.tracks.find(t => t.id === target) ?? p.tracks[0]
+  const t = p.tracks.find(t => t.id === target) ?? p.tracks[0], wide = useWide()
   if (!t) return null
   return <Sheet top={725} onClose={close}>
     <Title top={36} width={370}>Track Color</Title>
-    <span className="t" style={at(60, 16, { width: 370, textAlign: 'center', color: 'var(--muted)' })}>{own(t.name)}</span>
+    <span className="t" style={at(60, wide ? 0 : 16, { width: wide ? '100%' : 370, textAlign: 'center', color: 'var(--muted)' })}>{own(t.name)}</span>
     {[1, 2, 3, 4, 5, 6, 7].map(c => <button key={c} aria-label={`Color ${c}`} aria-pressed={c === t.color} style={{ position: 'absolute', top: 77, left: `calc(50% - 150px + ${(c - 1) * 42}px)`, width: 42, height: 48 }} onClick={() => editTrack(t.id, { color: c })}>
       <span style={{ width: 18, height: 18, borderRadius: 9, background: `var(--track-${c})`, boxShadow: c === t.color ? '0 0 0 2px var(--surface-1), 0 0 0 3.5px var(--text)' : 'none' }} /></button>)}
   </Sheet>

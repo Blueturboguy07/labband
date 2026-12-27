@@ -9,6 +9,7 @@ import { say } from '../device'
 import { grid, LINE } from '../grid'
 import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, play, project, pulled, reach, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
 import { own } from '../lang'
+import { appBox, view } from '../wide'
 
 /** `off`: no sound comes from the track (mute, or another track is solo). Then its color is almost grey. */
 export const colorVar = (t: Pick<Track, 'color'> & { frozen?: boolean }, off = false) => ({ '--c': off ? `var(--mute-${t.color})` : t.frozen ? 'var(--frozen)' : `var(--track-${t.color})` }) as CSSProperties
@@ -31,7 +32,7 @@ export function useWidth(ref: RefObject<HTMLElement | null>) {
 }
 /** The part of the song (in px from its start) that is on the screen or near it. It changes once per screen width. */
 export function useWindow(pps: number): [number, number] {
-  const w = window.innerWidth, page = useClock(t => Math.floor(t * pps / w))
+  const w = view.use(v => v.width), page = useClock(t => Math.floor(t * pps / w))
   return [(page - 1) * w, (page + 2) * w]
 }
 
@@ -255,7 +256,7 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
   const snap = (t: number) => p.snap ? Math.round(t / g) * g : t
   const also = edge === 'move' && picked().includes(id) ? before.flatMap(t => t.regions).filter(q => q.id !== id && picked().includes(q.id)) : [], first = Math.min(r.start, ...also.map(q => q.start))
   const whole = loopSeconds(p, r), inside = r.pattern !== undefined ? patternSeconds(p, drums(home).patterns[r.pattern]) : r.dur
-  const least = p.snap ? Math.min(g, r.dur) : .1, wide = window.innerWidth
+  const least = p.snap ? Math.min(g, r.dur) : .1, app = appBox()
   let x = e.clientX, y = e.clientY, target = home, frame = 0
   const grabbed = clock.get() + x / px
   const place = () => {
@@ -279,7 +280,7 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
   }
   // Near the screen edge the song scrolls by itself.
   const roll = () => {
-    const push = x < 56 + EDGE ? x - 56 - EDGE : x > wide - EDGE ? x - wide + EDGE : 0, at = clock.get()
+    const push = x < app.left + 56 + EDGE ? x - app.left - 56 - EDGE : x > app.right - EDGE ? x - app.right + EDGE : 0, at = clock.get()
     if (push && (push > 0 || at > 0) && project.get().transport === 'stopped') { seek(at + Math.max(-EDGE, Math.min(EDGE, push)) / 4 / px); place() }
     frame = requestAnimationFrame(roll)
   }

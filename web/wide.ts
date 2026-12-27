@@ -1,0 +1,52 @@
+// The one place that knows if the phone is on its side. `wide` = the window is wider than high AND the open page has a layout for it (web/turns.ts).
+// In CSS: `.wide` on .app. In a component: useWide(). The phone itself turns or stays upright through the plugin (`turn`).
+import { useEffect, useRef } from 'react'
+import { makeStore } from './store'
+import { isPhone, plugin } from './studio'
+import { mayTurn, type Open } from './turns'
+
+/** `side`: the window is wider than high, whatever is open. `width`: width of the window in px. */
+export const view = makeStore({ wide: false, side: false, width: window.innerWidth })
+export const useWide = () => view.use(v => v.wide)
+/** The free area between the notches. Use this in place of window.innerWidth: on its side, a phone has a notch at the left or the right. */
+export const appBox = () => document.querySelector('.app')?.getBoundingClientRect() ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight)
+/** The x of the playhead on the screen. */
+export const middle = () => { const b = appBox(); return b.left + b.width / 2 }
+
+const more: string[] = []
+let look = () => {}
+/** A page with its own state (not a slot, sheet or view) tells its name while it is open. */
+export function usePage(name: string, on = true) {
+  useEffect(() => {
+    if (!on) return
+    more.push(name); look()
+    return () => { more.splice(more.indexOf(name), 1); look() }
+  }, [name, on])
+}
+/** Runs when the phone turns. */
+export function useTurned(run: () => void) {
+  const wide = useWide(), was = useRef(wide)
+  useEffect(() => { if (was.current !== wide) { was.current = wide; run() } }, [wide])
+}
+
+/** Starts one time. `open` tells what is open; `stores` are the stores that change it. */
+export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unknown }[]) {
+  let width = 0, side = false, told: boolean | null = null, free = false, timer = 0
+  const measure = () => {
+    // The keyboard of the phone takes height away. That is not a turn.
+    if (window.innerWidth !== width || !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')) { width = window.innerWidth; side = width > window.innerHeight }
+    look()
+  }
+  look = () => {
+    free = mayTurn({ ...open(), more })
+    const now = view.get()
+    if (now.width !== width || now.side !== side || now.wide !== (side && free)) view.set({ width, side, wide: side && free })
+    if (free === told || !isPhone) return
+    // One page closes and the next one opens: only the last word counts.
+    clearTimeout(timer)
+    timer = window.setTimeout(() => { if (free !== told) { told = free; plugin.turn({ free }).catch(() => {}) } })
+  }
+  for (const s of stores) s.on(() => look())
+  window.addEventListener('resize', measure)
+  measure()
+}

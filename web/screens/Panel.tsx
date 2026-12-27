@@ -32,8 +32,8 @@ export function Late({ children, top = 0 }: { children: ReactNode; top?: number 
 const HEAD = 67
 let swapped = -1e9
 /** The box between the ruler and the chip bar. A panel slides up from the bar and down again. When one panel replaces another, they fade.
- *  Children use the screen y of the 874 px design. From the bottom, use `low(y)`. `late`: its parts are in a <Late>, so only its head shows at once. */
-export function Panel({ children, close = closePanel, bar = 108, className = '', late }: { children: ReactNode; close?: () => void; bar?: number; className?: string; late?: boolean }) {
+ *  Children use the screen y of the 874 px design. From the bottom, use `low(y)`. On a phone on its side the panel is only H - 172 px high: a page with fixed heights needs its own layout there. `late`: its parts are in a <Late>, so only its head shows at once. */
+export function Panel({ children, close = closePanel, className = '', late }: { children: ReactNode; close?: () => void; className?: string; late?: boolean }) {
   const ref = useRef<HTMLDivElement>(null), pulled = useRef(0)
   /** A finger on the head pulls the panel down. A quick pull closes it, a slow one only past the half. */
   const pull = (e: ReactPointer) => {
@@ -63,7 +63,7 @@ export function Panel({ children, close = closePanel, bar = 108, className = '',
     }, true)
   useBack(close)
   useUndoScope()
-  return <div className="panel" style={{ bottom: bar }} onPointerDown={pull}><div ref={ref} className={`panelbody ${className}`} data-layer="5">{children}</div></div>
+  return <div className="panel" onPointerDown={pull}><div ref={ref} className={`panelbody ${className}`} data-layer="5">{children}</div></div>
 }
 /** A y of the 874 px design, measured from the bottom edge of a panel that ends at `end`. */
 export const low = (y: number, end = 766) => `calc(100% - ${end - y}px)`

@@ -20,6 +20,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
-        ApplicationDelegateProxy.shared.application(application, supportedInterfaceOrientationsFor: window)
+        guard StudioViewController.isHere else { return .portrait }
+        return ApplicationDelegateProxy.shared.application(application, supportedInterfaceOrientationsFor: window)
     }
 }

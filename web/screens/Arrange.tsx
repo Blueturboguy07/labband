@@ -11,6 +11,7 @@ import { Card, MixTools, trackPress } from './Mixer'
 import { openPanel } from './Panel'
 import { silent } from '../rules'
 import { own } from '../lang'
+import { useWide } from '../wide'
 
 export const laneHeight = (t: Track) => t.collapsed ? 32 : 84
 /** The lane and the takes under it. */
@@ -93,7 +94,9 @@ export function Arrange() {
   const tops: number[] = []
   let rows = 0
   for (const t of p.tracks) { tops.push(rows); rows += rowSize(t) }
-  const chips = p.tracks.length > 0, off = p.tracks.map(t => silent(t, p.tracks)), under = chips ? 12 : 0, foot = 160 + under // the round corners of the chip bar lie on the lanes
+  const chips = p.tracks.length > 0, off = p.tracks.map(t => silent(t, p.tracks)), under = chips ? 12 : 0, wide = useWide()
+  // The round corners of the chip bar lie on the lanes. On a phone on its side, the place of the mixer tools counts only while they show.
+  const foot = (wide && !mixer ? 88 : 160) + under
   const grey = useLaneColors(off, mixer)
   const rowAt = useRef((y: number) => {
     const e = list.current!, at = y - e.getBoundingClientRect().top + e.scrollTop
@@ -111,7 +114,11 @@ export function Arrange() {
     node.style.transform = `translateX(${to}px)`
     if (from !== to && !still()) run.current = node.animate(Array.from({ length: 31 }, (_, i) => ({ transform: `translateX(${Math.min(0, Math.max(away, to + spring(from - to, v, i * SPRING / 30)))}px)` })), SPRING)
   }
-  useLayoutEffect(() => { go(mixer ? 0 : away) }, [mixer, away])
+  const room = useRef(away)
+  useLayoutEffect(() => {
+    if (room.current !== away) { room.current = away; halt(); x.current = mixer ? 0 : away } // the phone turned: the layer jumps
+    go(mixer ? 0 : away)
+  }, [mixer, away])
   const pull = (e: React.PointerEvent) => {
     if (e.button) return
     let start = 0
@@ -146,8 +153,8 @@ export function Arrange() {
   }
   const tools = slot === 'regionToolbar' && (!panel || ['menu', 'ai', 'paste'].includes(panel))
   return <div className="arr" ref={box}>
-    <div className="playhead" style={{ top: 21, bottom: chips ? 111 : 59 }} />
-    <div ref={list} className="lanes" style={{ bottom: chips ? 108 - under : 56 }}>
+    <div className="playhead" style={{ top: 21, bottom: `calc(var(--bar) + ${chips ? 55 : 3}px)` }} />
+    <div ref={list} className="lanes" style={{ bottom: `calc(var(--bar) + ${chips ? 52 - under : 0}px)` }}>
       <div className="content" style={{ minHeight: '100%', height: rows + foot }} {...(mixer ? {} : timeline)} onClick={laneTap}>
         {p.tracks.map((t, i) => <div key={t.id} className={t.id === p.selectedTrack ? 'lane sel' : 'lane'} style={{ ...colorVar(t, grey(i)), top: tops[i], height: rowSize(t) }} />)}
         <div className="clip"><div ref={song} className="song">
@@ -170,7 +177,7 @@ export function Arrange() {
       </div>
     </div>
     <MoveMark />
-    {p.sounds && <button className={mixer || tools ? 'fab gone' : 'fab'} inert={mixer || tools} aria-label="Add Sample" style={{ bottom: chips ? 124 : 72 }} onClick={() => ui.set({ slot: 'addSample' })}><Icon name="addsample" /></button>}
+    {p.sounds && <button className={mixer || tools ? 'fab gone' : 'fab'} inert={mixer || tools} aria-label="Add Sample" style={{ bottom: `calc(var(--bar) + ${chips ? 68 : 16}px)` }} onClick={() => ui.set({ slot: 'addSample' })}><Icon name="addsample" /></button>}
   </div>
 }
 

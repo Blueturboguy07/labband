@@ -26,7 +26,7 @@
 .ed-range.ticks::before { height: 8px; top: 8px; background: repeating-linear-gradient(90deg, var(--tick) 0 1px, transparent 1px calc((100% - 1px) / 24)); }
 .ed-range b { position: absolute; top: 6px; width: 12px; height: 12px; margin-left: -6px; border-radius: 6px; background: var(--text); }
 .ed-tip { position: absolute; padding: 0 9px; height: 36px; line-height: 36px; border-radius: 6px; background: var(--text); color: var(--ink); white-space: nowrap; }
-.ed-busy { position: absolute; inset: calc(0px - var(--st)) 0 calc(0px - var(--sb)); padding-top: var(--st); z-index: 25; background: var(--scrim); }
+.ed-busy { position: absolute; inset: calc(0px - var(--st)) calc(0px - var(--sr)) calc(0px - var(--sb)) calc(0px - var(--sl)); padding-top: var(--st); z-index: 25; background: var(--scrim); }
 .ed-chip { position: absolute; height: 32px; border-radius: 16px; background: var(--surface-2); gap: 6px; padding: 0 12px; }
 .ed-field { position: absolute; left: 16px; right: 16px; border-radius: 8px; background: var(--surface-1); border: 0; outline: 0; color: var(--text); padding: 12px 16px; font: 450 16px/22px 'Albert Sans', sans-serif; resize: none; justify-content: flex-start; }
 .ed-pill { border-radius: 24px; background: var(--text); color: var(--ink); font-weight: 620; }
@@ -61,7 +61,7 @@
 .ed-ref .line i { display: block; height: 100%; width: 0; background: var(--text); }
 .ed-ref .do { right: 12px; top: 63px; width: 78px; height: 35px; border-radius: 18px; background: var(--surface-3); font-weight: 620; }
 .ed-ref .do:disabled { background: var(--surface-2); color: var(--faint); }
-.ed-work { position: absolute; inset: calc(0px - var(--st)) 0 calc(0px - var(--sb)); z-index: 35; background: rgba(0, 0, 0, .8); display: flex; align-items: center; justify-content: center; }
+.ed-work { position: absolute; inset: calc(0px - var(--st)) calc(0px - var(--sr)) calc(0px - var(--sb)) calc(0px - var(--sl)); z-index: 35; background: rgba(0, 0, 0, .8); display: flex; align-items: center; justify-content: center; }
 .ed-work > div { width: calc(100% - 34px); height: 317px; background: var(--surface-1); border-radius: 4px; display: flex; flex-direction: column; align-items: center; padding-top: 25px; font-size: 16px; line-height: 25px; }
 .ed-work .t { width: auto; max-width: 92%; font-weight: 620; }
 .ed-work .ring { position: relative; display: flex; align-items: center; justify-content: center; width: 126px; height: 126px; margin-bottom: 19px; }
@@ -81,3 +81,6 @@
 .mx-ok { position: absolute; left: calc(50% - 38px); bottom: calc(var(--sb) + 26px); width: 76px; height: 38px; border-radius: 19px; background: var(--text); color: var(--ink); font-size: 16px; font-weight: 620; }
 .ed-level.dim b { background: linear-gradient(90deg, var(--surface-1) 4px, #6b7480 4px 8px, var(--surface-1) 8px); }
 .ed-page .toggle.small:not([aria-checked=true]) i { background: #3a4149; }
+
+/* A phone on its side: the menu of a region scrolls. */
+.wide .ed-beside .ed-pop { max-height: var(--room); overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; }

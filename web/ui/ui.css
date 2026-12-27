@@ -1,4 +1,6 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* Without this line, an iPhone makes the texts bigger when it goes on its side. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body, #root { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
 button, [role=button] { touch-action: manipulation; }
 body { font: 450 14px/19px 'Albert Sans', system-ui, sans-serif; letter-spacing: .15px; background: var(--bg); color: var(--text); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -8,7 +10,11 @@ input { font: inherit; color: inherit; }
 span.t { display: block; white-space: nowrap; width: max-content; }
 /* .app is the free area between the notch and the home bar. --st and --sb are the two safe strips above and below it. */
 :root { --st: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); --sb: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); }
-.app { position: absolute; left: 0; right: 0; top: var(--st); bottom: var(--sb); }
+/* On its side, a phone has the notch at the left or the right: --sl and --sr. They are 0 on an upright phone. */
+:root { --sl: var(--safe-area-inset-left, env(safe-area-inset-left, 0px)); --sr: var(--safe-area-inset-right, env(safe-area-inset-right, 0px)); }
+/* --bar: height of the lowest bar (Mixer, Record, Play). The tool row over it is 52 px high in both directions. */
+.app { position: absolute; left: var(--sl); right: var(--sr); top: var(--st); bottom: var(--sb); --bar: 56px; }
+.app.wide { --bar: 40px; }
 /* A full page also paints the two safe strips. */
 .page { position: absolute; inset: 0; z-index: 25; background: var(--page); --page: var(--bg); box-shadow: 0 -90px 0 var(--page), 0 90px 0 var(--page); }
 /* These designs hold 24 px for a status bar at the top and end 24 px above the bottom of an 874 px screen. */
@@ -17,7 +23,7 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 .tx-screen[data-top=card] { box-shadow: 0 -90px 0 var(--light-card), 0 90px 0 var(--light-card); }
 .page.light { --page: var(--light-bg); --muted: var(--light-muted); color: var(--light-text); }
 .abs { position: absolute; }
-.cover { position: absolute; inset: calc(0px - var(--st)) 0 calc(0px - var(--sb)); z-index: 20; }
+.cover { position: absolute; inset: calc(0px - var(--st)) calc(0px - var(--sr)) calc(0px - var(--sb)) calc(0px - var(--sl)); z-index: 20; }
 .over { position: absolute; inset: 0; z-index: 26; color: var(--text); }
 .fade { position: absolute; inset: 0; z-index: 22; }
 
@@ -35,9 +41,9 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 .tabs button[aria-selected=true] { color: var(--ink); }
 .tabs svg { position: relative; }
 
-.scrim { position: absolute; inset: calc(0px - var(--st)) 0 calc(0px - var(--sb)); background: rgba(0, 0, 0, .8); z-index: 20; }
+.scrim { position: absolute; inset: calc(0px - var(--st)) calc(0px - var(--sr)) calc(0px - var(--sb)) calc(0px - var(--sl)); background: rgba(0, 0, 0, .8); z-index: 20; }
 .fade .scrim { background: rgba(0, 0, 0, .32); }
-.abs.out { inset: calc(0px - var(--st)) 0 0; z-index: 20; }
+.abs.out { inset: calc(0px - var(--st)) calc(0px - var(--sr)) 0 calc(0px - var(--sl)); z-index: 20; }
 .sheet { position: absolute; left: 0; right: 0; bottom: calc(0px - var(--sb)); max-height: calc(100% + var(--sb) - 8px); background: var(--surface-1); border-radius: 24px 24px 0 0; z-index: 21; touch-action: none; transition: bottom .25s cubic-bezier(.2, .8, .2, 1); }
 .sheet > .grip { position: absolute; left: calc(50% - 26px); top: -18px; width: 52px; height: 30px; }
 .sheet > .grip::after { content: ''; position: absolute; left: 2px; right: 2px; top: 19px; height: 5px; border-radius: 3px; background: var(--grip); }
@@ -118,3 +124,11 @@ html:not([lang=en]) .tx-p { padding: 0 12px; }
 
 /* The reference pictures stand still. */
 .still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }
+
+/* A phone on its side (web/wide.ts). Sheets: 540 px in the middle, from the top edge; what does not fit scrolls. Boxes: 320 px in the middle. Menus: as high as the screen, then they scroll. */
+.wide .page { box-shadow: 0 -90px 0 var(--page), 0 90px 0 var(--page), -90px 0 0 var(--page), 90px 0 0 var(--page); }
+.wide .sheet { left: calc(50% - 270px); right: auto; width: 540px; max-height: calc(100% + var(--sb)); overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; }
+.wide .sheet.long { touch-action: pan-y; }
+.wide .sheet > .grip { position: sticky; left: 0; top: -18px; z-index: 2; margin: -18px auto -12px; touch-action: none; }
+.wide .ask, .wide .dialog { left: calc(50% - 160px); right: auto; width: 320px; max-height: calc(100% - 16px); overflow: hidden auto; scrollbar-width: none; }
+.wide .menu { max-height: 100%; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; }

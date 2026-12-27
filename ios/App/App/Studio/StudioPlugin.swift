@@ -25,6 +25,7 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         CAPPluginMethod(#selector(decode(_:))),
         CAPPluginMethod(#selector(share(_:))),
         CAPPluginMethod(#selector(haptic(_:))),
+        CAPPluginMethod(#selector(turn(_:))),
     ]
 
     let audio: StudioAudio
@@ -148,6 +149,15 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
             let tick = hold ? self.strong : self.light
             tick.impactOccurred()
             tick.prepare() // the next one comes without delay
+            call.resolve()
+        }
+    }
+
+    /// `free`: the open page has a layout for a phone on its side. Else the phone stays upright.
+    @objc func turn(_ call: CAPPluginCall) {
+        let free = call.getBool("free") ?? false
+        DispatchQueue.main.async {
+            (self.bridge?.viewController as? StudioViewController)?.turns = free
             call.resolve()
         }
     }

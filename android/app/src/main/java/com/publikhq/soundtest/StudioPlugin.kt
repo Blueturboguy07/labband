@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
@@ -249,6 +250,17 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
             )
         }
         call.resolve()
+    }
+
+    /** `free`: the open page has a layout for a phone on its side, so the auto rotate setting of the phone decides. Else the phone stays upright, like at the start (manifest).
+     *  The manifest lists `orientation` and `screenSize` in configChanges: a turn restarts neither the activity nor the page. */
+    @PluginMethod
+    fun turn(call: PluginCall) {
+        val free = call.getBoolean("free") == true
+        activity.runOnUiThread {
+            activity.requestedOrientation = if (free) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            call.resolve()
+        }
     }
 
     override fun handleOnStart() = studio.setFront(true)

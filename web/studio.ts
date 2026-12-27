@@ -40,6 +40,8 @@ export interface StudioPlugin {
   /** Android: the media volume of the phone. 0 = nobody hears the song. */
   volume(): Promise<{ volume: number }>
   haptic(options: { kind: Haptic }): Promise<void>
+  /** `free`: the open page has a layout for a phone on its side, so the phone may turn. Else it stays upright. */
+  turn(options: { free: boolean }): Promise<void>
   addListener(event: 'live', cb: (data: { json: string }) => void): Promise<PluginListenerHandle>
   addListener(event: 'state', cb: (data: { reply: string }) => void): Promise<PluginListenerHandle>
   /** `mic: false` = only the sound came back, not the microphone. */

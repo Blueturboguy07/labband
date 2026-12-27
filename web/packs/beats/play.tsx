@@ -11,6 +11,7 @@ import { DIALS, HIGH, LOW, NAMES, SCALES, instData, keys, noteName, setData, tou
 import { Head, I, at, bx, pop } from './state'
 import { NoteEditor } from './notes'
 import { KitList } from './browse'
+import { useWide } from '../../wide'
 
 /** Every finger plays the key under it, also while it slides. Keys carry `data-m`. */
 export function Fingers({ t, style, className, children }: { t: Track; style: CSSProperties; className?: string; children: ReactNode }) {
@@ -40,8 +41,11 @@ export function Fingers({ t, style, className, children }: { t: Track; style: CS
   return <div ref={box} className={className} style={{ position: 'absolute', touchAction: 'none', ...style }} onPointerDown={down}>{children}</div>
 }
 
-/** Height of the knob row. */
-const room = (t: Track) => bx.get().dials && DIALS[keys(t).inst] ? 99 : 0
+/** Place of the keys, `x` px from both sides, y `top` and `bottom` px from the end. The knob row needs 99 px of the height, or 248 px at the left of a phone on its side. */
+function place(t: Track, wide: boolean, x: number, top: number, bottom: number): CSSProperties {
+  const knobs = bx.get().dials && !!DIALS[keys(t).inst]
+  return { left: x + (wide && knobs ? 248 : 0), right: x, top: top + (knobs && !wide ? 99 : 0), bottom }
+}
 /** One knob of a big instrument: 13 dots, the value in a white box while the finger is down. A drag of 222 px goes from 0 to 100. */
 function Dial({ label, value, set }: { label: string; value: number; set: (v: number) => void }) {
   const [held, setHeld] = useState(false), at = (deg: number, r: number) => [30 + Math.sin(deg * Math.PI / 180) * r, 30 - Math.cos(deg * Math.PI / 180) * r], [x, y] = at(value * 270 - 135, 15)
@@ -66,26 +70,29 @@ function Dials({ t }: { t: Track }) {
 }
 
 const WHITE = [0, 2, 4, 5, 7, 9, 11], BLACK: [number, number][] = [[1, 28], [3, 92], [6, 188], [8, 253], [10, 317]]
+/** On a phone on its side: x of the black keys in parts of the octave. */
+const WIDE_BLACK = [.074, .24, .49, .657, .824]
 const ok = (m: number) => m >= LOW && m <= HIGH
 function Keyboard({ t }: { t: Track }) {
-  const k = keys(t), root = NAMES.indexOf(k.key), scale = SCALES[k.scale], dots = k.scale !== 'Chromatic'
-  return <Fingers t={t} style={{ left: 9, right: 9, top: 149 + room(t), bottom: 8 }}>{[1, 0].map(up => { const c = (k.oct + up + 1) * 12
-    return <div key={up} className="bx-octave" style={up ? { top: 0 } : { bottom: 0 }}>
-      {WHITE.map((n, i) => <i key={n} data-m={ok(c + n) ? c + n : undefined} aria-label={noteName(c + n)} className={ok(c + n) ? 'bx-white' : 'bx-white none'} style={{ left: `${i / 7 * 100}%`, width: `calc(${100 / 7}% - 1px)` }}>
+  const k = keys(t), root = NAMES.indexOf(k.key), scale = SCALES[k.scale], dots = k.scale !== 'Chromatic', wide = useWide()
+  // Two octaves: one over the other, or side by side on a phone on its side.
+  return <Fingers t={t} style={place(t, wide, wide ? 8 : 9, 149, 8)}>{[1, 0].map(up => { const c = (k.oct + up + 1) * 12
+    return <div key={up} className="bx-octave" style={wide ? { top: 0, height: '100%', left: up ? '50%' : 0, right: 'auto', width: '50%' } : up ? { top: 0 } : { bottom: 0 }}>
+      {WHITE.map((n, i) => <i key={n} data-m={ok(c + n) ? c + n : undefined} aria-label={noteName(c + n)} className={ok(c + n) ? 'bx-white' : 'bx-white none'} style={wide ? { left: `calc(${i / 7 * 100}% + 1px)`, width: `calc(${100 / 7}% - 2.3px)` } : { left: `${i / 7 * 100}%`, width: `calc(${100 / 7}% - 1px)` }}>
         {n === 0 && <small>{noteName(c)}</small>}{dots && scale.includes((n - root + 12) % 12) && <u />}</i>)}
-      {BLACK.map(([n, x]) => <i key={n} data-m={ok(c + n) ? c + n : undefined} aria-label={noteName(c + n)} className={ok(c + n) ? 'bx-black' : 'bx-black none'} style={{ left: `${x / 384 * 100}%`, width: `${39 / 384 * 100}%` }}>{dots && scale.includes((n - root + 12) % 12) && <u />}</i>)}
+      {BLACK.map(([n, x], i) => <i key={n} data-m={ok(c + n) ? c + n : undefined} aria-label={noteName(c + n)} className={ok(c + n) ? 'bx-black' : 'bx-black none'} style={wide ? { left: `${WIDE_BLACK[i] * 100}%`, width: '10.26%' } : { left: `${x / 384 * 100}%`, width: `${39 / 384 * 100}%` }}>{dots && scale.includes((n - root + 12) % 12) && <u />}</i>)}
     </div> })}</Fingers>
 }
 /** The next notes of the scale from the octave's root. */
 const steps = (t: Track, n: number, from = 0) => { const k = keys(t), s = SCALES[k.scale], base = (k.oct + 1) * 12 + NAMES.indexOf(k.key); return Array.from({ length: n }, (_, i) => base + Math.floor((i + from) / s.length) * 12 + s[(i + from) % s.length]) }
 function SmartGrid({ t }: { t: Track }) {
-  const all = steps(t, 24), root = NAMES.indexOf(keys(t).key), dots = keys(t).scale !== 'Chromatic'
-  return <Fingers t={t} className="bx-smart" style={{ left: 10, right: 10, top: 151 + room(t), bottom: 11 }}>{[5, 4, 3, 2, 1, 0].flatMap(r => [0, 1, 2, 3].map(c => { const m = all[r * 4 + c]
+  const wide = useWide(), [rows, cols] = wide ? [2, 6] : [6, 4], all = steps(t, rows * cols), root = NAMES.indexOf(keys(t).key), dots = keys(t).scale !== 'Chromatic'
+  return <Fingers t={t} className="bx-smart" style={{ ...place(t, wide, 10, 151, 11), gridTemplate: `repeat(${rows}, 1fr) / repeat(${cols}, 1fr)` }}>{Array.from({ length: rows }, (_, i) => rows - 1 - i).flatMap(r => Array.from({ length: cols }, (_, c) => { const m = all[r * cols + c]
     return <i key={m} data-m={ok(m) ? m : undefined} aria-label={noteName(m)} className={['bx-gpad', dots && m % 12 === root && 'root', !dots && NAMES[m % 12].length > 1 && 'black'].filter(Boolean).join(' ')}>{noteName(m)}</i> }))}</Fingers>
 }
 function SmartKeys({ t }: { t: Track }) {
-  const n = SCALES[keys(t).scale].length
-  return <Fingers t={t} className="bx-bands" style={{ left: 12, right: 12, top: 153 + room(t), bottom: 12 }}>{[2, 1, 0].map(o => { const row = steps(t, n + 1, o * n)
+  const n = SCALES[keys(t).scale].length, wide = useWide(), rows = wide ? [0] : [2, 1, 0]
+  return <Fingers t={t} className="bx-bands" style={{ ...place(t, wide, 12, 153, 12), gridTemplateRows: `repeat(${rows.length}, 1fr)` }}>{rows.map(o => { const row = steps(t, n + 1, o * n)
     return <div key={o} className="bx-card">{row.map((m, i) => <i key={i} data-m={ok(m) ? m : undefined} aria-label={noteName(m)} className="bx-strip">{(i === 0 || i === n) && <small>{noteName(m)}</small>}</i>)}</div> })}</Fingers>
 }
 
@@ -96,7 +103,7 @@ export function LayoutButton({ t }: { t: Track }) {
   return <>
     {DIALS[keys(t).inst] && <button style={{ left: 'calc(100% - 104px)' }} aria-label="Knobs" aria-pressed={dials} onClick={() => bx.set({ dials: !dials })}><span className={dials ? 'circle on' : 'circle lit'}><I n="dials" s={24} w={1.6} /></span></button>}
     <button style={{ left: 'calc(100% - 52px)' }} aria-label="Keys Layout" onClick={() => pop('layout')}><I n={mode} s={22} /></button>
-    {open && document.querySelector('.app') && createPortal(<Pop onClose={() => bx.set({ pop: '' })} origin="bottom right" className="menu bx-layouts" style={{ right: 4, bottom: 102 }}>{LAYOUTS.map(([m, label, icon]) => <button key={m} role="menuitem" className={mode === m ? 'on' : ''} onClick={() => { setData(t.id, { mode: m }, true); bx.set({ pop: '' }) }}><I n={icon} s={24} /><span className="t">{label}</span></button>)}</Pop>, document.querySelector('.app')!)}
+    {open && document.querySelector('.app') && createPortal(<Pop onClose={() => bx.set({ pop: '' })} origin="bottom right" className="menu bx-layouts" style={{ right: 4, bottom: 'calc(var(--bar) + 46px)' }}>{LAYOUTS.map(([m, label, icon]) => <button key={m} role="menuitem" className={mode === m ? 'on' : ''} onClick={() => { setData(t.id, { mode: m }, true); bx.set({ pop: '' }) }}><I n={icon} s={24} /><span className="t">{label}</span></button>)}</Pop>, document.querySelector('.app')!)}
   </>
 }
 
@@ -106,7 +113,7 @@ export function Instruments() {
   const k = keys(t), label = k.scale === 'Major' ? `${k.key} maj` : k.scale === 'Minor' ? `${k.key} min` : k.key, Play = { keys: Keyboard, grid: SmartGrid, smart: SmartKeys }[k.mode]
   const oct = (by: number) => setData(t.id, { oct: Math.max(0, Math.min(7, k.oct + by)) }, true)
   return <>
-    <Panel><div style={colorVar(t)}>
+    <Panel><div className="bx-inst" style={colorVar(t)}>
       <Head t={t} y={96} sub={k.inst} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>
         <div className="bx-headpills">
           <div className="bx-pill bx-oct"><button aria-label="Previous Octave" disabled={k.oct <= 0} onClick={() => oct(-1)}><I n="left" s={14} /></button><span className="t">Oct {k.oct}</span><button aria-label="Next Octave" disabled={k.oct >= 7} onClick={() => oct(1)}><I n="right" s={14} /></button></div>

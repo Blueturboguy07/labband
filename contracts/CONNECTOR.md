@@ -18,6 +18,7 @@ The C interface of the core is `native/core/include/studio_core.h`. The commands
 | `volume` | none | Android: `{volume}` = the media volume of the phone. `0` = nobody hears the song |
 | `share` | `{path: string, m4a?: boolean}` | System share sheet for a file in the project folder. With `m4a` the connector first makes an AAC copy (256 kbit/s) of the WAV file. Rejects with `not_found` or `encode_failed` |
 | `haptic` | `{kind: "hold" \| "switch"}` | `hold`: one strong click (iPhone: heavy impact, Android: `EFFECT_HEAVY_CLICK`). `switch`: one light impact on the iPhone, nothing on Android |
+| `turn` | `{free: boolean}` | `free`: the open page has a layout for a phone on its side, so the phone turns with the hand (Android: with the auto rotate setting). Else the phone stays upright. The app starts upright. A turn restarts nothing |
 
 ## Events
 

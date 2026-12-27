@@ -8,6 +8,7 @@ import { gesture } from '../store'
 import { openReport } from '../report'
 import './ui.css'
 import { t } from '../lang'
+import { useTurned, useWide } from '../wide'
 export { Icon, Solid, type IconName } from './icons'
 
 export function TopBar({ tabs, tab, onTab, onExit, onSave }: { tabs: { id: string; label: string; icon: IconName }[]; tab: string; onTab: (id: string) => void; onExit: () => void; onSave: () => void }) {
@@ -51,12 +52,16 @@ export function useKeyboard() {
 /** Bottom sheet. It stands on the keyboard when one is open. `top` is the sheet's distance from the screen top at 874 px height; the sheet keeps its height on other phones.
  *  It follows a finger that pulls it down. A tap outside closes it. */
 export function Sheet({ top, onClose, children }: { top: number; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null), keys = useKeyboard()
+  const ref = useRef<HTMLDivElement>(null), keys = useKeyboard(), wide = useWide()
+  // On a phone on its side, a sheet that is higher than the screen scrolls. Then only the handle pulls it.
+  const long = () => wide && ref.current!.scrollHeight > ref.current!.clientHeight + 1
+  useLayoutEffect(() => { ref.current!.classList.toggle('long', long()) })
   useMotion(ref, () => [[...DOWN].reverse(), 300, OUT], () => [DOWN, 200, IN])
   useBack(onClose)
   const pull = (e: PointerEvent<HTMLElement>) => {
     const node = ref.current!, target = e.target as HTMLElement
     if (target.closest('input, textarea, select, [role=slider]')) return
+    if (long() && !target.closest('.grip')) return
     for (let n: HTMLElement | null = target; n && n !== node; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return
     let y = 0
     drag(e, {
@@ -177,6 +182,7 @@ export function Pop({ onClose, origin = 'top right', className = 'menu', style, 
   </>
 }
 export function Menu({ left, top, origin, items, onClose }: { left: number; top: number | string; origin?: string; items: { label: string; danger?: boolean; run: () => void }[]; onClose: () => void }) {
+  useTurned(onClose) // its place was next to a button that is somewhere else now
   return <Pop onClose={onClose} origin={origin} style={{ left, top }} fit>
     {items.map(i => <button key={i.label} role="menuitem" className={i.danger ? 'danger' : ''} onClick={() => { onClose(); i.run() }}><span className="t">{i.label}</span></button>)}
   </Pop>

@@ -19,7 +19,7 @@ export const TrackIcon = ({ t }: { t: Pick<Track, 'kind' | 'frozen'> }) => <span
 export const openMenu = (id: string, at: { left: number; top: number } | null = null) => ui.set({ menu: id, menuAt: at })
 /** First tap selects, second tap opens the editor. A hold on the icon opens the menu under the row. */
 export const trackPress = (t: Track, name?: boolean) => ({
-  onPointerDown: (e: React.PointerEvent<HTMLElement>) => { if (name) return; const box = e.currentTarget.getBoundingClientRect(), app = e.currentTarget.closest('.app')!.getBoundingClientRect(); hold(e, () => { project.set({ selectedTrack: t.id }); openMenu(t.id, { left: Math.max(0, Math.min(box.left, app.width - 168)), top: box.bottom - app.top }) }) },
+  onPointerDown: (e: React.PointerEvent<HTMLElement>) => { if (name) return; const box = e.currentTarget.getBoundingClientRect(), app = e.currentTarget.closest('.app')!.getBoundingClientRect(); hold(e, () => { project.set({ selectedTrack: t.id }); openMenu(t.id, { left: Math.max(0, Math.min(box.left - app.left, app.width - 168)), top: box.bottom - app.top }) }) },
   onClick: (e: React.MouseEvent) => { e.stopPropagation(); if (project.get().selectedTrack === t.id) openEditor(t); else project.set({ selectedTrack: t.id, selectedRegion: null }) },
 })
 
