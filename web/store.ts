@@ -2,6 +2,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { engine, levels, setSong } from './engine'
 import { withCopy } from './rules'
+export { dbText, faderDb } from './rules'
 
 export type Wave = 'silent' | 'beat' | 'melody' | 'loud'
 export type Note = { t: number; d: number; m: number; v: number }   // beats from the region start, beats, MIDI number, 0..1
@@ -121,10 +122,8 @@ export const freshId = () => `${Date.now().toString(36)}${(serial++).toString(36
 export const track = (id: string, name: string, color: number, regions: Region[] = [], extra: Partial<Track> = {}): Track =>
   ({ id, name, kind: 'voice', color, muted: false, solo: false, vol: VOL0, pan: .5, fx: null, collapsed: false, frozen: false, regions, ...extra })
 
-/** Fader position (0..1) to dB: 0 dB at .708, +6 dB at the right end, silence at the left end. */
-export const faderDb = (t: number) => t <= .0005 ? -Infinity : 6 + 40 * Math.log10(t)
+/** dB to fader position, see faderDb. */
 export const dbFader = (db: number) => Math.min(1, 10 ** ((db - 6) / 40))
-export const dbText = (db: number, plus = true) => db === -Infinity ? '-inf dB' : `${plus && db > .049 ? '+' : ''}${(Math.abs(db) < .05 ? 0 : db).toFixed(1)} dB`
 
 type Time = Pick<Doc, 'tempo' | 'beats' | 'note'>
 export const beatSeconds = (p: Time) => (60 / p.tempo) * (4 / p.note)
@@ -148,7 +147,7 @@ export function loopSeconds(p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>,
 const doc = ({ tracks, tempo, beats, note, key }: Doc): Doc => ({ tracks, tempo, beats, note, key })
 // One drag is one undo step: while a finger is down, only the first change adds a step.
 let held = false, stepped = false
-export const gesture = { start() { held = true; stepped = false }, end() { held = false } }
+export const gesture = { start() { held = true; stepped = false }, end() { held = false }, /** The next change belongs to the last step. */ join() { held = stepped = true } }
 /** The song counts in beats: with a new tempo every region keeps its bars, and sound is stretched to fit. */
 function retime(tracks: Track[], k: number): Track[] {
   const points = (l?: Point[]) => l?.map(([t, v]): Point => [t * k, v])

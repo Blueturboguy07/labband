@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { tapThree } from '../../rules'
 import { still } from '../../feel'
 import { engine } from '../../engine'
 import { ear, noMic, say } from '../../device'
@@ -111,7 +112,7 @@ function Row({ icon, label, expand, open, run }: { icon: P; label: string; expan
 }
 
 const SOUNDS: [string, P][] = [['Clave', 'clave'], ['Side-stick', 'snare'], ['Hi-hat', 'hat'], ['Blip', 'wave'], ['Silence', 'mute']]
-const bpm = (n: number) => tx.set({ bpm: Math.round(Math.min(300, Math.max(40, n))) })
+const bpm = (n: number) => tx.set({ bpm: Math.round(Math.min(240, Math.max(40, n))) })
 /** Beamed note group, drawn by us. */
 const Notes = ({ n, s = 40 }: { n: number; s?: number }) => <svg height={s} width={s * (n > 3 ? 2 : 1.4)} viewBox={`0 0 ${n > 3 ? 80 : 56} 40`} fill="currentColor">
   {Array.from({ length: n }, (_, i) => { const x = (n > 3 ? 40 : 28) - (n - 1) * 8 + i * 16 - 2; return <g key={i}><ellipse cx={x - 4} cy="32" rx="5.5" ry="4" /><rect x={x} y="6" width="2" height="26" /></g> })}
@@ -134,11 +135,7 @@ export function Metronome({ close }: SlotProps) {
     return () => { clearTimeout(t); cancelAnimationFrame(frame) }
   }, [s.playing, s.live, s.bpm, s.beats, s.note, s.sub, s.sound])
   useEffect(() => { if (!s.playing && !still()) engine.preview(null) }, [s.playing])
-  const tap = () => {
-    const now = performance.now(), last = taps.current.at(-1)
-    taps.current = last && now - last < 2000 ? [...taps.current.slice(-3), now] : [now]
-    if (taps.current.length > 1) bpm(60000 * (taps.current.length - 1) / (now - taps.current[0]))
-  }
+  const tap = (e: { timeStamp: number }) => { const n = tapThree(taps.current, e.timeStamp); if (n) bpm(n) }
   const drag = (e: PointerEvent) => {
     const [y, from] = [e.clientY, s.bpm]
     const move = (m: globalThis.PointerEvent) => bpm(from + (y - m.clientY) / 2)

@@ -84,7 +84,7 @@ export function Bar({ title, back, children }: { title: ReactNode; back: () => v
 
 export const valueText = (p: Param, n: number) => p.u === 'beat' ? BEATS[Math.round(n)] : (p.plus && n > 0 || p.u === 'dB' && p.min < 0 && p.max > 0 && n > 0 ? '+' : '') + n.toFixed(p.dec) + p.suf
 /** Name, value box and slider of one setting. A tap on the value opens the number dialog, a tap on "beat" changes the unit. */
-export function Setting({ of, p, title, value, onChange, onUnit, info, dim, extra, left }: { /** The effect of this setting: two effects can have a setting with the same name. */ of: number; p: Param; title?: ReactNode; value: number; onChange: (n: number) => void; onUnit?: () => void; info?: string; dim?: boolean; extra?: ReactNode; left?: ReactNode }) {
+export function Setting({ of, p, title, value, start = p.d, onChange, onUnit, info, dim, extra, left }: { /** The effect of this setting: two effects can have a setting with the same name. */ of: number; p: Param; title?: ReactNode; value: number; /** A double tap on the slider goes back to this. */ start?: number; onChange: (n: number) => void; onUnit?: () => void; info?: string; dim?: boolean; extra?: ReactNode; left?: ReactNode }) {
   const open = vx.view(s => s.number === p.n && vx.isOpen(of))
   return <div className={dim ? 'vx-row dim' : 'vx-row'} style={{ height: info ? 115 : 96 }}>
     {left ?? <T x={24} y={17.5} h={19} cls="vx-m">{title ?? p.n}</T>}
@@ -92,7 +92,7 @@ export function Setting({ of, p, title, value, onChange, onUnit, info, dim, extr
       <button className="vx-val" aria-label={`${p.n} value`} disabled={p.u === 'beat'} onClick={() => vx.set({ number: p.n })}>{valueText(p, value)}{!onUnit && p.u && <em> {p.u}</em>}</button>
       {onUnit && <button className="vx-val" aria-label={`${p.n} unit`} onClick={onUnit}>{p.u}</button>}
     </span>
-    <Slider label={p.n} value={place(p, value)} style={at({ x: 22, r: 22, y: 51.7 })} onChange={x => onChange(valueAt(p, x))} />
+    <Slider label={p.n} value={place(p, value)} start={place(p, start)} style={at({ x: 22, r: 22, y: 51.7 })} onChange={x => onChange(valueAt(p, x))} />
     {info && <T x={24} y={81} h={15} cls="vx-help">{info}</T>}
     {open && <NumberDialog title={p.n} value={valueText(p, value)} unit={p.u} min={p.min} max={p.max} onSave={n => { gesture.start(); onChange(Number(n.toFixed(p.dec))); gesture.end() }} onClose={() => vx.set({ number: null })} />}
   </div>

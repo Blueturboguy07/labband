@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { createPortal } from 'react-dom'
 import { Capacitor } from '@capacitor/core'
 import { Icon, type IconName } from './icons'
-import { IN, OUT, drag, haptic, repeat, still, useBack, useMotion } from '../feel'
+import { IN, OUT, drag, haptic, repeat, still, useBack, useMotion, useTwice } from '../feel'
 import { gesture } from '../store'
 import { openReport } from '../report'
 import './ui.css'
@@ -100,36 +100,45 @@ export function Stepper({ value, min, max, label, onChange }: { value: number; m
   </div>
 }
 
-/** value is 0..1. A tap on the line does nothing (`tap`: the thumb goes there). A drag starts after 8 px; then the thumb is under the finger and grows. One drag is one undo step. */
-export function Slider({ label, value, onChange, style, tip, showTip, tap, className = '' }: { label: string; tap?: boolean; value: number; onChange: (v: number) => void; style?: CSSProperties; tip?: string; showTip?: boolean; className?: string }) {
-  const [held, setHeld] = useState(false)
+/** value is 0..1. A tap on the line does nothing (`tap`: the thumb goes there). A drag starts after 8 px; then the thumb is under the finger and grows. One drag is one undo step.
+ *  `start`: a double tap anywhere on the line goes back to this value. `same`: only when the first tap did not move the thumb, like the master volume of the reference. */
+export function Slider({ label, value, onChange, style, tip, showTip, tap, start, same, className = '' }: { label: string; tap?: boolean; start?: number; same?: boolean; value: number; onChange: (v: number) => void; style?: CSSProperties; tip?: string; showTip?: boolean; className?: string }) {
+  const [held, setHeld] = useState(false), twice = useTwice()
   const to = (node: HTMLElement, x: number) => { const box = node.getBoundingClientRect(); onChange(Math.min(1, Math.max(0, (x - box.left) / box.width))) }
   const down = (e: PointerEvent<HTMLDivElement>) => {
     e.stopPropagation()
     const node = e.currentTarget
+    if (start !== undefined && twice.again(e)) {
+      if (tap) gesture.join() // the first tap made a step already
+      onChange(start)
+      return gesture.end()
+    }
     drag(e, {
       axis: 'x', start: () => { gesture.start(); setHeld(true) },
       move: (_, __, m) => to(node, m.clientX),
       end: () => { gesture.end(); setHeld(false) },
     })
   }
-  return <div className={`slider ${held ? 'held' : ''} ${className}`} role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuetext={tip} style={style} onPointerDown={down} onClick={tap ? e => { e.stopPropagation(); to(e.currentTarget, e.clientX) } : undefined}>
+  return <div className={`slider ${held ? 'held' : ''} ${className}`} role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuetext={tip} style={style} onPointerDown={down} onClick={e => {
+    const box = e.currentTarget.getBoundingClientRect()
+    if (!same || Math.abs(e.clientX - box.left - value * box.width) < 1) twice.tap(e)
+    if (tap) { e.stopPropagation(); to(e.currentTarget, e.clientX) }
+  }}>
     {tip && (held || showTip) && <span className="tip" style={{ left: `${value * 100}%` }}>{tip}</span>}
     <i style={{ width: `${value * 100}%` }} /><b style={{ left: `${value * 100}%` }} />
   </div>
 }
 
-/** value is 0..1. Drag up or down: 100 px is the full way. A double tap goes back to the middle. `ticks` draws a ring of marks around the dial. */
+/** value is 0..1. Drag up or down: 100 px is the full way. A double tap goes back to `start`. `ticks` draws a ring of marks around the dial. */
 /** `arc`: a line of this color goes from the middle to the value. `dots`: seven dots above the dial, and the hand has this color. */
-export function Knob({ label, value, size = 24, ticks = 0, arc, dots, tip, showTip, onChange }: { label: string; value: number; size?: number; ticks?: number; arc?: string; dots?: string; tip?: string; showTip?: boolean; onChange: (v: number) => void }) {
-  const [held, setHeld] = useState(false), last = useRef(0)
+export function Knob({ label, value, start = .5, size = 24, ticks = 0, arc, dots, tip, showTip, onChange }: { label: string; value: number; start?: number; size?: number; ticks?: number; arc?: string; dots?: string; tip?: string; showTip?: boolean; onChange: (v: number) => void }) {
+  const [held, setHeld] = useState(false), twice = useTwice()
   const down = (e: PointerEvent<SVGSVGElement>) => {
     e.stopPropagation()
-    const from = value, t = e.timeStamp
-    if (t - last.current < 300) { last.current = 0; onChange(.5); return }
-    last.current = t
+    const from = value
+    if (twice.again(e)) return onChange(start)
     drag(e, {
-      axis: 'y', start: () => { last.current = 0; gesture.start(); setHeld(true) },
+      axis: 'y', start: () => { gesture.start(); setHeld(true) },
       move: (_, dy) => onChange(Math.min(1, Math.max(0, from - dy / 100))),
       end: () => { gesture.end(); setHeld(false) },
     })
@@ -139,7 +148,7 @@ export function Knob({ label, value, size = 24, ticks = 0, arc, dots, tip, showT
   const [x, y] = at(value, dots ? 21 : r - 6)
   return <span className="knobbox">
     {tip && (held || showTip) && <span className="tip light">{tip}</span>}
-    <svg className="knob" role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} width={size} height={size} viewBox="0 0 100 100" onPointerDown={down}>
+    <svg className="knob" role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} width={size} height={size} viewBox="0 0 100 100" onPointerDown={down} onClick={twice.tap}>
       {Array.from({ length: ticks }, (_, i) => { const v = i / (ticks - 1); const [a, b] = at(v, 43); const [c, d] = at(v, 50); return <line key={i} x1={a} y1={b} x2={c} y2={d} strokeWidth="2" stroke={v <= value ? 'var(--text)' : 'var(--tick)'} /> })}
       {arc && Math.abs(value - .5) > .004 && <path d={`M50 4A46 46 0 0 ${value > .5 ? 1 : 0} ${at(value, 46).join(' ')}`} fill="none" stroke={arc} strokeWidth="5" strokeLinecap="round" />}
       {dots && Array.from({ length: 7 }, (_, i) => { const a = (i - 3) * Math.PI / 6; return <circle key={i} cx={50 + Math.sin(a) * 47} cy={50 - Math.cos(a) * 47} r="3" fill="var(--text)" /> })}

@@ -25,6 +25,7 @@ export function afterPicture(run: () => void) {
 
 export const SLOP = 8
 export const HOLD = 400
+const DOUBLE = 300
 const FAR = 24
 
 // A drag or a hold must not also count as a tap. A finger that goes up far from its first place makes no tap either: a busy phone can lose the moves between.
@@ -78,6 +79,15 @@ export function drag(e: Down, on: {
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', up)
   window.addEventListener('pointercancel', up)
+}
+
+/** A double tap: the finger comes back less than 300 ms after the first tap. `tap` goes to the click, `again` asks at each touch. The second tap makes no click. */
+export function useTwice() {
+  const last = useRef(-DOUBLE)
+  return {
+    tap: (e: { timeStamp: number }) => { last.current = e.timeStamp },
+    again: (e: { timeStamp: number }) => { const yes = e.timeStamp - last.current < DOUBLE; last.current = -DOUBLE; if (yes) muteClick(); return yes },
+  }
 }
 
 /** Runs after a still finger of 400 ms. A hold that opens a menu gives the strong click; `quiet` gives none. */
