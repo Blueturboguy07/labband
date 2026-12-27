@@ -47,7 +47,7 @@ const RegionBox = memo(function RegionBox({ r, t, px, sel, more, shown, rowAt }:
     e.stopPropagation()
     if (ui.get().slot === 'automation' || project.get().transport !== 'stopped') return
     if (more) { ui.set({ also: [] }); project.set({ selectedTrack: t.id, selectedRegion: r.id }); return ui.set({ slot: 'regionToolbar', panel: null }) }
-    // First tap: select and show the tools. Next taps hide and show the tools.
+    // First tap: select and show the tools. Next taps hide and show the tools, also on the dots at the ends: the region stays chosen and can move.
     const open = ui.get().slot === 'regionToolbar'
     project.set({ selectedTrack: t.id, selectedRegion: r.id })
     ui.set(sel && open ? { slot: null, panel: null } : { slot: 'regionToolbar', panel: null, pasteAt: null })
@@ -66,10 +66,10 @@ const RegionBox = memo(function RegionBox({ r, t, px, sel, more, shown, rowAt }:
       <span className="wave" style={{ transform: `scale(1, ${10 ** ((r.gain ?? 0) / 20)})` }}>{pattern ? <Letter n={r.pattern!} w={w} /> : <Waveform r={r} px={px} />}</span>
       {!!(r.fadeIn || r.fadeOut) && <svg className="fade" viewBox={`0 0 ${w} 80`} preserveAspectRatio="none"><path d={`M0 80L${(r.fadeIn ?? 0) * px} 0 M${w - (r.fadeOut ?? 0) * px} 0L${w} 80`} /></svg>}
     </button>
-    {sel && h > 40 && looped && <span className="loopgrip" role="button" aria-label={`Loop handle, ${regionLabel(p, t, r)}`} style={{ left: left + w + loopW, height: h - 2 }} onPointerDown={e => dragRegion(e, r.id, 'loop')} onClick={e => e.stopPropagation()}><i><Icon name="loop" size={13} stroke={2.4} /></i></span>}
+    {sel && h > 40 && looped && <span className="loopgrip" role="button" aria-label={`Loop handle, ${regionLabel(p, t, r)}`} style={{ left: left + w + loopW, height: h - 2 }} onPointerDown={e => dragRegion(e, r.id, 'loop')} onClick={tap}><i><Icon name="loop" size={13} stroke={2.4} /></i></span>}
     {sel && panel === 'timestretch' && !looped && <span className="loopgrip" role="button" aria-label="Speed handle" style={{ left: left + w, height: h - 2 }} onPointerDown={e => dragRegion(e, r.id, 'stretch')} onClick={e => e.stopPropagation()}><i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6" /></svg></i></span>}
     {r.take && w > 74 && h > 40 && !shown && <button className="takes" style={{ left: left + w - 5 }} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); project.set({ selectedTrack: t.id, selectedRegion: r.id }); showTakes(t.id, true) }}><Icon name="lines" size={12} /><span className="t">Takes</span></button>}
-    {sel && h > 40 && !looped && panel !== 'timestretch' && (['start', 'end'] as const).map(end => <span key={end} className="handle" role="button" aria-label={`${end === 'start' ? 'Start' : 'End'} handle, ${regionLabel(p, t, r)}`} style={{ left: end === 'start' ? left : left + w, top: 22 }} onPointerDown={e => dragRegion(e, r.id, end)} />)}
+    {sel && h > 40 && !looped && panel !== 'timestretch' && (['start', 'end'] as const).map(end => <span key={end} className="handle" role="button" aria-label={`${end === 'start' ? 'Start' : 'End'} handle, ${regionLabel(p, t, r)}`} style={{ left: end === 'start' ? left : left + w, top: 22 }} onPointerDown={e => dragRegion(e, r.id, end)} onClick={tap} />)}
   </>
 })
 const Lane = memo(function Lane({ t, off, top, rows, px, sel, also, rowAt }: { t: Track; off: boolean; top: number; rows: number; px: number; sel: string | null; also: string; rowAt: (y: number) => string | undefined }) {
