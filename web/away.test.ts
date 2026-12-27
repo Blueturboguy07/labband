@@ -43,6 +43,7 @@ for (const cycle of [false, true]) {
   is.ok(session.includes('"take-b-2"'), 'the song with the take is written at once')
   fresh(); session = ''; back = { clip: 'take-b-2', track: id, at: 2, seconds: 5 }; await native.rescue()
   is.deepEqual(song(), normal, `the take that came back, cycle ${cycle}`)
+  is.equal(store.clock.get(), cycle ? 3 : 7, 'the play line stands inside the loop')
   is.ok(session.includes('"take-b-2"'))
   // The app closed again before the core forgot the take.
   await native.rescue()

@@ -55,8 +55,8 @@ export type UI = {
   /** The page that opened the Studio. The Studio goes back to it. */
   from: string | null
   /** Sub-state of the open slot (region panel, form page). */
-  panel?: string | null; clip?: Region | null; clips?: { track: string; region: Region }[] | null
-  /** More chosen regions. A hold on a region adds it. */
+  panel?: string | null; clip?: Region | null; /** `kind`: the kind of its track. */ clips?: { track: string; kind?: string; region: Region }[] | null
+  /** More chosen regions. A hold on a region or a box adds them. */
   also: string[]; pasteAt?: { track: string | null; x: number; y: number } | null; tip?: 'vol' | 'pan' | null
 }
 
@@ -186,7 +186,7 @@ export const canRedo = (p: Project) => p.future.length > 0 && p.future[0] !== sc
 /** Some steps also bring back the chosen regions: which ones a state of the song had. */
 const chosen = new WeakMap<Doc, string[]>()
 const chosenNow = () => { const m = project.get().selectedRegion; return m ? [m, ...ui.get().also] : [] }
-const pick = ([main, ...also]: string[]) => { project.set({ selectedRegion: main ?? null }); ui.set({ also }) }
+export const pick = ([main, ...also]: string[]) => { project.set({ selectedRegion: main ?? null }); ui.set({ also }) }
 /** After an edit: these regions are chosen now. Undo chooses the regions of before again. */
 export function choose(ids: string[], before: string[]) { const was = project.get().past.at(-1); if (was) chosen.set(was, before); pick(ids) }
 /** The step goes to the other list. */

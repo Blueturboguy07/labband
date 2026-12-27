@@ -73,6 +73,21 @@ export const rewindTo = (mark: number, line: number, playing: boolean, now: numb
   const to = line ? Math.round(mark / line) * line : mark
   return (playing ? since < 400 : Math.abs(now - to) < .01) ? 0 : to
 }
+/** Where the play line stands `long` seconds after `start`. With the loop on, it goes back to the start of the loop at each end of it. */
+export const lineAfter = (start: number, long: number, loop: [from: number, to: number] | null) => {
+  const at = start + long
+  return loop && start < loop[1] && at > loop[1] ? loop[0] + (at - loop[1]) % (loop[1] - loop[0]) : at
+}
+/** The regions that a box touches. `high`: the lane of a track, `size`: the lane with its takes. The box goes from one corner to the other, in seconds and in px of the list. */
+export function touched(tracks: { high: number; size: number; regions: { id: string; from: number; to: number }[] }[], s: [number, number], y: [number, number]) {
+  const [from, to] = [Math.min(...s), Math.max(...s)], [top, end] = [Math.min(...y), Math.max(...y)]
+  let row = 0
+  return tracks.flatMap(t => {
+    const at = row
+    row += t.size
+    return at < end && at + t.high > top ? t.regions.filter(r => r.from < to && r.to > from).map(r => r.id) : []
+  })
+}
 /** Fader position (0..1) to dB: 0 dB at .708, +6 dB at the right end, silence at the left end. */
 export const faderDb = (t: number) => t <= .0005 ? -Infinity : 6 + 40 * Math.log10(t)
 export const dbText = (db: number, plus = true) => db === -Infinity ? '-∞ dB' : `${plus && db > .049 ? '+' : ''}${(Math.abs(db) < .05 ? 0 : db).toFixed(1)} dB`

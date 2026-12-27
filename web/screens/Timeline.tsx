@@ -7,7 +7,7 @@ import { drag, fling, muteClick, SLOP, still } from '../feel'
 import { engine, levels } from '../engine'
 import { say } from '../device'
 import { grid, LINE } from '../grid'
-import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, play, project, pulled, reach, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
+import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, pick, play, project, pulled, reach, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
 import { own } from '../lang'
 import { appBox, view } from '../wide'
 
@@ -42,7 +42,7 @@ const fingers = new Map<number, { x: number; y: number }>()
 let mode: 'off' | 'wait' | 'pan' | 'pinch' | 'dead' = 'off', x0 = 0, y0 = 0, from = 0, d0 = 0, zoom0 = 1, still2 = true, down2 = 0, lastTap2 = 0
 let path: [number, number][] = []
 const span = () => { const [a, b] = [...fingers.values()]; return Math.max(24, Math.hypot(a.x - b.x, a.y - b.y)) }
-const pps = () => PPS / 120 * project.get().tempo * ui.get().zoom
+export const pps = () => PPS / 120 * project.get().tempo * ui.get().zoom
 const free = () => { const t = project.get().transport; return t === 'stopped' || t === 'playing' }
 let resume = false, leftOnly = false
 /** While the song plays, a drag stops it. After the drag it plays on from the new place. */
@@ -50,7 +50,7 @@ const scrub = (t: number) => { if (project.get().transport === 'playing') { resu
 /** The grid of the playhead, in seconds. */
 export const gridLine = () => { const p = project.get(); return grid(beatSeconds(p), p.beats, pps()) }
 /** With Snap on, the playhead goes to the nearest line of the grid when the song comes to rest. */
-const release = () => {
+export const release = () => {
   const p = project.get(), g = gridLine()
   if (p.snap && free()) seek(Math.round(clock.get() / g) * g)
   if (resume) { resume = false; play() }
@@ -105,6 +105,8 @@ function onUp(e: PointerEvent) {
   }
   mode = 'off'
 }
+/** A hold begins something new: this finger does not move the song any more. False when the song moves already, or with two fingers. */
+export const rest = () => { if (mode !== 'wait' || fingers.size > 1 || project.get().transport !== 'stopped') return false; mode = 'dead'; return true }
 /** Drag to move in time, pinch to zoom, two fingers twice = zoom 1. A vertical drag stays with the list. */
 export const timeline = {
   onPointerDown(e: ReactPointer) {
@@ -142,7 +144,7 @@ function Clock() {
   return <span className="t abs clock">{text[0]}<em>{text[1]}</em></span>
 }
 
-export function Ruler({ automation }: { automation?: boolean }) {
+export function Ruler({ automation, touch = timeline }: { automation?: boolean; touch?: typeof timeline }) {
   const p = project.use(s => ({ tempo: s.tempo, beats: s.beats, note: s.note, cycle: s.cycle, cycleFrom: s.cycleFrom, cycleTo: s.cycleTo, snap: s.snap }))
   const px = usePps(), [a, b] = useWindow(px), ref = useRef<HTMLDivElement>(null), auto = ui.use(u => u.slot === 'automation')
   useSong(ref, px, true)
@@ -150,7 +152,7 @@ export function Ruler({ automation }: { automation?: boolean }) {
   const first = Math.max(0, Math.floor(a / bar)), count = Math.ceil((b - a) / bar) + 1
   return <>
     <Clock />
-    <div className="abs ruler" {...timeline}>
+    <div className="abs ruler" {...touch}>
       <div ref={ref} className="song">
         <button className={p.cycle ? 'band on' : 'band'} aria-label="Cycle" aria-pressed={p.cycle} style={{ left: p.cycleFrom * bar, width: (p.cycleTo - p.cycleFrom) * bar }} onPointerDown={e => e.stopPropagation()} onClick={() => project.set({ cycle: !p.cycle })}>
           {p.cycle && (['cycleFrom', 'cycleTo'] as const).map(k => <span key={k} className="grab" aria-label={k === 'cycleFrom' ? 'Cycle start' : 'Cycle end'} style={k === 'cycleFrom' ? { left: -10 } : { right: -10 }} onPointerDown={e => pullBand(e, k, bar)} />)}
@@ -245,21 +247,44 @@ export function regionLabel(p: Project, t: Track, r: Region) {
 }
 
 const AUDIO = new Set(['voice', 'guitar', 'bass'])
-const alike = (a: Track, b: Track) => a.kind === b.kind || AUDIO.has(a.kind) && AUDIO.has(b.kind)
+export const alike = (a: Pick<Track, 'kind'>, b: Pick<Track, 'kind'>) => a.kind === b.kind || AUDIO.has(a.kind) && AUDIO.has(b.kind)
 /** The chosen regions: the main one and the ones that a hold added. */
 export const picked = () => { const m = project.get().selectedRegion; return m ? [m, ...ui.get().also] : [] }
+/** A hold on a region adds it to the chosen ones, or takes it away. */
+export function toggle(id: string) {
+  const all = picked()
+  pick(all.includes(id) ? all.filter(x => x !== id) : [...all, id])
+  ui.set({ slot: picked().length ? 'regionToolbar' : null, panel: null })
+}
+/** The place of these regions together: from the first start to the last end, from the top track to the lowest one. */
+export function spanOf(p: Project, ids: string[]) {
+  const rows = p.tracks.flatMap((t, i) => t.regions.some(r => ids.includes(r.id)) ? [i] : []), all = p.tracks.flatMap(t => t.regions).filter(r => ids.includes(r.id))
+  return all.length ? { from: Math.min(...all.map(r => r.start)), to: Math.max(...all.map(r => r.start + loopSeconds(p, r))), top: rows[0], low: rows.at(-1)! } : null
+}
 /** What a finger moves now: a light column marks the region, a thin line marks a cut edge. */
 type Edge = 'start' | 'end' | 'move' | 'loop' | 'stretch'
 export const moving = makeStore<{ id: string | null; edge: Edge }>({ id: null, edge: 'move' })
 const EDGE = 28
 /** Drag a region or one of its ends. A region also goes to another track (`rowAt` gives the track under a y). At the screen edge the song scrolls.
+ *  With many chosen regions, all of them move, and an end that moves takes the same end of all others with it.
  *  When the finger goes up, the region cuts what it covers. One drag is one undo step. */
 export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: number) => string | undefined) {
   e.stopPropagation()
   const p = project.get(), before = p.tracks, r = before.flatMap(t => t.regions).find(r => r.id === id)!, home = before.find(t => t.regions.includes(r))!, px = pps(), g = grid(beatSeconds(p), p.beats, px)
   const snap = (t: number) => p.snap ? Math.round(t / g) * g : t
-  const also = edge === 'move' && picked().includes(id) ? before.flatMap(t => t.regions).filter(q => q.id !== id && picked().includes(q.id)) : [], first = Math.min(r.start, ...also.map(q => q.start))
-  const whole = loopSeconds(p, r), inside = r.pattern !== undefined ? patternSeconds(p, drums(home).patterns[r.pattern]) : r.dur
+  const many = picked().includes(id) ? before.flatMap(t => t.regions).filter(q => q.id !== id && picked().includes(q.id)) : [], also = edge === 'loop' || edge === 'stretch' ? [] : many, first = Math.min(r.start, ...also.map(q => q.start))
+  // Like in the reference: a loop handle does nothing while regions without a loop are chosen too.
+  if (edge === 'loop' && many.some(q => q.pattern === undefined && !q.loop)) return
+  const whole = loopSeconds(p, r), last = (q: Region) => q.start + loopSeconds(p, q)
+  const looped = (q: Region, t: Track, long: number): Partial<Region> => { const inside = q.pattern !== undefined ? patternSeconds(p, drums(t).patterns[q.pattern]) : q.dur; return long > inside + .001 ? { dur: inside, loop: long / barSeconds(p) } : { dur: long, loop: undefined } }
+  /** One of many regions gets the change `by` at the same end. It stops at the next chosen region of its track. */
+  const pull = (q: Region, t: Track, by: number): Region => {
+    const near = t.regions.filter(x => x !== q && (x === r || also.includes(x))), min = p.snap ? Math.min(g, q.dur) : .1
+    if (edge === 'end') by = Math.min(by, ...near.filter(x => x.start > q.start).map(x => Math.max(0, x.start - last(q))))
+    else by = Math.max(by, ...near.filter(x => x.start < q.start).map(x => Math.min(0, last(x) - q.start)))
+    if (q.pattern === undefined && !q.loop) return trim(q, edge === 'end' ? 'end' : 'start', by, min)
+    return edge === 'end' ? { ...q, ...looped(q, t, Math.max(min, last(q) - q.start + by)) } : q
+  }
   const least = p.snap ? Math.min(g, r.dur) : .1, app = appBox()
   let x = e.clientX, y = e.clientY, target = home, frame = 0
   const grabbed = clock.get() + x / px
@@ -267,11 +292,15 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
     const d = clock.get() + x / px - grabbed
     if (edge === 'loop') {
       const long = Math.max(least, snap(r.start + whole + d) - r.start)
-      return edit({ tracks: withRegion(before, id, long > inside + .001 ? { dur: inside, loop: long / barSeconds(p) } : { dur: long, loop: undefined }) })
+      return edit({ tracks: withRegion(before, id, looped(r, home, long)) })
     }
     if (edge === 'stretch') {
       const long = Math.max(r.dur / 4, Math.min(r.dur * 4, snap(r.start + r.dur + d) - r.start))
       return edit({ tracks: withRegion(before, id, { dur: long, speed: (r.speed ?? 1) * r.dur / long }) })
+    }
+    if (also.length && edge !== 'move') {
+      const at = edge === 'start' ? r.start : r.start + r.dur, by = snap(at + d) - at
+      return edit({ tracks: before.map(t => t.regions.some(q => q === r || also.includes(q)) ? { ...t, regions: t.regions.map(q => q === r || also.includes(q) ? pull(q, t, by) : q) } : t) })
     }
     if (also.length) {
       const by = Math.max(-first, snap(r.start + d) - r.start)
@@ -304,11 +333,13 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
     },
   })
 }
-/** The light column of a region that moves, and the thin line of an edge that moves. */
+/** The light column of a region that moves (or of all chosen ones), and the thin line of an edge that moves. */
 export function MoveMark() {
-  const { id, edge } = moving.use(), r = project.use(p => id ? regionOf(p, id) : undefined), px = usePps(), box = useRef<HTMLDivElement>(null), at = r ? edge === 'loop' ? r.start + loopSeconds(project.get(), r) : edge === 'end' || edge === 'stretch' ? r.start + r.dur : r.start : 0
+  const { id, edge } = moving.use(), r = project.use(p => id ? regionOf(p, id) : undefined), px = usePps(), box = useRef<HTMLDivElement>(null)
+  const all = r && edge === 'move' && ui.get().also.length && picked().includes(r.id) ? spanOf(project.get(), picked()) : null
+  const at = all ? all.from : r ? edge === 'loop' ? r.start + loopSeconds(project.get(), r) : edge === 'end' || edge === 'stretch' ? r.start + r.dur : r.start : 0
   useLayoutEffect(() => clock.on(t => { if (box.current) box.current.style.transform = `translateX(${(at - t) * px}px)` }), [at, px, id])
-  return r ? <div className="mark"><div ref={box} style={edge === 'move' ? { width: r.dur * px } : { width: 1 }} /></div> : null
+  return r ? <div className="mark"><div ref={box} style={edge === 'move' ? { width: (all ? all.to - all.from : r.dur) * px } : { width: 1 }} /></div> : null
 }
 
 /** The part that is being recorded. It grows by itself. */

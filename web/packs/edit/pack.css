@@ -40,8 +40,11 @@
 .ed-range::after { content: ''; position: absolute; inset: -10px -14px; }
 .ed-range::before, .ed-range i { content: ''; position: absolute; left: 0; right: 0; top: 11px; height: 2px; background: var(--line-strong); }
 .ed-range i { right: auto; background: var(--link); }
-.ed-range.ticks::before { height: 8px; top: 8px; background: repeating-linear-gradient(90deg, var(--tick) 0 1px, transparent 1px calc((100% - 1px) / 24)); }
+.ed-range.ticks::before, .ed-range.ticks i { --mark: var(--tick); right: 0; height: 6px; top: 9px; background: repeating-linear-gradient(90deg, var(--mark) 0 2px, transparent 2px calc((100% - 2px) / 24)), linear-gradient(var(--line), var(--line)) 0 2px / 100% 2px no-repeat; }
+.ed-range.ticks::before { --line: var(--line-strong); } .ed-range.ticks i { --mark: var(--text); --line: var(--link); }
 .ed-range b { position: absolute; top: 6px; width: 12px; height: 12px; margin-left: -6px; border-radius: 6px; background: var(--text); }
+/* The knob of Transpose grows under the finger. */
+.ed-range.ticks.held b { top: 2px; width: 20px; height: 20px; margin-left: -10px; border-radius: 10px; }
 .ed-tip { position: absolute; padding: 0 9px; height: 36px; line-height: 36px; border-radius: 6px; background: var(--text); color: var(--ink); white-space: nowrap; }
 .ed-busy { position: absolute; inset: calc(0px - var(--st)) calc(0px - var(--sr)) calc(0px - var(--sb)) calc(0px - var(--sl)); padding-top: var(--st); z-index: 25; background: var(--scrim); }
 .ed-chip { position: absolute; height: 32px; border-radius: 16px; background: var(--surface-2); gap: 6px; padding: 0 12px; }
@@ -100,6 +103,8 @@
 .ed-page .toggle.small:not([aria-checked=true]) i { background: #3a4149; }
 
 /* A phone on its side: the menu of a region scrolls. */
+/* The menu of the regions, with the measures of the reference. */
+.ed-beside .ed-pop { z-index: 22; border-radius: 20px; padding: 8px 0 7px; } .ed-beside .ed-pop button { font-weight: 500; } .ed-beside .ed-pop button > svg:nth-of-type(2) { right: 8px; top: 8px; }
 .wide .ed-beside .ed-pop { max-height: var(--room); overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; }
 
 /* Save and Latency Fix on a phone on its side */

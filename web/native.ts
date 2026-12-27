@@ -1,6 +1,7 @@
 // The sound of the phone: gives the song to the Rust core and brings back position, levels, takes and notices.
 import { engine, levels, source, type Clip, type Look, type Print, type Sound, type Take } from './engine'
 import { barSeconds, clock, endTake, lastTake, project, ui, type Track, type Transport } from './store'
+import { lineAfter } from './rules'
 import { patternHits } from './midi'
 import { specOf } from './spec'
 import { flush } from './keep'
@@ -330,7 +331,8 @@ export async function rescue() {
   const t = result && project.get().tracks.find(t => t.id === result.track)
   if (!result || !t || JSON.stringify(project.get().tracks).includes(`"${result.clip}"`)) return
   endTake(t, result.clip, result.at, result.seconds)
-  clock.set(result.at + result.seconds)
+  const p = project.get(), bar = barSeconds(p)
+  clock.set(lineAfter(result.at, result.seconds, p.cycle ? [p.cycleFrom * bar, p.cycleTo * bar] : null))
   lastTake.track = t.id
   ui.set({ toast: 'Your last recording is back' })
   flush()

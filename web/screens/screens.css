@@ -27,6 +27,10 @@
 .ruler .grab { position: absolute; top: 0; bottom: 0; width: 24px; }
 .mark { position: absolute; left: 50%; top: 0; bottom: calc(var(--bar) + 52px); width: 0; z-index: 2; pointer-events: none; }
 .mark div { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255, 255, 255, .11); }
+/* The box that chooses regions, and the line around the chosen ones. */
+.pullbox { position: absolute; left: 56px; right: 0; top: 0; bottom: calc(var(--bar) + 52px); z-index: 2; overflow: hidden; }
+.pullbox i { position: absolute; display: none; border: 1px solid rgba(255, 255, 255, .78); border-radius: 8px; background: rgba(255, 255, 255, .07); }
+.group { position: absolute; border: 1px solid rgba(255, 255, 255, .74); border-radius: 6px; background: rgba(255, 255, 255, .035); pointer-events: none; }
 .tool { position: absolute; top: 0; width: 40px; height: 24px; z-index: 3; background: var(--bg); }
 .tool span { width: 32px; height: 20px; border-radius: 10px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
 .lanes { position: absolute; left: 0; right: 0; top: 24px; bottom: 0; overflow-x: hidden; overflow-y: auto; touch-action: pan-y; scrollbar-width: none; overscroll-behavior: contain; }
@@ -56,7 +60,7 @@
 .fxmark { position: absolute; left: 4px; bottom: 4px; display: none; width: 20px; height: 16px; border-radius: 8px; background: color-mix(in srgb, var(--c) 50%, transparent); color: var(--ink); font: italic 500 13px/16px 'Albert Sans'; letter-spacing: 0; text-align: center; }
 .automark { position: absolute; right: 4px; bottom: 5px; display: flex; }
 .tcard .chip { line-height: 16px; } .tcard .chip > .t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .tcard .chip > i { flex: none; }
-.handle { position: absolute; width: 20px; height: 40px; }
+.handle { position: absolute; width: 20px; height: 40px; z-index: 3; }
 .handle.end { width: 16px; height: 32px; }
 .handle.end::after { left: 0; top: 8px; width: 16px; height: 16px; }
 .handle::after { content: ''; position: absolute; left: -9px; top: 11px; width: 18px; height: 18px; border-radius: 9px; background: var(--text); }
@@ -205,7 +209,7 @@
 .looks { z-index: 27; } .looks .list { position: absolute; left: 0; right: 0; top: 80px; border-radius: 16px; background: var(--light-card); }
 .looks .list button { width: 100%; height: 48px; padding: 0 16px; justify-content: space-between; font-size: 16px; line-height: 22px; } .looks .list svg { color: var(--link); }
 /* The ruler is under this box: only the parts of the box take touches. */
-.arr { pointer-events: none; } .arr > * { pointer-events: auto; } .arr > .playhead, .arr > .mark { pointer-events: none; }
+.arr { pointer-events: none; } .arr > * { pointer-events: auto; } .arr > :is(.playhead, .mark, .pullbox) { pointer-events: none; }
 
 /* The Studio on a phone on its side: the lowest bar is 40 px high, all else keeps its size. */
 .wide .names > div { --half: calc((100vw - var(--sl) - var(--sr)) / 2); left: calc(56px - var(--half)); width: calc(var(--half) - 59px); }

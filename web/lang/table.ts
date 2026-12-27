@@ -402,6 +402,7 @@ Welcome | Bienvenida | Boas-vindas
 Drag to adjust speed | Arrastra aquí | Arraste aqui
 Gain | Ganancia | Ganho
 Semitones | Semitonos | Semitons
+Semitone | Semitono | Semitom
 Transpose | Transponer | Transpor
 Shift | Mover | Mover
 Fade | = | =
@@ -1480,6 +1481,7 @@ Mod Amount | Cant. mod | Qtd. mod
 Mod Speed | Vel. mod | Vel. mod
 Dirt | Suciedad | Sujeira
 * Semitones | * semitonos | * semitons
+* Semitone | * semitono | * semitom
 Oct # | Oct # | Oit #
 Under # | Menos de # | Menos de #
 Amps & Cabs | Amplis y gabinetes | Amps e gabinetes

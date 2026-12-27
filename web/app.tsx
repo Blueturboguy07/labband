@@ -20,6 +20,7 @@ import { applyRef } from './refs'
 import { SlotHost } from './routes'
 import { Arrange, removeTrack, rowSize } from './screens/Arrange'
 import { Ruler } from './screens/Timeline'
+import { boxed } from './screens/Box'
 import { TrackView } from './screens/TrackView'
 import { ChipsBar, Transport } from './screens/Bottom'
 import { Settings } from './screens/Settings'
@@ -106,7 +107,7 @@ function Studio() {
     <main className="stage">
       <div key={shown} className={still() ? 'view' : 'view in'}>
         {shown === 'settings' ? <Settings /> : <>
-          <Ruler automation={shown === 'studio' && some && !open} />
+          <Ruler touch={boxed} automation={shown === 'studio' && some && !open} />
           {shown === 'lyrics' ? <SlotHost id="lyrics" close={() => openTab('studio')} /> : <Arrange />}
         </>}
       </div>
