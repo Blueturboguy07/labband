@@ -74,6 +74,7 @@ internal class Studio private constructor(private val context: Context) {
     @Volatile private var left = "" // the ways that broke the sound, for bug reports
     private val zeros = HashSet<Int>() // the ways that gave only zeros from the microphone
     private val ends = ArrayList<Long>() // when the stream ended by itself in the last minute
+    private var endedOn = 0         // the output of these streams
     private var failed = 0L         // when the sound last did not start
     private var reopen: ScheduledFuture<*>? = null
     private var ticking = false
@@ -425,8 +426,10 @@ internal class Studio private constructor(private val context: Context) {
     private fun reopenNow(reason: String) {
         if (!wanted || !front || interrupted) return
         // The same headsets, and the stream ended by itself. After the third time in a minute the next way gets its turn.
+        // A user who moves the sound to other headphones and back also ends a stream each time. Then the streams had different outputs.
         if (reason == "disconnected" && Route.headsets(audio) == headsets) {
             val now = System.nanoTime()
+            Native.outputDevice().let { if (it != endedOn) { endedOn = it; ends.clear() } }
             ends.removeAll { now - it > 60_000_000_000 }
             ends += now
             if (ends.size >= 3 && way != 2) { ends.clear(); leave("after 3 stops") }
