@@ -1,6 +1,6 @@
 .tx-screen { position: absolute; left: 0; right: 0; top: calc(0px - min(24px, var(--st))); bottom: max(0px, 24px - var(--sb)); z-index: 26; box-shadow: 0 -90px 0 var(--bg), 0 90px 0 var(--bg); background: var(--bg); color: var(--text); overflow: hidden; font-weight: 620; }
 /* The design is 850 px high (874 without the Android bar). --short: how much less this phone has. .tx-low holds the lower part. */
-.tx-screen { --short: max(0px, 850px - (100dvh - var(--st) - var(--sb) + min(24px, var(--st)) - max(0px, 24px - var(--sb)))); }
+.tx-screen { --short: max(0px, 850px - (100dvh - var(--keys, 0px) - var(--st) - var(--sb) + min(24px, var(--st)) - max(0px, 24px - var(--sb)))); }
 .tx-full { overflow: visible; clip-path: inset(-90px 0); } .tx-full::before { content: ''; position: absolute; inset: -90px 0; background: inherit; z-index: -1; }
 .tx-low { position: absolute; left: 0; right: 0; height: 0; top: calc(0px - var(--short)); }
 .tx-screen.tx-light { --muted: var(--light-muted); background: var(--light-bg); color: var(--light-text); }

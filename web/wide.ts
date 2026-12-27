@@ -5,7 +5,7 @@ import { makeStore } from './store'
 import { isPhone, plugin } from './studio'
 import { mayTurn, type Open } from './turns'
 
-/** `side`: the window is wider than high and wide enough for the lowest bar, whatever is open. `width`: width of the window in px. `low`: the keyboard of an Android phone on its side takes most of the height. */
+/** `side`: the window is wider than high and wide enough for the lowest bar, whatever is open. `width`: width of the window in px. `low`: the keyboard of a phone on its side takes most of the height. */
 export const view = makeStore({ wide: false, side: false, low: false, width: window.innerWidth })
 const SIDE = 560, LOW = 260
 export const useWide = () => view.use(v => v.wide)
@@ -30,20 +30,22 @@ export function useTurned(run: () => void) {
   useEffect(() => { if (was.current !== wide) { was.current = wide; run() } }, [wide])
 }
 
+const isTyping = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')
+
 /** Starts one time. `open` tells what is open; `stores` are the stores that change it. */
 export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unknown }[]) {
   const page = document.documentElement
-  let width = 0, side = false, told: boolean | null = null, free = false, timer = 0
+  let keys = 0, width = 0, side = false, told: boolean | null = null, free = false, timer = 0
   const measure = () => {
     // Not innerWidth and innerHeight: at a turn, an iPhone can tell the old width together with the new height (iOS 18: 402 x 402 for a page of 874 x 402). The size of the page is always one pair.
-    const w = page.clientWidth, h = page.clientHeight
+    const w = page.clientWidth, h = page.clientHeight - keys
     // The keyboard of the phone takes height away. That is not a turn.
-    if (w !== width || !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')) { width = w; side = w >= SIDE && w > h }
+    if (w !== width || !isTyping()) { width = w; side = w >= SIDE && w > h }
     look()
   }
   look = () => {
     free = mayTurn({ ...open(), more })
-    const now = view.get(), wide = side && free, low = wide && page.clientHeight < LOW
+    const now = view.get(), wide = side && free, low = wide && page.clientHeight - keys < LOW
     if (now.width !== width || now.side !== side || now.wide !== wide || now.low !== low) view.set({ width, side, wide, low })
     if (free === told || !isPhone) return
     // One page closes and the next one opens: only the last word counts.
@@ -53,5 +55,23 @@ export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unk
   for (const s of stores) s.on(() => look())
   window.addEventListener('resize', measure)
   new ResizeObserver(measure).observe(page) // the `resize` message can come before the page has its new size, and it comes one time only
+  // The keyboard of an iPhone lies over the page. The phone tells its height (ios/App/App/CapacitorView.swift), and .app ends above it. An Android phone makes the window smaller by itself.
+  let tapped: Element | null = null, down = 0
+  const show = () => {
+    const e = document.activeElement
+    if (!e || !keys || !isTyping()) return
+    e.scrollIntoView({ block: 'nearest' })
+    // A long text gets less high: the line under the finger stays in sight.
+    if (tapped === e && down > e.clientHeight - 28) e.scrollTop += down - e.clientHeight + 28
+    tapped = null
+  }
+  window.addEventListener('pointerdown', e => { tapped = e.target as Element; down = e.clientY - tapped.getBoundingClientRect().top }, true)
+  window.addEventListener('keyboard', e => {
+    keys = (e as Event & { height: number }).height
+    page.style.setProperty('--keys', `${keys}px`); page.classList.toggle('keys', keys > 0)
+    window.dispatchEvent(new Event('resize'))
+    requestAnimationFrame(show)
+  })
+  window.addEventListener('focusin', () => requestAnimationFrame(show)) // the arrows of the keyboard go to the next text line
   measure()
 }
