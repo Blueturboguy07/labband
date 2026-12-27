@@ -258,6 +258,8 @@ impl Autotune {
     /// does not move with it. Public so the golden fixture can drive it.
     pub fn decide(&mut self, m: f64) -> i32 {
         if self.prev_target < 0 {return self.take(m);}
+        // LabBand: a new key or scale can forbid the held note.
+        if !self.allowed(self.prev_target) {return self.take(self.fold(m));}
         let mut folded = self.fold(m);
         self.far_run = if folded == m {0} else {self.far_run + 1};
         if self.far_run >= OCTAVE_FRAMES {

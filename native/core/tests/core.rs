@@ -172,12 +172,18 @@ fn a_slow_phone_makes_no_hole_in_a_take() {
     let _ = std::fs::remove_dir_all(&dir);
     let engine = Engine::open(&dir).unwrap();
     let ask = |v: Value| -> Value { let r: Value = serde_json::from_str(&engine.command(&v.to_string())).unwrap(); assert_eq!(r["ok"], true, "{v} -> {r}"); r };
+    // Notes begin and end in the parts that are left out. This uses no memory either.
+    let notes: Vec<Value> = (0..200).map(|i| json!([i as f64 * 0.031, 0.05, 36 + i % 16, 0.8])).collect();
+    let sounds = [json!({"k": "keys", "inst": "pluck"}), json!({"k": "keys", "inst": "Glass 808"}), json!({"k": "pads", "kit": "Festival", "key": "E Minor", "pads": (0..16).map(|i| json!({"voice": i, "trig": i % 3})).collect::<Vec<_>>()})];
+    ask(json!({"cmd": "session.set", "song": song_of(sounds.iter().enumerate().map(|(i, s)| track(&format!("t{i}"), json!({"sound": s, "hits": notes}))).collect(), json!({"click": true}))}));
     let (mut out, mut next, mut k) = (vec![0.0f32; 192], 0u32, 0);
     let mut block = || {
         let mic: Vec<f32> = (0..96).map(|_| { next += 1; next as f32 }).collect();
         k += 1;
         // Two of three blocks are not played.
+        IN_CALLBACK.with(|c| c.set(true));
         if k % 3 == 0 { engine.process(Some(&mic), &mut out) } else { engine.hear(&mic) }
+        IN_CALLBACK.with(|c| c.set(false));
     };
     std::thread::scope(|s| {
         let ready = s.spawn(|| ask(json!({"cmd": "record.start", "track": "v", "at": 1.0, "lead": 0.05})));
@@ -195,6 +201,7 @@ fn a_slow_phone_makes_no_hole_in_a_take() {
     let take = wav::read_float(&dir.join(format!("clips/{}.wav", stop["result"]["clip"].as_str().unwrap()))).unwrap().0;
     assert!(take.len() > 370 * 96, "{}", take.len());
     assert!(take.windows(2).all(|w| w[1] == w[0] + 1.0), "the take has a hole or a cut");
+    assert_eq!(BAD_ALLOCS.load(Relaxed), 0, "the audio thread used the allocator");
 }
 
 /// The microphone comes late in the delay test, and the phone puts in silence. The result is the delay that the sound had before.
@@ -290,6 +297,22 @@ fn autopitch_moves_a_voice_to_the_key() {
     let low = run("Gorgon");
     assert!((rms(&low[48_000..96_000]) > 0.02) && first(&low, 0.05) < 26_000);
     for name in ["Duet", "Big Harmony", "Chip", "Telephone", "Robot", "Futurescape", "Halo", "Drone"] { let x = run(name); assert!(rms(&x[48_000..90_000]) > 0.01 && x.iter().all(|s| s.is_finite()), "{name}") }
+}
+
+/// An even voice on C#, and the scale changes from Chromatic to C Major while it sounds: C# is not free any more, so the note moves at once.
+#[test]
+fn autopitch_leaves_a_note_that_a_new_scale_forbids() {
+    use studio_core::pitch::{mask, Pitch, Tune};
+    for sung in [61.0f64, 61.2, 63.0, 60.8] {
+        let set = |scale: &str| Tune { key: 0, mask: mask(scale), amount: 1.0, style: 0, harmony: 1.0, algo: 0 };
+        let (mut p, mut phase) = (Pitch::new(&set("Chromatic")), 0.0f64);
+        let mut sing = |p: &mut Pitch, ms: usize| { for _ in 0..ms * 48 / 64 { let x: [f32; 64] = std::array::from_fn(|_| { phase += 440.0 * ((sung - 69.0) / 12.0).exp2() / 48_000.0; (1..8).map(|k| (phase * k as f64 * std::f64::consts::TAU).sin() / k as f64).sum::<f64>() as f32 * 0.2 }); p.run(&x, &mut [0.0; 64], &mut [0.0; 64]) } p.reading().1 };
+        let was = sing(&mut p, 1000);
+        p.set(&set("Major"));
+        let (soon, later) = (sing(&mut p, 20), sing(&mut p, 3000));
+        println!("sung {sung}: {was}, 20 ms after the change {soon}, after 3 s {later}");
+        assert!(was == sung.round() as f32 && mask("Major") >> (soon as u32 % 12) & 1 == 1 && (soon as f64 - sung).abs() <= 1.3 && soon == later, "{sung}: {was} {soon} {later}");
+    }
 }
 
 /// Report 7de70022: AutoPitch stayed on the old note for a quarter of a second, and vibrato made it jump between two notes.

@@ -152,7 +152,8 @@ impl Engine {
     }
 
     /// A finger on a pad or key, past the queue of the commands. The track must be in the song that the core has. False = use `live.touch`.
-    pub fn touch(&self, track: &str, note: i32, vel: f32) -> bool { self.shared.fingers.push(hash(track), note, vel) }
+    /// After a fault nobody takes the touch here, but the command starts the audio part again.
+    pub fn touch(&self, track: &str, note: i32, vel: f32) -> bool { !self.shared.panicked.load(Acquire) && self.shared.fingers.push(hash(track), note, vel) }
 
     pub fn poll(&self) -> String {
         let s = &self.shared;

@@ -1,5 +1,5 @@
 //! The audio thread. No allocation, no lock, no file access in here.
-use crate::bits::CHUNK;
+use crate::bits::{soft, toward, CHUNK, RAMP};
 use crate::pitch::{Ear, WARMUP};
 use crate::song::{Master, Now, Plan, Strip};
 use crate::synth::{Clip, Hit};
@@ -123,12 +123,14 @@ pub struct Audio {
     pub armed: u64,
     pub pos: i64,
     pub free: i64,
+    /// The sound comes back after a left-out part: 0..1.
+    pub back: f32,
 }
 
 impl Audio {
     pub fn new(inbox: Consumer<Msg>, trash: Producer<Trash>, shared: Arc<Shared>) -> Self {
         Self { inbox, trash, shared, plan: Box::new(Plan::empty()), ear: Ear::new(), master: Master::new(), recording: None, calibration: None, jam: None, preview: None,
-            playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0 }
+            playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0, back: 1.0 }
     }
     fn discard(&mut self, item: Trash) {
         // A full queue leaks the item. That is safer than a free on this thread.
@@ -260,19 +262,8 @@ impl Audio {
                 if r.sink.push(*s).is_err() { r.flags.dropped.fetch_add((n - skip - i) as u64, Relaxed); break; }
             }
         }
-        let Some(out) = out else { return self.step(n) };
-        let (mut left, mut right) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
-        let (left, right) = (&mut left[..n], &mut right[..n]);
-        // The detector of the tuner page. It was 5/6 of the load of a page with pads.
-        let (sung, target, voiced) = if self.shared.deaf.load(Relaxed) { (0.0, 0.0, false) } else { self.ear.hear(mic) };
-        self.shared.sung.store(sung.to_bits(), Relaxed); self.shared.target.store(target.to_bits(), Relaxed); self.shared.voiced.store(voiced, Relaxed);
-
         let count_in = self.playing && self.counting > 0;
         let now = Now { pos: self.pos, play: self.playing && !count_in, cycle: self.plan.cycle, free: self.free, lead: if count_in { self.counting } else { 0 }, live: true };
-        let mut wet = [0.0f32; CHUNK];
-        let want = if self.monitor { 1.0 } else { 0.0 };
-        let hear = self.monitor || self.monitor_gain > 0.0;
-        if hear { for i in 0..n { wet[i] = mic[i] * crate::bits::toward(&mut self.monitor_gain, want, crate::bits::RAMP) } }
         if let Some(j) = &mut self.jam {
             if let Some(t) = self.plan.tracks.iter_mut().find(|t| t.id == j.track) { if let Some(s) = &mut t.strip {
                 for h in &j.hits { let mut d = h.at - j.pos; if d < 0 { d += j.len } if d < n as i64 { s.voices.on(&t.sound, h.note, h.vel, d as usize, h.len, false) } }
@@ -280,6 +271,17 @@ impl Audio {
             j.pos += n as i64;
             if j.pos >= j.len { j.pos -= j.len }
         }
+        let Some(out) = out else { return self.skip(now, n) };
+        let (mut left, mut right) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
+        let (left, right) = (&mut left[..n], &mut right[..n]);
+        // The detector of the tuner page. It was 5/6 of the load of a page with pads.
+        let (sung, target, voiced) = if self.shared.deaf.load(Relaxed) { (0.0, 0.0, false) } else { self.ear.hear(mic) };
+        self.shared.sung.store(sung.to_bits(), Relaxed); self.shared.target.store(target.to_bits(), Relaxed); self.shared.voiced.store(voiced, Relaxed);
+
+        let mut wet = [0.0f32; CHUNK];
+        let want = if self.monitor { 1.0 } else { 0.0 };
+        let hear = self.monitor || self.monitor_gain > 0.0;
+        if hear { for i in 0..n { wet[i] = mic[i] * toward(&mut self.monitor_gain, want, RAMP) } }
         let mut busy = false;
         for t in &mut self.plan.tracks {
             let mine = t.id == self.armed;
@@ -294,7 +296,7 @@ impl Audio {
         self.plan.bus(now, left, right);
         if let Some(e) = &mut self.preview {
             for i in 0..n {
-                let g = crate::bits::toward(&mut e.gain, if e.end { 0.0 } else { 0.8 }, crate::bits::RAMP);
+                let g = toward(&mut e.gain, if e.end { 0.0 } else { 0.8 }, RAMP);
                 let y = e.clip.at(e.at);
                 left[i] += y[0] * g; right[i] += y[1] * g;
                 e.at += 1;
@@ -302,16 +304,34 @@ impl Audio {
             }
             if e.end && e.gain <= 0.0 || e.at > e.clip.frames() as i64 { if let Some(e) = self.preview.take() { self.discard(Trash::Clip(e.clip)) } }
         }
-        if count_in { self.master.clicks(&self.plan, self.pos, self.from, left, right) }
-        else if self.playing && self.plan.click { self.master.clicks(&self.plan, self.pos, 0, left, right) }
+        self.clicks(count_in, left, right);
         self.step(n);
         self.master.run(left, right);
+        if self.back < 1.0 { for i in 0..n { let w = soft(toward(&mut self.back, 1.0, RAMP * 2.0)); left[i] *= w; right[i] *= w } }
         let mut peak = [0.0f32; 2];
         for i in 0..n {
             out[i * 2] = left[i]; out[i * 2 + 1] = right[i];
             peak = [peak[0].max(left[i].abs()), peak[1].max(right[i].abs())];
         }
         Shared::raise(&self.shared.left, peak[0]); Shared::raise(&self.shared.right, peak[1]);
+    }
+
+    fn clicks(&mut self, count_in: bool, left: &mut [f32], right: &mut [f32]) {
+        if count_in { self.master.clicks(&self.plan, self.pos, self.from, left, right) }
+        else if self.playing && self.plan.click { self.master.clicks(&self.plan, self.pos, 0, left, right) }
+    }
+    /// This block is left out. The notes, the loops and the metronome go on, so the next block is in its right place and comes up in 5 ms.
+    fn skip(&mut self, now: Now, n: usize) {
+        let mut busy = false;
+        for t in &mut self.plan.tracks {
+            t.skip(now, self.taking == Some(t.id) && !t.pieces.is_empty(), self.plan.beat, n);
+            busy |= t.strip.as_ref().is_some_and(|s| s.voices.busy());
+        }
+        self.free = if busy { self.free + n as i64 } else { 0 };
+        let [mut left, mut right] = [[0.0f32; CHUNK]; 2];
+        self.clicks(now.lead > 0, &mut left[..n], &mut right[..n]);
+        self.back = 0.0;
+        self.step(n);
     }
 
     fn calibrate(&mut self, mic: &[f32], mut out: Option<&mut [f32]>) {

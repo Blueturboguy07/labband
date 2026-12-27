@@ -143,6 +143,48 @@ impl Tone {
         }
     }
     fn free(&mut self) { self.freed = true; self.left = i64::MAX }
+    /// One sample of the string.
+    #[inline]
+    fn pluck(&mut self, p: &Patch) -> f32 {
+        let m = self.count as usize;
+        let j = (self.at + 1) % m;
+        let f = self.count - self.len;
+        let x = self.line[self.at] * (1.0 - f) + self.line[j] * f;
+        self.lp += (x - self.lp) * (0.35 + 0.6 * p.bright);
+        let y = self.line[self.at];
+        self.line[self.at] = self.lp * self.damp;
+        self.at = j;
+        y
+    }
+    /// `run` for `n` samples that nobody hears. The waves stay where they are: after a silence, only the level and the time count.
+    fn skip(&mut self, p: &Patch, n: usize) {
+        let late = n.min(self.wait);
+        self.wait -= late;
+        let n = n - late;
+        if n == 0 { return }
+        let own = matches!(p.body, Body::Bars | Body::String);
+        let hold = if self.freed { 0 } else { (n as i64).min((self.left - 1).max(0)) as usize };
+        if !self.freed { self.left -= hold as i64; if hold < n { self.free() } }
+        let mut held = hold as f32;
+        if self.stage == 0 {
+            let attack = 1.0 / (p.a.max(0.001) * FS);
+            let up = (1.0 - self.env) / attack;
+            self.env = (self.env + attack * held).min(1.0);
+            if self.env >= 1.0 { self.stage = 1 }
+            held = (held - up).max(0.0);
+        }
+        if self.stage == 1 && !own { self.env = p.s + (self.env - p.s) * (1.0 - slow(p.d)).powf(held) }
+        self.env *= (1.0 - slow(p.r.max(0.01) * 0.35)).powi((n - hold) as i32);
+        if self.env < 0.0004 && (self.freed || self.stage == 1) { self.on = false; return }
+        self.age += n as u32;
+        if self.from != self.hz { self.from = self.hz + (self.from - self.hz) * (1.0 - slow(p.glide.max(0.005) * 0.4)).powi(n as i32); if (self.from - self.hz).abs() < 0.01 { self.from = self.hz } }
+        self.lfo.next(5.4 * n as f32);
+        match p.body {
+            Body::Bars => for (t, o) in self.turn.iter().zip(&mut self.osc) { let d = (t[0] as f64).hypot(t[1] as f64).powi(n as i32) as f32; *o = o.map(|x| x * d) },
+            Body::String => for _ in 0..n { self.pluck(p); },
+            _ => {}
+        }
+    }
     fn run(&mut self, p: &Patch, l: &mut [f32], r: &mut [f32]) {
         let n = l.len();
         let (attack, decay, release) = (1.0 / (p.a.max(0.001) * FS), slow(p.d), slow(p.r.max(0.01) * 0.35));
@@ -174,15 +216,8 @@ impl Tone {
                     [y; 2]
                 }
                 Body::String => {
-                    let m = self.count as usize;
-                    let j = (self.at + 1) % m;
-                    let f = self.count - self.len;
-                    let x = self.line[self.at] * (1.0 - f) + self.line[j] * f;
-                    self.lp += (x - self.lp) * (0.35 + 0.6 * p.bright);
-                    let y = self.line[self.at];
-                    self.line[self.at] = self.lp * self.damp;
-                    self.at = j;
-                    if self.age > 4800 && self.age % 4800 == 0 && self.line[..m].iter().all(|v| v.abs() < 0.0005) { self.on = false; return }
+                    let y = self.pluck(p);
+                    if self.age > 4800 && self.age % 4800 == 0 && self.line[..self.count as usize].iter().all(|v| v.abs() < 0.0005) { self.on = false; return }
                     [y * 1.6; 2]
                 }
                 Body::Fm => {
@@ -310,6 +345,31 @@ pub struct Hit { pub at: i64, pub len: i64, pub note: i32, pub vel: f32 }
 /// A sample that sounds.
 #[derive(Clone, Copy)]
 struct Shot { on: bool, note: i32, vel: f32, wait: usize, left: i64, freed: bool, live: bool, x: f64, env: f32, lp: [f32; 2] }
+impl Shot {
+    /// `run` for `n` samples that nobody hears.
+    fn skip(&mut self, sound: &Sound, n: usize) {
+        let late = n.min(self.wait);
+        self.wait -= late;
+        let n = (n - late) as i64;
+        // Speed in the sample, its length, the fades, and what the note does at its end: 0 = it stops, 1 = the sample plays on, 2 = the sample begins again.
+        let (rate, len, up, down, trig) = match sound {
+            Sound::Drums(d) => (1.0, d.get(self.note as usize).map_or(0, |c| c.audio.len()) as f64, 1.0, 1.0 / 480.0, 1),
+            Sound::Pads(p) => { let Some(Some(p)) = p.get((self.note - 36) as usize) else { self.on = false; return }; (p.rate, (p.to - p.from) * p.clip.frames() as f64, 1.0 / (p.attack.max(0.001) * FS), 1.0 / (p.release.max(0.004) * FS), p.trig) }
+            Sound::Loops(l) => (if self.note == 59 { 1.0 } else { 0.0 }, l.get((self.note - 36) as usize).map_or(0, |c| c.frames()) as f64, 1.0 / 240.0, 1.0 / 960.0, 0),
+            _ => { self.on = false; return }
+        };
+        // A pad that plays to its end stops only when the song stops.
+        let on = trig == 1 && (!self.freed || matches!(sound, Sound::Pads(_)) && self.left >= 0);
+        let hold = if on || !self.freed && self.live { n } else if self.freed { 0 } else { n.min((self.left - 1).max(0)) };
+        if !on && !self.live { self.left = self.left.saturating_sub(n) }
+        if hold < n { self.freed = true }
+        self.env = (self.env + up * hold as f32).min(1.0) - down * (n - hold) as f32;
+        self.x += rate * hold as f64;
+        if trig == 2 && self.x >= len && len > 0.0 { self.x %= len }
+        self.x += rate * (n - hold) as f64;
+        if hold < n && self.env <= 0.0 || self.x >= len { self.on = false }
+    }
+}
 const TONES: usize = 20;
 const SHOTS: usize = 24;
 pub struct Voices { tones: Vec<Tone>, shots: [Shot; SHOTS], next: usize, last: Option<f32> }
@@ -345,6 +405,11 @@ impl Voices {
     }
     /// All notes fade out (stop, jump).
     pub fn quiet(&mut self) { for t in self.tones.iter_mut().filter(|t| t.on && !t.live) { t.free() } for s in self.shots.iter_mut().filter(|s| s.on && !s.live) { s.freed = true; s.left = -1 } }
+    /// `n` samples are left out. After them, all voices are where they would be.
+    pub fn skip(&mut self, sound: &Sound, n: usize) {
+        if let Sound::Keys(p) = sound { for t in self.tones.iter_mut().filter(|t| t.on) { t.skip(p, n) } }
+        for s in self.shots.iter_mut().filter(|s| s.on) { s.skip(sound, n) }
+    }
     /// `song` = sample position for the loops.
     pub fn run(&mut self, sound: &Sound, song: i64, l: &mut [f32], r: &mut [f32]) {
         let n = l.len();
