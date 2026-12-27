@@ -10,6 +10,20 @@ enum Incoming {
     static func take(_ url: URL) { if let open { open([url]) } else { waiting.append(url) } }
 }
 
+/// "Report a Bug" in the menu of the app's icon (Info.plist). Like a file, it can come before the plugin is there. Main thread only.
+enum IconMenu {
+    private static var waiting = false
+    static var open: (() -> Void)? { didSet { if let open, waiting { waiting = false; open() } } }
+    /// Closes the sign-in page: it lies over the web page.
+    static var clear: (() -> Void)?
+    static func take(_ item: UIApplicationShortcutItem) -> Bool {
+        guard item.type == "publik.report-a-bug" else { return false }
+        clear?()
+        if let open { open() } else { waiting = true }
+        return true
+    }
+}
+
 /// The `Studio` plugin. The contract is contracts/CONNECTOR.md.
 @objc(StudioPlugin)
 final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
@@ -51,6 +65,7 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
                 if !files.isEmpty { self.emit("incoming", ["files": files], keep: true) }
             }
         }
+        IconMenu.open = { [weak self] in self?.emit("report", [:], keep: true) }
     }
 
     // MARK: - Methods

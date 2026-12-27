@@ -1,5 +1,6 @@
 .rp, .hello { display: flex; flex-direction: column; font-size: 14px; line-height: 20px; }
-.rp { box-sizing: border-box; }
+/* The menu of the app's icon can open it over every other page, sheet and progress box. */
+.rp { box-sizing: border-box; z-index: 41; } .rp ~ .toast { z-index: 42; }
 .rp header { flex: none; display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; height: 56px; text-align: center; font-size: 16px; } .rp header b { font-weight: 620; }
 .rp header button { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; }
 .rp main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 4px 16px 24px; }

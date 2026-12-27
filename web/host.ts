@@ -14,6 +14,8 @@ class Host extends WebPlugin {
       ;(window as { __route?: (reply: string) => void }).__route = reply => this.notifyListeners('state', { reply })
       // Another app sends files.
       ;(window as { __send?: () => void }).__send = async () => this.notifyListeners('incoming', { files: JSON.parse(await ask('FILES')) })
+      // The person holds the app's icon and chooses "Report a Bug".
+      ;(window as { __icon?: () => void }).__icon = () => this.notifyListeners('report', {})
     }
     return { reply: await ask('{"cmd":"state.get"}'), mic: o.mic }
   }

@@ -40,7 +40,11 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         studio.setFront(true)
         bridge.webView.addJavascriptInterface(Fingers(), "studioFingers")
         shared(activity.intent)
+        IconMenu.open = report
     }
+
+    /** "Report a Bug" in the menu of the app's icon. */
+    private val report = { notifyListeners("report", JSObject(), true) }
 
     /** The short way for pads and keys: from the page to the core without the main thread, the plugin thread and the queue. */
     private inner class Fingers {
@@ -271,6 +275,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     override fun handleOnStop() = studio.setFront(false)
     override fun handleOnDestroy() {
         if (studio.listener === this) studio.listener = null
+        if (IconMenu.open === report) IconMenu.open = null
     }
 
     private fun reply(text: String) = JSObject().put("reply", text)
