@@ -1,5 +1,6 @@
 // Tap Tempo, the text of automation points, and the start value of every slider. All numbers were measured in BandLab.
 import { strict as is } from 'node:assert'
+import { readFileSync } from 'node:fs'
 import { FX } from './packs/voice/data.ts'
 import { labelsOf, pointText, tapFour, tapThree } from './rules.ts'
 
@@ -26,4 +27,7 @@ is.deepEqual(labelsOf([0, 20, 60, 100, 200]), [0, 2, 4])
 is.deepEqual(labelsOf([0, 20, 60, 100, 200], 1), [1, 3, 4])
 is.deepEqual(labelsOf([]), [])
 is.deepEqual([.86, 1, .505, .5, .495, .195, 0].map(v => pointText('pan', v)), ['72% R', '100% R', '1% R', 'Center', '1% L', '61% L', '100% L'])
+// A tap on a dot of the chosen region counts as a tap on the region. Before, it took the choice away, and the next drag moved the song and not the region.
+const lane = readFileSync(`${import.meta.dirname}/screens/Arrange.tsx`, 'utf8')
+for (const edge of ["'loop'", 'end']) is.ok(lane.includes(`onPointerDown={e => dragRegion(e, r.id, ${edge})} onClick={tap}`), `the dot ${edge} takes a tap`)
 console.log('taps ok')
