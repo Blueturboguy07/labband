@@ -30,7 +30,8 @@ export function numbers(l: Pick<Link, 'name' | 'vals'>, tempo: number): number[]
     return rate ? 1 / s : s
   }), ...f.drops.map(d => Math.max(0, d.o.findIndex(o => o[0] === get(d.n))))]
 }
-const chain = (list: Pick<Link, 'name' | 'on' | 'vals'>[] | undefined, tempo: number) => (list ?? []).filter(l => FX[l.name]).map(l => ({ name: l.name, on: l.on, v: numbers(l, tempo) }))
+/** The core knows the loud reverbs of version 0.1.8 as "Studio Reverb 1". */
+const chain = (list: Omit<Link, 'uid'>[] | undefined, tempo: number) => (list ?? []).filter(l => FX[l.name]).map(l => ({ name: l.old ? `${l.name} 1` : l.name, on: l.on, v: numbers(l, tempo) }))
 
 const TRIG = { Gate: 0, 'One–Shot': 1, Loop: 2 }, GROUPS = ['None', '1', '2', '3', '4']
 const letter = (s: string) => ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'].indexOf(s.split('/')[0])

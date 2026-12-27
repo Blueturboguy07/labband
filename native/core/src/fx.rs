@@ -15,15 +15,17 @@ pub trait Fx: Send {
 /// A knob 0..10 where 5 changes nothing.
 fn knob(v: f32) -> f32 { (v / 5.0).max(0.0).powi(2) }
 
+/// Up to version 0.1.8 the seven reverbs were much louder than in BandLab. Songs of that time keep this sound: they ask for "Studio Reverb 1".
+fn aged(name: &str) -> (&str, bool) { name.strip_suffix(" 1").map_or((name, false), |n| (n, true)) }
 pub fn make(name: &str) -> Option<Box<dyn Fx>> {
-    let n = name;
+    let (n, old) = aged(name);
     Some(match n {
         "Visual EQ" | "EQ3-M" | "Graphic EQ" | "EZ EQ" | "Multi Filter" | "Brighter" | "Bassy" | "Guitar Cab" | "Multi Cab Pro" | "Gain" => Box::new(Eq::new(leak(n))),
         "TecLab BA-2A" | "Punchy" | "Leveller" | "Clean Limiter" | "Feedback Killer" | "DeEsser" | "Noise Gate" | "Compander" | "DIGI Comp" | "FBK Compressor" | "GTR Squeeze" | "BL 1176" | "Vintage Limiter" => Box::new(Comp::new(leak(n))),
         "Multi-Band Comp" => Box::new(Multi::default()),
         "Shaper" => Box::new(Transient::default()),
         "Echo" | "Filter Echo +" | "D-Delay +" | "D-Delay" | "Ping Pong Delay" => Box::new(Echo::new(leak(n))),
-        "Vocal Verb" | "Shimmer" | "Studio Reverb" | "Room" | "Space Maker" | "Spring Reverb" | "Univerb" => Box::new(Verb::new(leak(n))),
+        "Vocal Verb" | "Shimmer" | "Studio Reverb" | "Room" | "Space Maker" | "Spring Reverb" | "Univerb" => Box::new(Verb::new(leak(n), old)),
         "ST Chorus" | "Chorus Ensemble" | "Dimension B" | "VibeToo" | "Vocal Doubler" => Box::new(Chorus::new(leak(n))),
         "Little Rock" | "Phase 45" | "Phase 72" => Box::new(Phaser::new(leak(n))),
         "ST Tremolo" | "Auto Pan" | "Gater" | "Pumper" => Box::new(Pulse::new(leak(n))),
@@ -39,7 +41,7 @@ pub fn make(name: &str) -> Option<Box<dyn Fx>> {
 }
 /// The settings before this place are numbers and glide. The rest are choices and jump.
 pub fn numbers(name: &str) -> usize {
-    match name {
+    match aged(name).0 {
         "Guitar Cab" | "Multi Cab Pro" | "Dimension B" => 0,
         "Vocal Enhancer" | "Spring Reverb" | "Univerb" => 1,
         "Clean Limiter" | "TecLab BA-2A" | "Pitch Shifter" => 2,
@@ -278,13 +280,13 @@ impl Fx for Echo {
     }
 }
 
-pub struct Verb { name: &'static str, d: Box<DattorroReverbDsp>, pre: Line, early: f32, dry: f32, wet: f32, tone: Bq, cut: Bq, disp: [Bq; 6], n: usize, up: Granular, up_mix: f32, duck: f32, env: f32, wide: f32, size: f32, /** The last 128 samples, for blocks of every size. */ last: [f32; CHUNK], at: usize }
+pub struct Verb { name: &'static str, /** The loud law of version 0.1.8. */ old: bool, d: Box<DattorroReverbDsp>, pre: Line, early: f32, dry: f32, wet: f32, tone: Bq, cut: Bq, disp: [Bq; 6], n: usize, up: Granular, up_mix: f32, duck: f32, env: f32, wide: f32, size: f32, /** The last 128 samples, for blocks of every size. */ last: [f32; CHUNK], at: usize }
 impl Verb {
-    fn new(name: &'static str) -> Self {
+    fn new(name: &'static str, old: bool) -> Self {
         // SAFETY: the type holds only numbers and arrays of numbers. Zero is valid. `init` sets the rest.
         let mut d: Box<DattorroReverbDsp> = unsafe { Box::<DattorroReverbDsp>::new_zeroed().assume_init() };
         d.init(FS);
-        Self { name, d, pre: Line::new(0.25), early: 0.0, dry: 1.0, wet: 0.0, tone: Bq::new(Shape::Low, 12_000.0, 0.7, 0.0), cut: Bq::new(Shape::High, 120.0, 0.7, 0.0), disp: [Bq::default(); 6], n: 0, up: Granular::new(), up_mix: 0.0, duck: 0.0, env: 0.0, wide: 1.0, size: 0.5, last: [0.0; CHUNK], at: 0 }
+        Self { name, old, d, pre: Line::new(0.25), early: 0.0, dry: 1.0, wet: 0.0, tone: Bq::new(Shape::Low, 12_000.0, 0.7, 0.0), cut: Bq::new(Shape::High, 120.0, 0.7, 0.0), disp: [Bq::default(); 6], n: 0, up: Granular::new(), up_mix: 0.0, duck: 0.0, env: 0.0, wide: 1.0, size: 0.5, last: [0.0; CHUNK], at: 0 }
     }
     fn room(&mut self, size: f32, pre: f32, damp: f32, tone: f32, early: f32) {
         self.size = size;
@@ -297,20 +299,25 @@ impl Verb {
 }
 impl Fx for Verb {
     fn set(&mut self, v: &Vals) {
-        let mix = |m: f32| ((2.0 * (1.0 - m)).min(1.0), (2.0 * m).min(1.0));
+        let old = self.old;
+        // `full` = the level of the reverb alone. The levels come from recordings of BandLab.
+        let mix = |m: f32, full: f32| if old { ((2.0 * (1.0 - m)).min(1.0), (2.0 * m).min(1.0)) } else { let (s, c) = (m * std::f32::consts::FRAC_PI_2).sin_cos(); (c, s * full) };
         match self.name {
-            "Vocal Verb" => { let kind = (v[6] as usize).min(3); (self.dry, self.wet) = mix(v[0] / 100.0);
+            "Vocal Verb" => { let kind = (v[6] as usize).min(3); (self.dry, self.wet) = mix(v[0] / 100.0, 0.22);
                 self.room(([0.12, 0.35, 0.5, 0.65][kind] + v[2] / 100.0 * 0.4).min(1.0), [4.0, 12.0, 18.0, 30.0][kind], [0.35, 0.3, 0.2, 0.25][kind], 11_000.0, v[1] / 100.0);
                 self.duck = if v[5] > 0.5 { v[3] / 100.0 } else { 0.0 }; self.env = self.env.max(0.0); self.up_mix = 0.0 }
-            "Shimmer" => { (self.dry, self.wet) = mix(v[0] / 100.0); self.room(0.45 + v[2] / 200.0, 20.0, 0.12, 13_000.0, 0.0);
+            "Shimmer" => { (self.dry, self.wet) = mix(v[0] / 100.0, 0.37); self.room(0.45 + v[2] / 200.0, 20.0, 0.12, 13_000.0, 0.0);
                 self.d.set_excursion_depth(0.2 + v[1] / 100.0); let k = v[3] / 100.0; self.d.set_input_diffusion1(0.3 + 0.45 * k); self.d.set_input_diffusion2(0.25 + 0.4 * k); self.up_mix = 0.5; self.up.set(12.0) }
-            "Studio Reverb" => { (self.dry, self.wet) = mix(v[0] / 100.0); let t = v[1] / 100.0; self.room(v[2] / 100.0, 8.0 + v[2] * 0.2, 0.6 - 0.5 * t, 1800.0 * 8f32.powf(t), 0.25) }
-            "Room" => { self.dry = 1.0; self.wet = v[0] * 0.6; self.room(0.25 + v[0] * 0.2, 5.0, 0.35, 9000.0, 0.4) }
-            "Space Maker" => { let k = (v[4] as usize).min(8); (self.dry, self.wet) = mix(v[0] / 100.0); self.wide = v[1] / 10.0;
+            "Studio Reverb" => { let m = v[0] / 100.0; (self.dry, self.wet) = if old { mix(m, 1.0) } else { (1.0 - m * 0.5, m * 0.5) };
+                // Few low tones go into the room.
+                if !old { self.disp[0].set(Shape::LowShelf, 400.0, 0.5, -18.0); self.n = 1 }
+                let t = v[1] / 100.0; self.room(v[2] / 100.0, 8.0 + v[2] * 0.2, 0.6 - 0.5 * t, 1800.0 * 8f32.powf(t), 0.25) }
+            "Room" => { (self.dry, self.wet) = if old { (1.0, v[0] * 0.6) } else { (1.0 - v[0] * 0.5, v[0] * 0.38) }; self.room(0.25 + v[0] * 0.2, 5.0, 0.35, 9000.0, 0.4) }
+            "Space Maker" => { let k = (v[4] as usize).min(8); (self.dry, self.wet) = mix(v[0] / 100.0, if k == 8 { 0.35 } else { 1.0 }); self.wide = v[1] / 10.0;
                 self.room((v[2] / 10.0 * [0.7, 0.4, 0.6, 0.25, 0.45, 0.95, 0.75, 1.0, 0.85][k]).min(1.0), [5.0, 6.0, 12.0, 2.0, 8.0, 35.0, 20.0, 45.0, 1.0][k], 0.2, v[3].min(16_000.0), [0.2, 0.5, 0.3, 0.6, 0.4, 0.1, 0.2, 0.05, 0.0][k]) }
-            "Spring Reverb" => { let uk = v[1] > 0.5; self.dry = 1.0; self.wet = v[0] / 100.0 * 1.4; self.room(if uk { 0.5 } else { 0.38 }, 28.0, 0.5, if uk { 3800.0 } else { 4600.0 }, 0.0); self.cut.set(Shape::High, 260.0, 0.7, 0.0);
+            "Spring Reverb" => { let uk = v[1] > 0.5; self.dry = 1.0; self.wet = v[0] / 100.0 * if old { 1.4 } else { 0.39 }; self.room(if uk { 0.5 } else { 0.38 }, 28.0, 0.5, if uk { 3800.0 } else { 4600.0 }, 0.0); self.cut.set(Shape::High, 260.0, 0.7, 0.0);
                 for (k, b) in self.disp.iter_mut().enumerate() { b.set(Shape::All, if uk { 900.0 } else { 1300.0 } * (1.0 + k as f32 * 0.07), 2.4, 0.0) } self.n = 6 }
-            _ => { let k = (v[1] as usize).min(7); (self.dry, self.wet) = mix(v[0] / 100.0); let s = [0.75, 0.3, 0.55, 0.4, 0.65, 0.5, 0.8, 0.6][k]; self.room(s, 6.0 + s * 30.0, [0.2, 0.5, 0.3, 0.45, 0.25, 0.35, 0.15, 0.3][k], [9000.0, 5200.0, 7500.0, 6000.0, 9500.0, 7000.0, 6500.0, 8000.0][k], 0.3) }
+            _ => { let k = (v[1] as usize).min(7); (self.dry, self.wet) = mix(v[0] / 100.0, 0.39); let s = [0.75, 0.3, 0.55, 0.4, 0.65, 0.5, 0.8, 0.6][k]; self.room(s, 6.0 + s * 30.0, [0.2, 0.5, 0.3, 0.45, 0.25, 0.35, 0.15, 0.3][k], [9000.0, 5200.0, 7500.0, 6000.0, 9500.0, 7000.0, 6500.0, 8000.0][k], 0.3) }
         }
     }
     fn run(&mut self, l: &mut [f32], r: &mut [f32]) {

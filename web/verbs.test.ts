@@ -1,0 +1,122 @@
+// Since version 0.1.9 the reverbs are as soft as in BandLab. A song from before keeps its loud ones: "Studio Reverb 1" for the core.
+// This opens, changes, copies and saves songs with the real files of the app.
+import { strict as is } from 'node:assert'
+import { createServer } from 'vite'
+
+const box = new Map<string, string>(), none = () => {}
+const events = { addEventListener: none, removeEventListener: none }
+Object.assign(globalThis, events, { window: globalThis, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }),
+  localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
+const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
+// At each new start, Capacitor says that it knows the plugin of the app already.
+console.warn = none
+const put = (k: string, v: unknown) => box.set(`studio/${k}.json`, JSON.stringify(v)), get = (k: string) => JSON.parse(box.get(`studio/${k}.json`)!)
+
+/** The app starts: nothing of the last run is left but the files. */
+async function app() {
+  vite.moduleGraph.invalidateAll()
+  const [keep, store, spec, state, data] = await Promise.all(['/keep.ts', '/store.ts', '/spec.ts', '/packs/voice/state.ts', '/packs/voice/data.ts'].map(f => vite.ssrLoadModule(f)))
+  await keep.start()
+  const chain = (i = 0) => store.project.get().tracks[i].chain
+  return { ...keep, ...store, ...state, FX: data.FX, chain, set: (c: unknown[], more = {}) => state.vx.set({ chain: c, ...more }),
+    /** The names that the core gets. */ core: (i = 0): string[] => spec.specOf(store.project.get()).tracks[i].fx.map((f: { name: string }) => f.name), master: (): string[] => spec.specOf(store.project.get()).masterFx.map((f: { name: string }) => f.name) }
+}
+const SEVEN = ['Vocal Verb', 'Shimmer', 'Studio Reverb', 'Room', 'Space Maker', 'Spring Reverb', 'Univerb'], LOUD = SEVEN.map(n => `${n} 1`)
+let uid = 1
+const chainOf = (...names: string[]) => names.map(name => ({ uid: uid++, name, on: true, vals: {} }))
+const song = (...names: string[]) => ({ tempo: 120, beats: 4, note: 4, key: '-', master: .7, tracks: [{ id: 't', name: 'Voice', kind: 'voice', color: 1, muted: false, solo: false, vol: .7, pan: .5, fx: 'Custom', regions: [], chain: chainOf(...names) }] })
+const saved = (id: string) => ({ id, name: id, date: 1, made: 1, revs: [{ id: `${id}1`, date: 1 }], tracks: 1, seconds: 1, tempo: 120, key: '-' })
+
+// A file without the sign: all seven reverbs are old, the other effects are not. The pages still see the normal names.
+put('library', [saved('old'), saved('new')])
+put('song-old1', song('EQ3-M', ...SEVEN)); put('song-new1', { ...song('EQ3-M', ...SEVEN), verbs: 2 })
+let a = await app()
+is.deepEqual(Object.keys(a.FX).filter(n => a.FX[n].cat === 'Reverb').sort(), [...SEVEN].sort())
+is.ok(await a.openProject('old'))
+is.deepEqual(a.core(), ['EQ3-M', ...LOUD])
+is.deepEqual(a.chain().map((l: { name: string }) => l.name), ['EQ3-M', ...SEVEN])
+// A file with the sign: nothing is old.
+is.ok(await a.openProject('new'))
+is.deepEqual(a.core(), ['EQ3-M', ...SEVEN])
+// A knob, a move, off and on, Undo, a copy of the track: old stays old.
+await a.openProject('old')
+a.set(a.chain().map((l: { vals: object }) => ({ ...l, vals: { ...l.vals, Mix: 33 } })))
+is.equal(a.chain()[3].vals.Mix, 33)
+a.set([...a.chain()].reverse())
+is.deepEqual(a.core(), [...LOUD].reverse().concat('EQ3-M'))
+a.undo()
+is.deepEqual(a.core(), ['EQ3-M', ...LOUD])
+a.duplicateTrack('t')
+is.deepEqual(a.core(1), ['EQ3-M', ...LOUD])
+// Out and in again: this one is new. Undo brings the old one back.
+a.project.set({ selectedTrack: 't' })
+a.set([...a.chain().filter((l: { name: string }) => l.name !== 'Studio Reverb'), a.link('Studio Reverb')])
+is.deepEqual(a.core().filter((n: string) => /^Studio/.test(n)), ['Studio Reverb'])
+a.undo()
+is.deepEqual(a.core().filter((n: string) => /^Studio/.test(n)), ['Studio Reverb 1'])
+a.redo()
+// Saved, copied and opened again: the first track has one new reverb, its copy has none.
+const mixed = [a.core(), a.core(1)]
+await a.saveProject('old')
+await a.duplicateProject('old')
+await a.duplicateProject('new')
+a = await app()
+for (const s of a.library.get().filter((s: { name: string }) => /^old/.test(s.name))) { is.ok(await a.openProject(s.id)); is.deepEqual([a.core(), a.core(1)], mixed, s.name) }
+is.ok(await a.openProject(a.library.get().find((s: { name: string }) => s.name === 'new (copy)').id))
+is.deepEqual(a.core(), ['EQ3-M', ...SEVEN])
+// The copy of an old file that nobody opened, and an old version of a project, are old too.
+put('library', [saved('old')]); put('song-old1', song('Room'))
+a = await app()
+await a.duplicateProject('old')
+is.ok(await a.openProject(a.library.get()[0].id))
+is.deepEqual(a.core(), ['Room 1'])
+
+// The song that was open during the update.
+put('session', { song: song('Univerb', 'Gain'), changed: true, open: true, position: 0, zoom: 1, selected: 't' })
+a = await app()
+is.deepEqual(a.core(), ['Univerb 1', 'Gain'])
+a.set([...a.chain(), a.link('Univerb')])
+a.flush()
+a = await app()
+is.deepEqual(a.core(), ['Univerb 1', 'Gain', 'Univerb'])
+
+// One of our presets is new, also in an old song. The name of the preset in an old song stays.
+a.set(a.chainFor('Haze'), { preset: 'Haze' })
+is.deepEqual(a.core(), ['Filter Echo +', 'Studio Reverb'])
+put('session', { song: song('Gain'), changed: true, open: true, position: 0, zoom: 1, selected: 't' })
+const haze = get('session'); Object.assign(haze.song.tracks[0], { preset: 'Haze', fx: 'Haze', chain: [{ uid: 1, name: 'Filter Echo +', on: true, vals: { Mix: 34, Feedback: 46, Cutoff: 3400 } }, { uid: 2, name: 'Studio Reverb', on: true, vals: { Mix: 48, Size: 85, Tone: 60 } }] }); put('session', haze)
+a = await app()
+is.deepEqual([a.core(), a.vx.get().dirty], [['Filter Echo +', 'Studio Reverb 1'], false])
+
+// The own presets of the user: those of the old version are old, a new one is new, also after the next start.
+put('shelf', { favs: [], presets: [{ name: 'Mine', tab: 'My Presets', text: '', mine: true, chain: [['Studio Reverb', { Mix: 20 }], ['Room', { amount: .4 }, false], ['Gain', {}]] }], recentFx: [], favFx: [], extra: {} })
+const own = (name: string, chain: unknown[]) => a.shelf.set({ presets: [{ name, tab: 'My Presets', text: '', mine: true, chain: a.kept(chain) }, ...a.shelf.get().presets] })
+a = await app()
+for (const round of [1, 2]) {
+  a.set(a.chainFor('my/Mine'), { preset: 'my/Mine' })
+  is.deepEqual(a.core(), ['Studio Reverb 1', 'Room 1', 'Gain'], `start ${round}`)
+  is.deepEqual([a.chain()[1].on, a.vx.get().dirty], [false, false])
+  if (round === 2) break
+  own('Copy', a.chain()); own('Fresh', [a.link('Studio Reverb')])
+  a = await app()
+}
+is.deepEqual(['Copy', 'Fresh'].map(n => (a.set(a.chainFor(`my/${n}`), { preset: `my/${n}` }), a.core())), [['Studio Reverb 1', 'Room 1', 'Gain'], ['Studio Reverb']])
+// The same settings with a new reverb are a change that the person can save.
+a.set([a.link('Studio Reverb', true, { Mix: 20 }), a.link('Room', false, { amount: .4 }), a.link('Gain')], { preset: 'my/Mine' })
+is.ok(a.vx.get().dirty)
+
+// A phone without any file: all is new, also after the next start. Only the mastering Cinematic keeps its sound.
+box.clear()
+a = await app()
+a.newProject()
+a.addTrack('Voice', 'voice')
+a.set([a.link('Shimmer')])
+own('First', a.chain())
+a.project.set({ mastering: 'Cinematic' })
+is.deepEqual([a.core(), a.master()[1]], [['Shimmer'], 'Studio Reverb 1'])
+a.flush()
+a = await app()
+is.deepEqual([a.core(), a.chainFor('my/First').map((l: { old?: true }) => !!l.old)], [['Shimmer'], [false]])
+await vite.close()
+console.log('reverbs of old songs ok')
+process.exit(0)

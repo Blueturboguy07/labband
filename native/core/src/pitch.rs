@@ -21,6 +21,7 @@ enum Step { Semis(f32), Degree(i32), Note(f32) } // Note = one fixed tone, so ma
 struct Style { name: &'static str, retune: f32, smooth: f32, lead: Step, more: &'static [(Step, f32, f32)], color: &'static [(&'static str, &'static [f32])] }
 use Step::*;
 const fn st(name: &'static str, retune: f32, smooth: f32, lead: Step, more: &'static [(Step, f32, f32)], color: &'static [(&'static str, &'static [f32])]) -> Style { Style { name, retune, smooth, lead, more, color } }
+/// " 1" = the reverb of version 0.1.8: these sounds are our own and stay as they are.
 /// More voices: (tone, level, place -1..1). The harmonies come from the help page of the reference app ("AutoPitch FAQ").
 static STYLES: [Style; 24] = [
     st("Classic", 1.0, 0.0, Semis(0.0), &[], &[]),
@@ -33,7 +34,7 @@ static STYLES: [Style; 24] = [
     st("Stone", 0.95, 0.05, Semis(0.0), &[(Semis(5.0), 0.65, 0.0)], &[("Brighter", &[0.2])]),
     st("Yummy", 1.0, 0.0, Semis(0.0), &[(Semis(-7.0), 0.55, 0.0)], &[("ST Chorus", &[20.0, 35.0])]),
     st("Play Card", 1.0, 0.0, Semis(0.0), &[(Semis(12.0), 0.3, 0.35), (Semis(-5.0), 0.5, -0.35)], &[("Leveller", &[0.9])]),
-    st("Ocean", 0.8, 0.2, Semis(0.0), &[(Degree(-2), 0.4, 0.3)], &[("ST Chorus", &[15.0, 90.0]), ("Studio Reverb", &[22.0, 55.0, 60.0])]),
+    st("Ocean", 0.8, 0.2, Semis(0.0), &[(Degree(-2), 0.4, 0.3)], &[("ST Chorus", &[15.0, 90.0]), ("Studio Reverb 1", &[22.0, 55.0, 60.0])]),
     st("Telephone", 1.0, 0.0, Semis(0.0), &[], &[("EZ EQ", &[450.0, 1600.0, 6.0, 2.0, 3400.0]), ("Distortion++", &[1.6, 5.0])]),
     st("Simulacrum", 1.0, 0.0, Semis(0.0), &[(Degree(2), 0.45, 0.6), (Degree(4), 0.5, -0.6), (Semis(12.0), 0.35, 0.0)], &[]),
     st("Ultrashift", 1.0, 0.0, Semis(0.0), &[(Semis(7.0), 0.65, 0.4), (Semis(-5.0), 0.6, -0.4)], &[("Brighter", &[0.3])]),
@@ -45,7 +46,7 @@ static STYLES: [Style; 24] = [
     st("Futurescape", 1.0, 0.0, Semis(0.0), &[(Degree(2), 0.55, -0.6), (Degree(4), 0.5, 0.6)], &[("ST Chorus", &[30.0, 100.0]), ("Phase 72", &[2.5])]),
     st("Krafty", 1.0, 0.0, Note(0.0), &[(Note(7.0), 0.5, 0.0)], &[("Auto Filter", &[900.0, 3.0, 2.0, 0.5]), ("Auto Wah", &[45.0, 50.0, 0.0, 400.0])]),
     st("Gorgon", 0.9, 0.0, Semis(-12.0), &[(Semis(-7.0), 0.4, 0.0)], &[("BL Driver", &[2.6, 5.0, 4000.0])]),
-    st("Halo", 0.8, 0.2, Semis(0.0), &[(Note(0.0), 0.4, -0.5), (Note(7.0), 0.4, 0.5), (Note(12.0), 0.35, 0.0)], &[("Shimmer", &[30.0, 40.0, 50.0, 70.0])]),
+    st("Halo", 0.8, 0.2, Semis(0.0), &[(Note(0.0), 0.4, -0.5), (Note(7.0), 0.4, 0.5), (Note(12.0), 0.35, 0.0)], &[("Shimmer 1", &[30.0, 40.0, 50.0, 70.0])]),
     st("Drone", 1.0, 0.3, Semis(0.0), &[(Note(0.0), 0.7, -0.3), (Note(-12.0), 0.6, 0.3)], &[]),
 ];
 pub fn style(name: &str) -> usize { STYLES.iter().position(|s| s.name == name).unwrap_or(0) }

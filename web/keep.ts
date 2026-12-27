@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, type Project, type Shelf, type Track } from './store'
 import { isPhone, run } from './studio'
 import { clipsIn } from './spec'
+import { FX } from './packs/voice/data'
 
 const web = { read: (k: string) => localStorage.getItem('studio/' + k), write: (k: string, v: string | null) => v === null ? localStorage.removeItem('studio/' + k) : localStorage.setItem('studio/' + k, v) }
 const read = async (k: string): Promise<string | null> => isPhone ? (await run<{ text: string | null }>('file.read', { name: k })).result.text : web.read(k)
@@ -13,10 +14,14 @@ const parse = <T,>(s: string | null): T | null => { try { return s ? JSON.parse(
 /** Every save is a version with its own file. */
 export type Saved = { id: string; name: string; date: number; made: number; revs: { id: string; date: number }[]; tracks: number; seconds: number; tempo: number; key: string; genre?: string; about?: string; forks?: boolean; /** Date of the user's own cover picture. It has its own file. */ cover?: number; /** Date of the deletion. The files stay for 30 days. */ gone?: number }
 const KEEP = 20
-type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'>
+type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'> & { /** Written since version 0.1.9, when the reverbs became as soft as in BandLab. */ verbs?: 2 }
 type Session = { song: Song; changed: boolean; open: boolean; position: number; zoom: number; selected: string | null }
 type Prefs = Pick<Project, 'countInBars' | 'metronome' | 'metVol' | 'snap' | 'settings'>
-const songOf = (p: Project): Song => ({ tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
+const songOf = (p: Project): Song => ({ verbs: 2, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
+const loud = (name: string) => FX[name]?.cat === 'Reverb' ? { old: true as const } : {}
+/** A file without the sign is older: its reverbs keep the loud sound that they had. */
+const songFrom = (s: Song): Song => s.verbs ? s : { ...s, tracks: s.tracks?.map(t => t.chain ? { ...t, chain: t.chain.map(l => ({ ...l, ...loud(l.name) })) } : t) }
+const shelfFrom = (s: Shelf): Shelf => s.verbs ? s : { ...s, presets: s.presets?.map(p => ({ ...p, chain: p.chain.map(c => loud(c[0]).old ? [c[0], c[1], c[2], true] : c) })) ?? [], verbs: 2 }
 const prefsOf = (p: Project): Prefs => ({ countInBars: p.countInBars, metronome: p.metronome, metVol: p.metVol, snap: p.snap, settings: p.settings })
 
 let saved: Saved[] = []
@@ -45,7 +50,7 @@ export async function saveProject(name: string, more: Partial<Saved> = {}) {
 export async function openProject(id: string, rev = saved.find(s => s.id === id)?.revs[0]?.id) {
   const song = parse<Song>(await read(`song-${rev}.json`)), name = saved.find(s => s.id === id)?.name
   if (!song) return false
-  load({ ...song, file: id, name: name ?? song.name })
+  load({ ...songFrom(song), file: id, name: name ?? song.name })
   project.set({ savedTracks: project.get().tracks })
   return true
 }
@@ -124,7 +129,8 @@ export const language = () => read('shelf.json').then(s => parse<Shelf>(s)?.extr
 /** Reads the saved work at the start. Returns true when the Studio must open again. */
 export async function start(): Promise<boolean> {
   const [session, prefs, list, own] = await Promise.all(['session.json', 'prefs.json', 'library.json', 'shelf.json'].map(k => read(k).catch(() => null)))
-  shelf.set(parse<Shelf>(own) ?? {})
+  const mine = parse<Shelf>(own)
+  if (mine) shelf.set(shelfFrom(mine))
   shelf.on(() => { write('shelf.json', JSON.stringify(shelf.get())).catch(() => {}) })
   saved = parse<Saved[]>(list) ?? []
   sort()
@@ -132,7 +138,7 @@ export async function start(): Promise<boolean> {
   project.set(parse<Prefs>(prefs) ?? {})
   const s = parse<Session>(session), again = !!s?.open && !!s.song
   if (s && again) {
-    load(s.song)
+    load(songFrom(s.song))
     countTracks(s.song.tracks.length)
     if (!s.changed) project.set({ savedTracks: project.get().tracks })
     if (s.selected) project.set({ selectedTrack: s.selected })

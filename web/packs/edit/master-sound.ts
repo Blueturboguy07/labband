@@ -1,6 +1,8 @@
 // The mastering presets as effects on the whole mix. All settings are our own.
+import type { Link } from '../../store'
+
 export type MasterMix = { eq: [low: number, mid: number, high: number] | null; level: number }
-type Fx = { name: string; on: boolean; vals: Record<string, number | string> }
+type Fx = Omit<Link, 'uid'>
 /** low, mid, high in dB (EQ3-M), punch 0..1 (Multi-Band Comp), push dB into the limiter, more effects. */
 export const LOOK: Record<string, { eq: [number, number, number, number]; squeeze: number; push: number; more?: Omit<Fx, 'on'>[] }> = {
   Universal: { eq: [1, 0, 1.2, 2500], squeeze: .5, push: 5 },
@@ -9,7 +11,7 @@ export const LOOK: Record<string, { eq: [number, number, number, number]; squeez
   Tape: { eq: [1.500, .3, -1, 900], squeeze: .5, push: 4.500, more: [{ name: 'Tape Simulator', vals: { Drive: 30, Bias: 75, Speed: 60, Flutter: 6, Volume: 0 } }] },
   Natural: { eq: [.4, 0, .5, 2000], squeeze: .25, push: 3 },
   Spatial: { eq: [.5, -.8, 1.8, 1200], squeeze: .4, push: 4.500, more: [{ name: 'Stereowise', vals: { Low: 100, High: 100, Spread: 7.500 } }] },
-  Cinematic: { eq: [2.500, -1.2, 1, 600], squeeze: .45, push: 5, more: [{ name: 'Studio Reverb', vals: { Mix: 6, Tone: 70, Size: 60 } }] },
+  Cinematic: { eq: [2.500, -1.2, 1, 600], squeeze: .45, push: 5, more: [{ name: 'Studio Reverb', old: true, vals: { Mix: 6, Tone: 70, Size: 60 } }] },
   Punch: { eq: [1.8, 0, .8, 1800], squeeze: .7, push: 6, more: [{ name: 'Shaper', vals: { Transient: .35, Sustain: -.1, 'Makeup Gain': 0 } }] },
 }
 export function masterChain(name?: string, mix: MasterMix = { eq: null, level: .5 }): Fx[] {
