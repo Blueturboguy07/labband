@@ -287,3 +287,10 @@
 /* Voice Cleaner and Voice Changer: less space between the parts. */
 .wide .ai-rows { top: 64px; } .wide .ai-voices { top: 82px; } .wide .ai-pitch { top: 223px; } .wide .ai-end { top: 262px; } .wide .ai-tip { top: 158px; }
 .wide .vx-by { height: 28px; margin: -6px 0; }
+/* Harmonizer: the interval stands at the right of its singer. */
+.wide .ai-harm > p { top: 52px; } .wide .ai-harm .chips3 { top: 82px; } .wide .ai-harm .cols { top: 130px; }
+.wide .ai-col { display: grid; grid-template: auto auto 1fr / minmax(0, 1fr) 68px; column-gap: 8px; justify-items: center; } .wide .ai-col .step { grid-area: 1 / 2 / 4 / 3; margin: 0; } .wide .ai-col > b { font-size: 13px; white-space: nowrap; }
+/* The strips beside a notch have the color of the page. */
+.wide .vx-full, .wide .tx-screen.tn { overflow: visible; box-shadow: 0 -90px 0 var(--bg), 0 90px 0 var(--bg), -90px 0 0 var(--bg), 90px 0 0 var(--bg); }
+.wide .vx-full.bar56:not(:has(> .rt)) { box-shadow: 0 -90px 0 var(--surface-1), -90px 0 0 var(--surface-1), 90px 0 0 var(--surface-1); } .wide .vx-board { box-shadow: -90px 0 0 var(--bg), 90px 0 0 var(--bg); }
+.wide .vx-full.bar56:has(> .rt) { box-shadow: 0 -90px 0 var(--bg), -90px 0 0 var(--bg), 90px 0 0 var(--bg); }

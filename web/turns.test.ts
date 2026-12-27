@@ -21,6 +21,10 @@ is.equal(mayTurn(open({ screen: 'a new screen', sheet: 'new' })), false)
 // The mode of the keys counts only while the keys are open.
 is.deepEqual(pagesOf(open({ slot: 'fx', midi: true })), ['studio', 'fx'])
 is.deepEqual(pagesOf(open({ slot: 'virtualInstruments', midi: true, sheet: 'new' })), ['studio', 'virtualInstruments', 'virtualInstruments/midi', 'sheet/new'])
+// The place in a long page is not a part of its name.
+is.deepEqual(pagesOf(open({ slot: 'save', panel: 'form:173' })), ['studio', 'save', 'save/form'])
+// The presets and the effect editor turn, with the lowest bar at rest.
+is.equal(mayTurn(open({ trackView: 'the voice track', slot: 'fx', full: true })), true)
 // A part never stands in the list without its page.
 for (const p of TURNS) if (p.includes('/') && !p.startsWith('sheet/')) is.ok(TURNS.has(p.split('/')[0]), p)
 console.log('turns: ok')

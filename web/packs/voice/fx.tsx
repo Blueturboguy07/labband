@@ -119,7 +119,7 @@ function Presets() {
   if (wide) return <>
     <OneRow mine={presets.map(idOf)} favs={favs.filter(presetOf)} custom={custom} sel={loaded && !custom ? v.preset : null} pick={pick} />
     {loaded && <PresetBar />}
-    {tipAt && <B x={16} y={low(698)} h={38} cls="vx-tip" onClick={() => setTipAt(null)}>Select again to unselect the preset</B>}
+    {tipAt && <B x={16} y={low(657)} h={38} cls="vx-tip" onClick={() => setTipAt(null)}>Select again to unselect the preset</B>}
   </>
   return <>
     <div ref={tabs} className="vx-scroll-x vx-ptabs" style={at({ x: 0, r: 0, y: 169, h: 48 })}>
