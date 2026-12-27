@@ -1,8 +1,9 @@
 // The sound of the phone: gives the song to the Rust core and brings back position, levels, takes and notices.
 import { engine, levels, source, type Clip, type Look, type Print, type Sound, type Take } from './engine'
-import { barSeconds, clock, freshId, lastTake, placeRegion, project, ui, type Track, type Transport } from './store'
+import { barSeconds, clock, endTake, lastTake, project, ui, type Track, type Transport } from './store'
 import { patternHits } from './midi'
 import { specOf } from './spec'
+import { flush } from './keep'
 import { device, ear, noMic, say } from './device'
 import { isIphone, plugin, read, run, type Live, type State } from './studio'
 
@@ -133,9 +134,15 @@ class Phone implements Sound {
   async stop(was: Transport): Promise<Take | null> {
     this.halt()
     this.counting = false
-    if (this.rescued !== undefined) { const take = this.rescued; this.rescued = undefined; return take }
-    this.ending = true
-    try { return (await run<Take | null>(was === 'playing' ? 'transport.stop' : 'record.stop')).result ?? this.rescued ?? null } catch (e) { if (this.rescued) return this.rescued; tell(e); return null } finally { this.ending = false; this.rescued = undefined }
+    try {
+      if (this.rescued !== undefined) return this.rescued
+      this.ending = true
+      return (await run<Take | null>(was === 'playing' ? 'transport.stop' : 'record.stop')).result ?? this.rescued ?? null
+    } catch (e) { if (this.rescued) return this.rescued; tell(e); return null } finally {
+      this.ending = false; this.rescued = undefined
+      // The store puts the take in first. Then the song goes to the disk at once: the core remembers the take only until a file names it.
+      if (was === 'recording') setTimeout(flush)
+    }
   }
 
   async sample(on: boolean): Promise<Take | null> {
@@ -316,13 +323,14 @@ export function askMic(): Promise<boolean> {
   return asking ??= engineOn.then(() => start(true)).catch(e => { device.set({ mic: false, fault: String(e?.message ?? e) }); return false }).finally(() => { asking = null })
 }
 
-/** The app closed during a recording: the take comes back to its track. */
+/** The app closed during a recording or before the song with the take was written: the take comes back to its track. */
 export async function rescue() {
   const { result } = await run<{ clip: string; track: string; at: number; seconds: number } | null>('take.recovered')
   const t = result && project.get().tracks.find(t => t.id === result.track)
-  if (!result || !t) return
-  placeRegion(t.id, { id: freshId(), start: result.at, dur: result.seconds, len: result.seconds, offset: 0, wave: 'silent', clip: result.clip })
+  if (!result || !t || JSON.stringify(project.get().tracks).includes(`"${result.clip}"`)) return
+  endTake(t, result.clip, result.at, result.seconds)
   clock.set(result.at + result.seconds)
   lastTake.track = t.id
   ui.set({ toast: 'Your last recording is back' })
+  flush()
 }
