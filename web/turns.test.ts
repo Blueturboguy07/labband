@@ -25,6 +25,8 @@ is.deepEqual(pagesOf(open({ slot: 'virtualInstruments', midi: true, sheet: 'new'
 is.deepEqual(pagesOf(open({ slot: 'save', panel: 'form:173' })), ['studio', 'save', 'save/form'])
 // The presets and the effect editor turn, with the lowest bar at rest.
 is.equal(mayTurn(open({ trackView: 'the voice track', slot: 'fx', full: true })), true)
+// The track menu opens the export with its kind as the panel.
+for (const panel of ['m4a', 'wav']) is.equal(mayTurn(open({ slot: 'exportAudio', panel })), true)
 // A part never stands in the list without its page.
 for (const p of TURNS) if (p.includes('/') && !p.startsWith('sheet/')) is.ok(TURNS.has(p.split('/')[0]), p)
 console.log('turns: ok')

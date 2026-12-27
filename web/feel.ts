@@ -82,12 +82,12 @@ export function drag(e: Down, on: {
 }
 
 /** A double tap: the finger comes back less than 300 ms after the first tap. `down` goes to each touch, `tap` to each click: it says if this click is the second one.
- *  The answer comes when the finger goes up, so a tap and then a quick drag is a drag. `first`: false when this tap cannot be the first of two. */
+ *  The answer comes when the finger goes up, so a tap and then a quick drag is a drag. */
 export function useTwice() {
   const last = useRef(-DOUBLE), second = useRef(false)
   return {
     down: (e: { timeStamp: number }) => { second.current = e.timeStamp - last.current < DOUBLE; last.current = -DOUBLE },
-    tap: (e: { timeStamp: number }, first = true) => { const yes = second.current; second.current = false; if (!yes && first) last.current = e.timeStamp; return yes },
+    tap: (e: { timeStamp: number }) => { const yes = second.current; second.current = false; if (!yes) last.current = e.timeStamp; return yes },
   }
 }
 

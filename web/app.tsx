@@ -112,12 +112,12 @@ function Studio() {
 }
 
 function App() {
-  const u = ui.use(u => ({ screen: u.screen, slot: u.slot, menu: u.menu, rename: u.rename })), reporting = report.use(r => r.open), wide = useWide(), side = view.use(v => v.side)
+  const u = ui.use(u => ({ screen: u.screen, slot: u.slot, menu: u.menu, rename: u.rename })), reporting = report.use(r => r.open), wide = useWide(), side = view.use(v => v.side), low = view.use(v => v.low)
   useEffect(() => { window.dispatchEvent(new Event('studio-ready')) }, [])
   // On Android the Studio takes the whole screen. The clock of the phone shows on the Create page only. A phone on its side has no clock.
   const full = side || u.screen !== 'create' && Capacitor.getPlatform() === 'android'
   useEffect(() => { if (Capacitor.isNativePlatform()) SystemBars[full ? 'hide' : 'show']({ bar: SystemBarType.StatusBar }).catch(() => {}) }, [full])
-  return <div className={wide ? 'app wide' : 'app'}>
+  return <div className={`app${wide ? ' wide' : ''}${low ? ' low' : ''}`}>
     {u.screen === 'create' ? <Create /> : <Studio />}
     <Sheets />
     {u.slot && u.slot !== 'lyrics' && <SlotHost key={u.slot} id={u.slot} close={() => ui.set({ slot: null, panel: null })} />}

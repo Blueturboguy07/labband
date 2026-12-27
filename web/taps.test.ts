@@ -1,7 +1,7 @@
 // Tap Tempo, the text of automation points, and the start value of every slider. All numbers were measured in BandLab.
 import { strict as is } from 'node:assert'
 import { FX } from './packs/voice/data.ts'
-import { pointText, tapFour, tapThree } from './rules.ts'
+import { labelsOf, pointText, tapFour, tapThree } from './rules.ts'
 
 /** The number after each tap. "" = the tap changes nothing. */
 const run = (tap: (taps: number[], now: number) => number, ...pauses: number[]) => { const taps: number[] = []; let now = 5000; return [tap(taps, now), ...pauses.map(ms => tap(taps, now += ms))].map(n => n || '').join() }
@@ -21,5 +21,9 @@ is.equal(run(tapThree, 600, 2100, 600), ',,,', 'after 2 s the count starts again
 is.equal(run(tapThree, 1600, 1600), ',,40'); is.equal(run(tapThree, 180, 180), ',,240')
 
 is.deepEqual([.8613, 1, .6716, 0].map(v => pointText('volume', v)), ['+3.4 dB', '+6.0 dB', '-0.9 dB', '-∞ dB'])
+// Points that stand close together: a value has 52 px. The chosen point always shows its value.
+is.deepEqual(labelsOf([0, 20, 60, 100, 200]), [0, 2, 4])
+is.deepEqual(labelsOf([0, 20, 60, 100, 200], 1), [1, 3, 4])
+is.deepEqual(labelsOf([]), [])
 is.deepEqual([.86, 1, .505, .5, .495, .195, 0].map(v => pointText('pan', v)), ['72% R', '100% R', '1% R', 'Center', '1% L', '61% L', '100% L'])
 console.log('taps ok')

@@ -71,5 +71,11 @@ export function tapThree(taps: number[], now: number) {
 export const faderDb = (t: number) => t <= .0005 ? -Infinity : 6 + 40 * Math.log10(t)
 export const dbText = (db: number, plus = true) => db === -Infinity ? '-∞ dB' : `${plus && db > .049 ? '+' : ''}${(Math.abs(db) < .05 ? 0 : db).toFixed(1)} dB`
 export const panText = (pan: number) => Math.abs(pan - .5) < .005 ? 'C' : `${Math.round(Math.abs(pan - .5) * 200)}% ${pan < .5 ? 'L' : 'R'}`
+/** The points that have room for their value: each label is 52 px wide. `first` (the chosen point) always has its label. */
+export function labelsOf(xs: number[], first = -1, room = 52) {
+  const out: number[] = first in xs ? [first] : []
+  xs.forEach((x, k) => { if (out.every(o => Math.abs(xs[o] - x) >= room)) out.push(k) })
+  return out.sort((a, b) => a - b)
+}
 /** What an automation point does: "+3.4 dB", "72% R", "Center". */
 export const pointText = (k: 'volume' | 'pan', v: number) => k === 'volume' ? dbText(faderDb(v)) : Math.abs(v - .5) < .005 ? 'Center' : panText(v)

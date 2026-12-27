@@ -75,7 +75,7 @@ export function Head({ t, sub, onSub, y = 106, accent, children }: { t: Track; s
   // `bx-head`: on a low phone on its side the head goes up a little, so the pads stay high enough for a finger.
   return <>
     <span className="bx-grab" />
-    <div className={y === 106 ? 'bx-head' : undefined}>
+    <div className={y === 106 ? 'bx-head' : 'bx-top'}>
     <span style={{ ...at(6, y + 3), color: 'var(--c)', display: 'flex' }}><Icon name={kindIcon(t.kind)} size={28} /></span>
     <span className="t bx-name" style={{ top: y, right: children ? 190 : 60 }}>{own(t.name)}</span>
     {sub && <button className="bx-sound" style={{ top: y + 11, color: accent ? 'var(--c)' : undefined }} aria-label={sub} disabled={!onSub} onClick={onSub}><span className="t">{sub}</span>{onSub && <Icon name="chevron" size={13} />}</button>}

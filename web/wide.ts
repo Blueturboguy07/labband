@@ -5,8 +5,9 @@ import { makeStore } from './store'
 import { isPhone, plugin } from './studio'
 import { mayTurn, type Open } from './turns'
 
-/** `side`: the window is wider than high, whatever is open. `width`: width of the window in px. */
-export const view = makeStore({ wide: false, side: false, width: window.innerWidth })
+/** `side`: the window is wider than high and wide enough for the lowest bar, whatever is open. `width`: width of the window in px. `low`: the keyboard of an Android phone on its side takes most of the height. */
+export const view = makeStore({ wide: false, side: false, low: false, width: window.innerWidth })
+const SIDE = 560, LOW = 260
 export const useWide = () => view.use(v => v.wide)
 /** The free area between the notches. Use this in place of window.innerWidth: on its side, a phone has a notch at the left or the right. */
 export const appBox = () => document.querySelector('.app')?.getBoundingClientRect() ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight)
@@ -34,13 +35,13 @@ export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unk
   let width = 0, side = false, told: boolean | null = null, free = false, timer = 0
   const measure = () => {
     // The keyboard of the phone takes height away. That is not a turn.
-    if (window.innerWidth !== width || !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')) { width = window.innerWidth; side = width > window.innerHeight }
+    if (window.innerWidth !== width || !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')) { width = window.innerWidth; side = width >= SIDE && width > window.innerHeight }
     look()
   }
   look = () => {
     free = mayTurn({ ...open(), more })
-    const now = view.get()
-    if (now.width !== width || now.side !== side || now.wide !== (side && free)) view.set({ width, side, wide: side && free })
+    const now = view.get(), wide = side && free, low = wide && window.innerHeight < LOW
+    if (now.width !== width || now.side !== side || now.wide !== wide || now.low !== low) view.set({ width, side, wide, low })
     if (free === told || !isPhone) return
     // One page closes and the next one opens: only the last word counts.
     clearTimeout(timer)

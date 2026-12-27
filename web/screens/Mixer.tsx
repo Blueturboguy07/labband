@@ -87,7 +87,7 @@ export function MixTools() {
     <div className="strip" style={{ top: 110, height: 48, background: 'var(--surface-1)' }}>
       <span className="abs" style={{ left: 12, top: 14, color: 'var(--muted)' }}><Icon name="speaker" size={20} /></span>
       <Meter />
-      <Slider tap start={VOL0} same label="Master volume" className="ring" value={p.master} onChange={master => project.set({ master })} tip={dbText(faderDb(p.master), false)} style={{ position: 'absolute', left: 54, right: 87, top: 12 }} />
+      <Slider tap start={VOL0} label="Master volume" className="ring" value={p.master} onChange={master => project.set({ master })} tip={dbText(faderDb(p.master), false)} style={{ position: 'absolute', left: 54, right: 87, top: 12 }} />
       <span className="t" style={{ right: 12, width: 50, top: 16, fontSize: 12, lineHeight: '16px', color: 'var(--muted)' }}>{dbText(faderDb(p.master), false)}</span>
     </div>
   </>

@@ -2,16 +2,29 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { Icon } from '../../ui'
 import type { SlotProps } from '../../routes'
-import { drag, useBack } from '../../feel'
+import { drag, fling, useBack } from '../../feel'
 import { barSeconds, clock, editTrack, gesture, project, ui, type Point, type Track } from '../../store'
 import { laneHeight, rowSize } from '../../screens/Arrange'
 import { colorVar, timeline, usePps, useSong } from '../../screens/Timeline'
 import { at, T } from './common'
 import { own } from '../../lang'
 import { appBox, middle, useWide } from '../../wide'
-import { pointText } from '../../rules'
+import { labelsOf, pointText } from '../../rules'
 
 type Param = 'volume' | 'pan'
+/** The lanes of this layer lie over the track list. A drag to the side moves the song, a drag up or down scrolls the list under them, like in the reference. */
+let stopList = () => {}
+const lane = { ...timeline, onPointerDown(e: PointerEvent<HTMLElement>) {
+  stopList()
+  timeline.onPointerDown(e)
+  const list = document.querySelector<HTMLElement>('.lanes')
+  if (e.button || !e.isPrimary || !list) return
+  const from = list.scrollTop, end = list.scrollHeight - list.clientHeight, to = (y: number) => list.scrollTop = Math.min(end, Math.max(0, y))
+  drag(e, { axis: 'y', move: (_, dy) => { to(from - dy) }, end: ({ dy, vy, ok }) => {
+    let y = from - dy
+    if (ok) stopList = fling(vy, d => { y -= d; to(y); return y > 0 && y < end }, () => {})
+  } })
+} }
 const yOf = (v: number, h: number) => 8 + (1 - v) * (h - 16)
 const NONE: Point[] = []
 const pointsOf = (t: Track, k: Param) => t.auto?.[k] ?? NONE
@@ -48,10 +61,12 @@ export function Automation({ close }: SlotProps) {
   }
   const tops = p.tracks.map((_, i) => p.tracks.slice(0, i).reduce((h, x) => h + rowSize(x), 0)), chipTop = tops[sel] + rowSize(p.tracks[sel])
   const held = mark?.held ? pointsOf(p.tracks[sel], param)[mark.k] : undefined, heldY = held && tops[sel] + yOf(held[1], laneHeight(p.tracks[sel]))
+  // Each point of the selected track shows its value. The reference shows it only under the finger; people asked for it. Points that stand close together: the first one has the room, the chosen one goes before all.
+  const chosen = pointsOf(p.tracks[sel], param), labels = labelsOf(chosen.map(([s]) => s * px), mark ? mark.k : -1).filter(k => !(mark?.held && k === mark.k))
   return <><div className="ed ed-auto" style={{ top: 80, bottom: 'calc(var(--bar) + 52px)' }}>
     {/* As high as all tracks: a part of the page would cut the lines of the lower tracks after a scroll. */}
     <div ref={inner} style={{ position: 'absolute', inset: 0, height: `calc(100% + ${tops.at(-1)}px)` }}>
-      {p.tracks.map((t, i) => <div key={t.id} className="ed-lane" aria-label={`Automation lane, ${own(t.name)}`} style={{ top: tops[i], height: laneHeight(t) }} {...timeline}
+      {p.tracks.map((t, i) => <div key={t.id} className="ed-lane" aria-label={`Automation lane, ${own(t.name)}`} style={{ top: tops[i], height: laneHeight(t) }} {...lane}
         onClick={e => { if (i !== sel) return project.set({ selectedTrack: t.id }); const s = clock.get() + (e.clientX - middle()) / px; if (s >= 0 && e.clientX - appBox().left > 56) setMark(null), save(t, [...pointsOf(t, param), read(e, e.currentTarget.getBoundingClientRect().top, laneHeight(t))]) }} />)}
       <div className="clip" style={{ pointerEvents: 'none' }}><div ref={song} className="song">
         {p.tracks.map((t, i) => {
@@ -64,6 +79,7 @@ export function Automation({ close }: SlotProps) {
               <i style={{ width: 12, height: 12, borderRadius: 6, background: mark?.k === k ? 'var(--c)' : 'var(--bg)', border: '2px solid var(--text)' }} /></button>)}
           </div>
         })}
+        {labels.map(k => { const [s, v] = chosen[k], h = laneHeight(p.tracks[sel]), y = yOf(v, h); return <span key={k} className="ed-label" style={{ left: s * px, top: tops[sel] + (y < 28 ? y + 9 : y - 23) }}><span className="t">{pointText(param, v)}</span></span> })}
         {held && <i className="ed-held" style={{ left: held[0] * px, top: heldY! - 32 }} />}
       </div></div>
       <button className="ed-chip" style={{ right: 44, top: chipTop, background: menu ? 'var(--text)' : undefined, color: menu ? 'var(--ink)' : undefined, fontWeight: menu ? 450 : 620 }} onClick={() => setMenu(!menu)}>
@@ -84,7 +100,7 @@ const Bubble = ({ x, y, text }: { x: number; y: number; text: string }) => <span
 export function Lyrics() {
   const lyrics = project.use(p => p.lyrics), panel = ui.use(u => u.panel), [focus, setFocus] = useState(false)
   const empty = !lyrics && !focus && panel !== 'keyboard'
-  return <div style={at(0, 24, { right: 0, bottom: 'var(--bar)', background: 'var(--bg)' })}>
+  return <div className="ed-lyrics" style={{ position: 'absolute', left: 0, right: 0, bottom: 'var(--bar)', background: 'var(--bg)' }}>
     <textarea aria-label={lyrics || 'Lyrics'} value={lyrics ?? ''} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} onChange={e => project.set({ lyrics: e.target.value })}
       style={at(16, 8, { width: 'calc(100% - 32px)', height: 'calc(100% - 16px)', background: 'none', border: 0, outline: 0, resize: 'none', padding: 0, color: 'var(--text)', font: "400 16px/22px 'Albert Sans', sans-serif" })} />
     {empty && <T x={0} y={0} size={16} line={22} color="var(--muted)" style={{ left: '50%', top: 'calc(49.8% - 11px)', transform: 'translateX(-50%)', pointerEvents: 'none' }}>Add lyrics/notes here…</T>}

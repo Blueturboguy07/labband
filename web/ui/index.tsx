@@ -8,7 +8,7 @@ import { gesture } from '../store'
 import { openReport } from '../report'
 import './ui.css'
 import { t } from '../lang'
-import { useTurned, useWide } from '../wide'
+import { useTurned, useWide, view } from '../wide'
 export { Icon, Solid, type IconName } from './icons'
 
 export function TopBar({ tabs, tab, onTab, onExit, onSave }: { tabs: { id: string; label: string; icon: IconName }[]; tab: string; onTab: (id: string) => void; onExit: () => void; onSave: () => void }) {
@@ -107,8 +107,8 @@ export function Stepper({ value, min, max, label, onChange }: { value: number; m
 }
 
 /** value is 0..1. A tap on the line does nothing (`tap`: the thumb goes there). A drag starts after 8 px; then the thumb is under the finger and grows. One drag is one undo step.
- *  `start`: a double tap anywhere on the line goes back to this value. `same`: only when the first tap did not move the thumb, like the master volume of the reference. */
-export function Slider({ label, value, onChange, style, tip, showTip, tap, start, same, className = '' }: { label: string; tap?: boolean; start?: number; same?: boolean; value: number; onChange: (v: number) => void; style?: CSSProperties; tip?: string; showTip?: boolean; className?: string }) {
+ *  `start`: a double tap anywhere on the line goes back to this value. The master volume of the reference does it only on the thumb; people asked for the whole line. */
+export function Slider({ label, value, onChange, style, tip, showTip, tap, start, className = '' }: { label: string; tap?: boolean; start?: number; value: number; onChange: (v: number) => void; style?: CSSProperties; tip?: string; showTip?: boolean; className?: string }) {
   const [held, setHeld] = useState(false), twice = useTwice()
   const to = (node: HTMLElement, x: number) => { const box = node.getBoundingClientRect(); onChange(Math.min(1, Math.max(0, (x - box.left) / box.width))) }
   const down = (e: PointerEvent<HTMLDivElement>) => {
@@ -122,9 +122,8 @@ export function Slider({ label, value, onChange, style, tip, showTip, tap, start
     })
   }
   return <div className={`slider ${held ? 'held' : ''} ${className}`} role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuetext={tip} style={style} onPointerDown={down} onClick={e => {
-    const box = e.currentTarget.getBoundingClientRect()
     if (tap) e.stopPropagation()
-    if (twice.tap(e, !same || Math.abs(e.clientX - box.left - value * box.width) < 1) && start !== undefined) {
+    if (twice.tap(e) && start !== undefined) {
       if (tap) gesture.join() // the first tap made a step already
       onChange(start)
       gesture.end()
@@ -235,7 +234,7 @@ export function Dialog({ title, onClose, children, style }: { title: string; onC
     const follow = () => {
       const by = last.current - node.offsetTop
       last.current = node.offsetTop
-      if (by && !still()) node.animate([{ transform: `translateY(calc(-50% + ${by}px))` }, { transform: 'translateY(-50%)' }], { duration: 220, easing: OUT })
+      if (by && !still() && !view.get().low) node.animate([{ transform: `translateY(calc(-50% + ${by}px))` }, { transform: 'translateY(-50%)' }], { duration: 220, easing: OUT })
     }
     if (last.current) follow()
     else last.current = node.offsetTop
