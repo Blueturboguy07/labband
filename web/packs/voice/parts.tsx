@@ -3,11 +3,12 @@ import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { OUT, useBack, useMotion } from '../../feel'
 import { Icon, NumberDialog, Sheet, Slider } from '../../ui'
 import { gesture, project, ui, useUndoScope } from '../../store'
-import { BEATS, type Param } from './data'
+import { place, valueAt, valueText, type Param } from './data'
 import { kindIcon } from '../../screens/Mixer'
 import { Late } from '../../screens/Panel'
-import { place, valueAt, vx } from './state'
+import { current, vx } from './state'
 import { own } from '../../lang'
+import type { Lane } from '../../auto'
 
 const P: Record<string, string> = {
   adjust: 'M2 8h3 M13.500 8H22 M10 5.500a2.500 2.500 0 1 0 .01 0 M2 16h10.500 M19 16h3 M16 13.500a2.500 2.500 0 1 0 .01 0',
@@ -82,14 +83,34 @@ export function Bar({ title, back, children }: { title: ReactNode; back: () => v
   </>
 }
 
-export const valueText = (p: Param, n: number) => p.u === 'beat' ? BEATS[Math.round(n)] : (p.plus && n > 0 || p.u === 'dB' && p.min < 0 && p.max > 0 && n > 0 ? '+' : '') + n.toFixed(p.dec) + p.suf
+/** A setting with points moves by itself. A finger on it only shows this box, like in the reference. `lane` is null while it is closed. */
+export type Moving = { ask: (open: boolean) => void; open: boolean; lane: Lane }
+/** The mark right of the name of such a setting, and its box. */
+export function Mark({ m, style, bare }: { m: Moving; style?: CSSProperties; /** Only the box, without the mark. */ bare?: boolean }) {
+  const box = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!m.open) return
+    const away = (e: Event) => { if (!box.current!.contains(e.target as Node)) m.ask(false) }
+    window.addEventListener('pointerdown', away, true)
+    return () => window.removeEventListener('pointerdown', away, true)
+  }, [m.open])
+  return <span ref={box} className="vx-mark" style={style}>
+    {!bare && <button className="vx-dots" aria-label="Automation" onClick={() => m.ask(!m.open)}><Icon name="auto" size={14} /></button>}
+    {m.open && <Asked m={m} />}
+  </span>
+}
+function Asked({ m }: { m: Moving }) {
+  useBack(() => m.ask(false))
+  return <button className="vx-ask" onClick={() => { const t = current(); if (t) project.set({ selectedTrack: t.id }); ui.set({ slot: 'automation', panel: `lane:${m.lane}`, trackView: null, mixer: false, screen: 'studio' }) }}><span className="vx-t">Open Automation</span></button>
+}
 /** Name, value box and slider of one setting. A tap on the value opens the number dialog, a tap on "beat" changes the unit. */
-export function Setting({ of, p, title, value, start = p.d, onChange, onUnit, info, dim, extra, left }: { /** The effect of this setting: two effects can have a setting with the same name. */ of: number; p: Param; title?: ReactNode; value: number; /** A double tap on the slider goes back to this. */ start?: number; onChange: (n: number) => void; onUnit?: () => void; info?: string; dim?: boolean; extra?: ReactNode; left?: ReactNode }) {
+export function Setting({ of, p, title, value, start = p.d, onChange, onUnit, info, dim, extra, left, moving }: { moving?: Moving; /** The effect of this setting: two effects can have a setting with the same name. */ of: number; p: Param; title?: ReactNode; value: number; /** A double tap on the slider goes back to this. */ start?: number; onChange: (n: number) => void; onUnit?: () => void; info?: string; dim?: boolean; extra?: ReactNode; left?: ReactNode }) {
   const open = vx.view(s => s.number === p.n && vx.isOpen(of))
   return <div className={dim ? 'vx-row dim' : 'vx-row'} style={{ height: info ? 115 : 96 }}>
-    {left ?? <T x={24} y={17.5} h={19} cls="vx-m">{title ?? p.n}</T>}
+    {left ?? (moving ? <span className="vx-named" style={at({ x: 24, y: 17.5, h: 19 })}><T cls="vx-m" style={{ position: 'static' }}>{title ?? p.n}</T><Mark m={moving} /></span> : <T x={24} y={17.5} h={19} cls="vx-m">{title ?? p.n}</T>)}
+    {left && moving && <Mark m={moving} style={at({ x: 84, y: 17.5 })} />}
     <span className="vx-vals" style={at({ r: 24, y: 11.5 })}>{extra}
-      <button className="vx-val" aria-label={`${p.n} value`} disabled={p.u === 'beat'} onClick={() => vx.set({ number: p.n })}>{valueText(p, value)}{!onUnit && p.u && <em> {p.u}</em>}</button>
+      <button className="vx-val" aria-label={`${p.n} value`} disabled={p.u === 'beat'} onClick={() => moving ? moving.ask(true) : vx.set({ number: p.n })}>{valueText(p, value)}{!onUnit && p.u && <em> {p.u}</em>}</button>
       {onUnit && <button className="vx-val" aria-label={`${p.n} unit`} onClick={onUnit}>{p.u}</button>}
     </span>
     <Slider label={p.n} value={place(p, value)} start={place(p, start)} style={at({ x: 22, r: 22, y: 51.7 })} onChange={x => onChange(valueAt(p, x))} />

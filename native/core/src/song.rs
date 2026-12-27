@@ -14,6 +14,8 @@ pub struct Track {
     pub tune: Option<Tune>, pub fx: Vec<(Vals, bool)>, pub blend: f32,
     /// Fader place 0..1 and pan 0..1; `volume` and `pan` can move along points.
     pub vol: f32, pub pan: f32, pub silent: bool, pub volume: Vec<(i64, f32)>, pub pans: Vec<(i64, f32)>,
+    /// The same for the blend of the chain and for the settings of its effects, in the order of the chain.
+    pub blends: Vec<(i64, f32)>, pub lines: Vec<Auto>,
     /// None = the audio thread keeps the strip that it has.
     pub strip: Option<Box<Strip>>,
 }
@@ -29,44 +31,85 @@ fn along(points: &[(i64, f32)], pos: i64, else_: f32) -> f32 {
     a.1 + (b.1 - a.1) * ((pos - a.0) as f32 / (b.0 - a.0).max(1) as f32)
 }
 
+/// A setting of an effect that moves along points. A point holds the place of the slider 0..1, so a line that is straight on the screen is also even in the ear (Hz).
+pub struct Auto { pub slot: usize, /** Its place in the settings. */ pub i: usize, pub min: f32, pub max: f32, pub log: bool, pub points: Vec<(i64, f32)> }
+impl Auto {
+    fn value(&self, x: f32) -> f32 { if self.log { self.min * (self.max / self.min).powf(x) } else { self.min + (self.max - self.min) * x } }
+    fn place(&self, v: f32) -> f32 { (if self.log { (v / self.min).max(1e-6).ln() / (self.max / self.min).ln() } else { (v - self.min) / (self.max - self.min) }).clamp(0.0, 1.0) }
+}
+/// Where the settings that move are at the end of a block. `jump`: at once, nobody hears the way.
+#[derive(Clone, Copy)]
+struct Aim<'a> { blend: f32, pace: f32, lines: &'a [Auto], at: i64, jump: bool }
+
 /// One effect. Every change is soft: a number glides, a choice changes while only the dry sound is heard.
-pub struct Slot { fx: Box<dyn Fx>, want: bool, /** How much of the effect is heard and how much sound goes into it. */ on: f32, feed: f32, /** Samples since the effect hears nothing. */ rest: u32, now: Vals, goal: Vals, step: Vals, left: usize, numbers: usize, eq: bool }
+pub struct Slot { fx: Box<dyn Fx>, want: bool, /** How much of the effect is heard and how much sound goes into it. */ on: f32, feed: f32, /** Samples since the effect hears nothing. */ rest: u32, now: Vals, goal: Vals, step: Vals, left: usize, numbers: usize, eq: bool,
+    /** Settings on a line: the place of the slider (NaN = no line), its way in this block, and the longest way. */ x: Vals, way: Vals, far: f32, fresh: bool }
 impl Slot {
     const STEP: usize = 4;
     const STEPS: usize = 512;
+    /// A jump of a line (seek, cycle, two points at one time) needs this many samples from one end of the slider to the other, like a knob that somebody turns.
+    const LEAP: f32 = 2048.0;
+    /// So many small steps make the whole way of a slider. A slow line needs only a few in a block, and a flat one none.
+    const FINE: f32 = 4096.0;
     pub fn new(name: &str, mut fx: Box<dyn Fx>, v: &Vals, on: bool) -> Self {
         fx.set(v);
         let x = if on { 1.0 } else { 0.0 };
-        Self { fx, want: on, on: x, feed: x, rest: if on { 0 } else { u32::MAX }, now: *v, goal: *v, step: [0.0; VALS], left: 0, numbers: numbers(name), eq: name == "Visual EQ" }
+        Self { fx, want: on, on: x, feed: x, rest: if on { 0 } else { u32::MAX }, now: *v, goal: *v, step: [0.0; VALS], left: 0, numbers: numbers(name), eq: name == "Visual EQ", x: [f32::NAN; VALS], way: [0.0; VALS], far: 0.0, fresh: true }
     }
-    fn follow(&mut self, v: &Vals, on: bool) {
+    fn follow(&mut self, v: &Vals, on: bool, lines: &[Auto]) {
         self.want = on;
-        if self.goal == *v { return }
-        self.goal = *v;
+        // A setting on a line does not listen to its knob. Without its line it glides back to the knob.
+        let mut v = *v;
+        for i in 0..VALS { if !self.x[i].is_nan() { if lines.iter().any(|a| a.i == i) { v[i] = self.goal[i] } else { self.x[i] = f32::NAN } } }
+        if self.goal == v { return }
+        self.goal = v;
         if self.rest > QUIET { self.jump(); return }
         for i in 0..VALS { self.step[i] = (self.goal[i] - self.now[i]) / Self::STEPS as f32 }
         self.left = Self::STEPS;
     }
     fn jump(&mut self) { self.now = self.goal; self.left = 0; self.fx.set(&self.now) }
-    fn work(&mut self, l: &mut [f32], r: &mut [f32]) {
-        if self.left == 0 { return self.fx.run(l, r) }
+    fn aim(&mut self, lines: &[Auto], at: i64, n: usize, jump: bool) {
+        self.far = 0.0;
+        for a in lines {
+            let (i, to) = (a.i, along(&a.points, at, 0.0));
+            if jump { self.x[i] = to; self.now[i] = a.value(to) } else if self.x[i].is_nan() { self.x[i] = a.place(self.now[i]) }
+            (self.goal[i], self.step[i]) = (self.now[i], 0.0);
+            self.way[i] = (to - self.x[i]).clamp(-(n as f32) / Self::LEAP, n as f32 / Self::LEAP);
+            self.far = self.far.max(self.way[i].abs());
+        }
+        if jump && !lines.is_empty() { self.fx.set(&self.now) }
+    }
+    fn work(&mut self, l: &mut [f32], r: &mut [f32], lines: &[Auto]) {
+        if self.left == 0 && self.far == 0.0 { return self.fx.run(l, r) }
         let other = (0..VALS).any(|i| self.now[i] != self.goal[i] && (i >= self.numbers || self.eq && i % 4 == 3 && i < 12));
         if other { if self.on == 0.0 { self.jump() } return self.fx.run(l, r) }
-        for (l, r) in l.chunks_mut(Self::STEP).zip(r.chunks_mut(Self::STEP)) {
-            if self.left == 1 { self.jump() } else if self.left > 0 { self.left -= 1; for i in 0..VALS { self.now[i] += self.step[i] } self.fx.set(&self.now) }
+        let n = l.len();
+        let step = if self.left > 0 { Self::STEP } else { (n / (self.far * Self::FINE).ceil() as usize).max(Self::STEP) & !3 };
+        let mut done = 0;
+        for (l, r) in l.chunks_mut(step).zip(r.chunks_mut(step)) {
+            done += l.len();
+            let glides = self.left > 0;
+            if self.left == 1 { self.now = self.goal; self.left = 0 } else if glides { self.left -= 1; for i in 0..VALS { self.now[i] += self.step[i] } }
+            if self.far > 0.0 { for a in lines { let i = a.i; if self.way[i] != 0.0 { self.now[i] = a.value(self.x[i] + self.way[i] * (done as f32 / n as f32)); self.goal[i] = self.now[i] } } }
+            if glides || self.far > 0.0 { self.fx.set(&self.now) }
             self.fx.run(l, r);
         }
+        if self.far > 0.0 { for a in lines { self.x[a.i] += self.way[a.i] } }
     }
-    pub fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
+    fn run(&mut self, l: &mut [f32], r: &mut [f32], aim: &Aim, lines: &[Auto]) {
         let n = l.len();
+        let jump = aim.jump || self.fresh || self.rest > QUIET;
         let other = self.left > 0 && (0..VALS).any(|i| self.now[i] != self.goal[i] && (i >= self.numbers || self.eq && i % 4 == 3 && i < 12));
         let want = if self.want && !other { 1.0 } else { 0.0 };
-        if want == 1.0 && self.on == 1.0 && self.feed == 1.0 { return self.work(l, r) }
-        if !self.want && self.on == 0.0 { if self.rest > QUIET { return } if self.feed == 0.0 { self.rest += n as u32 } } else { self.rest = 0 }
+        if !self.want && self.on == 0.0 && self.rest > QUIET { return }
+        self.fresh = false;
+        self.aim(lines, aim.at, n, jump);
+        if want == 1.0 && self.on == 1.0 && self.feed == 1.0 { return self.work(l, r, lines) }
+        if !self.want && self.on == 0.0 { if self.feed == 0.0 { self.rest += n as u32 } } else { self.rest = 0 }
         let (mut a, mut b) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
         let feed = if self.want || self.on > 0.0 { 1.0 } else { 0.0 };
         for i in 0..n { let w = soft(toward(&mut self.feed, feed, RAMP * 4.0)); a[i] = l[i] * w; b[i] = r[i] * w }
-        self.work(&mut a[..n], &mut b[..n]);
+        self.work(&mut a[..n], &mut b[..n], lines);
         for i in 0..n { let w = soft(toward(&mut self.on, want, RAMP)); l[i] += (a[i] - l[i]) * w; r[i] += (b[i] - r[i]) * w }
     }
 }
@@ -170,7 +213,10 @@ fn turn(pos: i64, p: i64, cycle: Option<(i64, i64)>) -> (i64, i64) {
     match cycle { Some((a, b)) if pos < b => { let p = if p >= b { a + (p - b) % (b - a).max(1) } else { p }; (p, b - p) } _ => (p, i64::MAX) }
 }
 
-pub struct Strip { pub voices: Voices, pub pitch: Option<Box<Pitch>>, pub slots: Vec<Slot>, pub live: Option<Box<Live>>, tune: Option<Tune>, g: [f32; 2], blend: f32, idle: u32, fresh: bool,
+/// The lines of one effect.
+fn of(lines: &[Auto], k: usize) -> &[Auto] { &lines[lines.partition_point(|a| a.slot < k)..lines.partition_point(|a| a.slot <= k)] }
+
+pub struct Strip { pub voices: Voices, pub pitch: Option<Box<Pitch>>, pub slots: Vec<Slot>, pub live: Option<Box<Live>>, tune: Option<Tune>, g: [f32; 2], blend: f32, idle: u32, fresh: bool, /** Nothing sounded for a long time, so the effects stood still. */ slept: bool,
     /** Sound that goes into the effects: 0 while the track is silent. */ feed: f32,
     /** Where the clips go on, and where they went on before a jump. */ next: Option<i64>, ghost: Option<i64>, out: f32,
     /** The jumps of the clips, and those of the tuner. */ seam: Seam, tuned: Seam,
@@ -190,7 +236,7 @@ impl Now {
 }
 impl Strip {
     pub fn new(keys: bool, pitch: Option<Tune>, slots: Vec<Slot>, live: bool) -> Self {
-        Self { voices: Voices::new(keys), pitch: pitch.map(|t| Box::new(Pitch::new(&t))), slots, live: live.then(|| Box::new(Live::new())), tune: pitch, g: [0.0; 2], blend: 1.0, idle: u32::MAX, fresh: true, feed: 1.0, next: None, ghost: None, out: 0.0, seam: Seam::default(), tuned: Seam::default(), skips: false, deaf: 0, haste: 0, old: None, leave: 0, enter: 1.0 }
+        Self { voices: Voices::new(keys), pitch: pitch.map(|t| Box::new(Pitch::new(&t))), slots, live: live.then(|| Box::new(Live::new())), tune: pitch, g: [0.0; 2], blend: 1.0, idle: u32::MAX, fresh: true, slept: false, feed: 1.0, next: None, ghost: None, out: 0.0, seam: Seam::default(), tuned: Seam::default(), skips: false, deaf: 0, haste: 0, old: None, leave: 0, enter: 1.0 }
     }
     /// The time of the song has a new scale (a stretched sound with a new speed): this is no jump.
     pub fn moved(&mut self, by: i64) { if let Some(p) = &mut self.next { *p += by } }
@@ -198,12 +244,12 @@ impl Strip {
     /// Takes over the settings of the plan.
     pub fn follow(&mut self, t: &Track) {
         if let (Some(p), Some(set)) = (&mut self.pitch, &t.tune) { if self.tune != t.tune { p.set(set); self.tune = t.tune } }
-        for (s, (v, on)) in self.slots.iter_mut().zip(&t.fx) { s.follow(v, *on) }
+        for (k, (s, (v, on))) in self.slots.iter_mut().zip(&t.fx).enumerate() { s.follow(v, *on, of(&t.lines, k)) }
     }
     /// Other effects on the same track: the instrument and the tuner go on, the old effects ring out. Gives back what is not needed any more.
     pub fn replace(&mut self, mut old: Box<Strip>) -> Option<Box<Strip>> {
         std::mem::swap(&mut self.voices, &mut old.voices); std::mem::swap(&mut self.pitch, &mut old.pitch); std::mem::swap(&mut self.live, &mut old.live);
-        (self.tune, self.g, self.blend, self.idle, self.fresh, self.feed) = (old.tune, old.g, old.blend, old.idle, old.fresh, old.feed);
+        (self.tune, self.g, self.blend, self.idle, self.fresh, self.slept, self.feed) = (old.tune, old.g, old.blend, old.idle, old.fresh, old.slept, old.feed);
         (self.next, self.ghost, self.out, self.seam, self.tuned, self.skips, self.deaf) = (old.next, old.ghost, old.out, old.seam, old.tuned, old.skips, old.deaf);
         if old.fresh || old.idle > QUIET { return Some(old) }
         // Quick changes: four chains can ring at the same time.
@@ -228,22 +274,22 @@ impl Strip {
     fn oldest(&mut self, deep: u32) -> Option<Box<Strip>> { if deep == 0 { self.old.take() } else { self.old.as_mut().and_then(|o| o.oldest(deep - 1)) } }
     /// The effects of before, when they are silent.
     pub fn over(&mut self) -> Option<Box<Strip>> { if self.old.as_ref().is_some_and(|o| o.leave == 0) { self.old.take() } else { None } }
-    fn effects(&mut self, l: &mut [f32], r: &mut [f32], blend: f32) {
+    fn effects(&mut self, l: &mut [f32], r: &mut [f32], aim: Aim) {
         let n = l.len();
         let (mut ol, mut or) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
         let old = self.old.as_mut().filter(|o| o.leave > 0);
         let ringing = old.is_some();
         if let Some(o) = old {
             for i in 0..n { let w = soft(toward(&mut self.enter, 1.0, RAMP)); ol[i] = l[i] * (1.0 - w); or[i] = r[i] * (1.0 - w); l[i] *= w; r[i] *= w }
-            let blend = o.blend;
-            o.effects(&mut ol[..n], &mut or[..n], blend);
+            let still = Aim { blend: o.blend, pace: RAMP, lines: &[], at: aim.at, jump: false };
+            o.effects(&mut ol[..n], &mut or[..n], still);
             for i in 0..n { let w = soft(o.leave as f32 / LEAVE as f32); ol[i] *= w; or[i] *= w; o.leave = o.leave.saturating_sub(1) }
         }
         if !self.slots.is_empty() {
             let (mut dl, mut dr) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
             dl[..n].copy_from_slice(l); dr[..n].copy_from_slice(r);
-            for slot in &mut self.slots { slot.run(l, r) }
-            for i in 0..n { let w = toward(&mut self.blend, blend, RAMP); l[i] = l[i] * w + dl[i] * (1.0 - w); r[i] = r[i] * w + dr[i] * (1.0 - w) }
+            for (k, slot) in self.slots.iter_mut().enumerate() { slot.run(l, r, &aim, of(aim.lines, k)) }
+            for i in 0..n { let w = toward(&mut self.blend, aim.blend, aim.pace); l[i] = l[i] * w + dl[i] * (1.0 - w); r[i] = r[i] * w + dr[i] * (1.0 - w) }
         }
         if ringing { for i in 0..n { l[i] += ol[i]; r[i] += or[i] } }
     }
@@ -399,7 +445,7 @@ impl Track {
         if l.iter().chain(r.iter()).all(|x| *x == 0.0) { s.idle = s.idle.saturating_add(n as u32) } else { s.idle = 0 }
         let (v, pn) = (fader(along(&self.volume, now.pos, self.vol)) * g, along(&self.pans, now.pos, self.pan));
         let want = [v * (2.0 - 2.0 * pn).min(1.0), v * (2.0 * pn).min(1.0)];
-        if s.idle > QUIET { s.g = want; self.strip = Some(strip); return }
+        if s.idle > QUIET { s.g = want; s.slept = true; self.strip = Some(strip); return }
         if s.pitch.is_some() {
             if let Some(p) = &mut s.pitch { p.plain = s.deaf > 0 }
             s.tune(l, r);
@@ -408,9 +454,14 @@ impl Track {
             else if std::mem::take(&mut s.skips) { s.tuned.jump(self.near(now.pos), l, r) }
             s.tuned.run(l, r);
         }
-        s.effects(l, r, self.blend);
+        // A block ends where the cycle ends, so the place of its end needs no turn.
+        let (at, jump) = (if now.play { now.pos + n as i64 } else { now.pos }, s.fresh || std::mem::take(&mut s.slept));
+        let blend = along(&self.blends, at, self.blend);
+        if jump { s.blend = blend }
+        let pace = if self.blends.is_empty() { RAMP } else { ((blend - s.blend).abs() / n as f32).min(RAMP) };
+        s.effects(l, r, Aim { blend, pace, lines: &self.lines, at, jump });
         if let Some(live) = &mut s.live { live.run(l, r, beat) }
-        if s.fresh { s.g = want; s.fresh = false; s.blend = self.blend }
+        if s.fresh { s.g = want; s.fresh = false }
         for i in 0..n {
             let k = if s.haste > 0 { s.haste -= 1; 0.1 } else { 0.004 };
             for c in 0..2 { s.g[c] += (want[c] - s.g[c]) * k; if (want[c] - s.g[c]).abs() < 1e-5 { s.g[c] = want[c] } }
@@ -455,13 +506,13 @@ impl Plan {
     }
 }
 impl Track {
-    pub fn bus() -> Self { Self { id: 1, shape: 0, base: 0, sound: Arc::new(Sound::None), pieces: vec![], hits: vec![], tune: None, fx: vec![], blend: 1.0, vol: 0.707_945_8, pan: 0.5, silent: false, volume: vec![], pans: vec![], strip: Some(Box::new(Strip::new(false, None, vec![], false))) } }
+    pub fn bus() -> Self { Self { id: 1, shape: 0, base: 0, sound: Arc::new(Sound::None), pieces: vec![], hits: vec![], tune: None, fx: vec![], blend: 1.0, vol: 0.707_945_8, pan: 0.5, silent: false, volume: vec![], pans: vec![], blends: vec![], lines: vec![], strip: Some(Box::new(Strip::new(false, None, vec![], false))) } }
     fn through(&mut self, _: Now, l: &[f32], r: &[f32], out: &mut [[f32; CHUNK]; 2], n: usize) {
         let Some(s) = &mut self.strip else { out[0][..n].copy_from_slice(l); out[1][..n].copy_from_slice(r); return };
         let [a, b] = out;
         a[..n].copy_from_slice(l); b[..n].copy_from_slice(r);
         s.idle = 0;
-        s.effects(&mut a[..n], &mut b[..n], 1.0);
+        s.effects(&mut a[..n], &mut b[..n], Aim { blend: 1.0, pace: RAMP, lines: &[], at: 0, jump: false });
         let v = fader(self.vol);
         if s.fresh { s.g = [v; 2]; s.fresh = false }
         for i in 0..n { s.g[0] += (v - s.g[0]) * 0.004; a[i] *= s.g[0]; b[i] *= s.g[0] }

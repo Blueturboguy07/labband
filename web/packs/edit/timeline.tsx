@@ -1,5 +1,5 @@
 // Automation lanes and the lyrics page.
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { Icon } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { drag, fling, useBack } from '../../feel'
@@ -9,9 +9,11 @@ import { colorVar, timeline, usePps, useSong } from '../../screens/Timeline'
 import { at, T } from './common'
 import { own } from '../../lang'
 import { appBox, middle, useWide } from '../../wide'
-import { labelsOf, pointText } from '../../rules'
+import { labelsOf } from '../../rules'
+import { anyPoints, find, knobOf, laneIn, laneName, laneOf, laneText, pointsOf, settingsOf, withPoints, type Lane } from '../../auto'
+import { Face } from '../voice/faces'
+import { FX } from '../voice/data'
 
-type Param = 'volume' | 'pan'
 /** The lanes of this layer lie over the track list. A drag to the side moves the song, a drag up or down scrolls the list under them, like in the reference. */
 let stopList = () => {}
 const lane = { ...timeline, onPointerDown(e: PointerEvent<HTMLElement>) {
@@ -26,19 +28,20 @@ const lane = { ...timeline, onPointerDown(e: PointerEvent<HTMLElement>) {
   } })
 } }
 const yOf = (v: number, h: number) => 8 + (1 - v) * (h - 16)
-const NONE: Point[] = []
-const pointsOf = (t: Track, k: Param) => t.auto?.[k] ?? NONE
 
 export function Automation({ close }: SlotProps) {
   const p = project.use(s => ({ tracks: s.tracks, selectedTrack: s.selectedTrack, tempo: s.tempo, beats: s.beats, note: s.note })), { panel, mixer, screen, trackView } = ui.use(u => ({ panel: u.panel, mixer: u.mixer, screen: u.screen, trackView: u.trackView }))
   const away = mixer || screen !== 'studio' || !!trackView || !p.tracks.length
   useEffect(() => { if (away) close() }, [away, close])
   useBack(close)
-  const [param, setParam] = useState<Param>(panel?.startsWith('pan') ? 'pan' : 'volume'), [menu, setMenu] = useState(panel === 'param')
+  const [want, setParam] = useState<Lane>(panel?.startsWith('lane:') ? panel.slice(5) : panel?.startsWith('pan') ? 'pan' : 'volume'), [menu, setMenu] = useState(panel === 'param'), pill = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (panel?.startsWith('lane:')) ui.set({ panel: null }) }, [])
+  // A setting of an effect is on one track only. The other tracks show their volume. When the effect goes away, its track does the same.
+  const param = p.tracks.length ? laneIn(p.tracks.find(t => t.id === p.selectedTrack) ?? p.tracks[0], want) : want
   /** The chosen point of the selected track. `held`: a finger moves it. */
   const [mark, setMark] = useState<{ k: number; held?: boolean } | null>(null)
   useEffect(() => setMark(null), [param, p.selectedTrack])
-  const wide = useWide(), px = usePps(), song = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null), bar = barSeconds(p)
+  const px = usePps(), song = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null), bar = barSeconds(p)
   useSong(song, px)
   // The lanes of this layer scroll with the track list under it.
   useLayoutEffect(() => {
@@ -49,7 +52,7 @@ export function Automation({ close }: SlotProps) {
   }, [])
   if (away) return null
   const sel = Math.max(0, p.tracks.findIndex(t => t.id === p.selectedTrack))
-  const save = (t: Track, next: Point[]) => editTrack(t.id, { auto: { ...t.auto, [param]: [...next].sort((a, b) => a[0] - b[0]) } })
+  const save = (t: Track, next: Point[]) => editTrack(t.id, withPoints(t, param, next))
   const read = (e: { clientX: number; clientY: number }, top: number, h: number): Point => [Math.max(0, clock.get() + (e.clientX - middle()) / px), Math.min(1, Math.max(0, 1 - (e.clientY - top - 8) / (h - 16)))]
   const grab = (e: PointerEvent<HTMLElement>, t: Track, k: number) => {
     e.stopPropagation()
@@ -70,7 +73,7 @@ export function Automation({ close }: SlotProps) {
         onClick={e => { if (i !== sel) return project.set({ selectedTrack: t.id }); const s = clock.get() + (e.clientX - middle()) / px; if (s >= 0 && e.clientX - appBox().left > 56) setMark(null), save(t, [...pointsOf(t, param), read(e, e.currentTarget.getBoundingClientRect().top, laneHeight(t))]) }} />)}
       <div className="clip" style={{ pointerEvents: 'none' }}><div ref={song} className="song">
         {p.tracks.map((t, i) => {
-          const h = laneHeight(t), points = pointsOf(t, param), base = param === 'volume' ? t.vol : t.pan, line: Point[] = points.length ? [[0, points[0][1]], ...points, [9999, points.at(-1)![1]]] : [[0, base], [9999, base]]
+          const h = laneHeight(t), lane = laneIn(t, param), points = pointsOf(t, lane), base = knobOf(t, lane), line: Point[] = points.length ? [[0, points[0][1]], ...points, [9999, points.at(-1)![1]]] : [[0, base], [9999, base]]
           return <div key={t.id} className="abs" style={{ ...colorVar(t), left: 0, top: tops[i], height: h, width: 1e5 }}>
             <i style={at(0, 0, { right: 0, bottom: 0, background: 'var(--scrim)', opacity: i === sel ? .35 : .8 })} />
             <svg width={1e5} height={h} style={at(0, 0, { opacity: i === sel ? 1 : .4 })}><polyline fill="none" stroke="var(--text)" strokeWidth="2" points={line.map(([s, v]) => `${Math.min(1e5, s * px)},${yOf(v, h)}`).join(' ')} /></svg>
@@ -79,21 +82,43 @@ export function Automation({ close }: SlotProps) {
               <i style={{ width: 12, height: 12, borderRadius: 6, background: mark?.k === k ? 'var(--c)' : 'var(--bg)', border: '2px solid var(--text)' }} /></button>)}
           </div>
         })}
-        {labels.map(k => { const [s, v] = chosen[k], h = laneHeight(p.tracks[sel]), y = yOf(v, h); return <span key={k} className="ed-label" style={{ left: s * px, top: tops[sel] + (y < 28 ? y + 9 : y - 23) }}><span className="t">{pointText(param, v)}</span></span> })}
+        {labels.map(k => { const [s, v] = chosen[k], h = laneHeight(p.tracks[sel]), y = yOf(v, h); return <span key={k} className="ed-label" style={{ left: s * px, top: tops[sel] + (y < 28 ? y + 9 : y - 23) }}><span className="t">{laneText(p.tracks[sel], param, v)}</span></span> })}
         {held && <i className="ed-held" style={{ left: held[0] * px, top: heldY! - 32 }} />}
       </div></div>
-      <button className="ed-chip" style={{ right: 44, top: chipTop, background: menu ? 'var(--text)' : undefined, color: menu ? 'var(--ink)' : undefined, fontWeight: menu ? 450 : 620 }} onClick={() => setMenu(!menu)}>
-        <Icon name="auto" size={16} /><span className="t">{param === 'volume' ? 'Volume' : 'Pan'}</span><Icon name={menu ? 'up' : 'down'} size={16} /></button>
+      <button ref={pill} className="ed-chip" style={{ right: 44, top: chipTop, background: menu ? 'var(--text)' : undefined, color: menu ? 'var(--ink)' : undefined, fontWeight: menu ? 450 : 620 }} onClick={() => setMenu(!menu)}>
+        <Icon name="auto" size={16} /><span className="t">{laneName(p.tracks[sel], param)}</span><Icon name={menu ? 'up' : 'down'} size={16} /></button>
       <button aria-label="Close automation" className="ed-chip" style={{ right: 4, top: chipTop, width: 32, padding: 0 }} onClick={close}><Icon name="close" size={16} /></button>
-      {menu && <><div className="cover" onClick={() => setMenu(false)} /><div className="ed-pop" role="menu" style={{ ...(wide ? { right: 40 } : { left: 195 }), top: chipTop + 40, width: 167, padding: 0, overflow: 'hidden' }}>
-        {(['volume', 'pan'] as const).map(k => <button key={k} role="menuitem" style={{ paddingLeft: 40, background: k === param ? 'var(--surface-3)' : 'none', color: k === param ? undefined : 'var(--muted)' }} onClick={() => { setParam(k); setMenu(false) }}>
-          <Icon name="auto" size={16} /><span className="t">{k === 'volume' ? 'Volume' : 'Pan'}</span></button>)}
-      </div></>}
+      {menu && <><div className="cover" onClick={() => setMenu(false)} /><Lanes t={p.tracks[sel]} lane={param} pill={pill} top={chipTop + 40} pick={k => { setParam(k); setMenu(false) }} /></>}
     </div>
   </div>
-    {held && <Bubble x={(held[0] - clock.get()) * px} y={heldY!} text={pointText(param, held[1])} />}
+    {held && <Bubble x={(held[0] - clock.get()) * px} y={heldY!} text={laneText(p.tracks[sel], param, held[1])} />}
   </>
 }
+/** What a lane can show: Volume, Pan, Blend, then the effects in the order of the chain. An effect opens its own list. A dot stands at everything that has points. */
+function Lanes({ t, lane, pill, top, pick }: { t: Track; lane: Lane; pill: RefObject<HTMLButtonElement | null>; top: number; pick: (lane: Lane) => void }) {
+  const box = useRef<HTMLDivElement>(null), [uid, setUid] = useState<number | null>(null), chain = (t.chain ?? []).filter(l => settingsOf(l.name).length), open = chain.find(l => l.uid === uid), inside = find(t, lane)?.link, wide = useWide()
+  // It hangs at the left edge of the button when there is room for it, else at the right edge. A long list stays on the page and scrolls.
+  useLayoutEffect(() => {
+    const node = box.current!, b = pill.current!, page = node.closest<HTMLElement>('.ed-auto')!, from = document.querySelector('.lanes')?.scrollTop ?? 0
+    node.style.left = `${b.offsetLeft + WIDTH <= page.clientWidth ? b.offsetLeft : b.offsetLeft + b.offsetWidth - WIDTH}px`
+    node.style.maxHeight = `${page.clientHeight - 8}px`
+    node.style.top = `${Math.max(from, Math.min(top, from + page.clientHeight - 8 - node.offsetHeight))}px`
+  }, [uid, top, wide])
+  const row = (key: Lane, name: string, on: boolean, dot: boolean, run: () => void, effect?: string) => <button key={key} role="menuitem" className={`${on ? 'on' : ''}${effect ? ' more' : ''}${dot ? ' dot' : ''}`} onClick={run}>
+    <i>{effect ? <Small name={effect} /> : <Icon name="auto" size={16} />}</i><span className="t">{name}</span>{dot && <em />}{effect && <Icon name="chevron" size={16} />}</button>
+  return <div ref={box} className="ed-pop ed-lanes" role="menu" style={{ ...colorVar(t), top, width: WIDTH }}>
+    {open ? <>
+      <button className="back" onClick={() => setUid(null)}><Icon name="chevron" size={16} /><i><Small name={open.name} /></i><span className="t">{open.name}</span></button>
+      {settingsOf(open.name).map(s => { const k = laneOf(open, s.key); return row(k, s.p.n, k === lane, !!open.auto?.[s.key]?.length, () => pick(k)) })}
+    </> : <>
+      {['volume', 'pan', ...(t.chain?.length ? ['blend'] : [])].map(k => row(k, laneName(t, k), k === lane, pointsOf(t, k).length > 0, () => pick(k)))}
+      {chain.map(l => row(String(l.uid), l.name, l === inside, anyPoints(l), () => setUid(l.uid), l.name))}
+    </>}
+  </div>
+}
+const WIDTH = 168
+const Small = ({ name }: { name: string }) => <Face name={name} size={Math.min(24, (FX[name].w || 48) * 24 / 56)} />
+
 /** The value of the point under the finger. It stands 36 px over the point, never goes higher than the ruler and stays on the screen. */
 const Bubble = ({ x, y, text }: { x: number; y: number; text: string }) => <span className="ed-value" style={{ left: `clamp(42px, calc(50% + ${x}px), calc(100% - 42px))`, top: 80 + Math.max(-24, y - 62 - (document.querySelector('.lanes')?.scrollTop ?? 0)) }}><span className="t">{text}</span></span>
 

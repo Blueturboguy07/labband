@@ -31,12 +31,19 @@ fn main() {
         say(json!({"cmd": "clip.import", "path": raw, "rate": rate, "channels": ch, "name": f.file_stem().unwrap().to_string_lossy()}))["clip"].as_str().unwrap().into()
     }).collect();
     let fxs = json!(chain().iter().map(|(n, v)| json!({"name": n, "v": v})).collect::<Vec<_>>());
-    let song = |tracks: usize, tuned: usize, silent: &dyn Fn(usize) -> bool| {
+    // Four settings on lines: from one end of the slider to the other in `way` seconds, and back.
+    let moving = |way: f64| {
+        let points = json!((0..=(36.0 / way) as usize).map(|k| json!([k as f64 * way, k % 2])).collect::<Vec<_>>());
+        let (mut f, line) = (fxs.clone(), |i: usize, min: f64, max: f64, log: bool| json!([{"i": i, "min": min, "max": max, "log": log, "points": points}]));
+        f[0]["auto"] = line(2, -60.0, 0.0, false); f[4]["auto"] = line(3, 100.0, 8000.0, true); f[6]["auto"] = line(0, 0.0, 100.0, false); f[7]["auto"] = line(0, -15.0, 15.0, false); f
+    };
+    let song_of = |fxs: &Value, tracks: usize, tuned: usize, silent: &dyn Fn(usize) -> bool| {
         let t: Vec<Value> = (0..tracks).map(|i| json!({"id": format!("t{i}"), "vol": 0.6, "pan": 0.5, "sound": null, "silent": silent(i), "fx": if i == 0 { json!([]) } else { fxs.clone() },
             "pitch": if i > 0 && i <= tuned { json!({"key": 0, "scale": "Major", "amount": 1, "effect": "Classic", "harmony": 1}) } else { Value::Null },
             "audio": [{"clip": clips[if i == 0 { 0 } else { 1 + (i - 1) % (clips.len() - 1) }], "at": 0, "dur": 36}]})).collect();
         say(json!({"cmd": "session.set", "song": {"tracks": t, "beat": 0.5, "beats": 4, "master": 0.70795, "end": 36.0}}));
     };
+    let song = |tracks: usize, tuned: usize, silent: &dyn Fn(usize) -> bool| song_of(&fxs, tracks, tuned, silent);
     let play = |name: &str, block: usize| {
         let mut best: Option<(f64, f64, f64)> = None;
         for _ in 0..3 { // other programs can slow one round down
@@ -69,6 +76,8 @@ fn main() {
     song(12, 0, &|_| false);
     for block in [96, 192, 960] { play("12 tracks", block) }
     let r = say(json!({"cmd": "export.render", "name": "A"})); println!("export {}", r["path"]);
+    // The same with 4 settings on lines on each of the 11 tracks: flat, slow and fast.
+    for way in [1e4, 8.0, 2.0, 0.25] { song_of(&moving(way), 12, 0, &|_| false); play(&format!("12 tracks, 4 lines, {way} s for the whole way"), 192) }
     song(8, 0, &|i| i % 2 == 1);
     play("8 tracks, 4 silent", 192);
     let r = say(json!({"cmd": "export.render", "name": "B"})); println!("export {}", r["path"]);

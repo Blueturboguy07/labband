@@ -5,6 +5,7 @@ import { BANDS, BEATS, FX, ONE_KNOB, standard } from './packs/voice/data'
 import { drums, keys, loopPack, sampler } from './packs/beats/song'
 import { packInfo } from './packs/beats/library'
 import { masterChain } from './packs/edit/master-sound'
+import { settingsOf } from './auto'
 
 /** Parts of a whole note, in the order of BEATS. */
 const PART = BEATS.map(b => { const [, n, more] = /^1\/(\d+)(.?)$/.exec(b)!; return 1 / +n * (more === 'T' ? 2 / 3 : more === '.' ? 1.5 : 1) })
@@ -30,8 +31,17 @@ export function numbers(l: Pick<Link, 'name' | 'vals'>, tempo: number): number[]
     return rate ? 1 / s : s
   }), ...f.drops.map(d => Math.max(0, d.o.findIndex(o => o[0] === get(d.n))))]
 }
+/** The settings that move along points: the place in the numbers above, the ends of the slider, and the points. A band that is off, or silent because another one is solo, stays silent. */
+function lines(l: Omit<Link, 'uid'>) {
+  const solo = [1, 2, 3, 4].some(b => l.vals[`${b}: Solo`] === 'On')
+  return settingsOf(l.name).flatMap(({ key, p, i, part = 1 }) => {
+    const points = l.auto?.[key], band = /^\d: /.test(key) && key[0]
+    if (!points?.length || band && (l.vals[`${band}: On`] === 'Off' || solo && key.endsWith('Gain') && l.vals[`${band}: Solo`] !== 'On')) return []
+    return [{ i, min: p.min * part, max: p.max * part, ...(p.log ? { log: true } : {}), points }]
+  })
+}
 /** The core knows the loud reverbs of version 0.1.8 as "Studio Reverb 1". */
-const chain = (list: Omit<Link, 'uid'>[] | undefined, tempo: number) => (list ?? []).filter(l => FX[l.name]).map(l => ({ name: l.old ? `${l.name} 1` : l.name, on: l.on, v: numbers(l, tempo) }))
+const chain = (list: Omit<Link, 'uid'>[] | undefined, tempo: number) => (list ?? []).filter(l => FX[l.name]).map(l => ({ name: l.old ? `${l.name} 1` : l.name, on: l.on, v: numbers(l, tempo), ...(l.auto ? { auto: lines(l) } : {}) }))
 
 const TRIG = { Gate: 0, 'One–Shot': 1, Loop: 2 }, GROUPS = ['None', '1', '2', '3', '4']
 const letter = (s: string) => ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'].indexOf(s.split('/')[0])
@@ -82,7 +92,7 @@ const body = (p: Project, t: Track) => {
     id: t.id, vol: t.vol, pan: t.pan, volume: t.auto?.volume ?? [], pans: t.auto?.pan ?? [], sound: sound(t, p),
     audio: t.regions.flatMap(r => pieces(p, r)), hits: hitsOf(t, true).map(h => [h.at, h.dur, h.m, h.v]),
     pitch: x?.on && x.knob > 0 ? { key: x.scale === 'Custom' ? 0 : Math.max(0, letter(x.keyRoot)), scale: x.scale === 'Custom' ? `Custom:${x.notes ?? '1'.repeat(12)}` : x.scale, amount: x.knob, effect: x.effect, harmony: x.harmony, algo: x.algo } : null,
-    fx: chain(t.chain, p.tempo), blend: t.blend ?? 1,
+    fx: chain(t.chain, p.tempo), blend: t.blend ?? 1, ...(t.auto?.blend?.length ? { blends: t.auto.blend } : {}),
   }
   kept.set(t, { p: sign, v })
   return v

@@ -2,7 +2,7 @@
 import { editTrack, gesture, makeStore, project, shelf, ui, type Link, type OwnPreset, type Pitch, type Track } from '../../store'
 import { art as drawn } from '../../ui/art'
 import { freeName } from '../../rules'
-import { FX, standard, type Param } from './data'
+import { FX, standard } from './data'
 import { PRESETS, SHARED, type Preset } from './presets'
 export type { Link } from '../../store'
 
@@ -79,9 +79,6 @@ export const soundPart = (p: Partial<View>): Partial<Track> => {
   const s = { ...sound0, ...p }
   return { pitch: Object.fromEntries(PITCH.map(k => [k, s[k]])) as unknown as Pitch, preset: s.preset, fx: !s.chain.length ? null : s.preset && isPreset(s.chain, s.preset) ? titleOf(s.preset) : 'Custom', chain: s.chain, blend: s.blend }
 }
-/** Slider position 0..1 of a value, and back. */
-export const place = (p: Param, n: number) => Math.min(1, Math.max(0, p.log ? Math.log(n / p.min) / Math.log(p.max / p.min) : (n - p.min) / (p.max - p.min || 1)))
-export const valueAt = (p: Param, x: number) => Number((p.log ? p.min * (p.max / p.min) ** x : p.min + x * (p.max - p.min)).toFixed(p.dec))
 export const toggleFav = (name: string) => { const { favs } = shelf.get(); shelf.set({ favs: favs.includes(name) ? favs.filter(x => x !== name) : [name, ...favs] }) }
 /** Generated presets that are not saved yet, with the number of the version. They live until another preset comes. */
 export const drafts = makeStore<Record<string, number>>({})
