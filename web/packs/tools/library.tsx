@@ -23,7 +23,7 @@ type Item = { label: string; icon?: P; danger?: boolean; check?: boolean; run?: 
 /** A light menu that opens under or above its button. */
 function Drop({ at, w, items, onClose }: { at: DOMRect; w: number; items: Item[]; onClose: () => void }) {
   const h = items.length * 48 + 8, down = at.bottom + h < window.innerHeight - 40, app = document.querySelector('.library')!.getBoundingClientRect()
-  return <Pop onClose={onClose} className="tx-menu" origin={down ? 'top right' : 'bottom right'} style={{ width: w, left: Math.max(8, Math.min(app.width - w - 8, at.right - w)), top: (down ? at.bottom : at.top - h) - app.top }}>
+  return <Pop onClose={onClose} className="tx-menu" origin={down ? 'top right' : 'bottom right'} style={{ minWidth: w, right: Math.min(app.width - w - 8, Math.max(8, app.right - at.right)), top: (down ? at.bottom : at.top - h) - app.top }}>
     {items.map(i => <button key={i.label} role="menuitem" className={i.danger ? 'danger' : ''} onClick={() => { onClose(); i.run?.() }}>
       {i.icon && <Ic n={i.icon} />}<span className="t">{i.label}</span>{i.check && <span style={{ marginLeft: 'auto', display: 'flex' }}><Ic n="check" /></span>}</button>)}
   </Pop>
@@ -163,7 +163,7 @@ function Settings({ p, back }: { p: Saved; back: () => void }) {
     {extra && <>
       <Box x={16} y={495} w={370} h={161} style={{ background: c('light-fill'), borderRadius: 8 }} />
       <T x={32} y={507} h={23}>Allow Forks</T>
-      <T x={32} y={532} h={16} s={12} color={c('muted')} style={{ whiteSpace: 'pre' }}>{'Enabling forks lets others start their projects\nusing your published revisions and feature them\nin their videos, helping your music reach more\nlisteners.'}</T>
+      <T x={32} y={532} h={16} s={12} color={c('muted')} style={{ whiteSpace: 'normal', width: pc(278) }}>{'Enabling forks lets others start their projects\nusing your published revisions and feature them\nin their videos, helping your music reach more\nlisteners.'}</T>
       <div style={at(318, 527)}><Toggle label="Allow Forks" checked={forks} onChange={setForks} /></div>
       <Box x={16} y={607} w={370} h={1} style={{ background: c('muted', 25) }} />
       <B x={16} y={608} w={370} label="Select Band" run={() => say('You have no band yet')} />
