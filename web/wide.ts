@@ -32,15 +32,18 @@ export function useTurned(run: () => void) {
 
 /** Starts one time. `open` tells what is open; `stores` are the stores that change it. */
 export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unknown }[]) {
+  const page = document.documentElement
   let width = 0, side = false, told: boolean | null = null, free = false, timer = 0
   const measure = () => {
+    // Not innerWidth and innerHeight: at a turn, an iPhone can tell the new width together with the old height. The size of the page is always one pair.
+    const w = page.clientWidth, h = page.clientHeight
     // The keyboard of the phone takes height away. That is not a turn.
-    if (window.innerWidth !== width || !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')) { width = window.innerWidth; side = width >= SIDE && width > window.innerHeight }
+    if (w !== width || !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')) { width = w; side = w >= SIDE && w > h }
     look()
   }
   look = () => {
     free = mayTurn({ ...open(), more })
-    const now = view.get(), wide = side && free, low = wide && window.innerHeight < LOW
+    const now = view.get(), wide = side && free, low = wide && page.clientHeight < LOW
     if (now.width !== width || now.side !== side || now.wide !== wide || now.low !== low) view.set({ width, side, wide, low })
     if (free === told || !isPhone) return
     // One page closes and the next one opens: only the last word counts.
@@ -49,5 +52,6 @@ export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unk
   }
   for (const s of stores) s.on(() => look())
   window.addEventListener('resize', measure)
+  new ResizeObserver(measure).observe(page) // the `resize` message can come before the page has its new size, and it comes one time only
   measure()
 }
