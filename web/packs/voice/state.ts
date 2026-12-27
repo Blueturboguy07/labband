@@ -18,7 +18,7 @@ type Sound = Pitch & { preset: string | null; chain: Link[]; blend: number }
 export type View = Screen & Sound & { dirty: boolean }
 
 let uid = Date.now() % 1e9
-export const link = (name: string, on = true, vals: Link['vals'] = {}): Link => ({ uid: ++uid, name: FX[name] ? name : 'Gain', on, vals })
+export const link = (name: string, on = true, vals: Link['vals'] = {}, old?: true): Link => ({ uid: ++uid, name: FX[name] ? name : 'Gain', on, vals, ...old && { old } })
 const screen0: Screen = {
   keyMenu: false, detect: false, adv: false, info: false,
   page: 'browser', from: 'browser', presetTab: 'New', presetMenu: false, tooltip: false,
@@ -36,13 +36,13 @@ const store = makeStore<Screen>(screen0)
 export const idOf = (p: Preset) => p.mine ? `my/${p.name}` : p.name
 export const presetOf = (id: string | null) => id?.startsWith('my/') ? shelf.get().presets.find(p => p.name === id.slice(3)) : PRESETS.find(p => p.name === id)
 export const titleOf = (id: string) => id.replace(/^my\//, '')
-export const chainFor = (name: string) => presetOf(name)?.chain.map(([n, vals, on]) => link(n, on !== false, vals)) ?? []
-/** A chain as a preset keeps it. An effect that is off has the third value. */
-export const kept = (chain: Link[]): OwnPreset['chain'] => chain.map(l => l.on ? [l.name, l.vals] : [l.name, l.vals, false])
+export const chainFor = (name: string) => presetOf(name)?.chain.map(([n, vals, on, old]) => link(n, on !== false, vals, old)) ?? []
+/** A chain as a preset keeps it. An effect that is off has the third value, an old reverb the fourth. */
+export const kept = (chain: Link[]): OwnPreset['chain'] => chain.map(l => l.old ? [l.name, l.vals, l.on ? null : false, true] : l.on ? [l.name, l.vals] : [l.name, l.vals, false])
 export const cover = (name: string) => { const p = presetOf(name); return p?.photo ? `center / cover url(${p.photo})` : drawn(p?.tile ? 'tile' + p.tile : titleOf(name)) }
-/** The chain without the ids of its parts: two chains with the same text sound the same. */
-const text = (c: Pick<Link, 'name' | 'on' | 'vals'>[]) => JSON.stringify(c.map(l => [l.name, l.on, Object.entries(l.vals).filter(([k, v]) => v !== standard(l.name, k)).sort()]))
-const isPreset = (chain: Link[], name: string | null | undefined) => !!name && text(chain) === text(chainFor(name))
+/** The chain without the ids of its parts: two chains with the same text have the same settings. Old reverbs count only in own presets, so an old song keeps the name of a preset of ours. */
+const text = (c: Link[], own: boolean) => JSON.stringify(c.map(l => [l.name, l.on, Object.entries(l.vals).filter(([k, v]) => v !== standard(l.name, k)).sort(), own && !!l.old]))
+const isPreset = (chain: Link[], name: string | null | undefined, own = !!name?.startsWith('my/')) => !!name && text(chain, own) === text(chainFor(name), own)
 
 export const current = (): Track | undefined => { const p = project.get(), id = ui.get().trackView ?? p.selectedTrack; return p.tracks.find(t => t.id === id) ?? p.tracks[0] }
 const view = (s: Screen, t?: Track): View => { const chain = t?.chain ?? [], preset = t?.preset && presetOf(t.preset) ? t.preset : null; return { ...s, ...pitch0, ...t?.pitch, preset, chain, blend: t?.blend ?? 1, dirty: !!preset && !isPreset(chain, preset) } }

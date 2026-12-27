@@ -49,9 +49,9 @@ Talk Box | Moves with your voice. | Auto Wah:Depth=70,Amount=80,Sensitivity=60; 
 Stadium | Big, long and wide. | EQ3-M:Low=-2,High=3; D-Delay:Time=1,Feedback=34,Wet Level=26; Studio Reverb:Mix=46,Size=95
 @Vocals
 Vocal Leveler | Clean limiting for an even level. | Vocal Enhancer:Mix=22; Graphic EQ:100 Hz=-4,3.2k Hz=2; DeEsser:Threshold=-24; Clean Limiter:Input=4,Threshold=-3
-Vocal Chorus | Bright, shimmering voice. | FBK Compressor:Threshold=4,Ratio=4; Space Maker:Mix=14; ST Chorus:Speed=32,Depth=60
+Vocal Chorus | Bright, shimmering voice. | FBK Compressor:Threshold=4,Ratio=4; Space Maker:Mix=12,Size=8.8; ST Chorus:Speed=32,Depth=60
 Vocal Octaver | Deep and dark. | Dual Octaver:Low Octave=6,Sub Octave=2,Mix=5; Valve Screamer:Drive=2,Volume=5; Dimension B:Preset=02
-Vocal Phase | A little movement and reverb. | Phase 45:Speed=2.4; Studio Reverb:Mix=18
+Vocal Phase | A little movement and reverb. | Phase 45:Speed=2.4; Space Maker:Mix=8,Size=8,Dampening=5700
 Close Whisper | Every breath is in front. | Noise Gate:Threshold=-56; TecLab BA-2A:Gain=68,Squeeze=88; EQ3-M:Low=-3,High=4
 Podcast | Clear speech. | Noise Gate:Threshold=-46; EZ EQ:High Pass=90,Frequency=3000,Gain=2.5,Low Pass=10000; DIGI Comp:Threshold=-24,Ratio=4,Release=300; DeEsser:Threshold=-22
 Megaphone | Loud street speaker. | EZ EQ:High Pass=600,Frequency=1600,Gain=9,Width=1.5,Low Pass=3600; Distortion++:Distortion=3.6,Volume=4.8

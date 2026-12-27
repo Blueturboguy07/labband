@@ -389,6 +389,100 @@ fn effects_do_what_they_say() {
     assert!(rms(&r[24_000..48_000]) > 0.0002 && rms(&r[80_000..]) < rms(&r[24_000..48_000]), "reverb tail");
 }
 
+/// One effect with these settings: what comes out of both sides.
+fn through(name: &str, v: &[f32], x: &dyn Fn(usize) -> f32, n: usize) -> [Vec<f32>; 2] {
+    let mut f = fx::make(name).unwrap_or_else(|| panic!("no effect {name}"));
+    let mut w = [0.0; fx::VALS]; w[..v.len()].copy_from_slice(v); f.set(&w);
+    let mut out = [vec![], vec![]];
+    for b in 0..n / 128 { let mut l: [f32; 128] = std::array::from_fn(|i| x(b * 128 + i)); let mut r = l; f.run(&mut l, &mut r); out[0].extend(l); out[1].extend(r) }
+    out
+}
+/// Four syllables a second: a deep voice whose tone goes up and down. A real sentence gives 16.3 dB in the test below, this one 15.0 dB.
+fn voice(i: usize) -> f32 {
+    let (t, tau) = (i as f32 / 48_000.0, std::f32::consts::TAU);
+    let turn = 150.0 * t + 4.0 * (1.0 - (0.9 * tau * t).cos());
+    let mouth = |hz: f32| [(500.0f32, 1.0f32, 100.0f32), (1500.0, 0.3, 150.0), (2500.0, 0.15, 200.0)].iter().map(|(at, level, wide)| level / (1.0 + ((hz - at) / wide).powi(2))).sum::<f32>() + if hz < 400.0 { 0.5 } else { 0.0 };
+    (1..30).map(|k| mouth(150.0 * k as f32) * (turn * k as f32 * tau).sin()).sum::<f32>() * 0.15 * (t * 4.0 * tau).sin().max(0.0)
+}
+const REVERBS: [&str; 7] = ["Vocal Verb", "Shimmer", "Studio Reverb", "Room", "Space Maker", "Spring Reverb", "Univerb"];
+
+#[test]
+fn a_new_reverb_is_as_soft_as_in_bandlab() {
+    // Mix 50 takes a quarter of the dry sound away. No echo comes in the first sample.
+    let click = through("Studio Reverb", &[50.0, 90.0, 25.0], &|i| if i == 0 { 1.0 } else { 0.0 }, 128)[0][0];
+    // The reverb alone = all minus the dry voice.
+    let out = &through("Studio Reverb", &[50.0, 90.0, 25.0], &voice, 192_000)[0];
+    let dry: Vec<f32> = (0..out.len()).map(|i| voice(i) * click).collect();
+    let wet: Vec<f32> = out.iter().zip(&dry).map(|(a, b)| a - b).collect();
+    let under = 20.0 * (rms(&dry) / rms(&wet)).log10();
+    println!("dry {click}, the reverb is {under:.1} dB under the voice");
+    assert!((click - 0.75).abs() < 0.001, "dry {click}");
+    assert!((14.0..19.0).contains(&under), "{under} dB");
+}
+
+/// Settings of the seven reverbs, and the level of the left and of the right side in version 0.1.8 (commit e8ba25a): in the first half second, and later.
+const LOUD: [(&str, &[f32], [f32; 4]); 21] = [
+    ("Vocal Verb", &[50.0, 25.0, 40.0, 50.0, 0.0, 1.0, 0.0], [0.08641851, 0.08920692, 0.092046365, 0.09025224]),
+    ("Vocal Verb", &[20.0, 58.0, 27.0, 0.0, 0.0, 0.0, 3.0], [0.08856168, 0.08301384, 0.093360536, 0.0938949]),
+    ("Vocal Verb", &[85.0, 0.0, 100.0, 80.0, 0.0, 1.0, 2.0], [0.036043443, 0.03479612, 0.04830042, 0.050090414]),
+    ("Shimmer", &[40.0, 30.0, 50.0, 50.0], [0.104297355, 0.11005383, 0.12720136, 0.1304783]),
+    ("Shimmer", &[100.0, 100.0, 80.0, 0.0], [0.093934685, 0.099840336, 0.14855637, 0.15470797]),
+    ("Shimmer", &[15.0, 0.0, 0.0, 100.0], [0.08169371, 0.08159242, 0.08399589, 0.08432852]),
+    ("Studio Reverb", &[50.0, 90.0, 25.0], [0.1078408, 0.11438033, 0.11558709, 0.12132163]),
+    ("Studio Reverb", &[6.0, 70.0, 60.0], [0.07839448, 0.0781126, 0.07852841, 0.07907537]),
+    ("Studio Reverb", &[80.0, 10.0, 100.0], [0.10113432, 0.09699381, 0.16817273, 0.17537464]),
+    ("Room", &[0.2], [0.0764914, 0.07953698, 0.077990875, 0.07695115]),
+    ("Room", &[0.5], [0.08015708, 0.080304906, 0.081781834, 0.08393315]),
+    ("Room", &[1.0], [0.09613271, 0.0938479, 0.09471412, 0.101831004]),
+    ("Space Maker", &[10.0, 3.0, 8.0, 7500.0, 0.0], [0.07797813, 0.078423835, 0.07840585, 0.07816701]),
+    ("Space Maker", &[30.0, 3.0, 7.0, 4200.0, 8.0], [0.086072624, 0.08571243, 0.089497104, 0.0903317]),
+    ("Space Maker", &[70.0, 10.0, 10.0, 5200.0, 7.0], [0.108726814, 0.10080573, 0.1801921, 0.18788391]),
+    ("Spring Reverb", &[20.0, 0.0], [0.07962249, 0.079432435, 0.08004384, 0.0804201]),
+    ("Spring Reverb", &[62.0, 1.0], [0.09775369, 0.09764296, 0.10479709, 0.11091371]),
+    ("Spring Reverb", &[100.0, 0.0], [0.12111463, 0.120354, 0.13297084, 0.13906439]),
+    ("Univerb", &[35.0, 7.0], [0.10024207, 0.09747165, 0.108089365, 0.113103196]),
+    ("Univerb", &[60.0, 1.0], [0.09552881, 0.10525996, 0.10778537, 0.1123466]),
+    ("Univerb", &[90.0, 4.0], [0.09097699, 0.09003742, 0.114070356, 0.121514335]),
+];
+
+#[test]
+fn an_old_song_keeps_its_loud_reverbs() {
+    // All tones and a hard start on both sides.
+    let x = |i: usize| voice(i) + if i % 9000 < 30 { 0.3 } else { 0.0 };
+    for (name, v, want) in LOUD {
+        let [l, r] = through(&format!("{name} 1"), v, &x, 72_064);
+        let got = [rms(&l[..24_000]), rms(&r[..24_000]), rms(&l[24_000..]), rms(&r[24_000..])];
+        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < b * 1e-4), "{name} {v:?}: {got:?}, in version 0.1.8 {want:?}");
+        // A new one is not the same: the voice or the reverb is softer.
+        let new = through(name, v, &x, 72_064);
+        assert!(rms(&new[0]) < rms(&l) * 0.99, "{name} {v:?}");
+        assert_eq!(fx::numbers(name), fx::numbers(&format!("{name} 1")));
+    }
+    // Two AutoPitch sounds have a reverb of their own. They stay as they are in every song.
+    for (style, want) in [("Ocean", [0.07624017, 0.08065698]), ("Halo", [0.09039242, 0.08567016])] {
+        let mut p = studio_core::pitch::Pitch::new(&studio_core::pitch::Tune { key: 0, mask: studio_core::pitch::mask("Major"), amount: 1.0, style: studio_core::pitch::style(style), harmony: 1.0, algo: 0 });
+        let (mut l, mut r) = (vec![], vec![]);
+        for b in 0..750 { let v: [f32; 128] = std::array::from_fn(|i| voice(b * 128 + i)); let (mut a, mut c) = ([0.0; 128], [0.0; 128]); p.run(&v, &mut a, &mut c); l.extend(a); r.extend(c) }
+        let got = [rms(&l), rms(&r)];
+        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < b * 1e-3), "{style}: {got:?}, in version 0.1.8 {want:?}");
+    }
+}
+
+#[test]
+fn a_reverb_keeps_nothing_of_other_settings_or_kinds() {
+    let every: Vec<String> = REVERBS.iter().flat_map(|n| [n.to_string(), format!("{n} 1")]).collect();
+    let (a, b): (fx::Vals, fx::Vals) = (std::array::from_fn(|i| [90.0, 3.0, 80.0, 60.0, 8.0, 1.0, 2.0][i % 7]), std::array::from_fn(|i| [40.0, 0.0, 30.0, 90.0, 0.0, 0.0, 1.0][i % 7]));
+    let sound = |f: &mut Box<dyn fx::Fx>| { let mut out = vec![]; for b in 0..200 { let mut l: [f32; 128] = std::array::from_fn(|i| voice(b * 128 + i)); let mut r = l; f.run(&mut l, &mut r); out.extend(l); out.extend(r) } out };
+    let alone: Vec<Vec<f32>> = every.iter().map(|n| { let mut f = fx::make(n).unwrap(); f.set(&b); sound(&mut f) }).collect();
+    for (n, want) in every.iter().zip(&alone) {
+        // Each other kind works first, then this one gets two settings.
+        for other in &every { let mut f = fx::make(other).unwrap(); f.set(&a); f.run(&mut [0.5; 128], &mut [0.5; 128]) }
+        let mut f = fx::make(n).unwrap();
+        f.set(&a); f.set(&b);
+        assert!(sound(&mut f) == *want, "{n}");
+    }
+}
+
 #[test]
 fn stretch_keeps_the_pitch_and_shift_keeps_the_time() {
     let c = synth::Clip { audio: ((0..96_000).map(sine(330.0)).collect::<Vec<f32>>()).into(), stereo: false };
