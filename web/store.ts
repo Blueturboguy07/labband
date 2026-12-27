@@ -368,6 +368,16 @@ function placeTake(t: Track, r: Region, rounds: number[] = []) {
   const all = r.clip ? [...takesUnder(t.regions, r.start, r.dur), ...own.length ? own : [layer(r)]] : []
   placeRegion(t.id, all.length > 1 ? { ...r, take: true, takes: all, used: Math.max(0, all.findIndex(k => alikeTake(k, layer(r)))) } : r)
 }
+/** A recording of sound that ended, from `start` on. Also one that comes back after the app closed. */
+export function endTake(target: Track, clip: string | undefined, start: number, dur: number, p = project.get()) {
+  // With the cycle on, the recording goes around. The last full round is the region, all rounds are takes.
+  const bar = barSeconds(p), a = p.cycleFrom * bar, long = (p.cycleTo - p.cycleFrom) * bar, first = a + long - start
+  if (p.cycle && start < a + long && dur > first + .05) {
+    const rounds = Math.floor((dur - first) / long + .02), whole = rounds > 0 || first >= long * .98
+    return placeTake(target, { id: freshId(), start: a, dur: whole ? long : dur - first, wave: 'silent', clip, len: dur, offset: rounds > 0 ? first + (rounds - 1) * long : whole ? first - long : first }, Array.from({ length: rounds + 2 }, (_, k) => first + (k - 1) * long))
+  }
+  placeTake(target, { id: freshId(), start, dur, wave: 'silent', clip, len: dur, offset: 0 })
+}
 export async function stop() {
   const p = project.get(), was = p.transport
   if (was === 'stopped') return
@@ -389,14 +399,7 @@ export async function stop() {
     const notes = lastTake.notes.map(n => ({ ...n, t: q(n.t + shift), d: n.d || Math.max(.05, len / beat - n.t - shift) })).filter(n => n.t > -.01)
     return placeNotes(target, { id: freshId(), start, dur: len, wave: 'silent', notes }, p.settings.overdub)
   }
-  if (!take) return
-  // With the cycle on, the recording goes around. The last full round is the region, all rounds are takes.
-  const first = a + long - lastTake.start
-  if (p.cycle && lastTake.start < a + long && dur > first + .05) {
-    const rounds = Math.floor((dur - first) / long + .02), whole = rounds > 0 || first >= long * .98
-    return placeTake(target, { id: freshId(), start: a, dur: whole ? long : dur - first, wave: 'silent', clip: take.clip, len: dur, offset: rounds > 0 ? first + (rounds - 1) * long : whole ? first - long : first }, Array.from({ length: rounds + 2 }, (_, k) => first + (k - 1) * long))
-  }
-  placeTake(target, { id: freshId(), start: lastTake.start, dur, wave: 'silent', clip: take.clip, len: dur, offset: 0 })
+  if (take) endTake(target, take.clip, lastTake.start, dur, p)
 }
 engine.on({
   time: t => clock.set(t),

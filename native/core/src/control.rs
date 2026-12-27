@@ -88,7 +88,6 @@ struct Control {
     measured_route: String,
     offset_ms: f64,
     notice: Option<String>,
-    recovered: Option<Value>,
     serial: u64,
 }
 
@@ -105,7 +104,7 @@ impl Engine {
         let shared = Arc::new(Shared::default());
         let mut control = Control {
             dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), sounds: HashMap::new(), turn: 0, writer: None,
-            monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, out_ms: None, measured_ms: None, measured_at: None, round: true, measured_route: String::new(), offset_ms: 0.0, notice: None, recovered: None, serial: 0,
+            monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, out_ms: None, measured_ms: None, measured_at: None, round: true, measured_route: String::new(), offset_ms: 0.0, notice: None, serial: 0,
         };
         control.load();
         let audio = Audio::new(inbox, trash, shared.clone());
@@ -232,13 +231,20 @@ impl Control {
             self.measured_route = d["measuredRoute"].as_str().unwrap_or("").into();
             self.offset_ms = d["offsetMs"].as_f64().unwrap_or(0.0);
         }
-        // A take that was open when the app closed.
-        let mark = self.dir.join("recording.json");
-        if let Some(d) = fs::read_to_string(&mark).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
-            let name = d["clip"].as_str().unwrap_or("").to_string();
-            if let Ok(c) = self.clip(&name) { let seconds = c.frames() as f64 / SR as f64; if seconds > 0.3 { self.recovered = Some(json!({"clip": name, "track": d["track"], "at": d["at"], "seconds": seconds})) } }
-        }
-        let _ = fs::remove_file(mark);
+    }
+    /// The note of the newest take, until a saved file names this take.
+    fn mark(&self) -> Option<Value> { fs::read_to_string(self.dir.join("recording.json")).ok().and_then(|t| serde_json::from_str(&t).ok()) }
+    fn unmark(&self, text: &str) {
+        if self.mark().is_some_and(|d| d["clip"].as_str().is_some_and(|c| text.contains(&format!("\"{c}\"")))) { let _ = fs::remove_file(self.dir.join("recording.json")); }
+    }
+    /// A take that no song has: the app closed during the recording, or before the page wrote the song.
+    fn recovered(&mut self) -> Option<Value> {
+        let d = self.mark()?;
+        let name = d["clip"].as_str()?;
+        let seconds = self.clip(name).map_or(0.0, |c| c.frames() as f64 / SR as f64);
+        if seconds > 0.3 { return Some(json!({"clip": name, "track": d["track"], "at": d["at"], "seconds": seconds})) }
+        let _ = fs::remove_file(self.dir.join("recording.json"));
+        None
     }
 
     // ---- sounds ----
@@ -641,12 +647,12 @@ impl Control {
                 }
                 return Ok(json!({"removed": gone}));
             }
-            "take.recovered" => return Ok(self.recovered.take().unwrap_or(Value::Null)),
+            "take.recovered" => return Ok(if busy { Value::Null } else { self.recovered().unwrap_or(Value::Null) }),
             "file.read" => { let t = fs::read_to_string(self.dir.join("files").join(safe(text(&v, "name")?)?)).ok(); return Ok(json!({"text": t})) }
             "file.write" => {
                 let name = format!("files/{}", safe(text(&v, "name")?)?);
                 if let Some(b) = v["base64"].as_str() { let p = self.write(&name, &from_base64(b)?)?; return Ok(json!({"path": p.to_string_lossy()})) }
-                match v["text"].as_str() { Some(t) => { let p = self.write(&name, t.as_bytes())?; return Ok(json!({"path": p.to_string_lossy()})) } None => { let _ = fs::remove_file(self.dir.join(name)); } }
+                match v["text"].as_str() { Some(t) => { let p = self.write(&name, t.as_bytes())?; self.unmark(t); return Ok(json!({"path": p.to_string_lossy()})) } None => { let _ = fs::remove_file(self.dir.join(name)); } }
             }
             "route.set" => {
                 let had = self.headphones;
@@ -755,7 +761,8 @@ impl Control {
         if self.measured_ms.is_some() && self.measured_at.is_none() { self.measured_at = Some(self.reported_ms); let _ = self.save(); }
         let clip = self.fresh("take");
         let mut file = wav::FloatWriter::create(&self.dir.join("clips").join(format!("{clip}.wav")), 1).map_err(err)?;
-        self.write("recording.json", json!({"clip": clip, "track": v["track"], "at": v["at"]}).to_string().as_bytes())?;
+        // A take of a sampler pad belongs to no track.
+        if v["quiet"] != true { self.write("recording.json", json!({"clip": clip, "track": v["track"], "at": v["at"]}).to_string().as_bytes())?; }
         let (sink, mut source) = RingBuffer::<f32>::new(SR as usize * 10);
         let flags = Arc::new(RecFlags::default());
         let thread_flags = flags.clone();
@@ -796,10 +803,9 @@ impl Control {
         let written = w.thread.join().map_err(|_| "writer_failed".to_string())?;
         if w.flags.dropped.load(Relaxed) > 0 { self.notice = Some("take_has_gaps".into()) }
         if written.is_err() { self.notice = Some("disk_error".into()) }
-        let _ = fs::remove_file(self.dir.join("recording.json"));
         let c = self.clip(&w.clip)?;
         let seconds = c.frames() as f64 / SR as f64;
-        if seconds < 0.1 { let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", w.clip))); return Ok(Value::Null) }
+        if seconds < 0.1 { self.unmark(&format!("\"{}\"", w.clip)); let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", w.clip))); return Ok(Value::Null) }
         Ok(json!({"clip": w.clip, "seconds": seconds}))
     }
 

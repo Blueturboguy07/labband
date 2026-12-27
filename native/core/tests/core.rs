@@ -131,7 +131,6 @@ fn records_in_time_with_count_in_and_delay() {
     // The count-in clicks are before the take; the beat at 1.5 s is 0.5 s after its start.
     assert!(first(&take, 0.2).abs_diff(24_000) <= 2, "{}", first(&take, 0.2));
     assert!((r["result"]["seconds"].as_f64().unwrap() - take.len() as f64 / 48_000.0).abs() < 1e-9);
-    assert!(!p.dir.join("recording.json").exists());
 }
 
 /// Reports 0ca9f173 and 6675adce: the input comes late in a take. The silence that fills the time is not in the take.
@@ -259,6 +258,31 @@ fn open_take_comes_back_after_a_crash() {
     let r: Value = serde_json::from_str(&again.command(r#"{"cmd":"take.recovered"}"#)).unwrap();
     assert_eq!(r["result"]["track"], "v");
     assert!(r["result"]["seconds"].as_f64().unwrap() > 0.5, "{r}");
+}
+
+/// The phone ends the take, and the app closes before the page has written the song with this take.
+#[test]
+fn an_ended_take_comes_back_until_a_song_has_it() {
+    let p = Phone::new("gap", 480, 0.0, 1.0, Box::new(sine(220.0)));
+    p.song(song_of(vec![track("v", json!({}))], json!({})));
+    let write = |text: String| p.cmd(json!({"cmd": "file.write", "name": "session.json", "text": text}));
+    // The app "dies": the next start sees the folder as it is on the disk now.
+    let next = || -> Value { serde_json::from_str::<Value>(&Engine::open(&p.dir).unwrap().command(r#"{"cmd":"take.recovered"}"#)).unwrap()["result"].clone() };
+    p.cmd(json!({"cmd": "record.start", "track": "v", "at": 2.0}));
+    p.wait(3.0);
+    let take = p.cmd(json!({"cmd": "record.stop"}))["result"].clone();
+    write(r#"{"song":{"tracks":[{"id":"v","regions":[]}]}}"#.into());
+    let back = json!({"clip": take["clip"], "track": "v", "at": 2.0, "seconds": take["seconds"]});
+    assert_eq!(next(), back);
+    // That start ended too before its page wrote the song.
+    assert_eq!(next(), back);
+    write(json!({"song": {"tracks": [{"id": "v", "regions": [{"clip": take["clip"]}]}]}}).to_string());
+    assert_eq!(next(), Value::Null, "the song has the take");
+    // A take of a sampler pad belongs to no track.
+    p.cmd(json!({"cmd": "record.start", "track": "pad", "at": 0.0, "quiet": true}));
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert!(p.cmd(json!({"cmd": "record.stop"}))["result"]["clip"].is_string());
+    assert_eq!(next(), Value::Null, "a pad");
 }
 
 #[test]

@@ -1,12 +1,14 @@
 // A take that the phone ends by itself (home, power key, a call) stays in the song. The report "not playing" can come before the take.
+// A take that comes back after the app closed lies in the song like after a normal recording.
 import { strict as is } from 'node:assert'
 import { createServer } from 'vite'
 
 const none = () => {}, events = { addEventListener: none, removeEventListener: none }, box = new Map<string, string>(), hears: Record<string, (d: unknown) => void> = {}
 const state = { recording: false, monitor: false, notice: null, route: { name: '', headphones: false, bluetooth: false }, latency: {} }, reply = (result: unknown) => JSON.stringify({ ok: true, result, state })
 /** What the core answers to `record.stop` of the page: nothing, because the phone was faster. */
-const calls: Record<string, (o: any) => Promise<unknown>> = { command: async ({ json }: { json: string }) => { if (JSON.parse(json).cmd === 'record.stop') await order.shift()?.(); return { reply: reply(null) } }, start: async () => ({ reply: reply(null), mic: true }), volume: async () => ({ volume: 1 }) }
+const calls: Record<string, (o: any) => Promise<unknown>> = { command: async ({ json }: { json: string }) => { const { cmd, name, text } = JSON.parse(json); if (cmd === 'record.stop') await order.shift()?.(); if (name === 'session.json') session = text; return { reply: reply(cmd === 'take.recovered' ? back : null) } }, start: async () => ({ reply: reply(null), mic: true }), volume: async () => ({ volume: 1 }) }
 const order: (() => unknown)[] = []
+let back: unknown = null, session = ''
 Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform: { name: 'android', plugins: {} }, Capacitor: {
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }] }],
   nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: (_: string, _name: string, o: { eventName: string }, cb: (d: unknown) => void) => { hears[o.eventName] = cb; return '1' } }, document: { ...events, hidden: false }, requestAnimationFrame: () => 0, cancelAnimationFrame: none, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) }, sessionStorage: { getItem: () => null, setItem: none } })
@@ -29,6 +31,23 @@ is.equal(project.get().transport, 'stopped')
 // The take of the phone is used only once.
 await go(); quiet(); await wait(20)
 is.deepEqual(clips(), ['one', 'two'])
+
+// The app closed during a recording over old sound: the same song as after a normal stop, also with the cycle on.
+const old = { id: 'r', start: 0, dur: 10, len: 10, offset: 0, wave: 'silent', clip: 'take-a-1' }, id = project.get().tracks[0].id
+const song = () => JSON.parse(JSON.stringify(project.get().tracks[0].regions, (k, v) => k === 'id' ? undefined : v))
+for (const cycle of [false, true]) {
+  const fresh = () => project.set({ cycle, cycleFrom: 1, cycleTo: 2, tracks: [{ ...project.get().tracks[0], regions: [old] }] })
+  fresh(); store.clock.set(2); await record(); await wait(300); hears.state({ reply: reply({ clip: 'take-b-2', seconds: 5 }) }); await wait(20)
+  const normal = song()
+  is.ok(normal.some((r: { takes?: { clip: string }[] }) => r.takes?.some(t => t.clip === 'take-a-1')), 'the old sound is a take')
+  is.ok(session.includes('"take-b-2"'), 'the song with the take is written at once')
+  fresh(); session = ''; back = { clip: 'take-b-2', track: id, at: 2, seconds: 5 }; await native.rescue()
+  is.deepEqual(song(), normal, `the take that came back, cycle ${cycle}`)
+  is.ok(session.includes('"take-b-2"'))
+  // The app closed again before the core forgot the take.
+  await native.rescue()
+  is.deepEqual(song(), normal, 'the take comes back only once')
+}
 await vite.close()
 console.log('takes ok')
 process.exit(0)
