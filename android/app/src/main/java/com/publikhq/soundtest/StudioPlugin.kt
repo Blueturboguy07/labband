@@ -13,6 +13,8 @@ import android.webkit.JavascriptInterface
 import androidx.activity.result.ActivityResult
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
@@ -258,6 +260,8 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     fun turn(call: PluginCall) {
         val free = call.getBoolean("free") == true
         activity.runOnUiThread {
+            // A swipe from the edge shows the hidden bars for a moment, over the page. They do not stay and make the page lower.
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView).systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             activity.requestedOrientation = if (free) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             call.resolve()
         }

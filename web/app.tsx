@@ -117,6 +117,8 @@ function App() {
   // On Android the Studio takes the whole screen. The clock of the phone shows on the Create page only. A phone on its side has no clock.
   const full = side || u.screen !== 'create' && Capacitor.getPlatform() === 'android'
   useEffect(() => { if (Capacitor.isNativePlatform()) SystemBars[full ? 'hide' : 'show']({ bar: SystemBarType.StatusBar }).catch(() => {}) }, [full])
+  // On its side, an Android phone hides its lower bar too, like the reference: 24 px more for the keys.
+  useEffect(() => { if (Capacitor.getPlatform() === 'android') SystemBars[side ? 'hide' : 'show']({ bar: SystemBarType.NavigationBar }).catch(() => {}) }, [side])
   return <div className={`app${wide ? ' wide' : ''}${low ? ' low' : ''}`}>
     {u.screen === 'create' ? <Create /> : <Studio />}
     <Sheets />
