@@ -6,6 +6,7 @@ import { barSeconds, beatSeconds, clock, editTrack, freshId, gesture, makeStore,
 import { engine } from '../../engine'
 import { NAMES, noteName } from './song'
 import { t as say } from '../../lang'
+import { useTurned, useWide } from '../../wide'
 
 const ROW = 32, SIDE = 34, TOP = 164
 const kept = makeStore<{ copied: Note[] | null; length: number }>({ copied: null, length: .25 })
@@ -13,7 +14,7 @@ type Hit = { r: Region; n: Note }
 const mine = (t: Track) => project.get().tracks.find(x => x.id === t.id)!
 
 export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] : noteName(m) }: { t: Track; low: number; high: number; names?: (m: number) => string }) {
-  const p = project.use(p => ({ tempo: p.tempo, beats: p.beats, note: p.note, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo, snap: p.snap })), beat = beatSeconds(p), bar = barSeconds(p)
+  const onSide = useWide(), p = project.use(p => ({ tempo: p.tempo, beats: p.beats, note: p.note, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo, snap: p.snap })), beat = beatSeconds(p), bar = barSeconds(p)
   const [wide, setWide] = useState(128), [sel, setSel] = useState<Set<Note>>(new Set()), [tool, setTool] = useState<null | 'velocity' | 'quantize'>(null), [box, setBox] = useState<null | { x: number; y: number; on: 'note' | 'grid' }>(null), [page, setPage] = useState(0)
   const root = useRef<HTMLDivElement>(null), layer = useRef<HTMLDivElement>(null), shade = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null), rows = useRef<HTMLDivElement>(null), side = useRef<HTMLDivElement>(null), ruler = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null)
   const view = useRef({ x: 0, y: 0, wide }), stopFling = useRef(() => {}), scale = beat ? wide / beat : 1
@@ -38,6 +39,21 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
     center(); paint()
   }, [])
   useLayoutEffect(() => { let first = true; return clock.on(() => { if (!first) center(); first = false; paint() }) }, [beat, wide])
+  // The phone turns: the row in the middle stays in the middle. The row of a tool moves nothing.
+  const now = useRef({ tool, paint }); now.current = { tool, paint }
+  useLayoutEffect(() => {
+    let h = size().h, had = tool
+    const o = new ResizeObserver(() => { const n = size().h; if (now.current.tool === had) view.current.y += (h - n) / 2; h = n; had = now.current.tool; now.current.paint() })
+    o.observe(root.current!)
+    return () => o.disconnect()
+  }, [])
+  useTurned(() => setBox(null))
+  // On its side the row of a tool hides the lowest notes. The chosen notes come up.
+  useLayoutEffect(() => {
+    if (!onSide || !tool || !sel.size) return
+    const m = [...sel].map(n => n.m), v = view.current
+    v.y = Math.max(v.y, Math.min((high - Math.min(...m) + 1) * ROW + 2 - size().h, (high - Math.max(...m)) * ROW - 2)); paint()
+  }, [tool, onSide])
   const reset = () => { setBox(null); setTool(null); setSel(new Set()) }
   useBack(() => { if (box || tool || sel.size) reset(); else (document.querySelector(`.panel [aria-label="${say('Close')}"]`) as HTMLElement | null)?.click() })
 
@@ -115,7 +131,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
     })
   }
 
-  const left = page * (window.innerWidth - SIDE) / scale, right = left + 2.2 * window.innerWidth / scale, firstBeat = Math.floor(left / beat), list = [...sel]
+  const span = root.current?.clientWidth ?? window.innerWidth, left = page * (span - SIDE) / scale, right = left + 2.2 * span / scale, firstBeat = Math.floor(left / beat), list = [...sel]
   const TOOLS: [string, IconName | 'V' | 'Q' | 'S', () => void][] = box?.on === 'note'
     ? [['Delete', 'trash', () => { change(sel, () => null); reset() }], ['Copy', 'copy', () => { const at = Math.min(...list.map(n => n.t)); kept.set({ copied: list.map(n => ({ ...n, t: n.t - at })) }); setBox(null) }], ['Velocity', 'V', () => { setBox(null); setTool('velocity') }], ['Quantize', 'Q', () => { setBox(null); setTool('quantize') }]]
     : [...(kept.get().copied ? [['Paste', 'paste', () => {
@@ -130,7 +146,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
       {t.regions.filter(r => r.notes && r.start < right && r.start + r.dur > left).map(r => <i key={r.id} className="part" style={{ left: r.start * scale, width: r.dur * scale }} />)}
       {Array.from({ length: Math.ceil((right - left) / beat) + 1 }, (_, i) => firstBeat + i).filter(b => wide > 50 || b % p.beats === 0).map(b => <small key={b} style={{ left: b * wide + 3 }}>{`${Math.floor(b / p.beats) + 1}${b % p.beats ? `.${b % p.beats + 1}` : ''}`}</small>)}
     </div></div>
-    <div ref={root} className="bx-midi" aria-label="Notes" style={{ top: TOP, bottom: tool ? 95 : 8 }} onPointerDown={down} onClick={tap}>
+    <div ref={root} className="bx-midi" aria-label="Notes" style={{ top: TOP, bottom: onSide ? tool ? 48 : 0 : tool ? 95 : 8 }} onPointerDown={down} onClick={tap}>
       <div className="grid">
         <div ref={rows} className="rows">{Array.from({ length: high - low + 1 }, (_, i) => high - i).map(m => <i key={m} className={m % 12 === 0 ? 'c' : m % 12 === 7 ? 'g' : ''} />)}</div>
         <div ref={shade}>{t.regions.filter(r => r.notes).map(r => <i key={r.id} className="part" style={{ left: r.start * scale, width: r.dur * scale }} />)}</div>
@@ -139,7 +155,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
         <div ref={head} className="bx-mhead" />
       </div>
       <div className="keysname"><div ref={side}>{Array.from({ length: high - low + 1 }, (_, i) => high - i).map(m => <span key={m} className={m % 12 === 0 ? 'c' : ''}>{names(m)}</span>)}</div></div>
-      {box && <div className="bx-tools" style={{ left: Math.min(box.x, window.innerWidth - 8 - TOOLS.length * 48), top: Math.min(box.y, (root.current?.clientHeight ?? 400) - 48) }} onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+      {box && <div className="bx-tools" style={{ left: Math.min(box.x, span - 8 - TOOLS.length * 48), top: Math.min(box.y, (root.current?.clientHeight ?? 400) - 48) }} onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
         {TOOLS.map(([label, icon, run]) => <button key={label} aria-label={label} onClick={run}>{icon === 'V' ? <b>V</b> : icon === 'Q' ? <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 3v18M9 5h11M9 10h7M9 15h11M9 20h5" /></svg> : icon === 'S' ? <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M8.500 8.500h7v7h-7z" /><path d="M3.500 3.500h17v17h-17z" strokeDasharray="1.500 2" /></svg> : <Icon name={icon} size={22} />}</button>)}
       </div>}
     </div>

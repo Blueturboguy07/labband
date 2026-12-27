@@ -8,7 +8,9 @@ export const TURNS = new Set([
   'studio', 'track', 'automation', 'setKey', 'exit',
   'regionToolbar', 'regionToolbar/toolbar', 'regionToolbar/menu', 'regionToolbar/ai', 'regionToolbar/paste',
   'regionToolbar/gain', 'regionToolbar/transpose', 'regionToolbar/timestretch', 'regionToolbar/shift', 'regionToolbar/fade', 'regionToolbar/loop', 'regionToolbar/denoise',
-  'virtualInstruments',
+  'virtualInstruments', 'virtualInstruments/midi', 'virtualInstruments/kits', 'newInstrument',
+  'sampler', 'sampler/midi', 'sampler/kits', 'sampler/mine', 'drumMachine', 'drumMachine/kits', 'insertPattern', 'choosePattern',
+  'looper', 'looper/kits', 'newLooper',
   'sheet/new', 'sheet/color',
 ])
 

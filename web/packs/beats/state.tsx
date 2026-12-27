@@ -72,12 +72,15 @@ export const Wave = ({ seed, n, w, h, c = 'var(--muted)', mid }: { seed: number;
 
 /** Top of an instrument panel: icon, track name, sound name, close. */
 export function Head({ t, sub, onSub, y = 106, accent, children }: { t: Track; sub?: string; onSub?: () => void; y?: number; accent?: boolean; children?: ReactNode }) {
+  // `bx-head`: on a low phone on its side the head goes up a little, so the pads stay high enough for a finger.
   return <>
     <span className="bx-grab" />
+    <div className={y === 106 ? 'bx-head' : undefined}>
     <span style={{ ...at(6, y + 3), color: 'var(--c)', display: 'flex' }}><Icon name={kindIcon(t.kind)} size={28} /></span>
     <span className="t bx-name" style={{ top: y, right: children ? 190 : 60 }}>{own(t.name)}</span>
     {sub && <button className="bx-sound" style={{ top: y + 11, color: accent ? 'var(--c)' : undefined }} aria-label={sub} disabled={!onSub} onClick={onSub}><span className="t">{sub}</span>{onSub && <Icon name="chevron" size={13} />}</button>}
     {children}
     <button style={{ position: 'absolute', right: 0, top: y - 7, width: 48, height: 48 }} aria-label="Close" onClick={closePanel}><Icon name="close" size={24} /></button>
+    </div>
   </>
 }

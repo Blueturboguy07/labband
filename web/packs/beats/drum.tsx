@@ -1,5 +1,5 @@
 // The drum machine: a grid of eight rows, the letters A to H, and the sheets that put patterns into the song.
-import { memo, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointer } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointer, type ReactNode } from 'react'
 import { Icon, Menu, Pop, Sheet, Slider } from '../../ui'
 import { drag } from '../../feel'
 import { editRegion, gesture, project, shelf, ui, type Track } from '../../store'
@@ -10,7 +10,10 @@ import { useTrack } from '../../screens/tracks'
 import { DRUM_NAMES, HIT, LETTERS, STARTERS, STEPS, clearPattern, drumView, drums, force, insertPattern, isEmpty, loopPattern, newPattern, pickLetter, setBars, setData, setPattern, stepSeconds, strength, usedPatterns, useStarter, type Drums } from './song'
 import { Head, I, T, at, bx, pop } from './state'
 import { KitList } from './browse'
+import { appBox, useWide } from '../../wide'
 
+/** x of a step, `part` of the way from the first to the end. On its side the scroll bar needs 32 px at the right. */
+const stepAt = (part: number, wide: boolean) => wide ? `calc(48px + (100% - 78px) * ${part})` : `calc(49px + (100% - 56.4px) * ${part})`
 const bottom = 49 // the grid ends 49 px above the panel's end
 const put = (row: string, i: number, c: string) => row.slice(0, i) + c + row.slice(i + 1)
 const barsText = (n: number) => n === 1 ? '1 bar' : `${n} bars`
@@ -32,8 +35,21 @@ const Row = memo(function Row({ cells, r, vel }: { cells: string; r: number; vel
   return <div>{[...cells].map((c, i) => <button key={i} aria-label={`step ${r + 1} ${i + 1}`} aria-pressed={c !== '0'} style={c !== '0' ? { '--v': `${force(c) * 100}%` } as CSSProperties : undefined}>{vel && c !== '0' && <b />}</button>)}</div>
 })
 
+/** On a phone on its side the eight rows are 24 px high and scroll up and down, with a small bar at the right. Upright this box is not there. */
+function Scroller({ children }: { children: ReactNode }) {
+  const wide = useWide(), box = useRef<HTMLDivElement>(null), bar = useRef<HTMLElement>(null)
+  const put = () => {
+    const b = box.current, i = bar.current
+    if (!b || !i) return
+    const part = b.clientHeight / b.scrollHeight
+    i.style.height = `${b.clientHeight * part}px`; i.style.transform = `translateY(${b.offsetTop + b.scrollTop * part}px)`
+  }
+  useLayoutEffect(put, [wide])
+  return <><div ref={box} className="bx-drumgrid" onScroll={put}>{children}</div>{wide && <i ref={bar} className="bx-thumb" />}</>
+}
+
 function Grid({ t, d, n, page, vel }: { t: Track; d: Drums; n: number; page: number; vel: boolean }) {
-  const pat = d.patterns[n], first = page * STEPS, box = useRef<HTMLDivElement>(null)
+  const wide = useWide(), pat = d.patterns[n], first = page * STEPS, box = useRef<HTMLDivElement>(null)
   const read = (r: number, c: number) => drums(project.get().tracks.find(x => x.id === t.id)!).patterns[n].rows[r][first + c]
   const write = (cells: [number, number][], v: string) => {
     const now = project.get().tracks.find(x => x.id === t.id)!, rows = [...drums(now).patterns[n].rows]
@@ -62,6 +78,7 @@ function Grid({ t, d, n, page, vel }: { t: Track; d: Drums; n: number; page: num
       end: () => { gesture.end(); hear(a.r, read(a.r, a.c)) },
     }))
     drag(e, {
+      axis: wide ? 'x' : undefined, // up and down scrolls the rows
       start: () => { gesture.start(); write([[a.r, a.c]], value) },
       move: (_, __, m) => {
         const far = Math.max(1, Math.ceil(Math.hypot(m.clientX - last.x, m.clientY - last.y) / 6)), cells: [number, number][] = []
@@ -79,9 +96,9 @@ function Grid({ t, d, n, page, vel }: { t: Track; d: Drums; n: number; page: num
 
 /** Things that move while the pattern plays: the light column, the row icons and the block in the strip. */
 function Rows({ t, d, n, page, step }: { t: Track; d: Drums; n: number; page: number; step: number }) {
-  const { pop: open, rowSel } = bx.use(s => ({ pop: s.pop, rowSel: s.rowSel })), rows = d.patterns[n].rows
+  const wide = useWide(), { pop: open, rowSel } = bx.use(s => ({ pop: s.pop, rowSel: s.rowSel })), rows = d.patterns[n].rows
   return <>
-    {step >= 0 && Math.floor(step / STEPS) === page && <i className="bx-now16" style={{ left: `calc(49px + (100% - 56.4px) * ${(step % STEPS) / STEPS})`, bottom }} />}
+    {step >= 0 && Math.floor(step / STEPS) === page && <i className="bx-now16" style={{ left: stepAt((step % STEPS) / STEPS, wide), bottom }} />}
     <div className="bx-rowicons" style={{ bottom }}>{d.sounds.map((s, r) => <button key={r} aria-label={`${DRUM_NAMES[s]}, row ${r + 1}`} className={open === 'row' && rowSel === r || step >= 0 && rows[r][step] !== '0' ? 'on' : ''}
       onClick={() => { bx.set({ rowSel: r }); pop('row'); engine.touch(t.id, s, force(HIT)) }}><I n={`k${s}`} s={20} w={2} /><i className="bx-tri" /></button>)}</div>
   </>
@@ -99,7 +116,7 @@ function Strip({ d, n, page, step, go }: { d: Drums; n: number; page: number; st
 
 function Inner({ t }: { t: Track }) {
   const s = bx.use(s => ({ pop: s.pop, rowSel: s.rowSel, page: s.page, vel: s.vel, tip: s.tip })), n = drumView.use(v => v.letter[t.id] ?? 0), copied = drumView.use(v => v.copied), looping = drumView.use(v => v.loop?.track === t.id)
-  const playing = project.use(p => p.transport !== 'stopped')
+  const playing = project.use(p => p.transport !== 'stopped'), wide = useWide()
   const d = drums(t), pat = d.patterns[n], page = Math.min(s.page, pat.bars - 1), empty = isEmpty(pat), vel = s.vel && !empty, step = useStep(t, pat.bars * STEPS)
   const close = () => bx.set({ pop: '' })
   useEffect(() => { if (playing) loopPattern(null) }, [playing])
@@ -107,23 +124,25 @@ function Inner({ t }: { t: Track }) {
   const swing = d.swing ? `Swing: ${d.swing}%` : 'No Swing'
   return <>
     <Head t={t} sub={d.kit} onSub={playing ? undefined : () => bx.set({ view: 'kits', pop: '' })} />
+    <div className="bx-drumpills">
     <button className={vel ? 'bx-pill on' : 'bx-pill'} style={{ ...at(8, 155, 39, 31), opacity: empty ? .4 : 1 }} disabled={empty} aria-label="Velocity" aria-pressed={vel} onClick={() => bx.set({ vel: !vel })}><Icon name="speaker" size={20} /></button>
     <button className={s.pop === 'swing' ? 'bx-pill on' : 'bx-pill'} style={{ ...at(55, 155, undefined, 31), padding: '0 14px 0 16px' }} onClick={() => pop('swing')}><span className="t">{swing}</span><Icon name={s.pop === 'swing' ? 'up' : 'down'} size={16} /></button>
     <button className={s.pop === 'bars' ? 'bx-pill on' : 'bx-pill'} style={{ position: 'absolute', right: 41, top: 155, height: 31, padding: '0 14px 0 16px' }} onClick={() => pop('bars')}><span className="t">{barsText(pat.bars)}</span><Icon name={s.pop === 'bars' ? 'up' : 'down'} size={16} /></button>
-    <button style={{ position: 'absolute', right: -4, top: 147, width: 48, height: 48 }} aria-label="View More" onClick={() => pop('menu')}><Icon name="dots" size={22} /></button>
-    {[0, 1, 2, 3].map(b => <span key={b} className="t bx-beat" style={{ left: `calc(48px + (100% - 56.4px) * ${b / 4})` }}>{`${page + 1}:${b + 1}`}</span>)}
-    <Rows t={t} d={d} n={n} page={page} step={step} />
-    <Grid t={t} d={d} n={n} page={page} vel={vel} />
-    <button style={{ position: 'absolute', left: 0, bottom: 1, width: 44, height: 46 }} aria-label={looping ? 'Stop pattern' : 'Play pattern'} disabled={playing} onClick={() => loopPattern(looping ? null : t)}>{looping ? <i className="bx-stop" /> : <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4.500 20 12 6 19.500Z" /></svg>}</button>
+    </div>
+    <button className="bx-drumdots" style={{ position: 'absolute', right: -4, top: 147, width: 48, height: 48 }} aria-label="View More" onClick={() => pop('menu')}><Icon name="dots" size={22} /></button>
+    {[0, 1, 2, 3].map(b => <span key={b} className="t bx-beat" style={{ left: wide ? stepAt(b / 4, true) : `calc(48px + (100% - 56.4px) * ${b / 4})` }}>{`${page + 1}:${b + 1}`}</span>)}
+    <Scroller><Rows t={t} d={d} n={n} page={page} step={step} />
+      <Grid t={t} d={d} n={n} page={page} vel={vel} /></Scroller>
+    <button style={{ position: 'absolute', left: 0, bottom: 1, width: wide ? 48 : 44, height: 46 }} aria-label={looping ? 'Stop pattern' : 'Play pattern'} disabled={playing} onClick={() => loopPattern(looping ? null : t)}>{looping ? <i className="bx-stop" /> : <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4.500 20 12 6 19.500Z" /></svg>}</button>
     <Strip d={d} n={n} page={page} step={step} go={page => bx.set({ page })} />
-    {s.pop === 'swing' && <Pop onClose={close} origin="top left" className="bx-pop" style={{ left: 20, top: 194, width: 292, height: 72 }}><Slider label="Swing" className="bx-swing" value={d.swing / 100} onChange={v => setData(t.id, { swing: Math.round(v * 100) })} style={{ position: 'absolute', left: 22, right: 22, top: 23 }} /></Pop>}
-    {s.pop === 'bars' && <Pop onClose={close} className="bx-pop bx-bars" style={{ right: 41, top: 194, height: 58 }}>{[1, 2, 4].map(b => <button key={b} role="menuitem" className={pat.bars === b ? 'on' : ''} onClick={() => { close(); if (b !== pat.bars) setBars(t, n, b) }}><span className="t">{barsText(b)}</span></button>)}</Pop>}
-    {s.pop === 'menu' && <Menu left={Math.min(234, window.innerWidth - 168)} top={192} onClose={close} items={[
+    {s.pop === 'swing' && <Pop onClose={close} origin="top left" className="bx-pop" style={{ ...(wide ? { right: 90, top: 146 } : { left: 20, top: 194 }), width: 292, height: 72 }}><Slider label="Swing" className="bx-swing" value={d.swing / 100} onChange={v => setData(t.id, { swing: Math.round(v * 100) })} style={{ position: 'absolute', left: 22, right: 22, top: 23 }} /></Pop>}
+    {s.pop === 'bars' && <Pop onClose={close} className="bx-pop bx-bars" style={{ right: wide ? 90 : 41, top: wide ? 146 : 194, height: 58 }}>{[1, 2, 4].map(b => <button key={b} role="menuitem" className={pat.bars === b ? 'on' : ''} onClick={() => { close(); if (b !== pat.bars) setBars(t, n, b) }}><span className="t">{barsText(b)}</span></button>)}</Pop>}
+    {s.pop === 'menu' && <Menu left={wide ? appBox().width - 168 : Math.min(234, window.innerWidth - 168)} top={wide ? 146 : 192} onClose={close} items={[
       ...(empty ? [] : [{ label: 'Copy', run: () => { drumView.set({ copied: pat }); ui.set({ toast: 'Copied to clipboard' }) } }]),
       ...(copied ? [{ label: 'Paste', run: () => setPattern(t, n, copied) }] : []),
       ...(empty ? [] : [{ label: 'Clear', danger: true, run: () => clearPattern(t, n) }]),
     ]} />}
-    {s.pop === 'row' && <Pop onClose={close} origin="top left" className="bx-pop bx-sounds" style={{ left: 52, top: `calc(222px + (100% - ${217 + bottom}px) * ${s.rowSel / 8})` }} fit>
+    {s.pop === 'row' && <Pop onClose={close} origin="top left" className="bx-pop bx-sounds" style={{ left: 52, top: wide ? '100%' : `calc(222px + (100% - ${217 + bottom}px) * ${s.rowSel / 8})` }} fit>
       {DRUM_NAMES.map((name, i) => { const mine = d.sounds[s.rowSel] === i, taken = !mine && d.sounds.includes(i)
         return <button key={name} aria-label={name} aria-pressed={mine} disabled={taken} onClick={() => { engine.touch(t.id, i, force(HIT)); if (!mine) setData(t.id, { sounds: d.sounds.map((x, r) => r === s.rowSel ? i : x) }) }}><I n={`k${i}`} s={24} w={2} /></button> })}
     </Pop>}

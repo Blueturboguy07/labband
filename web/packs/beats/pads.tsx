@@ -14,6 +14,7 @@ import { Head, I, T, at, bx, pop } from './state'
 import { Browser, KitPage } from './browse'
 import { packInfo } from './library'
 import { NoteEditor } from './notes'
+import { appBox, useWide } from '../../wide'
 
 /** Asks if the song takes the tempo and the key of a pack. */
 export function PackDialog({ pack }: { pack: string }) {
@@ -148,9 +149,9 @@ function Bubble() {
   const col = s.pad % 4, row = 3 - Math.floor(s.pad / 4)
   return <span className={s.near ? 'bx-bubble shut' : 'bx-bubble'} aria-label={s.near ? 'Lock closed' : 'Pull up to lock'} style={{ left: `calc(${(col + .5) * 25}% - 22px)`, top: `calc(${row * 25}% - 26px)` }}>{!s.near && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M12 21V4M5 11l7-7 7 7" /></svg>}<Lock shut={s.near} /></span>
 }
-const Pads = ({ t, small, style }: { t: Track; small?: boolean; style: CSSProperties }) => {
+const Pads = ({ t, small, style }: { t: Track; small?: boolean; style?: CSSProperties }) => {
   const pads = sampler(t).pads, s = bx.use(s => ({ pad: s.pad, pop: s.pop, editing: s.editing }))
-  return <div className="bx-pads" style={style}>{[3, 2, 1, 0].flatMap(r => [0, 1, 2, 3].map(c => r * 4 + c)).map(i => <PadButton key={i} t={t} i={i} pad={pads[i]} small={small} sel={s.pad === i && (s.editing || s.pop === 'starter')} />)}<Bubble /></div>
+  return <div className={small ? 'bx-pads small' : 'bx-pads'} style={style}>{[3, 2, 1, 0].flatMap(r => [0, 1, 2, 3].map(c => r * 4 + c)).map(i => <PadButton key={i} t={t} i={i} pad={pads[i]} small={small} sel={s.pad === i && (s.editing || s.pop === 'starter')} />)}<Bubble /></div>
 }
 
 const Seg = ({ list, value, pick, style }: { list: string[]; value: string; pick: (v: string) => void; style: CSSProperties }) =>
@@ -158,7 +159,7 @@ const Seg = ({ list, value, pick, style }: { list: string[]; value: string; pick
 
 function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
   const [ask, setAsk] = useState<null | 'slice' | number[]>(null)
-  const tab = bx.use(s => s.edit), box = useRef<HTMLDivElement>(null), set = (p: Partial<Pad>) => setPad(selected(), i, p)
+  const wide = useWide(), tab = bx.use(s => s.edit), box = useRef<HTMLDivElement>(null), set = (p: Partial<Pad>) => setPad(selected(), i, p)
   const pull = (e: ReactPointer, end: 'start' | 'end') => {
     const w = box.current!.clientWidth, from = pad[end]
     drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set({ [end]: end === 'start' ? Math.max(0, Math.min(pad.end - .02, from + dx / w)) : Math.min(1, Math.max(pad.start + .02, from + dx / w)) }), end: gesture.end })
@@ -185,28 +186,34 @@ function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
   return <>
     {ask === 'slice' && <Ask title="AutoSlice" text="Automatically slice the sample and assign to other pads in the Sampler." onClose={() => setAsk(null)} buttons={[['Cancel', () => setAsk(null)], ['Slice Now', slice]]} />}
     {Array.isArray(ask) && <Ask title="Overwrite Existing Pads?" text="There are more slices than empty pads in the Sampler. Would you like to fill in only empty pads or overwrite?" onClose={() => setAsk(null)} buttons={[['Fill In Pads', () => put(ask, false)], ['Overwrite', () => put(ask, true)]]} />}
+    <div key={tab} className="bx-edit">
     {tab === 'wave' && <>
-      <Seg list={['Gate', 'One–Shot', 'Loop']} value={pad.trig} pick={v => set({ trig: v as Pad['trig'] })} style={{ top: 161 }} />
+      <Seg list={['Gate', 'One–Shot', 'Loop']} value={pad.trig} pick={v => set({ trig: v as Pad['trig'] })} style={wide ? { top: 0, left: 8, right: 8 } : { top: 161 }} />
       <div ref={box} className="bx-wavebox" style={{ '--p': `var(${COLORS[pad.color]})` } as CSSProperties}><PadWave pad={pad} n={220} whole />
         <u style={{ left: 0, width: `${pad.start * 100}%` }} /><u style={{ right: 0, width: `${(1 - pad.end) * 100}%` }} />
         <i className="a" role="slider" aria-label="Sample start" aria-valuenow={Math.round(pad.start * 100)} style={{ left: `${pad.start * 100}%` }} onPointerDown={e => pull(e, 'start')} />
         <i className="z" role="slider" aria-label="Sample end" aria-valuenow={Math.round(pad.end * 100)} style={{ left: `${pad.end * 100}%` }} onPointerDown={e => pull(e, 'end')} /></div>
       <div className="bx-tools4">{([['norm', 'Normalize', () => set({ loud: true })], ['crop', 'Crop', () => set({ start: 0, end: 1, range: cut(pad) })], ['rev', 'Reverse', () => set({ reversed: !pad.reversed })], ['cut', 'AutoSlice', () => setAsk('slice')]] as const).map(([n, label, run]) => <button key={n} aria-label={label} onClick={run}><I n={n} s={22} /></button>)}</div>
     </>}
-    {tab === 'knobs' && ['Volume', 'Pan', 'Pitch', 'Attack', 'Release', 'Tone'].map((l, k) => <div key={l} className="bx-padknob" style={{ left: `${(72 + (k % 3) * 129) / 4.02}%`, top: k < 3 ? 227 : 381 }}>
+    {tab === 'knobs' && ['Volume', 'Pan', 'Pitch', 'Attack', 'Release', 'Tone'].map((l, k) => <div key={l} className="bx-padknob" style={wide ? { left: `${(k % 3 * 2 + 1) / .06}%`, top: k < 3 ? 36 : 128 } : { left: `${(72 + (k % 3) * 129) / 4.02}%`, top: k < 3 ? 227 : 381 }}>
       <Knob label={l} size={58} ticks={11} value={pad.knobs[k]} start={KNOBS[k]} onChange={v => set({ knobs: (sampler(selected()).pads[i]?.knobs ?? KNOBS).map((x, j) => j === k ? v : x) })} />
       <span className="t">{l}</span></div>)}
     {tab === 'color' && <>
-      <Seg list={['None', '1', '2', '3', '4']} value={pad.group} pick={group => set({ group })} style={{ top: 173 }} />
-      <p className="bx-sub" style={{ position: 'absolute', left: 16, right: 16, top: 219, fontSize: 12 }}>One sample per group can be heard at a time.</p>
-      {COLORS.map((c, k) => <button key={c} aria-label={`Color ${k + 1}`} aria-pressed={pad.color === k} className={pad.color === k ? 'bx-dot on' : 'bx-dot'} style={{ position: 'absolute', left: `calc(50% - 133px + ${k * 78}px)`, top: 268, width: 32, height: 32, background: `var(${c})` }} onClick={() => set({ color: k })} />)}
-      <p className="bx-sub" style={{ position: 'absolute', left: 16, right: 16, top: 318, fontSize: 12 }}>Organize your sampler with colors.</p>
+      <Seg list={['None', '1', '2', '3', '4']} value={pad.group} pick={group => set({ group })} style={wide ? { top: 12, left: 8, right: 8 } : { top: 173 }} />
+      <p className="bx-sub" style={{ position: 'absolute', left: 16, right: 16, ...(wide ? { bottom: 72 } : { top: 219 }), fontSize: 12 }}>One sample per group can be heard at a time.</p>
+      {COLORS.map((c, k) => <button key={c} aria-label={`Color ${k + 1}`} aria-pressed={pad.color === k} className={pad.color === k ? 'bx-dot on' : 'bx-dot'} style={{ position: 'absolute', ...(wide ? sideDot(k, pad.color === k) : { left: `calc(50% - 133px + ${k * 78}px)`, top: 268, width: 32, height: 32 }), background: `var(${c})` }} onClick={() => set({ color: k })} />)}
+      <p className="bx-sub" style={{ position: 'absolute', left: 16, right: 16, top: wide ? 'calc(100% + 4px)' : 318, fontSize: 12 }}>Organize your sampler with colors.</p>
     </>}
+    </div>
+    <div className="bx-edcol">
     <button style={at(2, 474, 48, 48)} aria-label="Delete" onClick={() => { setPad(t, i, null); bx.set({ editing: false }) }}><Icon name="trash" size={20} /></button>
     {([['wave', 'wave', 'Sample'], ['knobs', 'dials', 'Sound'], ['color', 'roller', 'Group and color']] as const).map(([id, ic, label], k) => <button key={id} className={tab === id ? 'bx-etab on' : 'bx-etab'} style={{ position: 'absolute', left: `calc(50% - 62px + ${k * 44}px)`, top: 480, width: 36, height: 36 }} aria-label={label} aria-pressed={tab === id} onClick={() => bx.set({ edit: id })}><I n={ic} s={20} /></button>)}
     <button style={{ position: 'absolute', right: 2, top: 474, width: 48, height: 48 }} aria-label="Done" onClick={() => bx.set({ editing: false })}><Icon name="check" size={20} /></button>
+    </div>
   </>
 }
+/** A color on a phone on its side: 28 px, the chosen one 35 px. */
+const sideDot = (k: number, on: boolean): CSSProperties => { const s = on ? 35 : 28; return { left: `calc(${(k + 1) * 20}% - ${s / 2}px)`, bottom: 24 - s / 2, width: s, height: s, borderRadius: 18 } }
 /** The part of the sound file that a pad uses after a crop. */
 const cut = (p: Pad): [number, number] => { const [a, b] = p.range ?? [0, 1]; return [a + (b - a) * p.start, a + (b - a) * p.end] }
 
@@ -219,7 +226,7 @@ export function editPads() {
 }
 
 export function Sampler() {
-  const t = useTrack('sampler'), s = bx.use(s => ({ pop: s.pop, view: s.view, pad: s.pad, editing: s.editing, mode: s.mode })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin')
+  const wide = useWide(), t = useTrack('sampler'), s = bx.use(s => ({ pop: s.pop, view: s.view, pad: s.pad, editing: s.editing, mode: s.mode })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin')
   if (!t) return null
   const d = sampler(t), none = d.pads.every(p => !p), close = () => bx.set({ pop: '' }), pad = d.pads[s.pad], editing = s.editing && pad && s.mode === 'keys'
   const col = s.pad % 4, row = 3 - Math.floor(s.pad / 4)
@@ -227,12 +234,13 @@ export function Sampler() {
   return <>
     <Panel><div style={colorVar(t)}>
       <Head t={t} sub={`${d.kit ?? 'Browse Sampler Kits'}${d.kit && d.edited ? ' (edited)' : ''}`} accent={!d.kit} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>
-        <button style={{ position: 'absolute', right: 41, top: 99, width: 48, height: 48, opacity: none ? .3 : 1 }} aria-label="View More" disabled={none} onClick={() => pop('menu')}><Icon name="dots" size={22} /></button>
+        <button style={{ position: 'absolute', right: wide ? 42 : 41, top: 99, width: 48, height: 48, opacity: none ? .3 : 1 }} aria-label="View More" disabled={none} onClick={() => pop('menu')}><Icon name="dots" size={22} /></button>
       </Head>
       {s.mode === 'midi' ? <NoteEditor key={t.id} t={t} low={NOTE} high={NOTE + 15} names={m => String(m - NOTE + 1)} />
-        : editing ? <><PadEditor t={t} i={s.pad} pad={pad} /><Pads t={t} small style={{ top: 530, bottom: 6, gap: 4 }} /></> : <Pads t={t} style={{ top: 167, bottom: 6, gap: 4 }} />}
-      {s.pop === 'menu' && <Menu left={window.innerWidth - 214} top={143} onClose={close} items={[{ label: 'Save as', run: () => bx.set({ pop: 'save' }) }, { label: 'Clear', danger: true, run: () => { setData(t.id, { kit: null, edited: false, pads: Array(16).fill(null) }); bx.set({ editing: false }) } }]} />}
-      {s.pop === 'add' && <Menu left={Math.min(window.innerWidth - 168, 6 + col * window.innerWidth / 4.09)} top={`min(calc(167px + (100% - 173px) * ${row / 4} + 70px), calc(100% - 77px))`} origin="top left" onClose={close} items={[{ label: 'Import File', run: load }, { label: 'Browse Samples', run: () => bx.set({ view: 'samples' }) }]} />}
+        : editing ? <><PadEditor t={t} i={s.pad} pad={pad} /><Pads t={t} small style={wide ? undefined : { top: 530, bottom: 6, gap: 4 }} /></> : <Pads t={t} style={wide ? undefined : { top: 167, bottom: 6, gap: 4 }} />}
+      {s.pop === 'menu' && <Menu left={appBox().width - 214} top={143} onClose={close} items={[{ label: 'Save as', run: () => bx.set({ pop: 'save' }) }, { label: 'Clear', danger: true, run: () => { setData(t.id, { kit: null, edited: false, pads: Array(16).fill(null) }); bx.set({ editing: false }) } }]} />}
+      {/* On its side the menu stands next to the pad: there is no space over or under it. */}
+      {s.pop === 'add' && <Menu left={wide ? 6 + (col < 3 ? (col + 1) * (appBox().width - 7) / 4 : 3 * (appBox().width - 7) / 4 - 166) : Math.min(appBox().width - 168, 6 + col * appBox().width / 4.09)} top={wide ? `calc(100% - ${143 - row * 35}px)` : `min(calc(167px + (100% - 173px) * ${row / 4} + 70px), calc(100% - 77px))`} origin="top left" onClose={close} items={[{ label: 'Import File', run: load }, { label: 'Browse Samples', run: () => bx.set({ view: 'samples' }) }]} />}
     </div></Panel>
     {s.pop === 'starter' && <Sheet top={643} onClose={close}>
       <span className="t bx-title" style={{ top: 14 }}>Sampler Starter</span>

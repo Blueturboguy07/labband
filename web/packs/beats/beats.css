@@ -183,3 +183,33 @@
 .wide .bx-inst > .bx-sound { margin-top: 3px; } .wide .bx-inst > button:not(.bx-sound) { margin-top: 4px; color: var(--muted); }
 .wide .bx-headpills { right: 52px; gap: 4px; } .wide .bx-headpills .bx-pill { height: 32px; gap: 4px; } .wide .bx-headpills .bx-oct { gap: 0; } .wide .bx-headpills svg { color: var(--muted); } .wide .bx-headpills .on svg { color: inherit; } .wide .bx-oct button { width: 24.5px; height: 32px; }
 .wide .bx-white, .wide .bx-black { border-radius: 0 0 3.5px 3.5px; } .wide .bx-white small { bottom: 22px; font-weight: 400; }
+
+/* Boxes that have a meaning only on a phone on its side. Upright they are not there. */
+.bx-edit, .bx-edcol, .bx-drumgrid, .bx-drumpills { display: contents; } .bx-cards { padding: 0 16px; }
+/* The pages of the beats pack on a phone on its side. 100% = the end of the panel (310 at 402 px, 268 at 360 px). At 402 px and more everything stands as in the reference; on a lower phone the parts go up to the head, so a finger still has 28 px. */
+.wide .bx-head { position: absolute; left: 0; right: 0; top: clamp(-10px, calc(100% - 310px), 0px); height: 0; } .wide .bx-head > :last-child { right: 3px !important; }
+/* Sampler: flat pads. In the editor the parts stand side by side: the tab at the left, its five buttons in a column, the pads at the right. */
+.wide .bx-pads { top: clamp(133px, calc(100% - 143px), 167px); bottom: 6px; gap: 4px 4.6px; }
+.wide .bx-pads.small { left: 60.4%; right: 4px; top: clamp(133px, calc(100% - 145px), 165px); bottom: 4px; gap: 4px; }
+.wide .bx-pad.armed { flex-direction: row; } .wide .bx-pad.armed button { width: auto; height: 100%; } .wide .bx-pad.armed .line { width: 1px; height: 12px; margin: 0; align-self: center; }
+.wide .bx-pad.tape .whole { width: 100%; flex-direction: row; } .wide .bx-pad.fill button { transform: scale(.72); } .wide .bx-bubble { margin-top: -24px; }
+.wide .bx-edit { display: block; position: absolute; left: 8px; right: calc(39.6% + 59px); top: clamp(133px, calc(100% - 149px), 161px); bottom: 0; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; }
+.wide .bx-wavebox { top: 37px; bottom: 42px; height: auto; } .wide .bx-tools4 { left: 8px; right: 8px; top: auto; bottom: 0; }
+.wide .bx-edcol { display: flex; flex-direction: column; align-items: center; position: absolute; left: calc(60.4% - 59px); width: 48px; top: calc(100% - 150px); bottom: 0; } .wide .bx-edcol > button { position: static !important; height: 30px !important; } .wide .bx-edcol > .bx-etab { width: 30px !important; } .wide .bx-edcol > button:not(.on) { color: var(--muted); } .wide .bx-pads.small .bx-pad.dim:not(.full) { opacity: 1; }
+/* Drum machine: the pills go up into the title row, the rows are 24 px high and scroll, all eight letters are in sight. */
+.wide .bx-drumpills { display: flex; gap: 7px; position: absolute; right: 90px; top: clamp(98px, calc(100% - 202px), 108px); } .wide .bx-drumpills > button { position: static !important; } .wide .bx-drumdots { right: 42px !important; top: clamp(89px, calc(100% - 211px), 99px) !important; }
+.wide .bx-beat { top: clamp(149px, calc(100% - 151px), 159px); }
+.wide .bx-drumgrid { display: block; position: absolute; left: 0; right: 0; top: clamp(168px, calc(100% - 132px), 178px); bottom: 48px; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; }
+.wide .bx-steps, .wide .bx-rowicons, .wide .bx-now16 { top: 0 !important; bottom: auto !important; height: 190px; } .wide .bx-steps, .wide .bx-rowicons { gap: 2px; } .wide .bx-steps > div { gap: 2px; }
+.wide .bx-steps { left: 48px !important; right: 32px !important; touch-action: pan-y; } .wide .bx-now16 { width: calc((100% - 110px) / 16); } .wide .bx-steps.vel button[aria-pressed=true] { pointer-events: auto; touch-action: none; }
+.wide .bx-strip16 { left: 48px; right: 32px; bottom: 10px; height: 29px; } .bx-thumb { position: absolute; right: 18px; top: 0; width: 4px; border-radius: 2px; background: var(--text); pointer-events: none; }
+.wide .bx-letters { right: 20px; width: 330px; -webkit-mask: none; mask: none; } .wide .bx-letters i { display: none; }
+/* Note editor: velocity and quantize are one row, because the grid is only 144 px high. */
+.wide .bx-mtool { height: 48px; } .wide .bx-mtool > .t { left: 12px; bottom: 14px; transform: none; } .wide .bx-mtool > .bx-velocity, .wide .bx-mtool > .bx-seg5 { left: 112px !important; right: 60px !important; } .wide .bx-seg5 { top: 4px; height: 40px; }
+/* Looper: every column is one group of four loops. The live effects stand side by side. */
+.wide .bx-loops { grid-template: repeat(4, 1fr) / repeat(6, 1fr); grid-auto-flow: column; top: clamp(137px, calc(100% - 161px), 149px); bottom: clamp(3px, calc(100% - 302px), 8px); } .wide .bx-loop { flex-direction: row; gap: 8px; }
+.wide .bx-fields { right: calc(36% + 16px); bottom: 8px; } .wide .bx-rates { left: auto; width: 36%; top: 149px; bottom: 8px; height: auto; display: grid; grid-template: 1fr 1fr / 1fr 1fr 72px; } .wide .bx-rates .hold { grid-area: 1 / 3 / 3 / 4; } .wide .bx-xy .v { top: 50%; transform: translateY(-50%) rotate(180deg); }
+/* Lists of instruments, kits and packs: 664 px in the middle. */
+.wide .bx-got { left: max(20px, calc(50% - 324px)) !important; } .wide .bx-kinds { left: max(80px, calc(50% - 264px)) !important; right: max(0px, calc(50% - 324px)) !important; }
+.wide .bx-mid h3 { margin-inline: max(16px, calc(50% - 324px)); } .wide .bx-mid .bx-kit { margin-inline: max(8px, calc(50% - 332px)); } .wide .bx-mid .bx-kit.tall { margin-inline: max(16px, calc(50% - 324px)); } .wide .bx-mid .bx-packrow { margin-inline: max(0px, calc(50% - 340px)); }
+.wide .bx-mid > .bx-hscroll { margin-inline: max(16px, calc(50% - 324px)); } .wide .bx-cards { padding: 0; } .wide .bx-mid > h3:first-child { margin-top: 8px !important; margin-bottom: 20px; } .wide .bx-feature { width: 360px; }
