@@ -342,6 +342,60 @@ fn autopitch_changes_the_note_at_once_and_only_once() {
     }
 }
 
+/// Report ec0570a5: at a light setting the tuned voice was mixed with the dry one. They took each other away: the sound went and came back.
+#[test]
+fn a_light_autopitch_is_as_loud_as_the_voice() {
+    let p = Phone::new("light", 480, 0.0, 1.0, silent());
+    // Three notes, each a bit beside the key, with overtones like a voice.
+    let voice = |i: usize| { let t = i as f32 / 48_000.0; let hz = [221.5, 245.5, 198.0][(i / 48_000).min(2)]; (1..6).map(|k| (t * hz * k as f32 * std::f32::consts::TAU).sin() / (k * k) as f32).sum::<f32>() * 0.3 };
+    let c = p.file(voice, 144_000, 48_000);
+    let run = |pitch: Value| { p.song(song_of(vec![track("v", json!({"audio": [{"clip": c, "at": 0.5, "dur": 3.0}], "pitch": pitch}))], json!({"end": 3.5}))); p.export() };
+    let dry = run(Value::Null);
+    for algo in ["Original", "Low-Latency", "Formant-Preserving (Beta)"] {
+        for amount in [0.03, 0.07, 0.1, 0.15, 0.19, 0.3, 1.0] {
+            let out = run(json!({"key": 9, "scale": "Minor", "amount": amount, "effect": "Classic", "harmony": 1.0, "algo": algo}));
+            // The softest and the loudest 50 ms inside of the notes, in dB against the dry voice.
+            let db: Vec<f32> = (0..3).flat_map(|n| (4..18).map(move |k| 24_000 + n * 48_000 + k * 2400)).map(|at| 20.0 * (rms(&out[at..at + 2400]) / rms(&dry[at..at + 2400])).log10()).collect();
+            let (low, high) = db.iter().fold((99.0f32, -99.0f32), |(a, b), x| (a.min(*x), b.max(*x)));
+            println!("{algo} {:.0} %: {low:.1} to {high:.1} dB", amount * 100.0);
+            assert!(low > -1.0 && high < 1.0, "{algo} {amount}: {low} to {high} dB");
+        }
+    }
+}
+
+/// Report 767e864d: consonants, breath and a hoarse voice came out in mixed-up pieces, thin and like a robot. There is no note to tune, so they stay as they are.
+#[test]
+fn autopitch_lets_a_sound_without_a_note_through() {
+    use studio_core::pitch::{mask, Pitch, Tune};
+    for algo in 0..3 {
+        let mut p = Pitch::new(&Tune { key: 0, mask: mask("Chromatic"), amount: 1.0, style: 0, harmony: 1.0, algo });
+        let mut random = 1u32;
+        let mut noise = || { random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (random >> 8) as f32 / 8_388_608.0 - 1.0 };
+        // 0.5 s of a note, 0.5 s of "sss", 1 s of a hoarse voice.
+        let x: Vec<f32> = (0..96_000).map(|i| { let t = i as f32 / 48_000.0; let v = (1..8).map(|k| (t * 151.0 * k as f32 * std::f32::consts::TAU).sin() / k as f32).sum::<f32>() * 0.1; match i / 24_000 { 0 => v, 1 => noise() * 0.1, _ => v + noise() * 0.15 } }).collect();
+        let mut y = vec![];
+        for c in x.chunks(96) { let (mut l, mut r) = ([0.0; 96], [0.0; 96]); p.run(c, &mut l[..c.len()], &mut r[..c.len()]); y.extend_from_slice(&l[..c.len()]) }
+        let late = p.delay() as usize;
+        // How much of 50 ms of the sound comes out as the same wave, up to 8 ms early or late.
+        let same = |at: usize| { let a = &x[at..at + 2400]; (0..768).map(|d| { let b = &y[at + late + d - 384..][..2400]; a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>() / (a.iter().map(|a| a * a).sum::<f32>() * b.iter().map(|b| b * b).sum::<f32>()).sqrt() }).fold(-1.0f32, f32::max) };
+        let (sss, hoarse) = (same(36_000), same(72_000));
+        println!("algorithm {algo}: consonant {sss:.3}, hoarse voice {hoarse:.3}");
+        assert!(sss > 0.99 && hoarse > 0.99, "{algo}: {sss} {hoarse}");
+    }
+}
+
+/// Low-Latency made every voice under 100 Hz sing 100 Hz.
+#[test]
+fn low_latency_tunes_a_deep_voice() {
+    use studio_core::pitch::{mask, Pitch, Tune};
+    let mut p = Pitch::new(&Tune { key: 9, mask: mask("Minor"), amount: 1.0, style: 0, harmony: 1.0, algo: 1 });
+    // 89 Hz is 33 cents over F, 87.3 Hz.
+    let (mut phase, mut y) = (0.0f64, vec![]);
+    for _ in 0..2600 { let x: [f32; 96] = std::array::from_fn(|_| { phase += 89.0 / 48_000.0; (1..8).map(|k| (phase * k as f64 * std::f64::consts::TAU).sin() / k as f64).sum::<f64>() as f32 * 0.2 }); let mut l = [0.0; 96]; p.run(&x, &mut l, &mut [0.0; 96]); y.extend_from_slice(&l) }
+    let got = pitch(&y[48_000..240_000]);
+    println!("a deep voice: {got} Hz"); assert!((got - 87.3).abs() < 0.6, "{got}");
+}
+
 #[test]
 fn every_effect_works_and_stays_in_range() {
     let mut seen = vec![];
@@ -464,7 +518,9 @@ fn an_old_song_keeps_its_loud_reverbs() {
         let (mut l, mut r) = (vec![], vec![]);
         for b in 0..750 { let v: [f32; 128] = std::array::from_fn(|i| voice(b * 128 + i)); let (mut a, mut c) = ([0.0; 128], [0.0; 128]); p.run(&v, &mut a, &mut c); l.extend(a); r.extend(c) }
         let got = [rms(&l), rms(&r)];
-        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < b * 1e-3), "{style}: {got:?}, in version 0.1.8 {want:?}");
+        // 3 % = 0.26 dB: the voice itself got cleaner on Dec 27. Another reverb would be 17 dB away.
+        println!("{style}: {got:?}, in version 0.1.8 {want:?}");
+        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < b * 0.03), "{style}: {got:?}, in version 0.1.8 {want:?}");
     }
 }
 

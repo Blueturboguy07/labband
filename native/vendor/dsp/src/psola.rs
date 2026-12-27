@@ -31,17 +31,25 @@ pub struct Psola {
     ratio: f64,
     // LabBand: `bend` reads each grain faster (> 1) or slower, so the formants move too.
     bend: f64,
+    // LabBand: nothing to tune (a consonant, a breath, a voice without a clear pitch): the sound goes straight through.
+    through: bool,
+    slip: f64, // how far the last grain lay from its place in the input
+    piece: [f32; PIECE], // the sound that the present grain reads, and the grain
+    grain: [f32; WINDOW_CACHE],
 }
 struct Ear {
     input: [f32; RING_SIZE],
     marks: [i64; MARKS],
+    fine: [f32; MARKS], // the part of a sample between the mark and its true place, -0.5 to 0.5
     born: [i64; MARKS], // the place of the input at which each mark came: a voice that follows may not see it before
     mark_head: usize,
     mark_count: usize,
     write_pos: i64,
     next_analysis: f64,
     period: f64,
-    // LabBand: the longest period of this voice; the output lags the input by 2 * reach.
+    /// Nothing here has a period, so the marks need no search.
+    plain: bool,
+    // LabBand: the longest half of a grain of this voice; the output lags the input by 2 * reach.
     reach: i64,
 }
 
@@ -58,7 +66,7 @@ impl Psola {
 
     /// The input's fundamental period in samples (from the detector). Analysis grains are spaced by it.
     pub fn set_period(&mut self, period_samples: f32) {
-        self.ear.period = math::clamp(period_samples as f64, MIN_PERIOD, self.ear.reach as f64);
+        self.ear.period = math::clamp(period_samples as f64, MIN_PERIOD, MAX_PERIOD as f64);
     }
 
     pub fn set_ratio_semitones(&mut self, semitones: f32) {
@@ -66,7 +74,11 @@ impl Psola {
     }
 
     pub fn set_bend(&mut self, bend: f64) { self.bend = math::clamp(bend, MIN_RATIO, MAX_RATIO) }
-    /// Call it before the first sound. `period` is the longest period, at most the default one.
+    /// `true`: the sound goes through as it is, only late. The ratio waits.
+    pub fn set_through(&mut self, through: bool) { self.through = through }
+    /// `true`: no period in this sound, so nobody has to look for one.
+    pub fn set_plain(&mut self, plain: bool) { self.ear.plain = plain }
+    /// Call it before the first sound. `period` is the longest half of a grain, at most the default one.
     pub fn set_reach(&mut self, period: u32) { self.ear.reach = (period as i64).clamp(160, MAX_PERIOD); self.reset() }
 
     pub fn reset(&mut self) {
@@ -74,7 +86,11 @@ impl Psola {
         self.output.fill(0.0);
         self.window_sum.fill(0.0);
         self.window_half = 0;
+        self.through = false;
+        self.slip = 0.0;
+        self.ear.plain = false;
         self.ear.marks.fill(0);
+        self.ear.fine.fill(0.0);
         self.ear.mark_head = 0;
         self.ear.mark_count = 0;
         self.ear.write_pos = 0;
@@ -84,16 +100,16 @@ impl Psola {
 
     pub fn process(&mut self, input: &[f32], out: &mut [f32], from: usize, to: usize) {
         for index in from..to { self.ear.hear(input[index]) }
-        let Self { ear, output, window_sum, window_cache, window_half, next_synth, ratio, bend } = self;
-        let mut voice = Voice { output, window_sum, window_cache, window_half, next_synth, ratio: *ratio, bend: *bend };
+        let Self { ear, output, window_sum, window_cache, window_half, next_synth, ratio, bend, through, slip, piece, grain } = self;
+        let mut voice = Voice { output, window_sum, window_cache, window_half, next_synth, slip, piece, grain, ratio: *ratio, bend: *bend, through: *through };
         for index in from..to { out[index] = voice.speak(ear, ear.write_pos - (to - index) as i64 + 1) }
     }
 
     /// One more voice for the sound that `lead` just heard with the same `from` and `to`.
     pub fn follow(&mut self, lead: &Psola, out: &mut [f32], from: usize, to: usize) {
         let ear = &lead.ear;
-        let Self { output, window_sum, window_cache, window_half, next_synth, ratio, bend, .. } = self;
-        let mut voice = Voice { output, window_sum, window_cache, window_half, next_synth, ratio: *ratio, bend: *bend };
+        let Self { output, window_sum, window_cache, window_half, next_synth, ratio, bend, through, slip, piece, grain, .. } = self;
+        let mut voice = Voice { output, window_sum, window_cache, window_half, next_synth, slip, piece, grain, ratio: *ratio, bend: *bend, through: *through };
         for index in from..to { out[index] = voice.speak(ear, ear.write_pos - (to - index) as i64 + 1) }
     }
 }
@@ -111,17 +127,22 @@ impl Ear {
         let search = (self.period * 0.25) as i64;
         while self.next_analysis + (corr_len + search) as f64 <= self.write_pos as f64 {
             let expected = libm::round(self.next_analysis) as i64;
-            let mark = if self.mark_count > 0 {
-                let prev = self.marks[(self.mark_head + MARKS - 1) % MARKS];
-                self.refine_by_correlation(prev, expected, corr_len, search)
+            let (mark, fine) = if self.mark_count > 0 && !self.plain {
+                let last = (self.mark_head + MARKS - 1) % MARKS;
+                let (best, part) = self.refine_by_correlation(self.marks[last], expected, corr_len, search);
+                // LabBand: whole samples alone make the voice rough over 1 kHz, because each period jumps by up to half a sample.
+                let place = self.fine[last] as f64 + part;
+                let whole = libm::round(place);
+                (best + whole as i64, (place - whole) as f32)
             } else {
-                expected
+                (expected, 0.0)
             };
             self.marks[self.mark_head] = mark;
+            self.fine[self.mark_head] = fine;
             self.born[self.mark_head] = self.write_pos;
             self.mark_head = (self.mark_head + 1) % MARKS;
             if self.mark_count < MARKS {self.mark_count += 1;}
-            self.next_analysis = mark as f64 + self.period;
+            self.next_analysis = mark as f64 + fine as f64 + self.period;
         }
     }
 
@@ -140,12 +161,13 @@ impl Ear {
     /// estimate, which is what keeps the overlap-add clean.
     ///
     /// LabBand: this is the largest part of the whole tuner. A quick look at all lags comes first (f32, several samples
-    /// at a time), then the exact numbers of the few lags that can win. The result is the same lag.
-    fn refine_by_correlation(&self, prev: i64, expected: i64, corr_len: i64, search: i64) -> i64 {
+    /// at a time), then the exact numbers of the few lags that can win. The result is the same lag, and the part of a
+    /// sample between it and the top of the curve.
+    fn refine_by_correlation(&self, prev: i64, expected: i64, corr_len: i64, search: i64) -> (i64, f64) {
         let first = (expected - search).max(0);
         let lags = (expected + search - first + 1).max(0) as usize;
         let len = corr_len as usize;
-        if lags == 0 {return expected;}
+        if lags == 0 {return (expected, 0.0);}
         let (mut reference, mut heard) = ([0.0f32; MAX_PERIOD as usize + 1], [0.0f32; 3 * MAX_PERIOD as usize]);
         let (reference, heard) = (&mut reference[..len], &mut heard[..len + lags]);
         self.copy(prev, reference);
@@ -175,22 +197,30 @@ impl Ear {
                 best = first + lag as i64;
             }
         }
-        best
+        let at = (best - first) as usize;
+        if at == 0 || at + 1 >= lags {return (best, 0.0);}
+        let (a, b, c) = (quick[at - 1], quick[at], quick[at + 1]);
+        let curve = a - 2.0 * b + c;
+        (best, if curve < 0.0 && curve.is_finite() {math::clamp(0.5 * (a - c) / curve, -0.5, 0.5)} else {0.0})
     }
 
+    /// Half of the length of a grain.
+    fn half(&self) -> i64 { (libm::round(self.period) as i64).min(self.reach) }
+
     /// The mark next to `center`, as it was when the input was at `now`.
-    fn nearest_mark(&self, center: i64, bend: f64, now: i64) -> i64 {
-        let mut best = center;
+    fn nearest_mark(&self, center: i64, bend: f64, now: i64) -> f64 {
+        let mut best = center as f64;
+        let half = self.half() as f64;
         let mut best_distance = i64::MAX;
         for index in 0..self.mark_count {
             let mark = self.marks[index];
             if self.born[index] > now {continue;}
             // A grain that is read faster needs more sound after its mark.
-            if bend > 1.0 && mark as f64 + self.period * bend + 2.0 > now as f64 {continue;}
+            if mark as f64 + half * bend + 3.0 > now as f64 {continue;}
             let distance = (mark - center).abs();
             if distance < best_distance {
                 best_distance = distance;
-                best = mark;
+                best = mark as f64 + self.fine[index] as f64;
             }
         }
         best
@@ -215,18 +245,32 @@ struct Voice<'a> {
     window_cache: &'a mut [f32; WINDOW_CACHE],
     window_half: &'a mut i64,
     next_synth: &'a mut f64,
+    slip: &'a mut f64,
+    piece: &'a mut [f32; PIECE],
+    grain: &'a mut [f32; WINDOW_CACHE],
     ratio: f64,
     bend: f64,
+    through: bool,
 }
+/// The longest piece of sound that one grain can read.
+const PIECE: usize = 2 * (2 * MAX_PERIOD as usize) + 8;
 impl Voice<'_> {
     /// The next sample. `now` = so many samples went into the ear.
     #[inline]
     fn speak(&mut self, ear: &Ear, now: i64) -> f32 {
         // Place synthesis grains up to where their full extent is available.
         while *self.next_synth <= (now - ear.reach) as f64 {
-            let center = libm::round(*self.next_synth) as i64;
-            let analysis = ear.nearest_mark(center, self.bend, now);
-            self.overlap_add(ear, analysis, center);
+            let center = *self.next_synth;
+            if self.through {
+                // All grains have the same distance from the input, so together they are the input itself.
+                *self.slip = libm::round(*self.slip);
+                self.overlap_add(ear, libm::round(center) + *self.slip, libm::round(center), 1.0);
+                *self.next_synth += ear.period;
+                continue;
+            }
+            let analysis = ear.nearest_mark(libm::round(center) as i64, self.bend, now);
+            *self.slip = analysis - center;
+            self.overlap_add(ear, analysis, center, self.bend);
             *self.next_synth += ear.period / self.ratio;
         }
         // Read (and clear) the finalised output `LATENCY` samples behind the input.
@@ -242,36 +286,75 @@ impl Voice<'_> {
     }
 
     /// Overlap-add a Hann-windowed grain (2*period long, centred on the analysis mark) into the output at
-    /// `center`, accumulating the window into `window_sum` for later normalisation.
-    fn overlap_add(&mut self, ear: &Ear, analysis: i64, center: i64) {
-        let half = libm::round(ear.period) as i64;
+    /// `center`, accumulating the window into `window_sum` for later normalisation. Both places can lie between two samples.
+    fn overlap_add(&mut self, ear: &Ear, analysis: f64, center: f64, bend: f64) {
+        let half = ear.half();
         if *self.window_half != half {
-            for offset in -half..=half {
-                let window = 0.5 + 0.5 * libm::cos(core::f64::consts::PI * offset as f64 / half as f64);
-                self.window_cache[(offset + half) as usize] = window as f32;
+            // LabBand: each cosine comes out of the two before it. The pitch of a voice moves all the time, so this runs for almost every grain.
+            let step = libm::cos(core::f64::consts::PI / half as f64);
+            let (mut last, mut now) = (step, 1.0);
+            for offset in 0..=half {
+                let window = (0.5 + 0.5 * now) as f32;
+                self.window_cache[(half + offset) as usize] = window;
+                self.window_cache[(half - offset) as usize] = window;
+                (last, now) = (now, 2.0 * step * now - last);
             }
             *self.window_half = half;
         }
-        if libm::fabs(self.bend - 1.0) > 0.002 {
-            for offset in -half..=half {
-                let window = self.window_cache[(offset + half) as usize];
-                let place = offset as f64 * self.bend;
-                let whole = libm::floor(place);
-                let (part, first) = ((place - whole) as f32, analysis + whole as i64);
-                let (a, b) = ((first & RING_MASK) as usize, ((first + 1) & RING_MASK) as usize);
-                let target = ((center + offset) & RING_MASK) as usize;
-                self.output[target] += (ear.input[a] * (1.0 - part) + ear.input[b] * part) * window;
-                self.window_sum[target] += window;
-            }
-            return;
+        let bend = if libm::fabs(bend - 1.0) > 0.002 {bend} else {1.0};
+        let middle = libm::round(center);
+        let size = 2 * half as usize + 1;
+        // The place in the input of the first sample of the grain.
+        let start = analysis + (middle - half as f64 - center) * bend;
+        let whole = libm::floor(start);
+        let part = (start - whole) as f32;
+        let grain = &mut self.grain[..size];
+        if bend == 1.0 && part == 0.0 {
+            ear.copy(whole as i64, grain);
+        } else {
+            let need = (libm::ceil((size - 1) as f64 * bend) as usize + 5).min(PIECE);
+            let piece = &mut self.piece[..need];
+            ear.copy(whole as i64 - 1, piece);
+            read(grain, piece, part, bend as f32);
         }
-        for offset in -half..=half {
-            let window = self.window_cache[(offset + half) as usize];
-            let source = ((analysis + offset) & RING_MASK) as usize;
-            let target = ((center + offset) & RING_MASK) as usize;
-            self.output[target] += ear.input[source] * window;
-            self.window_sum[target] += window;
+        // The grain and its window go into the rings in one or two parts.
+        let slot = ((middle as i64 - half) & RING_MASK) as usize;
+        let first = size.min(RING_SIZE - slot);
+        let window = &self.window_cache[..size];
+        for (from, to, at) in [(0, first, slot), (first, size, 0)] {
+            let len = to - from;
+            for ((o, x), w) in self.output[at..at + len].iter_mut().zip(&grain[from..to]).zip(&window[from..to]) {*o += x * w;}
+            for (o, w) in self.window_sum[at..at + len].iter_mut().zip(&window[from..to]) {*o += w;}
         }
+    }
+}
+
+/// Fills `out` from the places `part`, `part + step`, `part + 2 * step`... of `from`, one sample late, with the curve through
+/// four samples (Catmull-Rom). A straight line between two samples would make the voice dull.
+fn read(out: &mut [f32], from: &[f32], part: f32, step: f32) {
+    let curve = |p: [f32; 4], t: f32| p[1] + 0.5 * t * (p[2] - p[0] + t * (2.0 * p[0] - 5.0 * p[1] + 4.0 * p[2] - p[3] + t * (3.0 * (p[1] - p[2]) + p[3] - p[0])));
+    let drift = step - 1.0;
+    if drift.abs() > 0.2 {
+        for (index, out) in out.iter_mut().enumerate() {
+            let place = part + index as f32 * step;
+            let at = place as u32;
+            *out = curve(from[at as usize..][..4].try_into().expect("four samples"), place - at as f32);
+        }
+        return;
+    }
+    // Close to 1 the next place is almost always one sample further. Such a run needs no table look, so it is several samples at a time.
+    let mut index = 0;
+    while index < out.len() {
+        let place = part + index as f32 * drift;
+        let extra = libm::floorf(place);
+        let start = place - extra;
+        let run = if drift == 0.0 {usize::MAX} else if drift > 0.0 {libm::ceilf((1.0 - start) / drift) as usize} else {libm::floorf(start / -drift) as usize + 1};
+        let len = run.clamp(1, out.len() - index);
+        let at = (index as i32 + extra as i32) as usize;
+        let (a, b, c, d) = (&from[at..][..len], &from[at + 1..][..len], &from[at + 2..][..len], &from[at + 3..][..len]);
+        let out = &mut out[index..index + len];
+        for k in 0..len {out[k] = curve([a[k], b[k], c[k], d[k]], start + k as i32 as f32 * drift);}
+        index += len;
     }
 }
 
@@ -369,7 +452,7 @@ mod tests {
                 let score = if energy > 1.0e-9 {dot / libm::sqrt(energy)} else {0.0};
                 if score > best_score {(best, best_score) = (cand, score);}
             }
-            assert_eq!(ear.refine_by_correlation(prev, expected, 300, 75), best, "place {expected}");
+            assert_eq!(ear.refine_by_correlation(prev, expected, 300, 75).0, best, "place {expected}");
         }
     }
 
