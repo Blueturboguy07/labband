@@ -23,9 +23,14 @@ window.addEventListener('unhandledrejection', e => keep(messages, String(e.reaso
 export const details = () => [report.get().phone, report.get().sound && `Sound: ${report.get().sound}`, `Pages: ${pages.join(' > ')}`, faults.length && `Problems: ${faults.join(' | ')}`, messages.length && `Messages: ${messages.join(' | ')}`].filter(Boolean).join('\n').slice(0, 950)
 
 export function openReport() {
-  report.set({ open: true, error: '', state: '' })
+  report.set({ open: true, error: '', state: report.get().state === 'sending' ? 'sending' : '' })
   aboutPhone().then(phone => report.set({ phone }))
   if (isPhone) plugin.facts().then(r => report.set({ sound: r.text.slice(0, 500) }), () => { /* the iPhone does not tell */ })
+}
+/** From the menu of the app's icon: a text field below the page must not keep the keyboard. */
+export function reportFromIcon() {
+  (document.activeElement as HTMLElement | null)?.blur()
+  openReport()
 }
 export const closeReport = () => report.set({ open: false })
 

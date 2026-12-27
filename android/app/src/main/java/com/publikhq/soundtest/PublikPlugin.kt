@@ -94,7 +94,9 @@ internal class PublikPlugin : Plugin() {
                 WindowInsetsCompat.CONSUMED
             }
             dialog.setContentView(page)
+            IconMenu.clear = { dialog.dismiss() }
             dialog.setOnDismissListener {
+                IconMenu.clear = null
                 web.destroy()
                 CookieManager.getInstance().removeAllCookies(null)
                 call.resolve(JSObject().put("done", done))

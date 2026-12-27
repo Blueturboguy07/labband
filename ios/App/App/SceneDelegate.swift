@@ -8,7 +8,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let place = scene as? UIWindowScene else { return }
         open(place)
+        arrive(scene, with: options)
+    }
+
+    /// What the app starts with: files from another app, or the menu of its icon.
+    private func arrive(_ scene: UIScene, with options: UIScene.ConnectionOptions) {
         self.scene(scene, openURLContexts: options.urlContexts)
+        if let item = options.shortcutItem { _ = IconMenu.take(item) }
     }
 
     func open(_ place: UIWindowScene) {
@@ -23,7 +29,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
     }
 
-    /// What the scene of an older version came with (a file from another app).
+    /// What the scene of an older version came with (a file from another app, or the menu of the icon).
     private static var missed: UIScene.ConnectionOptions?
 
     /// Only the delegate of the scene gets the options, so the one of the older version has to pass them on.
@@ -45,11 +51,16 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let delegate = SceneDelegate()
         scene.delegate = delegate
         delegate.open(scene)
-        if let missed { delegate.scene(scene, openURLContexts: missed.urlContexts) }
+        if let missed { delegate.arrive(scene, with: missed) }
     }
 
     /// Tracks or ZIPs from another app.
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
         for context in contexts where context.url.isFileURL { Incoming.take(context.url) }
+    }
+
+    /// The menu of the icon, while the app is open.
+    func windowScene(_ scene: UIWindowScene, performActionFor item: UIApplicationShortcutItem, completionHandler done: @escaping (Bool) -> Void) {
+        done(IconMenu.take(item))
     }
 }
