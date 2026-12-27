@@ -35,7 +35,7 @@ export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unk
   const page = document.documentElement
   let width = 0, side = false, told: boolean | null = null, free = false, timer = 0
   const measure = () => {
-    // Not innerWidth and innerHeight: at a turn, an iPhone can tell the new width together with the old height. The size of the page is always one pair.
+    // Not innerWidth and innerHeight: at a turn, an iPhone can tell the old width together with the new height (iOS 18: 402 x 402 for a page of 874 x 402). The size of the page is always one pair.
     const w = page.clientWidth, h = page.clientHeight
     // The keyboard of the phone takes height away. That is not a turn.
     if (w !== width || !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')) { width = w; side = w >= SIDE && w > h }
