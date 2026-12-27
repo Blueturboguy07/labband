@@ -23,6 +23,31 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
     }
 
+    /// What the scene of an older version came with (a file from another app).
+    private static var missed: UIScene.ConnectionOptions?
+
+    /// Only the delegate of the scene gets the options, so the one of the older version has to pass them on.
+    static func listen(to old: AnyClass?) {
+        let start = #selector(UISceneDelegate.scene(_:willConnectTo:options:))
+        guard let old, old != SceneDelegate.self, let method = class_getInstanceMethod(old, start) else { return }
+        typealias Start = @convention(c) (AnyObject, Selector, UIScene, UISceneSession, UIScene.ConnectionOptions) -> Void
+        let first = unsafeBitCast(method_getImplementation(method), to: Start.self)
+        let block: @convention(block) (AnyObject, UIScene, UISceneSession, UIScene.ConnectionOptions) -> Void = { delegate, scene, session, options in
+            missed = options
+            first(delegate, start, scene, session, options)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(block))
+    }
+
+    /// Takes a scene that has the delegate of an older version.
+    static func take(_ scene: UIWindowScene) {
+        if scene.delegate is SceneDelegate { return }
+        let delegate = SceneDelegate()
+        scene.delegate = delegate
+        delegate.open(scene)
+        if let missed { delegate.scene(scene, openURLContexts: missed.urlContexts) }
+    }
+
     /// Tracks or ZIPs from another app.
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
         for context in contexts where context.url.isFileURL { Incoming.take(context.url) }
