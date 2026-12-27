@@ -128,8 +128,8 @@ html:not([lang=en]) .tx-p { padding: 0 12px; }
 /* A phone on its side (web/wide.ts). Sheets: 540 px in the middle, from the top edge; what does not fit scrolls. Boxes: 320 px in the middle. Menus: as high as the screen, then they scroll. */
 .wide .page { box-shadow: 0 -90px 0 var(--page), 0 90px 0 var(--page), -90px 0 0 var(--page), 90px 0 0 var(--page); }
 .wide .sheet { left: calc(50% - 270px); right: auto; width: 540px; max-height: calc(100% + var(--sb)); overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; }
-.wide .sheet.long { touch-action: pan-y; }
-.wide .sheet > .grip { position: sticky; left: 0; top: -18px; z-index: 2; margin: -18px auto -12px; touch-action: none; }
+.sheet.long { touch-action: pan-y; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; }
+.wide .sheet > .grip, .sheet.long > .grip { position: sticky; left: 0; top: -18px; z-index: 2; margin: -18px auto -12px; touch-action: none; }
 .wide .ask, .wide .dialog { left: calc(50% - 160px); right: auto; width: 320px; max-height: calc(100% - 16px); overflow: hidden auto; scrollbar-width: none; }
 .wide .menu { max-height: 100%; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; }
 /* The keyboard of an Android phone on its side leaves 100 to 200 px. The lowest bar is behind it, and a box with a text line is flat: the buttons stand at the right of the line. */

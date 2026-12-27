@@ -54,8 +54,8 @@ export function useKeyboard() {
  *  `whole`: for a sheet with buttons that count from its lower end. On a phone on its side, its parts keep their full height and scroll. */
 export function Sheet({ top, onClose, children, whole }: { top: number; onClose: () => void; children: ReactNode; whole?: boolean }) {
   const ref = useRef<HTMLDivElement>(null), keys = useKeyboard(), wide = useWide()
-  // On a phone on its side, a sheet that is higher than the screen scrolls. Then only the handle pulls it.
-  const long = () => wide && ref.current!.scrollHeight > ref.current!.clientHeight + 1
+  // On a phone on its side, or on a low screen (360 x 640, iPhone SE), a sheet that is higher than the screen scrolls. Then only the handle pulls it.
+  const long = () => { const n = ref.current!; return (wide || !keys && n.offsetHeight + 1 < 874 - top) && n.scrollHeight > n.clientHeight + 1 }
   useLayoutEffect(() => { ref.current!.classList.toggle('long', long()) })
   useMotion(ref, () => [[...DOWN].reverse(), 300, OUT], () => [DOWN, 200, IN])
   useBack(onClose)

@@ -50,7 +50,7 @@ function NewTrack() {
     {([['Import', 'import', 'import', 24, 113], ['Sounds', 'sounds', 'sounds', 145, 112], ['Beats', 'beats', 'beats', 265, 113]] as const).map(([label, icon, slot, left, width]) =>
       <button key={label} style={{ position: 'absolute', ...(wide ? { top: 358, left: 24 + 166.67 * ['Import', 'Sounds', 'Beats'].indexOf(label), width: 158.67 } : { top: 626, left: `${left / 4.02}%`, width: `${width / 4.02}%` }), height: 71, borderRadius: 8, background: 'var(--surface-3)', flexDirection: 'column' }} onClick={() => pick(label, slot)}>
         <Icon name={icon} size={28} /><span className="t" style={{ marginTop: 3, marginBottom: 1, fontWeight: 620 }}>{label}</span></button>)}
-    {wide && <i style={at(429, 0, { width: 1, height: 48 })} />}
+    <i style={at(wide ? 429 : 697, 0, { width: 1, height: wide ? 48 : 24 })} />
     </div>
   </Sheet>
 }
