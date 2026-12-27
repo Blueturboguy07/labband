@@ -31,6 +31,7 @@ import { arrive } from './packs/move'
 import { seen } from './packs/move/bring'
 import { Report } from './screens/Report'
 import { report, warned } from './report'
+import { followTheme } from './look'
 
 const TABS = [{ id: 'studio', label: 'Studio', icon: 'wave' }, { id: 'lyrics', label: 'Lyrics', icon: 'pen' }, { id: 'settings', label: 'Settings', icon: 'gear' }] as const
 
@@ -66,6 +67,9 @@ function Rename({ id }: { id: string }) {
   return <Dialog title="Rename" onClose={close}><Field label="Track name" value={name} onChange={setName} onEnter={save} /><DialogButtons yes="Rename" onYes={save} onNo={close} /></Dialog>
 }
 
+/** The pages with a light theme have a dark message on them, all others a white one. */
+const onLight = (u: Pick<UI, 'screen' | 'slot'>) => u.screen === 'create' && (!u.slot || u.slot === 'library' || u.slot === 'palette')
+
 function Toasts() {
   const [list, drop] = useToasts(useCallback(push => ui.on(() => { const t = ui.get().toast; if (t && !still()) { ui.set({ toast: null }); push(t) } }), []))
   const u = ui.use(u => ({ toast: u.toast, screen: u.screen, slot: u.slot, open: openPanel(u) })), shown = u.toast, some = project.use(p => p.tracks.length > 0)
@@ -74,8 +78,8 @@ function Toasts() {
   // The light pages keep 24 px free below their bar (see .bar24).
   const at = (px: number) => u.screen === 'create' ? `calc(${px}px + max(0px, 24px - var(--sb)))` : px
   return <>
-    {shown && still() && <Toast text={shown} bottom={at(base)} onClose={() => ui.set({ toast: null })} />}
-    {list.map((t, i) => <Toast key={t.id} dark={u.screen === 'create' && !u.slot} text={t.text} bottom={at(base + i * 50)} ms={TOAST_MS} onClose={() => drop(t.id)} />)}
+    {shown && still() && <Toast dark={onLight(u)} text={shown} bottom={at(base)} onClose={() => ui.set({ toast: null })} />}
+    {list.map((t, i) => <Toast key={t.id} dark={onLight(u)} text={t.text} bottom={at(base + i * 50)} ms={TOAST_MS} onClose={() => drop(t.id)} />)}
   </>
 }
 
@@ -149,6 +153,8 @@ function watchStatusBar() {
     if (isPhone) SystemBars.setStyle({ style: light && !black ? SystemBarsStyle.Light : SystemBarsStyle.Dark }).catch(() => {})
   }
   new MutationObserver(() => { if (!queued) queued = window.setTimeout(look, 60) }).observe(document.getElementById('root')!, { childList: true, subtree: true })
+  // Another theme changes the color, but not the page.
+  new MutationObserver(look).observe(document.documentElement, { attributeFilter: ['class'] })
   look()
 }
 
@@ -172,6 +178,7 @@ async function boot() {
   if (isPhone) useSound(phone)
   const again = still() ? false : await start().catch(() => false)
   ui.set({ screen: again ? 'studio' : 'create' })
+  followTheme(shelf)
   route()
   window.addEventListener('hashchange', route)
   createRoot(document.getElementById('root')!).render(<Root />)

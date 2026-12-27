@@ -5,6 +5,7 @@ import { drag, haptic, hold, muteClick } from '../../feel'
 import { edit, gesture, makeStore, project, shelf, stop, ui, type Track } from '../../store'
 import { engine } from '../../engine'
 import { say } from '../../device'
+import { openReport } from '../../report'
 import { Panel } from '../../screens/Panel'
 import { colorVar, outline, useCurve } from '../../screens/Timeline'
 import { selected, useTrack } from '../../screens/tracks'
@@ -87,10 +88,28 @@ function ArmedPad({ t, i }: { t: Track; i: number }) {
     <button className="mic" aria-label={`Hold to record on pad ${i + 1}`} style={on ? { opacity: 0, pointerEvents: 'none' } : undefined} onPointerDown={down}><Icon name="mic" size={24} /></button>
   </div>
 }
+/** The pads that take a file now. The X takes one off the list: then the pad shows its two icons again. */
+type Filling = { track: string; pad: number }
+const filling = makeStore<{ list: Filling[] }>({ list: [] })
+const drop = (f: Filling) => filling.set({ list: filling.get().list.filter(x => x !== f) })
+async function fill(track: string, pad: number) {
+  const mine = { track, pad }
+  let shown = false
+  const stopped = () => shown && !filling.get().list.includes(mine)
+  try {
+    const c = await engine.pick(() => { if (!shown) { shown = true; filling.set({ list: [...filling.get().list, mine] }) } })
+    // The other pads work during this time, so the track is read again.
+    const t = project.get().tracks.find(t => t.id === track)
+    if (c && t && !stopped()) { setPad(t, pad, newPad(c.name.replace(/\.\w+$/, ''), { clip: c.clip })); if (bx.get().pad === pad) bx.set({ pop: '' }) }
+  } catch { if (!stopped()) ui.set({ toast: { text: 'Unable to import file. Please check that your file is not corrupted.', label: 'Report', run: openReport } }) }
+  drop(mine)
+}
+const FillingPad = ({ i, f }: { i: number; f: Filling }) => <div className="bx-pad sel fill"><b>{i + 1}</b>
+  <button aria-label="Cancel" onClick={() => drop(f)}><svg className="arc" width="42" height="42" viewBox="-21 -21 42 42"><circle r="19.2" pathLength="360" /></svg><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1.300 1.300l9.400 9.400M10.700 1.300l-9.400 9.400" /></svg></button></div>
 /** The pad that lies on the finger and the pad below it. */
 const carry = makeStore<{ from: number; to: number }>({ from: -1, to: -1 })
 function PadButton({ t, i, pad, small, sel }: { t: Track; i: number; pad: Pad | null; small?: boolean; sel: boolean }) {
-  const ref = useRef<HTMLButtonElement>(null), armed = bx.use(s => !pad && (s.pop === 'add' || s.pop === 'arm') && s.pad === i), taped = taping.use().pad, dim = taped >= 0 && taped !== i, lifted = carry.use(c => c.from === i ? 1 : c.to === i ? 2 : 0)
+  const ref = useRef<HTMLButtonElement>(null), armed = bx.use(s => !pad && (s.pop === 'add' || s.pop === 'arm') && s.pad === i), taped = taping.use().pad, dim = taped >= 0 && taped !== i, lifted = carry.use(c => c.from === i ? 1 : c.to === i ? 2 : 0), filled = filling.use(f => f.list.find(x => x.track === t.id && x.pad === i))
   /** In the editor: hold a pad, then pull it to another pad. That pad gets a copy. */
   const lift = (e: ReactPointer) => {
     const node = ref.current!, id = e.pointerId, { clientX: x, clientY: y } = e, over = (m: PointerEvent) => { const el = document.elementsFromPoint(m.clientX, m.clientY).find(n => n !== node && n instanceof HTMLElement && n.dataset.pad) as HTMLElement | undefined; return el ? Number(el.dataset.pad) : -1 }
@@ -116,6 +135,7 @@ function PadButton({ t, i, pad, small, sel }: { t: Track; i: number; pad: Pad | 
     window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
     if (small) lift(e)
   }
+  if (filled) return <FillingPad i={i} f={filled} />
   if (armed) return <ArmedPad t={t} i={i} />
   return <button ref={ref} data-pad={i} className={['bx-pad', pad && 'full', sel && 'sel', (small && !sel || dim) && !lifted && 'dim', lifted && (lifted === 1 ? 'up' : 'aim')].filter(Boolean).join(' ')} style={pad ? { '--p': `var(${COLORS[pad.color]})` } as CSSProperties : undefined} aria-label={`Pad ${i + 1}${pad ? `, ${pad.name}` : ''}`} aria-pressed={sel}
     onPointerDown={down} onClick={() => { if (!dim) bx.set({ pad: i, pop: pad ? '' : 'arm' }) }}>
@@ -203,7 +223,7 @@ export function Sampler() {
   if (!t) return null
   const d = sampler(t), none = d.pads.every(p => !p), close = () => bx.set({ pop: '' }), pad = d.pads[s.pad], editing = s.editing && pad && s.mode === 'keys'
   const col = s.pad % 4, row = 3 - Math.floor(s.pad / 4)
-  const load = async () => { close(); const c = await engine.pick(() => {}); if (c) { setPad(t, s.pad, newPad(c.name.replace(/\.\w+$/, ''), { clip: c.clip })); bx.set({ editing: true, edit: 'wave' }) } }
+  const load = () => { bx.set({ pop: 'arm' }); fill(t.id, s.pad) }
   return <>
     <Panel><div style={colorVar(t)}>
       <Head t={t} sub={`${d.kit ?? 'Browse Sampler Kits'}${d.kit && d.edited ? ' (edited)' : ''}`} accent={!d.kit} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>

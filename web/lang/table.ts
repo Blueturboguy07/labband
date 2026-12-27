@@ -43,6 +43,10 @@ Drum Machine | Caja de ritmos | Drum Machine
 Song | Canción | Música
 Audio | = | Áudio
 Language | Idioma | Idioma
+Appearance | Apariencia | Aparência
+System Theme | Tema del sistema | Tema do sistema
+Dark theme | Oscuro | Escuro
+Light theme | Claro | Claro
 System | Sistema | Sistema
 AI | IA | IA
 NEW | NUEVO | NOVO
@@ -65,6 +69,8 @@ This recording has gaps. The phone was too slow | Esta grabación tiene cortes. 
 The phone is full. A part of the recording is not saved | El teléfono está lleno. Una parte de la grabación no se guardó | O celular está cheio. Uma parte da gravação não foi salva
 There is nothing to export yet | Todavía no hay nada para exportar | Ainda não há nada para exportar
 This file does not open | Este archivo no se abre | Este arquivo não abre
+Unable to import file. Please check that your file is not corrupted. | No se pudo importar el archivo. Revisa que no esté dañado. | Não deu para importar o arquivo. Veja se ele não está corrompido.
+Report | Reportar | Relatar
 This works in the app on a phone | Esto funciona en la app del teléfono | Isto funciona no app do celular
 Another window is open | Hay otra ventana abierta | Há outra janela aberta
 Stop the recording first | Primero detén la grabación | Pare a gravação primeiro

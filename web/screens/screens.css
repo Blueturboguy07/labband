@@ -177,24 +177,26 @@
 .create .scroll { position: absolute; inset: 0 0 50px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: contain; }
 .create section { position: absolute; left: 0; right: 0; background: var(--light-card); border-radius: 8px; }
 .create button.abs { flex-direction: column; gap: 0; }
-.create .tile { border-radius: 8px; background: var(--light-bg); font-weight: 620; }
-.create .tile.main { background: var(--light-text); color: #fff; }
-.create .filter span.f { width: 100%; height: 32px; border-radius: 8px; background: var(--light-bg); display: flex; align-items: center; justify-content: center; font-weight: 620; }
-.create .filter[aria-pressed=true] span.f { background: var(--light-text); color: #fff; }
-.create .tool62 { position: absolute; top: 8px; width: 62px; height: 62px; border-radius: 31px; background: var(--light-bg); display: flex; align-items: center; justify-content: center; }
+.create .tile { border-radius: 8px; background: var(--light-fill); font-weight: 620; }
+.create .tile.main { background: var(--light-text); color: var(--light-ink); }
+.create .filter span.f { width: 100%; height: 32px; border-radius: 8px; background: var(--light-fill); display: flex; align-items: center; justify-content: center; font-weight: 620; }
+.create .filter[aria-pressed=true] span.f { background: var(--light-text); color: var(--light-ink); }
+.create .tool62 { position: absolute; top: 8px; width: 62px; height: 62px; border-radius: 31px; background: var(--light-fill); display: flex; align-items: center; justify-content: center; }
 .recent { position: absolute; left: 0; right: 0; top: 357px; height: 48px; display: flex; gap: 16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; align-items: center; }
 .recent button { flex: none; gap: 12px; text-align: left; justify-content: flex-start; }
 .recent i { width: 40px; height: 40px; border-radius: 4px; }
 .recent .t { font-size: 16px; line-height: 22px; font-weight: 620; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
 .recent small { display: block; font-size: 14px; line-height: 19px; color: var(--muted); }
-.recent .more { height: 32px; padding: 0 10px 0 16px; border-radius: 16px; background: var(--light-bg); gap: 8px; }
+.recent .more { height: 32px; padding: 0 10px 0 16px; border-radius: 16px; background: var(--light-fill); gap: 8px; }
 .recent .more .t { font-size: 14px; }
-.nav { position: absolute; left: 0; right: 0; bottom: 0; height: 50px; background: var(--light-card); color: var(--light-text); box-shadow: 0 40px 0 var(--light-card); z-index: 3; }
+.nav { position: absolute; left: 0; right: 0; bottom: 0; height: 50px; background: var(--light-card); color: var(--light-text); box-shadow: 0 40px 0 var(--light-card), 0 -1px 0 var(--light-rule); z-index: 3; }
 .nav.dark { background: var(--bg); color: var(--text); box-shadow: 0 40px 0 var(--bg), 0 -1px 0 var(--line); }
 .nav button { top: 0; height: 50px; }
 .nav button > span { width: 64px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; }
-.nav .on { background: var(--light-bg); } .nav.dark .on { background: var(--surface-2); }
-.nav i { width: 30px; height: 30px; border-radius: 15px; background: var(--light-text); color: #fff; display: flex; align-items: center; justify-content: center; }
+.nav .on { background: var(--light-fill); } .nav.dark .on { background: var(--surface-2); }
+.nav i { width: 30px; height: 30px; border-radius: 15px; background: var(--light-text); color: var(--light-ink); display: flex; align-items: center; justify-content: center; }
 .nav i.far { width: 32px; height: 32px; border-radius: 16px; background: var(--brand); color: var(--on-brand); }
+.looks { z-index: 27; } .looks .list { position: absolute; left: 0; right: 0; top: 80px; border-radius: 16px; background: var(--light-card); }
+.looks .list button { width: 100%; height: 48px; padding: 0 16px; justify-content: space-between; font-size: 16px; line-height: 22px; } .looks .list svg { color: var(--link); }
 /* The ruler is under this box: only the parts of the box take touches. */
 .arr { pointer-events: none; } .arr > * { pointer-events: auto; } .arr > .playhead, .arr > .mark { pointer-events: none; }
