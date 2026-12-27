@@ -71,15 +71,17 @@ function TimeSig() {
   const p = project.get()
   const [beats, setBeats] = useState(p.beats), [note, setNote] = useState(p.note)
   const text = (top: number, children: string) => <span className="t" style={at(top, 0, { left: '50%', transform: 'translateX(-50%)', fontSize: 16, lineHeight: '23px', color: 'var(--muted)' })}>{children}</span>
-  const notes = [1, 2, 4, 8]
+  const notes = [1, 2, 4, 8], wide = useWide()
   return <Sheet top={394} onClose={close}>
     <Title top={29}>Time Signature</Title>
+    <div className="sig"><div>
     {text(100, 'Beats per bar')}
     <div style={at(147, 32, { right: 32 })}><Stepper label="Beats per bar" value={beats} min={1} max={6} onChange={setBeats} /></div>
     {text(267, 'Note Value')}
     <div style={at(314, 32, { right: 32 })}><Stepper label="Note Value" value={note} min={1} max={8} onChange={v => setNote(notes[notes.indexOf(note) + (v > note ? 1 : -1)])} /></div>
-    <button style={at(405, 40, { width: 83, height: 48, fontWeight: 620, fontSize: 16 })} onClick={close}><span className="t" style={{ lineHeight: '22px' }}>Cancel</span></button>
-    <button style={{ position: 'absolute', top: 405, right: 40, width: 56, height: 48, fontWeight: 620, fontSize: 16 }} onClick={() => { edit({ beats, note }); close() }}><span className="t" style={{ lineHeight: '22px' }}>OK</span></button>
+    </div></div>
+    <button style={{ position: 'absolute', ...(wide ? { bottom: 14, left: 40 } : { top: 405, left: 40 }), width: 83, height: 48, fontWeight: 620, fontSize: 16 }} onClick={close}><span className="t" style={{ lineHeight: '22px' }}>Cancel</span></button>
+    <button style={{ position: 'absolute', ...(wide ? { bottom: 14, right: 40 } : { top: 405, right: 40 }), width: 56, height: 48, fontWeight: 620, fontSize: 16 }} onClick={() => { edit({ beats, note }); close() }}><span className="t" style={{ lineHeight: '22px' }}>OK</span></button>
   </Sheet>
 }
 

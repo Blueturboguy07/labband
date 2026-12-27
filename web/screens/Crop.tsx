@@ -8,6 +8,7 @@ import { loadPicture, usePicture, type Saved } from '../keep'
 import { shareFile } from '../midi'
 import { ui } from '../store'
 import './crop.css'
+import { usePage } from '../wide'
 
 const SIZE = 800
 /** The picture as a CSS background: the user's own, else the drawn one. */
@@ -44,6 +45,7 @@ export function Crop({ photo, onDone, onClose }: { photo: File; onDone: (picture
   const stage = useRef<HTMLDivElement>(null), img = useRef<HTMLImageElement>(null), fingers = useRef(new Map<number, [number, number]>())
   const [url] = useState(() => URL.createObjectURL(photo)), [tab, setTab] = useState<'Rotate' | 'Scale'>('Scale'), [side, setSide] = useState(0), [v, setV] = useState<View | null>(null)
   useBack(onClose)
+  usePage('crop')
   useEffect(() => () => URL.revokeObjectURL(url), [url])
   /** The photo always covers the square. */
   const fit = (n: View): View => {

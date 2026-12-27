@@ -50,8 +50,9 @@ export function useKeyboard() {
   return size
 }
 /** Bottom sheet. It stands on the keyboard when one is open. `top` is the sheet's distance from the screen top at 874 px height; the sheet keeps its height on other phones.
- *  It follows a finger that pulls it down. A tap outside closes it. */
-export function Sheet({ top, onClose, children }: { top: number; onClose: () => void; children: ReactNode }) {
+ *  It follows a finger that pulls it down. A tap outside closes it.
+ *  `whole`: for a sheet with buttons that count from its lower end. On a phone on its side, its parts keep their full height and scroll. */
+export function Sheet({ top, onClose, children, whole }: { top: number; onClose: () => void; children: ReactNode; whole?: boolean }) {
   const ref = useRef<HTMLDivElement>(null), keys = useKeyboard(), wide = useWide()
   // On a phone on its side, a sheet that is higher than the screen scrolls. Then only the handle pulls it.
   const long = () => wide && ref.current!.scrollHeight > ref.current!.clientHeight + 1
@@ -78,7 +79,7 @@ export function Sheet({ top, onClose, children }: { top: number; onClose: () => 
     <button className="abs out" aria-label="Close sheet" onClick={onClose} />
     <div ref={ref} className="sheet" role="dialog" style={keys ? { height: 874 - top, bottom: `calc(${keys}px - var(--sb))`, maxHeight: `calc(100% + 2 * var(--sb) - ${keys + 8}px)` } : { height: `calc(${874 - top}px + var(--sb))` }} onPointerDown={pull}>
       <button className="grip" aria-label="Close sheet" onClick={onClose} />
-      {children}
+      {whole && wide ? <div style={{ position: 'relative', height: `calc(${874 - top}px + var(--sb))` }}>{children}</div> : children}
     </div>
   </Over>
 }

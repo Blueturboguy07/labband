@@ -11,9 +11,10 @@ import { own as asIs } from '../../lang'
 import { cover, drafts, dropPreset, gesture, kept, letGo, presetOf, renamePreset, titleOf, vx, type Link } from './state'
 import { B, Choices, Full, I, Setting, T, at, clamp } from './parts'
 import { Face, Marks, TINT, dialColor } from './faces'
+import { useWide } from '../../wide'
 
 const set = vx.set
-export function Blend({ y, label, from, box, edge, info }: { y: number; label: number; from: number; box: number; edge: number; info?: boolean }) {
+export function Blend({ y, label, from, box, edge, info }: { y: number; label: number | string; from: number | string; box: number; edge: number; info?: boolean }) {
   const v = vx.use()
   return <>
     <T x={label} y={y} h={15} style={{ fontSize: 12, lineHeight: '15px', fontWeight: 600, letterSpacing: 0 }}>Blend</T>
@@ -40,7 +41,7 @@ function Cards({ chain, sel, wait, pick, move }: { chain: Link[]; sel?: Link; wa
     node.addEventListener('touchmove', stop, { passive: false })
     return () => node.removeEventListener('touchmove', stop)
   }, [])
-  const wide = (l: Link) => FX[l.name].w || 48, first = useRef(true), index = chain.indexOf(sel!)
+  const high = useWide() ? 48 : 56, wide = (l: Link) => (FX[l.name].w || 48) * high / 56, first = useRef(true), index = chain.indexOf(sel!)
   useLayoutEffect(() => {
     const left = chain.slice(0, Math.max(0, index)).reduce((x, l) => x + wide(l) + GAP, 0), quick = first.current, ms = wait.current
     first.current = false; wait.current = 0
@@ -76,14 +77,14 @@ function Cards({ chain, sel, wait, pick, move }: { chain: Link[]; sel?: Link; wa
   }
   let x = 16
   return <div ref={box} className="vx-scroll-x vx-cards">
-    <div style={{ position: 'relative', height: 56, width: chain.reduce((w, l) => w + wide(l) + GAP, 32 - GAP) }}>
+    <div style={{ position: 'relative', height: high, width: chain.reduce((w, l) => w + wide(l) + GAP, 32 - GAP) }}>
       {chain.map((l, i) => {
         const left = x, w = wide(l)
         x += w + GAP
         const aside = !held || i === held.i ? 0 : i > held.i && i <= held.to ? -1 : i < held.i && i >= held.to ? 1 : 0
         return <button key={l.uid} aria-label={l.name} className={`vx-thumb ${l === sel ? 'sel' : ''} ${held?.i === i ? 'held' : ''} ${l.on ? '' : 'off'}`} onContextMenu={e => e.preventDefault()}
-          style={{ ...at({ x: left, y: 0, w, h: 56 }), ...(held && held.i !== i ? { transform: `translateX(${aside * (wide(chain[held.i]) + GAP)}px)`, transition: 'transform .2s' } : {}) }}
-          onPointerDown={e => lift(e, i)} onClick={() => pick(i)}><Face name={l.name} /></button>
+          style={{ ...at({ x: left, y: 0, w, h: high }), ...(held && held.i !== i ? { transform: `translateX(${aside * (wide(chain[held.i]) + GAP)}px)`, transition: 'transform .2s' } : {}) }}
+          onPointerDown={e => lift(e, i)} onClick={() => pick(i)}><Face name={l.name} size={high === 48 ? w : undefined} /></button>
       })}
     </div>
   </div>
@@ -123,7 +124,7 @@ function Pages({ chain, sel, wait, near, pick }: { chain: Link[]; sel: number; w
 }
 
 export function Editor() {
-  const v = vx.use(), index = Math.min(v.sel, v.chain.length - 1), [mid, setMid] = useState<number | null>(null), sel = v.chain[mid ?? index], name = v.preset ? asIs(titleOf(v.preset)) : v.chain.length ? 'Custom' : 'None', down = v.fxInfo ? 20 : 0, wait = useRef(0)
+  const v = vx.use(), index = Math.min(v.sel, v.chain.length - 1), [mid, setMid] = useState<number | null>(null), sel = v.chain[mid ?? index], name = v.preset ? asIs(titleOf(v.preset)) : v.chain.length ? 'Custom' : 'None', down = v.fxInfo ? 20 : 0, wait = useRef(0), wide = useWide(), up = wide ? 244 : 0
   const loaded = presetOf(v.preset), draft = drafts.use()[v.preset ?? ''], own = loaded?.mine && !draft ? loaded as OwnPreset : null
   const change = (chain: Link[], more = {}) => set({ chain, ...more })
   const hear = device.use(d => d.monitor)
@@ -133,21 +134,21 @@ export function Editor() {
   return <Full back={back} bar late>
     <B x={4} y={4} w={48} h={48} label="Go Back" onClick={back}><I n="back" /></B>
     <i style={{ ...at({ x: 53, y: 16, w: 24, h: 24 }), background: cover(v.preset ?? 'Custom'), borderRadius: 4 }} />
-    <T x={81} y={17} h={23} cls="vx-title" style={{ maxWidth: 'calc(100% - 232px)', display: 'flex' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>{v.dirty && '*'}</T>
+    <T x={81} y={17} h={23} cls="vx-title" style={{ maxWidth: wide ? 'calc(44.7% - 89px)' : 'calc(100% - 232px)', display: 'flex' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>{v.dirty && '*'}</T>
     <B r={100} y={4} w={48} h={48} label="Refine" onClick={() => set({ page: 'gen', from: 'editor', refine: true, query: '' })}><I n="spark" /></B>
     <B r={52} y={4} w={48} h={48} label="Monitoring" onClick={toggleMonitor}><span style={{ display: 'flex', color: hear ? 'var(--accent)' : undefined }}><Icon name="headphones" size={26} /></span></B>
     <B r={4} y={4} w={48} h={48} label="View More" onClick={() => set({ menu: true })}><I n="vdots" /></B>
-    <Blend y={71} label={16} from={62} box={53} edge={16} info={v.fxInfo} />
-    <div className="vx-board" style={{ top: 104 + down }}>
+    {wide ? <Blend y={21} label="44.7%" from="calc(44.7% + 46px)" box={53} edge={152} info={v.fxInfo} /> : <Blend y={71} label={16} from={62} box={53} edge={16} info={v.fxInfo} />}
+    <div className="vx-board" style={{ top: (wide ? 56 : 104) + down }}>
       <Cards chain={v.chain} sel={sel} wait={wait} pick={i => set({ sel: i })} move={(from, to) => { const c = [...vx.get().chain]; c.splice(to, 0, ...c.splice(from, 1)); change(c, { sel: to }) }} />
-      <B r={16} y={22} w={40} h={56} label="Add effect" cls="vx-add" onClick={add}><Icon name="plus" /></B>
+      <B r={16} y={wide ? 26 : 22} w={wide ? 36 : 40} h={wide ? 48 : 56} label="Add effect" cls="vx-add" onClick={add}><Icon name="plus" /></B>
       {sel ? <Pages chain={v.chain} sel={index} wait={wait} near={setMid} pick={i => set({ sel: i })} />
         : <>
-          <i className="vx-blob" style={at({ x: 'calc(50% - 48px)', y: 280, w: 96, h: 80 })}><I n="fx" size={38} /></i>
-          <T x={16} r={16} y={382} h={23} cls="vx-h">Add your first effect</T>
-          <T x={24} r={24} y={413} style={{ textAlign: 'center', whiteSpace: 'normal' }}>Reverbs, EQs, Distortion, and more to customize your sound.</T>
-          <B x="calc(50% - 124px)" y={468} w={127} h={38} cls="vx-chip2" onClick={() => set({ page: 'gen', from: 'editor', refine: false, query: '' })}><I n="spark" size={18} /><span className="vx-t">Generate</span></B>
-          <B x="calc(50% + 11px)" y={468} w={112} h={38} cls="vx-chip2" onClick={add}><I n="search" size={18} /><span className="vx-t">Explore</span></B>
+          <i className="vx-blob" style={at({ x: 'calc(50% - 48px)', y: 280 - up, w: 96, h: 80 })}><I n="fx" size={38} /></i>
+          <T x={16} r={16} y={382 - up} h={23} cls="vx-h">Add your first effect</T>
+          <T x={24} r={24} y={413 - up} style={{ textAlign: 'center', whiteSpace: 'normal' }}>Reverbs, EQs, Distortion, and more to customize your sound.</T>
+          <B x="calc(50% - 124px)" y={468 - up} w={127} h={38} cls="vx-chip2" onClick={() => set({ page: 'gen', from: 'editor', refine: false, query: '' })}><I n="spark" size={18} /><span className="vx-t">Generate</span></B>
+          <B x="calc(50% + 11px)" y={468 - up} w={112} h={38} cls="vx-chip2" onClick={add}><I n="search" size={18} /><span className="vx-t">Explore</span></B>
         </>}
     </div>
     {v.menu && <Items onClose={() => set({ menu: false })} style={{ right: 16, top: 52, width: 210 }} items={[
@@ -161,14 +162,14 @@ export function Editor() {
 
 type Get = (k: string) => number | string
 const Effect = memo(function Effect({ l }: { l: Link }) {
-  const v = vx.view(s => ({ fxInfo: s.fxInfo, drop: s.drop && vx.isOpen(l.uid) ? s.drop : null })), f = FX[l.name], tint = TINT[l.name], one = ONE_KNOB.has(l.name), [band, setBand] = useState(1), many = !!BANDS[l.name], zigzag = l.name === 'Graphic EQ'
+  const v = vx.view(s => ({ fxInfo: s.fxInfo, drop: s.drop && vx.isOpen(l.uid) ? s.drop : null })), f = FX[l.name], tint = TINT[l.name], one = ONE_KNOB.has(l.name), [band, setBand] = useState(1), many = !!BANDS[l.name], zigzag = l.name === 'Graphic EQ', flat = useWide()
   const patch = (q: Partial<Link>) => set({ chain: vx.get().chain.map(x => x.uid === l.uid ? { ...x, ...q } : x) })
   const remove = () => { const { chain } = vx.get(), i = chain.findIndex(x => x.uid === l.uid); set({ chain: chain.filter(x => x.uid !== l.uid), sel: Math.max(0, i - 1) }) }
   const get: Get = k => l.vals[k] ?? standard(l.name, k) ?? 0
   const put = (vals: Link['vals']) => patch({ vals: { ...vx.get().chain.find(c => c.uid === l.uid)!.vals, ...vals } })
   const rows: { y: number; p?: Param; d?: Drop }[] = [...f.params.map(p => ({ y: p.y, p: /^1: /.test(p.n) && band > 1 ? { ...p, n: p.n.replace('1', String(band)) } : p })), ...f.drops.map(d => ({ y: d.y, d }))].sort((a, b) => a.y - b.y)
   const drop = v.drop ? f.drops.find(d => d.n === v.drop) ?? (v.drop.endsWith(': Type') ? { n: v.drop, d: '', y: 0, o: ['Lowshelf', 'Peak', 'Highshelf', 'Lowpass', 'Highpass', 'Notch'].map(x => [x, '']) } : null) : null
-  return <section className={`vx-fx ${tint ? 'tint' : ''} ${tint?.ink ? 'ink' : ''} ${zigzag ? 'zigzag' : ''} ${l.on ? '' : 'off'}`} style={tint ? { '--fx': tint.bg, minHeight: one ? 502 : 470 } as React.CSSProperties : undefined}>
+  return <section className={`vx-fx ${tint ? 'tint' : ''} ${tint?.ink ? 'ink' : ''} ${zigzag ? 'zigzag' : ''} ${l.on ? '' : 'off'}`} style={tint ? { '--fx': tint.bg, minHeight: flat ? undefined : one ? 502 : 470 } as React.CSSProperties : undefined}>
     <Toggle label={`${l.name} enabled`} checked={l.on} onChange={on => patch({ on })} />
     <B x={48} y={2} w={48} h={48} label="Effect info" onClick={() => set({ fxInfo: !v.fxInfo })}><Icon name="info" size={22} /></B>
     <B r={2} y={1} w={48} h={48} label="Delete effect" onClick={remove}><I n="trash" size={20} /></B>
