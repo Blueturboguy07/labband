@@ -73,6 +73,8 @@ async function run() {
   put('files/project/files/shelf.json', JSON.stringify({ favs: [], presets: [], recentFx: [], favFx: [], extra: { warned: 1, moved: 1 }, verbs: 4 }))
   sh(`am start -W -n ${APP}/.MainActivity`)
   await connect()
+  // 8 s after its start the page deletes the films that belong to nobody. An open Video Mix stops that, but here the test asks the phone without it.
+  await sleep(12_000)
 
   await ask()
   await until('the picker', open)
@@ -107,12 +109,12 @@ async function run() {
   await choose()
   await connect()
   // Nobody asked for the film on this page: it opens Video Mix by itself, and the raw sound of the film goes away.
-  const film = () => js(`(() => { const v = document.querySelector('.vm video.vm-film'); return v && v.readyState > 1 && document.querySelector('.vm [aria-label="Share"]') ? { width: v.videoWidth, height: v.videoHeight, seconds: v.duration, at: v.currentTime } : null })()`)
-  const late = await until('the edit page with the film', film, 60)
+  const edit = () => js(`(() => { const v = document.querySelector('.vm video.vm-film'); return v && v.readyState > 1 && document.querySelector('.vm [aria-label="Share"]') ? { width: v.videoWidth, height: v.videoHeight, seconds: v.duration, at: v.currentTime } : null })()`)
+  const late = await until('the edit page with the film', edit, 60)
   check('the film opens on the edit page when the system closes the app', late.width === 640 && late.height === 360 && Math.abs(late.seconds - 3) < .1, `${JSON.stringify(late)} ${files()}`)
   await sleep(12_000) // the page deletes old films 8 s after its start
   const places = []
-  for (let i = 0; i < 8; i++) { places.push((await film())?.at); await sleep(400) }
+  for (let i = 0; i < 8; i++) { places.push((await edit())?.at); await sleep(400) }
   shot('22-edit')
   check('it stays there and plays', files().length === 1 && new Set(places).size > 4 && !places.includes(undefined), `${places.map(p => p?.toFixed(2))} ${files()}`)
   const tap = label => js(`(() => { const b = [...document.querySelectorAll('.app button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === '${label}'); b?.click(); return !!b })()`)

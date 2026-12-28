@@ -92,7 +92,11 @@ export function Layer({ items, box, bin, off, hidden, change, write, moving, rem
       now.current.moving(false)
       setHeld(null)
     }
-    const up = (m: globalThis.PointerEvent) => { if (!spots.delete(m.pointerId)) return; if (!spots.size) end(m.type === 'pointerup'); else if (item) start() }
+    const up = (m: globalThis.PointerEvent) => {
+      if (live && m.type === 'pointerup') move(m) // a slow phone gives the last piece of the way only with the end of the touch
+      if (!spots.delete(m.pointerId)) return
+      if (!spots.size) end(m.type === 'pointerup'); else if (item) start()
+    }
     const listen = { pointerdown: second, pointermove: move, pointerup: up, pointercancel: up } as Record<string, (e: never) => void>
     stop.current = () => { for (const n in listen) removeEventListener(n, listen[n] as EventListener); spots.clear(); stop.current = () => {} }
     start()

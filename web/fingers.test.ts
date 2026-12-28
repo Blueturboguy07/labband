@@ -13,13 +13,13 @@ const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws
 console.warn = none
 const [store, { engine }, song, view, pads] = await Promise.all(['/store.ts', '/engine.ts', '/packs/beats/song.ts', '/packs/beats/state.tsx', '/packs/beats/pads.tsx'].map(f => vite.ssrLoadModule(f))), { project, ui, shelf, undo } = store, { bx } = view
 
-/** Draws a component. `close` = it goes away. */
-function open(draw: () => any) {
+/** Draws a component. `close` = it goes away. `el`: its element on the page. */
+function open(draw: () => any, el: any = null) {
   const cells: any[] = [], after: (() => void)[] = [], inside = (React as any).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
   let n = 0
   const cell = (make: () => any) => { const i = n++; return cells[i] ??= make() }
   const effect = (run: () => any) => { cell(() => { const end = run(); if (end) after.push(end); return true }) }
-  const hooks = { useRef: (v: any) => cell(() => ({ current: v })), useState: (v: any) => { const c = cell(() => ({ v: typeof v === 'function' ? v() : v })); return [c.v, (x: any) => { c.v = typeof x === 'function' ? x(c.v) : x }] }, useMemo: (f: () => any) => f(), useCallback: (f: any) => f, useEffect: effect, useLayoutEffect: effect, useSyncExternalStore: (_: any, get: () => any) => get() }
+  const hooks = { useRef: (v: any) => cell(() => ({ current: v ?? el })), useState: (v: any) => { const c = cell(() => ({ v: typeof v === 'function' ? v() : v })); return [c.v, (x: any) => { c.v = typeof x === 'function' ? x(c.v) : x }] }, useMemo: (f: () => any) => f(), useCallback: (f: any) => f, useEffect: effect, useLayoutEffect: effect, useSyncExternalStore: (_: any, get: () => any) => get() }
   return { draw: () => { const was = inside.H; n = 0; inside.H = hooks; try { return draw() } finally { inside.H = was } }, close: () => after.forEach(f => f()) }
 }
 /** All elements below one. */
@@ -164,6 +164,24 @@ await check('Automation: the empty place moves the song, and a touch that stops 
   await flick(empty); is.ok(clock.get() > 3, `the song moved to ${clock.get()} s`)
   tap(300); is.equal(pointsOf(track(), 'volume').length, 0, 'the touch only stops the song')
   tap(300); is.equal(pointsOf(track(), 'volume').length, 1, 'the next tap makes a point')
+})
+
+await check('a sticker stays where the finger leaves it', async () => {
+  const { Layer } = await vite.ssrLoadModule('/packs/video/layers.tsx'), canvas = { getContext: () => null, getBoundingClientRect: () => ({ x: 0, y: 0 }) }
+  Object.assign(globalThis, { devicePixelRatio: 1 }); Object.assign(document, { fonts: { load: async () => {} }, createElement: () => canvas })
+  /** The first finger lands on the sticker, in the middle of a film of 400 px. */
+  const at = (run: () => void) => {
+    let items = [{ id: 1, kind: 'sticker', name: 'Vinyl', x: .5, y: .5, size: .3, turn: 0 }]
+    const layer = open(() => Layer({ items, box: { x: 0, y: 0, w: 400, h: 700 }, bin: { x: 200, y: 660 }, off: false, hidden: null, change: (next: any) => { items = next }, write: none, moving: none, remove: none }), canvas)
+    all(layer.draw()).find(e => e.props.onPointerDown).props.onPointerDown(finger('pointerdown', 1, 200, 0, { target: { closest: () => ({ dataset: { item: '1' } }) } }))
+    run(); layer.close()
+    return items[0].x
+  }
+  // A slow phone gives the last piece of the way only with the end of the touch.
+  is.equal(at(() => { send('move', 1, 260); send('move', 1, 292); send('up', 1, 300) }), .75, 'one finger')
+  is.equal(at(() => { send('move', 1, 260); send('cancel', 1, 300) }), .5, 'the system took the finger')
+  is.equal(at(() => { send('move', 1, 260); send('down', 2, 360); send('move', 2, 380); send('up', 2, 380); send('move', 1, 270); send('up', 1, 300) }), .75, 'two fingers')
+  is.equal(at(() => { send('move', 1, 203); send('up', 1, 204) }), .5, 'a tap')
 })
 
 await vite.close()

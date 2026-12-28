@@ -30,15 +30,24 @@ xcrun simctl install "$phone" "$app"
 xcrun simctl privacy "$phone" grant photos-add "$bundle"
 # A test ends the app by itself. The timer stops a test that hangs. $1 = the file for its text, then the launch arguments.
 test_app() {
-  local text="$out/$1" taken=" " test timer name
+  local text="$out/$1" taken=" " trips=0 test timer name
   shift
-  xcrun simctl launch --console "$phone" "$bundle" "$@" >"$text" 2>&1 & test=$!
+  # The app writes pictures of its films to $PICTURES: an app of the simulator can use the disk of the Mac.
+  SIMCTL_CHILD_PICTURES="$out" xcrun simctl launch --console "$phone" "$bundle" "$@" >"$text" 2>&1 & test=$!
   ( sleep 1200; kill "$test" 2>/dev/null ) & timer=$!
   # The test waits at each line "PICTURE <name>".
   while kill -0 "$test" 2>/dev/null; do
-    for name in $(sed -n 's/^PICTURE //p' "$text"); do
+    # LC_ALL=C: a line of the system can hold bytes that are no text.
+    for name in $(LC_ALL=C sed -n 's/^PICTURE //p' "$text"); do
       case "$taken" in *" $name "*) ;; *) taken="$taken$name "; xcrun simctl io "$phone" screenshot "$out/$name.png" 2>/dev/null || true ;; esac
     done
+    # The test waits at a line "AWAY": another app comes to the front, then this one again. It does not start new.
+    if [ "$(LC_ALL=C grep -ac '^AWAY' "$text")" -gt "$trips" ]; then
+      trips=$((trips + 1))
+      xcrun simctl launch "$phone" com.apple.Preferences >/dev/null || true
+      sleep 8
+      xcrun simctl launch "$phone" "$bundle" >/dev/null || true
+    fi
     sleep 0.5
   done
   wait "$test" || true
@@ -48,13 +57,15 @@ test_app selftest.txt -selftest -photos
 cat "$out/selftest.txt"
 grep -q 'SELFTEST PASS' "$out/selftest.txt"
 # The saved video is in the photos of the simulator.
-size="$(sed -n 's/^SAVED //p' "$out/selftest.txt")"
+size="$(LC_ALL=C sed -n 's/^SAVED //p' "$out/selftest.txt")"
 photos="$HOME/Library/Developer/CoreSimulator/Devices/$phone/data/Media/DCIM"
 find "$photos" -type f -exec stat -f '%z %N' {} \; | tee "$out/photos.txt" | grep -i "^$size .*\.mp4$" || { echo "The video is not in the photos" >&2; exit 1; }
-# Video Mix on the real page.
+# Video Mix on the real page. It opens Settings at a line AWAY, and the first start of Settings takes minutes on iOS 16: so that start is here.
+xcrun simctl launch "$phone" com.apple.Preferences >/dev/null || true
+sleep 8
 test_app pagetest.txt -page-test
-grep -v '^⚡️' "$out/pagetest.txt" | grep -E '^(ok|FAIL|PAGETEST|PICTURE)|error|Error' | head -80 || true
-grep -q 'PAGETEST PASS' "$out/pagetest.txt"
+LC_ALL=C grep -av '^⚡️' "$out/pagetest.txt" | LC_ALL=C grep -aE '^(ok|FAIL|PAGETEST|PICTURE|AWAY)|error|Error' | head -200 || true
+LC_ALL=C grep -aq 'PAGETEST PASS' "$out/pagetest.txt"
 xcrun simctl launch "$phone" "$bundle"
 sleep 25 # a cold simulator is slow
 xcrun simctl io "$phone" screenshot "$out/first-page.png"
