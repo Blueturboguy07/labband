@@ -12,8 +12,12 @@ const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws
 console.warn = none
 const put = (k: string, v: unknown) => box.set(`studio/${k}.json`, JSON.stringify(v)), get = (k: string) => JSON.parse(box.get(`studio/${k}.json`)!)
 
+// A start ends the last run: its late save (600 ms) must not write over the files.
+const wait = globalThis.setTimeout, late: unknown[] = []
+globalThis.setTimeout = Object.assign((run: () => void, ms?: number) => { const t = wait(run, ms); if (ms === 600) late.push(t); return t }, wait) as typeof wait
 /** The app starts: nothing of the last run is left but the files. */
 async function app() {
+  late.splice(0).forEach(t => clearTimeout(t as number))
   vite.moduleGraph.invalidateAll()
   const [keep, store, spec, state, data] = await Promise.all(['/keep.ts', '/store.ts', '/spec.ts', '/packs/voice/state.ts', '/packs/voice/data.ts'].map(f => vite.ssrLoadModule(f)))
   await keep.start()

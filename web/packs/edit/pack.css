@@ -38,6 +38,8 @@
 .ed-panel { position: absolute; left: 0; right: 0; bottom: 0; box-shadow: 0 var(--sb) 0 var(--bg); background: var(--bg); border-top: 1px solid var(--line-strong); }
 .ed-range { position: absolute; height: 24px; touch-action: pan-y; cursor: pointer; }
 .ed-range::after { content: ''; position: absolute; inset: -10px -14px; }
+/* In the panel of a region: from 25 px above the handles to 13 px under them, also over the edge of the buttons. */
+.ed-panel .ed-range { z-index: 1; } .ed-panel .ed-range::after { inset: -13px -14px -1px; }
 .ed-range::before, .ed-range i { content: ''; position: absolute; left: 0; right: 0; top: 11px; height: 2px; background: var(--line-strong); }
 .ed-range i { right: auto; background: var(--link); }
 .ed-range.ticks::before, .ed-range.ticks i { --mark: var(--tick); right: 0; height: 6px; top: 9px; background: repeating-linear-gradient(90deg, var(--mark) 0 2px, transparent 2px calc((100% - 2px) / 24)), linear-gradient(var(--line), var(--line)) 0 2px / 100% 2px no-repeat; }

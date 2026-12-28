@@ -165,3 +165,24 @@ fn no_slider_clicks() {
     } }
     assert!(bad.is_empty(), "{bad:?}");
 }
+
+/// The line in the picture of Visual EQ: the sound behind this effect, only while somebody looks.
+#[test]
+fn the_picture_shows_the_sound_behind_the_effect() {
+    let d = Deck::new("tones");
+    let eq = |g: f32| json!([{"name": "Gain", "v": [0.0]}, {"name": "Visual EQ", "v": [50, 0, 0.17, 0, 210, g, 0.5, 1, 5000, 0, 0.17, 2]}, {"name": "Gain", "v": [-30.0]}]);
+    let tones = || serde_json::from_str::<Value>(&d.engine.poll()).unwrap()["tones"].as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap()).collect::<Vec<_>>());
+    d.song(eq(0.0), json!({}), json!({}));
+    d.play(1.0, 0.5);
+    assert!(tones().is_none());
+    d.say(json!({"cmd": "scope.set", "track": "a", "slot": 1}));
+    let look = |g: f32| { d.song(eq(g), json!({}), json!({})); d.say(json!({"cmd": "transport.play", "at": 1.0})); d.hear(0.5); let t = tones().unwrap(); d.say(json!({"cmd": "transport.stop"})); d.hear(0.5); t };
+    let (flat, up) = (look(0.0), look(12.0));
+    // 210 Hz stands at place 40.8 of 0..120. The tone has 0.05 = -26 dB.
+    assert_eq!(flat.len(), 121);
+    assert!((flat[41] + 26.0).abs() < 1.5 && flat[41] > flat[30] + 30.0 && flat[41] > flat[60] + 30.0, "{flat:?}");
+    assert!((up[41] - flat[41] - 12.0).abs() < 1.0, "{} {}", flat[41], up[41]);
+    assert!(tones().unwrap().iter().all(|x| *x < -100.0), "a song that stands still has no line");
+    d.say(json!({"cmd": "scope.set"}));
+    assert!(tones().is_none());
+}

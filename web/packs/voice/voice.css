@@ -88,6 +88,8 @@
 .vx-graph text.n { fill: #14171b; font-weight: 600; }
 .vx-graph text.c { fill: var(--wave); }
 .vx-graph .g { stroke: #22272d; fill: none; }
+.vx-graph.eq .g { stroke: #333a41; } .vx-graph.eq text:not(.n) { fill: #6a7584; } .vx-graph.pad text { font-size: 12px; }
+.vx-graph .tones { fill: none; stroke: #8593a6; }
 
 /* Preset browser */
 .vx-several { padding: 0 16px; display: flex; align-items: center; gap: 8px; color: var(--muted); } .vx-several > .vx-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .vx-several button { flex: none; height: 38px; padding: 0 16px; } .vx-several .danger { background: #3a0f0d; color: #ffc9c4; } .vx-several button:disabled { opacity: .4; }

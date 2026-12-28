@@ -107,3 +107,9 @@ export function labelsOf(xs: number[], first = -1, room = 52) {
 }
 /** What an automation point does: "+3.4 dB", "72% R", "Center". */
 export const pointText = (k: 'volume' | 'pan', v: number) => k === 'volume' ? dbText(faderDb(v)) : Math.abs(v - .5) < .005 ? 'Center' : panText(v)
+
+/** A slider with two handles: the nearest one goes as far as the finger, less the first px that make it a drag. When both stand on one place, the direction decides. All numbers are parts of the line. */
+export function dragPair([a, b]: number[], finger: number, by: number, slop: number): number[] {
+  const far = Math.abs(finger - b) - Math.abs(finger - a), go = by - Math.sign(by) * Math.min(slop, Math.abs(by))
+  return far < 0 || far === 0 && by > 0 ? [a, Math.min(1, Math.max(a, b + go))] : [Math.min(b, Math.max(0, a + go)), b]
+}

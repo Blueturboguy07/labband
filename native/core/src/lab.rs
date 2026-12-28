@@ -30,6 +30,20 @@ impl Lab {
             size *= 2;
         }
     }
+    /// Loudness in dB of 121 tones from 20 Hz to 20 kHz, 40 in each decade. `x` has N samples. A full sine is 0 dB.
+    pub(crate) fn tones(&self, x: &[f32]) -> Vec<f64> {
+        let (mut re, mut im) = (x.iter().zip(&self.fade).map(|(x, f)| x * f).collect::<Vec<f32>>(), vec![0.0f32; N]);
+        self.fft(&mut re, &mut im);
+        let full = self.fade.iter().sum::<f32>() * 0.5;
+        let p: Vec<f32> = (0..=HALF).map(|k| (re[k] * re[k] + im[k] * im[k]).sqrt() / full).collect();
+        let at = |i: f32| 20.0 * 10.0f32.powf(i / 40.0) / BIN;
+        (0..=120).map(|i| {
+            let (i, k) = (i as f32, at(i as f32) as usize);
+            let mid = p[k] + (p[k + 1] - p[k]) * (at(i) - k as f32);
+            let top = (at(i - 0.5).ceil() as usize..=at(i + 0.5) as usize).fold(mid, |m, k| m.max(p[k]));
+            (200.0 * top.max(1e-6).log10()).round() as f64 / 10.0
+        }).collect()
+    }
     pub(crate) fn back(&self, re: &mut [f32], im: &mut [f32]) { self.fft(im, re) }
     pub(crate) fn count(c: &Clip) -> usize { (c.frames() + N - HOP).div_ceil(HOP) }
     pub(crate) fn load(&self, c: &Clip, i: usize, re: &mut [f32], im: &mut [f32]) {

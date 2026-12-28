@@ -222,6 +222,7 @@ pub struct Strip { pub voices: Voices, pub pitch: Option<Box<Pitch>>, pub slots:
     /** The jumps of the clips, and those of the tuner. */ seam: Seam, tuned: Seam,
     /** The tuner heard the clips before the start. So its own sound jumps in the next block. */ skips: bool,
     /** Samples in the tuner that nobody may hear, because the count-in still runs or stopped. */ deaf: i64,
+    /** `heard` keeps the sound behind this effect, for a picture. */ pub tap: Option<usize>, pub heard: [f32; CHUNK],
     haste: u32, /** The effects from before a change ring out. */ old: Option<Box<Strip>>, leave: u32, enter: f32 }
 /// The old effects ring out in 1 s.
 const LEAVE: u32 = 48_000;
@@ -236,7 +237,7 @@ impl Now {
 }
 impl Strip {
     pub fn new(keys: bool, pitch: Option<Tune>, slots: Vec<Slot>, live: bool) -> Self {
-        Self { voices: Voices::new(keys), pitch: pitch.map(|t| Box::new(Pitch::new(&t))), slots, live: live.then(|| Box::new(Live::new())), tune: pitch, g: [0.0; 2], blend: 1.0, idle: u32::MAX, fresh: true, slept: false, feed: 1.0, next: None, ghost: None, out: 0.0, seam: Seam::default(), tuned: Seam::default(), skips: false, deaf: 0, haste: 0, old: None, leave: 0, enter: 1.0 }
+        Self { voices: Voices::new(keys), pitch: pitch.map(|t| Box::new(Pitch::new(&t))), slots, live: live.then(|| Box::new(Live::new())), tune: pitch, g: [0.0; 2], blend: 1.0, idle: u32::MAX, fresh: true, slept: false, feed: 1.0, next: None, ghost: None, out: 0.0, seam: Seam::default(), tuned: Seam::default(), skips: false, deaf: 0, tap: None, heard: [0.0; CHUNK], haste: 0, old: None, leave: 0, enter: 1.0 }
     }
     /// The time of the song has a new scale (a stretched sound with a new speed): this is no jump.
     pub fn moved(&mut self, by: i64) { if let Some(p) = &mut self.next { *p += by } }
@@ -288,7 +289,10 @@ impl Strip {
         if !self.slots.is_empty() {
             let (mut dl, mut dr) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
             dl[..n].copy_from_slice(l); dr[..n].copy_from_slice(r);
-            for (k, slot) in self.slots.iter_mut().enumerate() { slot.run(l, r, &aim, of(aim.lines, k)) }
+            for (k, slot) in self.slots.iter_mut().enumerate() {
+                slot.run(l, r, &aim, of(aim.lines, k));
+                if self.tap == Some(k) { for i in 0..n { self.heard[i] = (l[i] + r[i]) * 0.5 } }
+            }
             for i in 0..n { let w = toward(&mut self.blend, aim.blend, aim.pace); l[i] = l[i] * w + dl[i] * (1.0 - w); r[i] = r[i] * w + dr[i] * (1.0 - w) }
         }
         if ringing { for i in 0..n { l[i] += ol[i]; r[i] += or[i] } }

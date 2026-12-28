@@ -6,6 +6,7 @@ import { cardAfter } from '../../rules'
 import { Icon, Pop, Slider, Toggle } from '../../ui'
 import { OUT, SLOP, drag, hold, still, useTwice } from '../../feel'
 import { BANDS, FX, MS, ONE_KNOB, help, standard, type Drop, type Param } from './data'
+import { engine, levels } from '../../engine'
 import { clock, makeStore, ui, useClock, type OwnPreset } from '../../store'
 import { laneOf, lineAt, settingsOf, valueOn } from '../../auto'
 import { own as asIs } from '../../lang'
@@ -193,10 +194,10 @@ const Effect = memo(function Effect({ l }: { l: Link }) {
       {v.fxInfo && <T x={16} r={16} y={64} h={15} cls="vx-help" style={{ textAlign: 'center' }}>{f.desc}</T>}
       <div style={{ paddingTop: 74 + (v.fxInfo ? 24 : 0), paddingBottom: zigzag ? 61 : 12 }}>
         {one && <OneKnob name={l.name} value={Number(get('amount'))} onChange={amount => put({ amount })} moving={moving('amount')} />}
-        <Special name={l.name} get={get} put={put} band={band} setBand={setBand} />
+        <Special uid={l.uid} name={l.name} get={get} put={put} band={band} setBand={setBand} />
         {rows.map(({ p, d }) => d ? <Row key={d.n} d={d} value={String(get(d.n))} pick={o => put({ [d.n]: o })} info={v.fxInfo} />
           : p!.n.endsWith('Crossover') ? band < 4 && <div key={p!.n} className="vx-row" style={{ height: 64 }}><T x={24} y={19} h={19} cls="vx-m">{p!.n}</T><div className="vx-val" style={at({ r: 24, y: 14, h: 28 })}>{Math.round(Number(get(p!.n)))} <em>Hz</em></div></div>
-          : <Fragment key={p!.n}>{l.name === 'Multi-Band Comp' && p!.n === 'Input' && <hr className="vx-hr" />}<Line of={l.uid} moving={moving(p!.n)} p={p!} start={Number(standard(l.name, p!.n))} get={get} put={put} info={v.fxInfo} dim={l.name === 'Multi Filter' && p!.n === 'Gain' && !/Peak|shelf|Bell/i.test(String(get('Filter')))}
+          : <Fragment key={p!.n}>{l.name === 'Multi-Band Comp' && p!.n === 'Input' && <hr className="vx-hr" />}<Line of={l.uid} moving={moving(p!.n)} p={p!} start={Number(standard(l.name, p!.n))} get={get} put={put} info={v.fxInfo} dim={l.name === 'Visual EQ' && p!.n.endsWith('Width') && /shelf/.test(String(get(`${band}: Type`))) || l.name === 'Multi Filter' && p!.n === 'Gain' && !/Peak|shelf|Bell/i.test(String(get('Filter')))}
             left={many && p!.n.endsWith('Frequency') ? <span className="vx-bandname"><Toggle label={`Band ${band}`} checked={get(`${band}: On`) !== 'Off'} onChange={on => put({ [`${band}: On`]: on ? 'On' : 'Off' })} />{band}</span> : undefined}
             extra={many && (p!.n.endsWith('Frequency') ? <button className="vx-val type" aria-label="Type" onClick={() => set({ drop: `${band}: Type` })}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.500"><path d={TYPE[String(get(`${band}: Type`))]} /></svg>{get(`${band}: Type`)}</button> : p!.n.endsWith('Threshold') ? <span className="vx-solo"><Toggle label="Solo" checked={get(`${band}: Solo`) === 'On'} onChange={on => put({ [`${band}: Solo`]: on ? 'On' : 'Off' })} />Solo</span> : null)} /></Fragment>)}
       </div>
@@ -244,22 +245,43 @@ const near = (n: number, d: number) => Number(n.toFixed(d)), limit = (n: number,
 const TICKS = [30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000].map(f => `M${LOG(f).toFixed(1)} 0V${H}`).join('')
 const lines = (step: number) => Array.from({ length: Math.floor(H / step) + 1 }, (_, i) => `M0 ${(i * step).toFixed(1)}H${W}`).join('')
 const Hertz = () => <>{['30', '100', '300', '1k', '3k', '10k'].map(t => <text key={t} x={LOG(parseFloat(t) * (t.endsWith('k') ? 1000 : 1))} y="177">{t}</text>)}</>
+/** The points on the pad of Shimmer: 9 x 4. */
+const DOTS = [1, 2, 3, 4].flatMap(j => Array.from({ length: 9 }, (_, i) => `M${(16 + 33.8 * (i + 1)).toFixed(1)} ${(36.4 * j).toFixed(1)}h0`)).join('')
 /** A white round handle with two small arrows. */
 const Grip = ({ x, y, side }: { x: number; y: number; side?: boolean }) => <g transform={`translate(${x} ${y})${side ? ' rotate(90)' : ''}`}><circle r="22" fill="transparent" /><circle r="8" fill="var(--text)" /><path d="M-2.500 -1.800 0 -4.300 2.500 -1.800M-2.500 1.800 0 4.300 2.500 1.800" fill="none" stroke="var(--ink)" strokeWidth="1.200" /></g>
 const TYPE: Record<string, string> = { Lowshelf: 'M1 3h4c5 0 5 5 10 5M1 13h4c5 0 5-5 10-5', Highshelf: 'M15 3h-4c-5 0-5 5-10 5M15 13h-4c-5 0-5-5-10-5', Peak: 'M1 8c4 0 4-5 7-5s3 5 7 5M1 8c4 0 4 5 7 5s3-5 7-5', Lowpass: 'M1 4h7c4 0 4 4 6 9', Highpass: 'M15 4H8c-4 0-4 4-6 9', Notch: 'M1 4h3c3 0 2 9 4 9s1-9 4-9h3' }
+/** The sound behind the open effect as one thin line. A full sine reaches the top, the lower edge is -72 dB. */
+function Tones({ uid }: { uid: number }) {
+  const path = useRef<SVGPathElement>(null), slot = vx.view(() => vx.isOpen(uid) ? (current()?.chain ?? []).filter(l => FX[l.name]).findIndex(l => l.uid === uid) : -1), track = current()?.id
+  useEffect(() => {
+    if (slot < 0 || !track) return
+    engine.scope(track, slot)
+    const now = Array<number>(121).fill(H)
+    let frame = requestAnimationFrame(function draw() {
+      now.forEach((y, i) => { now[i] = y + (limit((levels.tones?.[i] ?? -72) * -H / 72, 0, H) - y) * .4 })
+      path.current?.setAttribute('d', `M${now.map((y, i) => `${(i * W / 120).toFixed(1)} ${Math.min(H - .5, y).toFixed(1)}`).join('L')}`)
+      frame = requestAnimationFrame(draw)
+    })
+    return () => { cancelAnimationFrame(frame); engine.scope(null) }
+  }, [slot, track])
+  return <path ref={path} className="tones" d={`M0 ${H - .5}H${W}`} />
+}
 /** The pictures of some effects are controls: a pad, an EQ curve, bands, two level lines. */
-function Special({ name, get, put, band, setBand }: { name: string; get: Get; put: (v: Link['vals']) => void; band: number; setBand: (b: number) => void }) {
+function Special({ uid, name, get, put, band, setBand }: { uid: number; name: string; get: Get; put: (v: Link['vals']) => void; band: number; setBand: (b: number) => void }) {
   const box = useRef<SVGSVGElement>(null), h = FX[name].gap
   const grab = (move: (x: number, y: number) => void, tap?: () => void) => (e: PointerEvent) => {
     e.stopPropagation()
     tap?.()
     drag(e, { slop: 3, start: gesture.start, end: gesture.end, move: (_, __, m) => { const b = box.current!.getBoundingClientRect(); move((m.clientX - b.left) / b.width * W, (m.clientY - b.top) / b.height * h) } })
   }
-  const svg = (children: ReactNode, props = {}) => <svg ref={box} className="vx-graph" viewBox={`0 0 ${W} ${h}`} height={h} {...props}>{children}</svg>
+  const svg = (children: ReactNode, props = {}, look = '') => <svg ref={box} className={`vx-graph ${look}`} viewBox={`0 0 ${W} ${h}`} height={h} {...props}>{children}</svg>
   if (name === 'Shimmer') {
     const x = 16 + 338 * Number(get('Tail')) / 100, y = 182 - 182 * Number(get('Diffusion')) / 100
-    return svg(<><rect x="16" y="0" width="338" height="182" rx="12" fill="#3a424d" stroke="#7b889a" /><text x="185" y="175">Tail</text><text transform="translate(31 91) rotate(-90)">Diffusion</text><circle cx={Math.min(338, Math.max(32, x))} cy={Math.min(166, Math.max(16, y))} r="13" fill="#9fadc0" stroke="#dfe6ee" strokeWidth="2" /></>,
-      { onPointerDown: grab((px, py) => put({ Tail: near(clamp((px - 16) / 338) * 100, 0), Diffusion: near(clamp(1 - py / 182) * 100, 0) })) })
+    return svg(<><radialGradient id="vx-glow"><stop offset=".45" stopColor="#00c6d1" /><stop offset="1" stopColor="#00c6d1" stopOpacity="0" /></radialGradient>
+      <rect x="16" y=".5" width="338" height="181" rx="12" fill="#133e43" stroke="var(--wave)" strokeOpacity=".5" /><path d={DOTS} stroke="var(--wave)" strokeOpacity=".6" strokeWidth="2" strokeLinecap="round" />
+      <text className="c" x="185" y="176">Tail</text><text className="c" transform="translate(31 91) rotate(-90)">Diffusion</text>
+      <g transform={`translate(${Math.min(338, Math.max(32, x))} ${Math.min(166, Math.max(16, y))})`}><circle r="27.5" fill="url(#vx-glow)" /><circle r="14" fill="#fff" /></g></>,
+      { onPointerDown: grab((px, py) => put({ Tail: near(clamp((px - 16) / 338) * 100, 0), Diffusion: near(clamp(1 - py / 182) * 100, 0) })) }, 'pad')
   }
   if (name === 'Visual EQ') {
     const Y = (db: number) => H / 2 - db * H / 40, bands = BANDS[name].map((_, i) => ({ n: i + 1, on: get(`${i + 1}: On`) !== 'Off', f: Number(get(`${i + 1}: Frequency`)), g: Number(get(`${i + 1}: Gain`)), w: Number(get(`${i + 1}: Width`)), type: String(get(`${i + 1}: Type`)) }))
@@ -267,10 +289,10 @@ function Special({ name, get, put, band, setBand }: { name: string; get: Get; pu
     return svg(<>
       <path d={TICKS + lines(H / 8)} className="g" />
       {[15, 10, 5, 0, -5, -10, -15].map(db => <text key={db} className="e" x={364} y={Y(db) - 4}>{db > 0 ? `+${db}` : db || '0 dB'}</text>)}<Hertz />
-      <path d={`M${curve}L370 ${H}L0 ${H}Z`} fill="var(--wave)" opacity=".14" /><path d={`M${curve}`} fill="none" stroke="var(--wave)" strokeWidth="2" />
+      <Tones uid={uid} /><path d={`M${curve}`} fill="none" stroke="var(--wave)" strokeWidth="2" />
       {[...bands].sort((a, b) => +(a.n === band) - +(b.n === band)).map(b => { const sel = b.n === band; return <g key={b.n} opacity={b.on ? 1 : .4} transform={`translate(${LOG(b.f)} ${limit(Y(b.g), 0, H)})`} onPointerDown={grab((px, py) => put({ [`${b.n}: Frequency`]: near(HZ(px), 0), [`${b.n}: Gain`]: near(limit((H / 2 - py) * 40 / H, -20, 20), 1) }), () => setBand(b.n))}>
-        <circle r="22" fill="transparent" />{sel && <circle r="18.5" fill="none" stroke="var(--text)" />}<circle r={sel ? 16 : 12} fill={sel ? 'var(--wave)' : '#657585'} stroke="#181b1f" strokeWidth="2" /><text y={sel ? 5 : 4} className="n" fontSize={sel ? 15 : 11}>{b.n}</text></g> })}
-    </>)
+        <circle r="22" fill="transparent" /><circle r={sel ? 18 : 13} fill="#000" stroke={sel ? '#fff' : 'none'} /><circle r={sel ? 16 : 12} fill="var(--wave)" /><text y={sel ? 5 : 4} className="n" fontSize={sel ? 15 : 11}>{b.n}</text></g> })}
+    </>, {}, 'eq')
   }
   if (name === 'Multi-Band Comp') {
     const cross = [1, 2, 3].map(n => Number(get(`${n}: Crossover`))), X = [0, ...cross.map(LOG), W], Y = (db: number) => limit(-db * H / 30, 0, H)

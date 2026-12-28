@@ -2,7 +2,7 @@
 import { strict as is } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { FX } from './packs/voice/data.ts'
-import { labelsOf, pointText, rewindTo, tapFour, tapThree } from './rules.ts'
+import { dragPair, labelsOf, pointText, rewindTo, tapFour, tapThree } from './rules.ts'
 
 /** The number after each tap. "" = the tap changes nothing. */
 const run = (tap: (taps: number[], now: number) => number, ...pauses: number[]) => { const taps: number[] = []; let now = 5000; return [tap(taps, now), ...pauses.map(ms => tap(taps, now += ms))].map(n => n || '').join() }
@@ -44,4 +44,13 @@ is.match(text('screens/screens.css'), /\.ruler i \{[^}]*pointer-events: none/)
 // The song scrolls under the small box with Paste and Add Sample. Menus keep their cover.
 const tools = text('packs/edit/region.tsx')
 is.match(tools, /<Pop loose [^>]*className="ed-bar"/); is.match(tools, /fits\(t\) \? \[\['Paste'/); is.match(text('ui/index.tsx'), /\{!loose && <div className="cover"/)
+// Fade: the nearest handle goes as far as the finger, less the first 8 px, also from 120 px beside it. Before, it jumped to the finger. Line of 358 px.
+const px = (a: number, b: number, finger: number, by: number) => dragPair([a / 358, b / 358], finger / 358, by / 358, 8 / 358).map(x => Math.round(x * 358)).join()
+is.deepEqual([px(0, 358, 0, 100), px(0, 358, 120, 100), px(0, 358, 358, -100), px(0, 358, 250, -100), px(50, 60, 50, 100)], ['92,358', '92,358', '0,266', '0,266', '60,60'])
+is.deepEqual([px(0, 0, 0, 100), px(358, 358, 358, -100)], ['0,92', '266,358'], 'both handles at one end')
+// The back gesture of Android took the finger at the handles. The strip goes away with the slider.
+is.match(text('packs/edit/common.tsx'), /tell\(\(b\.top - 14\) \/ all[^]*tell\(0, 0\)/)
+is.match(readFileSync(`${import.meta.dirname}/../android/app/src/main/java/com/publikhq/soundtest/StudioPlugin.kt`, 'utf8'), /fun strip\([^]*systemGestureExclusionRects = /)
+// The headphones button says the same as BandLab.
+is.match(text('device.ts'), /monitor_needs_headphones: 'Track monitoring has been disabled to prevent audio feedback\. Plug in your headphones to enable monitoring\.'/)
 console.log('taps ok')

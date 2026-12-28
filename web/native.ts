@@ -68,7 +68,7 @@ class Phone implements Sound {
 
   // ---- transport ----
   private go(at: number) { this.base = at; this.since = performance.now(); this.trust = this.since + 250; this.moving = true; cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(this.tick) }
-  private halt() { this.moving = false; cancelAnimationFrame(this.frame); levels.left = levels.right = 0 }
+  private halt() { this.moving = false; cancelAnimationFrame(this.frame); levels.left = levels.right = 0; levels.tones = null }
   private now() { return this.base + (performance.now() - this.since) / 1000 }
   private place(when: number) {
     const p = source(), bar = p.beats * (60 / p.tempo) * (4 / p.note), end = p.cycleTo * bar, t = this.base + (when - this.since) / 1000
@@ -203,6 +203,7 @@ class Phone implements Sound {
     this.jam.text = text
     run('live.loop', { track: t.id, ...loop }).catch(() => {})
   }
+  scope(track: string | null, slot = 0) { levels.tones = null; run('scope.set', { track, slot }).catch(() => {}) }
   private field = ''
   live(track: string, name: string, x?: number, y?: number) {
     const text = JSON.stringify({ cmd: 'live.fx', track, name, x, y })
@@ -252,7 +253,7 @@ class Phone implements Sound {
   // ---- reports ----
   heard(l: Live) {
     const now = performance.now()
-    levels.input = l.input; levels.left = l.left; levels.right = l.right; levels.done = l.progress
+    levels.input = l.input; levels.left = l.left; levels.right = l.right; levels.done = l.progress; levels.tones = l.tones ?? null
     Object.assign(ear, l.tuner)
     if (!this.moving) return
     if (now < this.trust && !(l.playing && Math.abs(l.position - this.now()) < .3)) return

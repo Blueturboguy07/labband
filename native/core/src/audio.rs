@@ -1,15 +1,17 @@
 //! The audio thread. No allocation, no lock, no file access in here.
 use crate::bits::{soft, toward, CHUNK, RAMP};
+use crate::lab::{Lab, N};
 use crate::pitch::{Ear, WARMUP};
 use crate::song::{Master, Now, Plan, Strip};
 use crate::synth::{Clip, Hit};
 use rtrb::{Consumer, Producer};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::*};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Default)]
 pub struct Shared {
     pub fingers: Fingers,
+    pub scope: Scope,
     /// Nobody looks at the note of the microphone, so its detector rests.
     pub deaf: AtomicBool,
     pub position: AtomicI64,
@@ -66,6 +68,31 @@ impl Fingers {
         let (track, x) = (slot.0.load(Relaxed), slot.1.load(Relaxed));
         self.tail.store(t + 1, Release);
         Some(Msg::Touch { track, note: (x >> 32) as u32 as i32, vel: f32::from_bits(x as u32) })
+    }
+}
+
+/// The sound behind one effect of one track, for the line in the picture of Visual EQ. While nobody looks, nothing is kept.
+#[derive(Default)]
+pub struct Scope { /** 0 = nobody looks. */ track: AtomicU64, slot: AtomicU32, at: AtomicU32, tape: OnceLock<Box<[AtomicU32]>>, lab: OnceLock<Lab> }
+impl Scope {
+    pub fn look(&self, to: Option<(u64, u32)>) {
+        self.track.store(0, Release);
+        for x in self.tape.get_or_init(|| (0..N).map(|_| AtomicU32::new(0)).collect()).iter() { x.store(0, Relaxed) }
+        if let Some((track, slot)) = to { self.slot.store(slot, Relaxed); self.track.store(track, Release) }
+    }
+    fn slot(&self, track: u64) -> Option<usize> { (self.track.load(Acquire) == track).then(|| self.slot.load(Relaxed) as usize) }
+    fn put(&self, x: &[f32]) {
+        let Some(tape) = self.tape.get() else { return };
+        let at = self.at.load(Relaxed) as usize;
+        for (i, s) in x.iter().enumerate() { tape[(at + i) % N].store(s.to_bits(), Relaxed) }
+        self.at.store(((at + x.len()) % N) as u32, Release);
+    }
+    /// The newest 43 ms as loudness in dB of 121 tones (`Lab::tones`). Not for the audio thread.
+    pub fn tones(&self) -> Option<Vec<f64>> {
+        if self.track.load(Acquire) == 0 { return None }
+        let (tape, at) = (self.tape.get()?, self.at.load(Acquire) as usize);
+        let x: Vec<f32> = (0..N).map(|i| f32::from_bits(tape[(at + i) % N].load(Relaxed))).collect();
+        Some(self.lab.get_or_init(Lab::new).tones(&x))
     }
 }
 
@@ -286,7 +313,10 @@ impl Audio {
         let mut busy = false;
         for t in &mut self.plan.tracks {
             let mine = t.id == self.armed;
+            let look = self.shared.scope.slot(t.id);
+            if let Some(s) = &mut t.strip { s.tap = look; if look.is_some() { s.heard = [0.0; CHUNK] } }
             t.render(now, self.taking == Some(t.id) && !t.pieces.is_empty(), (hear && mine).then_some(&wet[..n]), self.plan.beat, left, right);
+            if let Some(s) = t.strip.as_ref().filter(|_| look.is_some()) { self.shared.scope.put(&s.heard[..n]) }
             busy |= t.strip.as_ref().is_some_and(|s| s.voices.busy());
         }
         for t in self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)) {

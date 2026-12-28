@@ -78,11 +78,13 @@ function Toasts() {
   const u = ui.use(u => ({ toast: u.toast, screen: u.screen, slot: u.slot, open: openPanel(u) })), shown = u.toast, some = project.use(p => p.tracks.length > 0)
   // 8 px above the lowest bar that shows: page bar, transport, chip bar or voice tools.
   const less = useWide() ? 16 : 0, base = u.slot === 'move' ? 80 : u.screen === 'create' ? 58 : u.open === 'track' ? 163 - less : u.screen === 'studio' && some ? 116 - less : 64 - less
+  // Two messages stand one above the other. A long one has three lines.
+  const step = list.some(t => typeof t.text === 'string' && t.text.length > 80) ? 87 : 50
   // The light pages keep 24 px free below their bar (see .bar24).
   const at = (px: number) => u.screen === 'create' ? `calc(${px}px + max(0px, 24px - var(--sb)))` : px
   return <>
     {shown && still() && <Toast dark={onLight(u)} text={shown} bottom={at(base)} onClose={() => ui.set({ toast: null })} />}
-    {list.map((t, i) => <Toast key={t.id} dark={onLight(u)} text={t.text} bottom={at(base + i * 50)} ms={TOAST_MS} onClose={() => drop(t.id)} />)}
+    {list.map((t, i) => <Toast key={t.id} dark={onLight(u)} text={t.text} bottom={at(base + i * step)} ms={TOAST_MS} onClose={() => drop(t.id)} />)}
   </>
 }
 

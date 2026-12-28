@@ -14,6 +14,7 @@ export type Live = {
   input: number; left: number; right: number
   tuner: { voiced: boolean; sung: number; target: number }
   xruns: number; callbacks: number; bufferFrames: number; fault: boolean; progress: number
+  /** Only while the picture of an effect is open (`scope.set`). */ tones?: number[]
 }
 type Reply<T> = { ok: true; result: T; state: State } | { ok: false; error: string }
 /** `file`: its place for the core. `name`: what the user sees. */
@@ -40,6 +41,8 @@ export interface StudioPlugin {
   /** Android: the media volume of the phone. 0 = nobody hears the song. */
   volume(): Promise<{ volume: number }>
   haptic(options: { kind: Haptic }): Promise<void>
+  /** Android: the back gesture takes no touch in this strip of the page. Parts of the height of the page, 0..1. `high: 0` = no strip. */
+  strip(options: { top: number; high: number }): Promise<void>
   /** `free`: the open page has a layout for a phone on its side, so the phone may turn. Else it stays upright. `awake`: the screen of the phone does not go off. */
   turn(options: { free: boolean; awake: boolean }): Promise<void>
   addListener(event: 'live', cb: (data: { json: string }) => void): Promise<PluginListenerHandle>

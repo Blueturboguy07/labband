@@ -27,7 +27,7 @@ const TEXT: Record<string, string> = {
   mic_failed: 'The microphone did not start. Close other apps that use it and try again',
   audio_failed: 'The phone did not start the sound. Close other sound apps',
   audio_not_running: 'The sound does not run. Open the app again',
-  monitor_needs_headphones: 'Connect headphones to enable monitoring',
+  monitor_needs_headphones: 'Track monitoring has been disabled to prevent audio feedback. Plug in your headphones to enable monitoring.',
   monitor_bluetooth: 'Monitoring needs wired headphones. Recording also works with Bluetooth',
   not_heard: 'No beeps heard. Turn the volume up, or use Advanced Settings',
   unsteady: 'The results were not steady. Find a quiet place',

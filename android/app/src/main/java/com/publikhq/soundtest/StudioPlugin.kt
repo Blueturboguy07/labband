@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
@@ -256,6 +257,20 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
             )
         }
         call.resolve()
+    }
+
+    /** The back gesture takes no touch in this strip of the page: a slider has its handle at the edge of the screen. `high` 0 = no strip. Android takes at most 200 dp for each edge. */
+    @PluginMethod
+    fun strip(call: PluginCall) {
+        val top = call.getDouble("top") ?: 0.0
+        val high = call.getDouble("high") ?: 0.0
+        activity.runOnUiThread {
+            val web = bridge.webView
+            if (Build.VERSION.SDK_INT >= 29) {
+                web.systemGestureExclusionRects = if (high <= 0) emptyList() else listOf(Rect(0, (top * web.height).toInt(), web.width, ((top + high) * web.height).toInt()))
+            }
+            call.resolve()
+        }
     }
 
     /** `free`: the open page has a layout for a phone on its side, so the auto rotate setting of the phone decides. Else the phone stays upright, like at the start (manifest).

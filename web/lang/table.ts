@@ -61,7 +61,6 @@ Allow the microphone in the phone settings to record | Para grabar, permite el m
 The microphone did not start. Close other apps that use it and try again | El micrófono no arrancó. Cierra otras apps que lo usen y prueba otra vez | O microfone não ligou. Feche outros apps que usam ele e tente de novo
 The phone did not start the sound. Close other sound apps | El teléfono no inició el sonido. Cierra otras apps de audio | O celular não ligou o som. Feche outros apps de áudio
 The sound does not run. Open the app again | El sonido no funciona. Abre la app otra vez | O som parou. Abra o app de novo
-Connect headphones to enable monitoring | Conecta auriculares para activar el monitoreo | Conecte um fone para ligar o monitoramento
 Use wired headphones to enable monitoring | Usa auriculares con cable para activar el monitoreo | Use um fone com fio para ligar o monitoramento
 No beeps heard. Turn the volume up, or use Advanced Settings | No se oyeron los pitidos. Sube el volumen o usa los ajustes avanzados | Não ouvi os bipes. Aumente o volume ou use os ajustes avançados
 The results were not steady. Find a quiet place | Los resultados no fueron estables. Busca un lugar tranquilo | Os resultados não foram estáveis. Procure um lugar silencioso
