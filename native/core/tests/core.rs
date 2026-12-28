@@ -133,6 +133,18 @@ fn records_in_time_with_count_in_and_delay() {
     assert!((r["result"]["seconds"].as_f64().unwrap() - take.len() as f64 / 48_000.0).abs() < 1e-9);
 }
 
+/// A Bluetooth headset can be later than 400 ms. The last words are still on their way when the user presses Stop.
+#[test]
+fn a_long_delay_does_not_cut_the_end_of_a_take() {
+    let p = Phone::new("longdelay", 43_200, 0.0, 1.0, silent());
+    p.cmd(json!({"cmd": "route.set", "name": "bluetooth", "headphones": true, "bluetooth": true, "latencyMs": 900.0}));
+    p.song(song_of(vec![track("voice", json!({}))], json!({"click": false, "armed": "voice"})));
+    p.cmd(json!({"cmd": "record.start", "track": "voice", "at": 0.0}));
+    p.wait(1.0);
+    let r = p.cmd(json!({"cmd": "record.stop"}));
+    assert!(r["result"]["seconds"].as_f64().unwrap() > 0.98, "{r}");
+}
+
 /// Reports 0ca9f173 and 6675adce: the input comes late in a take. The silence that fills the time is not in the take.
 #[test]
 fn late_input_makes_no_hole_in_a_take() {
