@@ -55,6 +55,25 @@ private val HDR = setOf(MediaFormat.COLOR_TRANSFER_ST2084, MediaFormat.COLOR_TRA
 internal fun redraw(from: MediaExtractor, format: MediaFormat, cut: Long, length: Long, target: File, width: Int, height: Int,
                     overlay: Bitmap? = null, calm: Boolean = false, check: () -> Unit, progress: (Double) -> Unit): Film {
     val look = Look(format)
+    // A decoder can take a film and then fail at its first picture. Then the next decoder of the phone does the work.
+    val failed = HashSet<String>()
+    var first: Exception? = null
+    while (true) try {
+        return attempt(from, format, look, failed, cut, length, target, width, height, overlay, calm, check, progress)
+    } catch (e: NoPicture) {
+        Log.w("Studio", "film: ${e.decoder} gives no picture: ${e.cause}")
+        failed += e.decoder
+        if (first == null) first = e.cause as Exception
+    } catch (e: NoDecoder) {
+        throw first ?: e
+    }
+}
+
+private class NoPicture(val decoder: String, cause: Exception) : Exception(cause)
+private class NoDecoder(message: String, cause: Exception?) : IOException(message, cause)
+
+private fun attempt(from: MediaExtractor, format: MediaFormat, look: Look, failed: Set<String>, cut: Long, length: Long, target: File, width: Int, height: Int,
+                    overlay: Bitmap?, calm: Boolean, check: () -> Unit, progress: (Double) -> Unit): Film {
     // A few encoders want sizes in steps of 16.
     val (w, h) = if (FilmWriter.takes(width, height)) width to height else maxOf(1, (width / 16.0).roundToInt()) * 16 to maxOf(1, (height / 16.0).roundToInt()) * 16
     val thread = HandlerThread("redraw").apply { start() }
@@ -69,14 +88,15 @@ internal fun redraw(from: MediaExtractor, format: MediaFormat, cut: Long, length
         val sheet = overlay?.let { gl.texture(it) }
         val pictures = SurfaceTexture(texture).also { close.addFirst(it::release) }
         val surface = Surface(pictures).also { close.addFirst(it::release) }
-        val writer = FilmWriter(target, w, h).also { close.addFirst { film = it.end() } }
+        val writer = FilmWriter(target, w, h, named = true).also { close.addFirst { film = it.end() } }
         val reel = gl.target(writer.input, true).also { close.addFirst { gl.drop(it) } }
         val there = Semaphore(0)
         pictures.setOnFrameAvailableListener({ there.release() }, Handler(thread.looper))
         // The matrix turns the pictures. So the decoder must not do it.
         format.setInteger(MediaFormat.KEY_ROTATION, 0)
-        val (decoder, normal) = startDecoder(format, surface, look.hdr)
+        val (decoder, normal) = startDecoder(format, surface, look.hdr, failed)
         close.addFirst(decoder::release)
+        val name = decoder.name
         var light = if (normal) 0 else format.number(MediaFormat.KEY_COLOR_TRANSFER)
         from.seekTo(maxOf(cut, 0), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         val matrix = FloatArray(16)
@@ -103,40 +123,47 @@ internal fun redraw(from: MediaExtractor, format: MediaFormat, cut: Long, length
             if (!gl.draw(reel, w, h, texture, place, time * 1000, light, sheet)) throw IOException("the encoder takes no picture")
             progress((time.toDouble() / length).coerceIn(0.0, 1.0))
         }
-        val info = MediaCodec.BufferInfo()
-        var kept = -1 // the newest picture before `cut`
-        var ended = false
-        var until = System.nanoTime() + 10_000_000_000
-        while (true) {
-            check()
-            val input = if (ended) -1 else decoder.dequeueInputBuffer(0)
-            if (input >= 0) {
-                val size = from.readSampleData(decoder.getInputBuffer(input)!!, 0)
-                ended = size < 0
-                decoder.queueInputBuffer(input, 0, maxOf(size, 0), if (ended) 0 else from.sampleTime, if (ended) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
-                from.advance()
+        try {
+            val info = MediaCodec.BufferInfo()
+            var kept = -1 // the newest picture before `cut`
+            var ended = false
+            var until = System.nanoTime() + 5_000_000_000 // for the first picture
+            while (true) {
+                check()
+                val input = if (ended) -1 else decoder.dequeueInputBuffer(0)
+                if (input >= 0) {
+                    val size = from.readSampleData(decoder.getInputBuffer(input)!!, 0)
+                    ended = size < 0
+                    decoder.queueInputBuffer(input, 0, maxOf(size, 0), if (ended) 0 else from.sampleTime, if (ended) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                    from.advance()
+                }
+                val output = decoder.dequeueOutputBuffer(info, 10_000)
+                if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && !normal) {
+                    // The pictures themselves can say more than the file.
+                    val said = decoder.outputFormat.number(MediaFormat.KEY_COLOR_TRANSFER)
+                    if (said != 0) light = said
+                }
+                if (output < 0) {
+                    if (System.nanoTime() > until) throw IOException("the decoder does not answer")
+                    continue
+                }
+                until = System.nanoTime() + 10_000_000_000
+                val last = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                val time = info.presentationTimeUs - cut
+                if (info.size > 0 && (time < 0 || time == 0L && last)) {
+                    if (kept >= 0) decoder.releaseOutputBuffer(kept, false)
+                    kept = output
+                    if (!last) continue
+                }
+                // A picture just at `cut` is the first one. The one before it goes away.
+                if (kept >= 0 && kept != output && info.size > 0 && time == 0L) { decoder.releaseOutputBuffer(kept, false); kept = -1 }
+                if (kept >= 0) { show(kept, 0); if (kept == output) break; kept = -1 }
+                if (info.size > 0 && time < length) show(output, time) else decoder.releaseOutputBuffer(output, false)
+                if (last || time >= length) break
             }
-            val output = decoder.dequeueOutputBuffer(info, 10_000)
-            if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && !normal) {
-                // The pictures themselves can say more than the file.
-                val said = decoder.outputFormat.number(MediaFormat.KEY_COLOR_TRANSFER)
-                if (said != 0) light = said
-            }
-            if (output < 0) {
-                if (System.nanoTime() > until) throw IOException("the decoder does not answer")
-                continue
-            }
-            until = System.nanoTime() + 10_000_000_000
-            val last = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-            val time = info.presentationTimeUs - cut
-            if (info.size > 0 && time <= 0) {
-                if (kept >= 0) decoder.releaseOutputBuffer(kept, false)
-                kept = output
-                if (!last) continue
-            }
-            if (kept >= 0) { show(kept, 0); if (kept == output) break; kept = -1 }
-            if (info.size > 0 && time < length) show(output, time) else decoder.releaseOutputBuffer(output, false)
-            if (last || time >= length) break
+        } catch (e: Exception) {
+            if (writer.drawnNs != 0L || e is CameraFault) throw e
+            throw NoPicture(name, e)
         }
         good = true
     } finally {
@@ -147,14 +174,14 @@ internal fun redraw(from: MediaExtractor, format: MediaFormat, cut: Long, length
 }
 
 /** Starts the first decoder that takes the film. The second value: it gives HDR pictures in normal colors by itself. */
-private fun startDecoder(format: MediaFormat, surface: Surface, hdr: Boolean): Pair<MediaCodec, Boolean> {
+private fun startDecoder(format: MediaFormat, surface: Surface, hdr: Boolean, failed: Set<String>): Pair<MediaCodec, Boolean> {
     val mime = format.getString(MediaFormat.KEY_MIME)!!
     var fault: Exception? = null
     // Most films in Dolby Vision are also HEVC.
     for (kind in listOfNotNull(mime, MediaFormat.MIMETYPE_VIDEO_HEVC.takeIf { mime == "video/dolby-vision" })) {
         format.setString(MediaFormat.KEY_MIME, kind)
         for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
-            if (info.isEncoder || info.supportedTypes.none { it.equals(kind, true) }) continue
+            if (info.isEncoder || info.name in failed || info.supportedTypes.none { it.equals(kind, true) }) continue
             for (ask in if (hdr && Build.VERSION.SDK_INT >= 31) listOf(true, false) else listOf(false)) {
                 var codec: MediaCodec? = null
                 try {
@@ -174,5 +201,5 @@ private fun startDecoder(format: MediaFormat, surface: Surface, hdr: Boolean): P
             }
         }
     }
-    throw IOException("no decoder for $mime", fault)
+    throw NoDecoder("no decoder for $mime", fault)
 }

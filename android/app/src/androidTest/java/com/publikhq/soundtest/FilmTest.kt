@@ -84,6 +84,8 @@ class FilmTest : FilmTools() {
     /** Each kind of film: the new file, the place of its white corner, and picture and sound together, also in the video. Corners: 0 1 above, 2 3 below. */
     @Test fun bringsAllKindsOfFilms() {
         val wrong = ArrayList<String>()
+        // Android 9 gives other times for pictures that wait. Then the film is encoded again.
+        val waiting = Build.VERSION.SDK_INT > 28
         for (c in listOf(
             Case("landscape", { made("landscape", 1280, 720) }, 1280, 720, 2.0, 0, true),
             Case("square", { made("square", 720, 720) }, 720, 720, 2.0, 0, true),
@@ -92,8 +94,8 @@ class FilmTest : FilmTools() {
             Case("no sound", { made("silent", 640, 360, sound = false) }, 640, 360, 2.0, 0, true, sound = false),
             Case("60 pictures", { made("fast", 1280, 720, rate = 60) }, 1280, 720, 2.0, 0, true, pictures = 120),
             Case("4K, 60 pictures", { given("film-big60.mp4") }, 1280, 720, 2.0, 0, false, pictures = 60),
-            Case("pictures that wait, a pipe", { given("film-bframes.mp4", "pipe") }, 640, 360, 3.0, 0, true, flash = 2000.0),
-            Case("a part of a file", { given("film-bframes.mp4", "offset") }, 640, 360, 3.0, 0, true, flash = 2000.0),
+            Case("pictures that wait, a pipe", { given("film-bframes.mp4", "pipe") }, 640, 360, 3.0, 0, waiting, flash = 2000.0),
+            Case("a part of a file", { given("film-bframes.mp4", "offset") }, 640, 360, 3.0, 0, waiting, flash = 2000.0),
             Case("hidden start", { given("film-trimmed.mp4") }, 640, 360, 3.6, 0, false, flash = 1600.0),
             Case("VP9", { given("film-vp9.webm") }, 1280, 720, 2.0, 0, false),
             Case("HEVC, HLG, turn 90", { given("film-hlg.mov") }, 720, 1280, 2.0, 1, false, hdr = true),
@@ -141,7 +143,7 @@ class FilmTest : FilmTools() {
                 video.delete()
             }
         } catch (e: Throwable) {
-            log("${c.name}: WRONG ${e.message} ${e.cause ?: ""}")
+            log("${c.name}: WRONG ${android.util.Log.getStackTraceString(e)}")
             // The decoder of old versions for this kind has only 8 bits. Then the page gets a clear code.
             if (c.hdr && Build.VERSION.SDK_INT < 33 && (e as? CameraFault)?.code == "film_unread") continue
             wrong += "${c.name}: ${e.message}"
