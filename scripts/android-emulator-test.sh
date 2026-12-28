@@ -1,12 +1,12 @@
 #!/bin/sh
 # Installs the two debug APKs on the running emulator and runs the instrumentation tests.
-# Then it opens the release APK and checks that the first screen shows. At last it goes through Video Mix (video-mix-check.mjs).
+# Then it opens the release APK and checks that the first screen shows. At last it brings a film with the photo picker (pick-film-check.mjs) and goes through Video Mix (video-mix-check.mjs).
 # Usage: android-emulator-test.sh app-debug.apk app-debug-androidTest.apk [app-release.apk]
 set -eu
 # ABI=armeabi-v7a = the library for phones with 32 bits. The emulator must be able to translate it.
 [ -z "${ABI:-}" ] || adb shell getprop ro.product.cpu.abilist
 # CLASSES="SoundTest" = only these tests.
-CLASSES=${CLASSES:-StudioTest BadPhoneTest ImportTest SoundTest SilentTest CameraTest}
+CLASSES=${CLASSES:-StudioTest BadPhoneTest ImportTest SoundTest SilentTest CameraTest FilmTest}
 adb install ${ABI:+--abi "$ABI"} -r -t "$1"
 adb shell dumpsys package com.publikhq.soundtest | grep primaryCpuAbi
 adb install -r -t "$2"
@@ -48,4 +48,8 @@ sleep 12
 adb exec-out screencap -p > signin.png
 adb shell pidof com.publikhq.soundtest
 adb uninstall com.publikhq.soundtest
+picked=0
+node scripts/pick-film-check.mjs "$1" android/app/src/androidTest/assets/import/film-bframes.mp4 video-mix || picked=1
+adb uninstall com.publikhq.soundtest
 node scripts/video-mix-check.mjs "$1" video-mix
+exit $picked

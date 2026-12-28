@@ -5,22 +5,30 @@ import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Base64
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 /** The plugin `Camera` of contracts/CONNECTOR.md. The work is in [VideoCamera] and [Join]. */
 @CapacitorPlugin(name = "Camera", permissions = [
@@ -32,6 +40,11 @@ internal class CameraPlugin : Plugin() {
     private val project by lazy { File(context.filesDir, "project").canonicalFile }
     private val dir by lazy { File(project, "video") }
     @Volatile private var joining: Join? = null
+    @Volatile private var bringing: Bring? = null
+    /** The picker is open. */
+    @Volatile private var picking = false
+    /** The film that a closed app got back from the picker. The page that asked for it is gone, and the new one deletes old films at its start. */
+    @Volatile private var kept = emptyList<File>()
     internal val camera by lazy {
         val paper = runCatching { Color.parseColor(bridge.config.backgroundColor) }.getOrDefault(Color.BLACK)
         VideoCamera(activity, bridge.webView, paper, dir) { reason, film -> notifyListeners("ended", JSObject().put("reason", reason).put("film", film?.let(::told) ?: JSObject.NULL), true) }
@@ -80,34 +93,81 @@ internal class CameraPlugin : Plugin() {
     @PluginMethod
     fun close(call: PluginCall) = work(call) { camera.close(); null }
 
-    /** The import of a film comes with a later version. */
-    @PluginMethod
-    fun pickFilm(call: PluginCall) = call.reject("not yet", "decode_failed")
-
-    @PluginMethod
-    fun join(call: PluginCall) {
+    /** `progress` for the page, at most 10 times in a second. */
+    private fun bar(): (Double) -> Unit {
         var told = 0L
-        val join = Join(context) { part ->
+        return { part ->
             val now = System.nanoTime()
             if (now - told > 100_000_000) { told = now; notifyListeners("progress", JSObject().put("part", part)) }
         }
+    }
+
+    @PluginMethod
+    fun pickFilm(call: PluginCall) {
+        if (picking || bringing != null) return call.reject("busy", "busy")
+        picking = true
+        val ask = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+        try { startActivityForResult(call, ActivityResultContracts.PickVisualMedia().createIntent(context, ask), "filmPicked") } catch (e: Exception) {
+            picking = false
+            call.reject("no app gives films: ${e.message}", "film_unread", e)
+        }
+    }
+
+    @ActivityCallback
+    private fun filmPicked(call: PluginCall?, result: ActivityResult) {
+        picking = false
+        if (call == null) return
+        val uri = ActivityResultContracts.PickVisualMedia().parseResult(result.resultCode, result.data) ?: return call.resolve(JSObject().put("cancelled", true))
+        val bring = Bring(context, bar())
+        bringing = bring
+        // Android closed the app behind the picker. The page is new and waits for no answer.
+        val late = call.callbackId == PluginCall.CALLBACK_ID_DANGLING
+        if (!late) notifyListeners("picked", JSObject())
+        work(call) {
+            try {
+                val got = bring.make(uri, call.data.optDouble("maxSeconds", 180.0), dir)
+                val sound = got.sound?.let { JSObject().put("path", it.file.path).put("rate", it.rate).put("channels", it.channels) }
+                val name = Studio.get(context).fileName(uri).substringBeforeLast('.')
+                val answer = JSObject().put("film", told(got.film).put("firstMs", JSObject.NULL)).put("sound", sound ?: JSObject.NULL).put("name", name).put("cut", got.cut)
+                if (late) {
+                    kept = listOfNotNull(got.film.file, got.sound?.file)
+                    notifyListeners("brought", answer, true)
+                }
+                answer
+            } finally { if (bringing === bring) bringing = null }
+        }
+    }
+
+    /** The one PNG with all texts and stickers, or null. */
+    private fun overlay(call: PluginCall): Bitmap? {
+        val list = call.getArray("overlays") ?: return null
+        if (list.length() == 0) return null
+        val one = list.getJSONObject(0)
+        if (list.length() > 1 || listOf("x" to .5, "y" to .5, "w" to 1.0, "h" to 1.0).any { (key, value) -> abs(one.optDouble(key) - value) > 1e-6 || one.optDouble(key).isNaN() } || one.optDouble("turn", 0.0) != 0.0 || one.has("from") || one.has("to"))
+            throw CameraFault("encode_failed", "only one overlay over the whole picture")
+        val data = try { Base64.decode(one.getString("png"), Base64.DEFAULT) } catch (e: IllegalArgumentException) { throw CameraFault("encode_failed", "the overlay is no base64", e) }
+        return BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inScaled = false }) ?: throw CameraFault("encode_failed", "the overlay is no PNG")
+    }
+
+    @PluginMethod
+    fun join(call: PluginCall) {
+        val join = Join(context, bar())
         joining = join
         work(call) {
             try {
-                if ((call.getArray("overlays")?.length() ?: 0) > 0) throw CameraFault("encode_failed", "overlays come with a later version")
                 if (join.stopped) throw CameraFault("cancelled")
                 val film = mine(call.getString("film"), dir)
                 val sound = mine(call.getString("sound"), project)
                 val name = (call.getString("name") ?: "").replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]"), " ").trim().trimStart('.').take(80).ifEmpty { "Video Mix" }
                 val target = File(dir, "$name.mp4")
                 if (target == film) throw CameraFault("encode_failed", "the film has this name")
-                val seconds = join.make(film, call.data.optDouble("cutMs"), sound, target)
+                val seconds = join.make(film, call.data.optDouble("cutMs"), sound, target, overlay(call))
                 JSObject().put("path", target.path).put("seconds", seconds)
             } finally { if (joining === join) joining = null }
         }
     }
     @PluginMethod
-    fun cancel(call: PluginCall) { joining?.stopped = true; call.resolve() }
+    fun cancel(call: PluginCall) { joining?.stopped = true; bringing?.stopped = true; call.resolve() }
 
     @PluginMethod
     fun save(call: PluginCall) {
@@ -131,7 +191,7 @@ internal class CameraPlugin : Plugin() {
     @PluginMethod
     fun drop(call: PluginCall) = work(call) {
         val paths = call.getArray("paths")
-        if (paths == null) dir.listFiles()?.forEach { it.delete() }
+        if (paths == null) dir.listFiles()?.forEach { if (it !in kept) it.delete() }
         else for (i in 0 until paths.length()) runCatching { mine(paths.getString(i), dir).delete() }
         null
     }

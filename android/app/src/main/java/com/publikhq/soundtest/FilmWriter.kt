@@ -2,6 +2,7 @@ package com.publikhq.soundtest
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Bundle
@@ -21,10 +22,12 @@ internal class Film(val file: File, val seconds: Double, val firstMs: Double, va
 internal class CameraFault(val code: String, message: String = code, cause: Throwable? = null) : Exception(message, cause)
 
 /** Writes what is drawn on [input] into an MP4 file (H.264). Each picture keeps its time. [watch] gets the time (µs) of each picture in the file, on the thread of the encoder. */
-internal class FilmWriter(private val file: File, val width: Int, val height: Int, turn: Int = 0, private val watch: (Long) -> Unit = {}, private val broken: () -> Unit = {}) {
-    private companion object {
+internal class FilmWriter(private val file: File, val width: Int, val height: Int, turn: Int = 0, private val watch: (Long) -> Unit = {}, private val broken: () -> Unit = {}, private val named: Boolean = false) {
+    companion object {
+        /** True when an encoder of this phone takes this size. */
+        fun takes(width: Int, height: Int) = MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)) != null
         /** The encoder waits for this thread, and the thread that draws waits for the encoder. So they are two. */
-        val handler by lazy { Handler(HandlerThread("film").apply { start() }.looper) }
+        private val handler by lazy { Handler(HandlerThread("film").apply { start() }.looper) }
     }
     private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
     private val muxer: MediaMuxer
@@ -74,6 +77,12 @@ internal class FilmWriter(private val file: File, val width: Int, val height: In
         setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
         setInteger(MediaFormat.KEY_FRAME_RATE, 30)
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        // Android 10 turns the drawn pictures into BT.601 and does not say it. A player then takes BT.709 for a large film: red gets some green.
+        if (named) {
+            setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT601_NTSC)
+            setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+            setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+        }
         if (baseline) {
             setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
             setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel31)
