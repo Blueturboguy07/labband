@@ -199,7 +199,7 @@ export function InputDevice({ close }: SlotProps) {
 export function Latency({ close }: SlotProps) {
   const { panel } = ui.use(), wide = useWide()
   const [step, setStep] = useState(panel === 'step2' ? 2 : 1), [ms, setMs] = useState(0), { latency } = device.use()
-  const own = () => { setMs(Math.round(latency.usedMs)); setStep(5) }, move = (by: number) => setMs(v => Math.min(500, Math.max(0, v + by)))
+  const own = () => { setMs(Math.round(latency.measuredMs ?? latency.usedMs)); setStep(5) }, move = (by: number) => setMs(v => Math.min(500, Math.max(0, v + by)))
   const save = (v: number | null) => engine.setDelay(v).then(close, e => ui.set({ toast: say(e) }))
   const test = () => {
     setStep(3)

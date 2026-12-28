@@ -39,6 +39,11 @@ struct Phone {
     int32_t input = 0;          // the space of the microphone, or 0 = the same as `space`
     int32_t chip = 0;           // the output takes so many frames at once, or 0 = one burst. Then some blocks come at once
     int32_t group = 0;          // the microphone gives so many frames at once, or 0 = one burst
+    int32_t inner = 0;          // one burst of the microphone, or 0 = the same as `burst`
+    int bursts = 2;             // the output buffer starts with so many bursts
+    double uneven = 0;          // the output takes each group up to so much later. Its buffer does not run empty
+    bool bluetooth = false;     // the output is not the low latency one, although the app asks for it
+    double told = 0;            // Bluetooth: the ms that the phone reports for the output, without a tie to the truth
     int way = 0;                // the way that the app starts with
     double shake = 0;           // each group of the microphone comes up to so much later
     double load = .2;           // the time of one block, as a part of its length
@@ -60,14 +65,15 @@ struct AudioStreamErrorCallback { virtual ~AudioStreamErrorCallback() = default;
 class AudioStream {
 public:
     Direction direction{}; SharingMode sharing{}; PerformanceMode speed{};
-    int32_t channels = 1, buffer = 0, gaps = 0;
+    int32_t channels = 1, buffer = 0, gaps = 0, asked = 0;
+    int64_t filled = 0; // `written` at the start
     int64_t written = 0, taken = 0; // output: written by the app. input: read by the app
     double later = 0; // so much later than planned the song plays (phone.waits)
     double begin = 0;
 
-    int32_t getFramesPerBurst() const { return phone.burst; }
+    int32_t getFramesPerBurst() const { return direction == Direction::Input && phone.inner ? phone.inner : phone.burst; }
     int32_t getBufferSizeInFrames() const { return buffer; }
-    int32_t getBufferCapacityInFrames() const { return direction == Direction::Input && phone.input ? phone.input : phone.space; }
+    int32_t getBufferCapacityInFrames() const { return phone.bluetooth && direction == Direction::Input ? asked : direction == Direction::Input && phone.input ? phone.input : phone.space; }
     ResultWithValue<int32_t> setBufferSizeInFrames(int32_t n) {
         n = (n + phone.burst - 1) / phone.burst * phone.burst;
         return {buffer = std::clamp(n, phone.burst, phone.space - phone.burst)};
@@ -80,9 +86,19 @@ public:
     AudioFormat getFormat() const { return AudioFormat::Float; }
     AudioApi getAudioApi() const { return AudioApi::AAudio; }
     SharingMode getSharingMode() const { return sharing; }
-    PerformanceMode getPerformanceMode() const { return speed; }
+    PerformanceMode getPerformanceMode() const { return phone.bluetooth && direction == Direction::Output ? PerformanceMode::None : speed; }
     int32_t getDeviceId() const { return 0; }
-    Result requestStart() { begin = phone.now; written = static_cast<int64_t>(phone.now) + phone.burst; return Result::OK; }
+    Result requestStart() {
+        begin = phone.now;
+        written = static_cast<int64_t>(phone.now) + phone.burst;
+        // The headset needs a moment before it plays, each time another one. The first frame is the first one of a group.
+        if (phone.bluetooth && phone.chip) {
+            written = (written + phone.chip - 1) / phone.chip * phone.chip;
+            later = phone.chip * (1 + written / phone.chip % 4);
+        }
+        filled = written;
+        return Result::OK;
+    }
     void stop() {}
     void close() {}
 
@@ -91,7 +107,7 @@ public:
     int64_t given() const {
         double at = phone.now;
         for (auto &h : phone.hold) if (at >= h.from && at < h.to) at = h.from;
-        const int32_t group = phone.group ? phone.group : phone.burst;
+        const int32_t group = phone.group ? phone.group : getFramesPerBurst();
         auto count = static_cast<int64_t>(std::max(0.0, heard(at)) / group);
         while (count > 0 && at < begin + count * group / (1 + phone.drift * 1e-6) + phone.shake * std::fmod(count * .61803398875, 1.)) count--;
         return count * group;
@@ -116,6 +132,7 @@ public:
         return {n};
     }
     ResultWithValue<double> calculateLatencyMillis() const {
+        if (phone.bluetooth && direction == Direction::Output) return {phone.told};
         return {(direction == Direction::Output ? written + later - phone.now : heard(phone.now) - taken) / 48.0};
     }
 };
@@ -136,7 +153,7 @@ public:
     AudioStreamBuilder *setUsage(Usage) { return this; }
     AudioStreamBuilder *setContentType(ContentType) { return this; }
     AudioStreamBuilder *setInputPreset(InputPreset) { return this; }
-    AudioStreamBuilder *setBufferCapacityInFrames(int) { return this; }
+    AudioStreamBuilder *setBufferCapacityInFrames(int n) { s.asked = n; return this; }
     AudioStreamBuilder *setFramesPerDataCallback(int) { return this; }
     AudioStreamBuilder *setDataCallback(std::shared_ptr<AudioStreamDataCallback>) { return this; }
     AudioStreamBuilder *setErrorCallback(std::shared_ptr<AudioStreamErrorCallback>) { return this; }

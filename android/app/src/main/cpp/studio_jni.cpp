@@ -138,6 +138,8 @@ public:
         oboe::Result result = output.openStream(self->out);
         if (result != oboe::Result::OK) return result;
         const int32_t burst = std::max(1, self->out->getFramesPerBurst());
+        // Bluetooth: Android gives the plain mixer, also on the fast ways. It takes the song in large groups, so the input needs the space of the plain way.
+        const bool plain = self->plain_ = !fast || self->out->getPerformanceMode() != oboe::PerformanceMode::LowLatency;
         self->out->setBufferSizeInFrames(fast ? burst * g_bursts.load() : std::max(burst * 4, kSafeBuffer));
         if (!mic) {
             if (self->out->getSampleRate() != kRate || self->out->getChannelCount() != 2 ||
@@ -154,14 +156,14 @@ public:
             ->setSampleRate(kRate)
             ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::None)
             ->setAudioApi(api)
-            ->setPerformanceMode(speed)
+            ->setPerformanceMode(plain ? oboe::PerformanceMode::None : speed)
             ->setSharingMode(sharing)
             // Made for live singing: the low-latency path without echo cancel, noise suppression or automatic gain.
             // Unprocessed is optional on phones and often very quiet. Oboe uses VoiceRecognition before Android 10.
             // The other ways take VoiceRecognition: each phone must have it, also without those three.
             ->setInputPreset(fast ? oboe::InputPreset::VoicePerformance : oboe::InputPreset::VoiceRecognition)
             // Android gives the fast path only up to 4096 frames.
-            ->setBufferCapacityInFrames(fast ? std::min(self->out->getBufferCapacityInFrames() * 2, 4096) : kSafeBuffer * 4);
+            ->setBufferCapacityInFrames(!plain ? std::min(self->out->getBufferCapacityInFrames() * 2, 4096) : kSafeBuffer * 4);
         if (device > 0) input.setDeviceId(device); // OpenSL ES does not know it
         result = input.openStream(self->in);
         if (result != oboe::Result::OK) return result;
@@ -171,7 +173,7 @@ public:
             return oboe::Result::ErrorInvalidFormat;
         }
         self->input_burst_ = std::max(1, self->in->getFramesPerBurst());
-        self->end_ = std::clamp(self->in->getBufferCapacityInFrames() / 2 - self->input_burst_, 0, fast ? kCushionEnd : kSafeCushion);
+        self->end_ = std::clamp(self->in->getBufferCapacityInFrames() / 2 - self->input_burst_, 0, plain ? kSafeCushion : kCushionEnd);
         self->grown_ = self->base_ = std::min(g_cushion.load(), self->end_);
         result = self->in->requestStart();
         if (result != oboe::Result::OK) return result;
@@ -192,21 +194,25 @@ public:
     /// The round trip in ms. Both parts are read at the same moment, so the place inside a block cancels out.
     double latency() {
         moved_.store(waits_.load()); // then measure again a little later
+        own_ = -1;
         if (!out) return 0;
         if (!in) {
             auto o = out->calculateLatencyMillis();
             return o && o.value() > 0 ? o.value() : out->getBufferSizeInFrames() * 1000.0 / kRate;
         }
-        std::vector<double> all;
+        std::vector<double> all, own;
         for (int i = 0; i < 15; i++) {
             auto o = out->calculateLatencyMillis();
             auto n = in->calculateLatencyMillis();
+            if (n && n.value() > 0) own.push_back(n.value() + (static_cast<double>(sent_.load() + soon_.load() + out->getBufferSizeInFrames() + kept_.load()) - frames_at(std::chrono::steady_clock::now())) * 1000.0 / kRate);
             if (o && n) {
                 const double sum = o.value() + n.value() + kept_.load(std::memory_order_relaxed) * 1000.0 / kRate;
                 if (o.value() > 0 && n.value() > 0 && sum < 1000) all.push_back(sum);
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(7));
         }
+        std::sort(own.begin(), own.end());
+        own_ = own.size() >= 5 ? own[own.size() / 2] : -1;
         if (all.size() >= 5) {
             std::sort(all.begin(), all.end());
             return all[all.size() / 2];
@@ -214,6 +220,10 @@ public:
         const int32_t frames = out->getBufferSizeInFrames() + out->getFramesPerBurst() + normal_.load() + 2 * input_burst_;
         return frames * 1000.0 / kRate;
     }
+
+    /// The part of the last `latency` that the app makes itself, or -1. It comes from the blocks, not from the report of the
+    /// output: with Bluetooth that report jumps by hundreds of ms while the true delay stays. Only a change of it says something.
+    double own() const { return own_; }
 
     /// The part of it from the core to the loudspeaker: so late does the player hear the song.
     double play_latency() {
@@ -256,6 +266,13 @@ public:
         if (g_stall.load() > 0 && callbacks.load() % 25 == 24) std::this_thread::sleep_for(std::chrono::milliseconds(g_stall.load()));
 #endif
         const bool have_input = align(frames);
+        if (have_input) { // the first blocks only fill the buffer, before the headset plays
+            // A block comes when the output has space for it, or later. The earliest one shows when the output takes the song.
+            newest_ = std::min(newest_, static_cast<int64_t>(frames_at(begin)) - sent_.load(std::memory_order_relaxed));
+            soon_.store(std::min(newest_, older_), std::memory_order_relaxed);
+            if (++leads_ % 512 == 0) { older_ = newest_; newest_ = INT64_MAX; } // the two clocks do not run the same
+        }
+        sent_.fetch_add(frames, std::memory_order_relaxed);
         const bool silent = have_input && behind(begin, frames);
         if (silent) quiet(output, frames);
         for (int32_t done = 0; done < frames;) {
@@ -280,7 +297,7 @@ public:
         if (phase_ == Phase::Listen) steady.store(true);
         tune(stream, begin, frames);
         kept_.store(stored_, std::memory_order_relaxed);
-        waits_.store(gap_ > 0 || pad_ > 0 || late_ > 0, std::memory_order_relaxed);
+        waits_.store(gap_ > 0 || pad_ > 0 || late_ > 0 || (plain_ && leads_ < 128), std::memory_order_relaxed);
         g_in_core.clear(std::memory_order_release);
         callbacks.fetch_add(1, std::memory_order_relaxed);
         return oboe::DataCallbackResult::Continue;
@@ -289,6 +306,7 @@ public:
     void onErrorAfterClose(oboe::AudioStream *, oboe::Result) override { dead.store(true); }
 
 private:
+    static double frames_at(std::chrono::steady_clock::time_point t) { return std::chrono::duration<double>(t.time_since_epoch()).count() * kRate; }
     /// A buffer that ran empty grows by one burst, up to its end (the method of oboe::LatencyTuner). Before, a phone that
     /// came late now and then broke the sound for the whole song.
     /// After one long stop, each block counts as a gap until the app has caught up. That is not a reason for a larger buffer.
@@ -310,6 +328,8 @@ private:
         const bool gap = count > seen_.load(std::memory_order_relaxed), taking = g_taking.load(std::memory_order_relaxed);
         if (gap) {
             seen_.store(count, std::memory_order_relaxed);
+            newest_ = older_ = INT64_MAX; // the song stood still, so the blocks before it say nothing now
+            leads_ = 0;
             if (behind) return;
             gap_at_ = begin;
             // The buffer may not grow in a take, so these gaps do not say that the way is bad. The buffer grows after the take.
@@ -524,7 +544,7 @@ private:
     }
 
     void watch(oboe::AudioStream *stream, std::chrono::steady_clock::time_point begin, int32_t frames) {
-        if (phase_ == Phase::Settle && (way_ == kSafe || way_ == kOld)) measure();
+        if (phase_ == Phase::Settle && plain_) measure();
         if (skip_ > 0) { skip_--; turns_ = 0; lowest_ = INT32_MAX; highest_ = 0; return; }
         if (turns_ == 0) { window_ = begin; heard_ = 0; most_ = INT32_MIN; }
         heard_ += frames;
@@ -594,6 +614,7 @@ private:
 
     ScEngine *engine_;
     int way_ = kFast;
+    bool plain_ = false; // the output is the plain mixer of Android
     int32_t input_burst_ = 1;
     std::atomic<int32_t> normal_{0};
     std::atomic<int32_t> seen_{0}; // empty buffers of the output
@@ -603,6 +624,8 @@ private:
     std::atomic<bool> moved_{false}, broken_{false};
     std::atomic<int32_t> kept_{0}; // input that waits in the app and not in the phone (`store`)
     std::atomic<bool> waits_{false}; // the next blocks change the round trip
+    std::atomic<int64_t> sent_{0}, soon_{0}; // frames of the song that went out; the earliest time of a block minus its place
+    double own_ = -1; // only `latency` and `own`
     std::atomic<int32_t> load_{0}; // the slowest block of the last window, in percent of its length
     // Only the callback uses the rest.
     Phase phase_ = Phase::Drain;
@@ -623,6 +646,8 @@ private:
     int32_t grown_ = 0, base_ = 0, end_ = 0;       // the input cushion grew by so much; at the start; at most
     int moments_ = 0;
     int32_t output_xruns_ = 0;
+    int64_t newest_ = INT64_MAX, older_ = INT64_MAX; // `soon_` of the newest blocks and of the ones before them
+    int leads_ = 0;
     int tunes_ = 0;
     double busiest_ = 0;
     int64_t made_ = 0; // frames since the last look
@@ -755,6 +780,10 @@ STUDIO(jint, news)(JNIEnv *, jclass) {
 STUDIO(jdouble, latency)(JNIEnv *, jclass) {
     auto duplex = current();
     return duplex ? duplex->latency() : 0;
+}
+STUDIO(jdouble, ownLatency)(JNIEnv *, jclass) {
+    auto duplex = current();
+    return duplex ? duplex->own() : -1;
 }
 STUDIO(jdouble, playLatency)(JNIEnv *, jclass) {
     auto duplex = current();
