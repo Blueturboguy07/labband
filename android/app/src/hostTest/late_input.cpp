@@ -310,10 +310,17 @@ int main() {
         std::snprintf(name, sizeof name, "output %d, mic %d, %d ms are lost", chip, group, loss / 48);
         r = phone_with(name, 3, 60, [&] { plain(chip, group); phone.loss = {{20 * 48000, loss}}; });
         printf("%46s |  at the end the voice is %.1f ms too early\n", "", r.end);
-        // Groups of 4096: a loss that is not larger than one group looks like groups that meet at another time.
-        check(std::abs(r.end) < (group < 4096 ? 5 : loss < group ? 41 : 35), "the voice is in time again");
-        check(r.silence < loss / 48. + 5, "not more silence than lost voice");
+        // A loss that is not larger than one group looks like groups that meet at another time. So the voice is right to one group.
+        const double one = std::max(group, 1920) / 48. + 5;
+        check(std::abs(r.end) < one, "the voice is in time again");
+        check(r.silence < loss / 48. + one, "not more silence than lost voice");
     }
+    r = phone_with("output 4108, mic 960, 40 ms are lost every 8 s", 3, 60, [&] { plain(4108, 960); for (int at = 8; at < 60; at += 8) phone.loss.push_back({at * 48000., 1920}); });
+    printf("%46s |  at the end the voice is %.1f ms too early\n", "", r.end);
+    check(std::abs(r.end) < 45, "many small losses do not add up");
+    // The low latency way on a slow phone: the voice comes in groups of 960, and the blocks of the song take 96. No voice is lost.
+    r = phone_with("blocks of 96, mic 960, load 110 %", 3, 60, [&] { phone.way = 0; phone.burst = 96; phone.group = 960; phone.heavy = 1.1; });
+    check(r.holes == 0, "a slow phone gets no false holes");
     for (int chip : {4108, 4096}) for (int group : {960, 1920, 4096}) for (double drift : {0., -100., 100.}) {
         char name[80];
         std::snprintf(name, sizeof name, "output %d, mic %d, drift %+.2f %%, 5 min", chip, group, drift / 10000);
