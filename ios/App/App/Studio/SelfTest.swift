@@ -128,6 +128,7 @@ final class SelfTest {
         r = await send(["cmd": "session.set", "song": song(tone, NSNull(), 4)])
         check("session.set", Self.ok(r), Self.error(r))
         _ = await send(["cmd": "route.set", "name": "test", "headphones": true, "bluetooth": false, "latencyMs": 0])
+        let began = Date()
         r = await send(["cmd": "record.start", "track": "a", "at": 0, "lead": 0])
         check("record.start", Self.ok(r), Self.error(r))
         try await Task.sleep(nanoseconds: 3_000_000_000)
@@ -135,7 +136,9 @@ final class SelfTest {
         check("live state during the take", live["recording"] as? Bool == true, "\(live["tuner"] ?? "")")
         r = await send(["cmd": "record.stop"])
         let take = r["result"] as? [String: Any], seconds = take?["seconds"] as? Double ?? 0
-        check("record.stop", Self.ok(r) && abs(seconds - 3) < 0.4, Self.text(r))
+        // A slow runner sleeps longer than asked, so the take is measured against the clock, not against 3 s.
+        let lasted = -began.timeIntervalSinceNow
+        check("record.stop", Self.ok(r) && seconds > 2.6 && seconds < lasted + 0.1, "\(Self.text(r)) in \(lasted) s")
         r = await send(["cmd": "transport.play", "at": 0])
         try await Task.sleep(nanoseconds: 700_000_000)
         let playing = Self.poll(engine)
