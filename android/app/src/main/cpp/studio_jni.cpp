@@ -26,6 +26,8 @@ constexpr int kWindow = 16;     // callbacks per look at the input level
 constexpr int kDrain = 20;      // callbacks that empty the input at the start (the FullDuplexStream method)
 constexpr int kSettle = 32;     // callbacks that measure the normal input level
 constexpr int kDebtWindows = 4; // after this many windows, late input is lost input
+constexpr int kLostWindows = 32; // the same if only a little is missing: many groups of the microphone can come late one after the other
+constexpr double kFar = 1e15;    // frames; no place yet
 constexpr int kRepeated = 3;    // from this late moment on, the input cushion grows for good
 constexpr int32_t kCushionEnd = 1536; // so much can it grow (32 ms); the input has space for 4096 frames
 constexpr int32_t kSafeCushion = 7200; // the same on the ways with a large input (150 ms). A moto g(10) had 813 holes, because 32 ms was not enough
@@ -89,9 +91,12 @@ std::atomic_flag g_in_core = ATOMIC_FLAG_INIT;
 /// read (the level) shows a shift between the two streams. The lowest level of a window is free of burst noise:
 /// - input came too late: silence goes in, and the same number of late frames is thrown away when they come. In a take,
 ///   and when it happens again and again, the late frames stay: the level grows, and the silence is not in the take;
-/// - the level stays more than one burst over or under normal: the difference is thrown away or filled with silence.
-///   In a take nothing is thrown away: the song jumps.
+/// - the level stays more than one burst over normal: the difference is thrown away. In a take the song jumps instead;
+/// - input is lost for good: silence stands for it.
 /// Each of these adds 1 to the xruns.
+///
+/// The level alone does not prove the last two. Some phones take the song in groups of 4108 frames and give the voice in
+/// groups of 4096. Then the level goes up and down by a whole group in 30 s, and nothing is lost (`look`).
 ///
 /// A phone that is too slow for the song (`behind`) leaves out parts of the song in a take, and never a part of the
 /// voice: the take gets all the input, and the song stays in time with it.
@@ -192,6 +197,7 @@ public:
     /// The round trip in ms. Both parts are read at the same moment, so the place inside a block cancels out.
     double latency() {
         moved_.store(waits_.load()); // then measure again a little later
+        told_.store(true);
         if (!out) return 0;
         if (!in) {
             auto o = out->calculateLatencyMillis();
@@ -328,6 +334,8 @@ private:
         g_bursts.store(size / burst, std::memory_order_relaxed);
         // The larger buffer takes its first filling out of the input cushion. Give it back.
         if (phase_ == Phase::Settle || phase_ == Phase::Run) gap_ += now.value() - old;
+        shift(old - now.value()); // more of the song waits before the loudspeaker
+        usual_out_ += now.value() - old;
         moved_.store(true, std::memory_order_relaxed);
     }
     int32_t gaps(oboe::AudioStream *stream) {
@@ -350,10 +358,12 @@ private:
             std::memcpy(to, store_ + first_, sizeof(float) * static_cast<size_t>(n));
             first_ = (first_ + n) % kStore;
             stored_ -= n;
+            used_ += n;
             return n;
         }
         auto result = in->read(to, frames, 0);
         if (!result) { dead.store(true, std::memory_order_relaxed); return 0; }
+        used_ += result.value();
         return result.value();
     }
     /// A slow block of the song must not fill the input buffer of the phone: then the phone throws sound away.
@@ -418,6 +428,7 @@ private:
             const int32_t got = read(block_, std::min(frames, kMaxBlock));
             if (got <= 0) return;
             hear(got);
+            shift(got);
             frames -= got;
         }
     }
@@ -460,7 +471,7 @@ private:
     /// Up to `frames` of input in `block_`: sound, or silence. Returns how many.
     int32_t fill(int32_t frames) {
         if (late_ > 0 && available() >= frames + normal_.load(std::memory_order_relaxed) + late_) { // the late frames came
-            drop(late_);
+            shift(drop(late_));
             late_ = 0;
         }
         if (gap_ == 0 && pad_ == 0) {
@@ -504,10 +515,72 @@ private:
         gap_ = more;
         pad_ = std::max(0, missing - more);
         late_ += pad_;
+        shift(-pad_);
         late_windows_ = 0;
     }
 
+    /// The app itself moved the voice against the song.
+    void shift(int32_t frames) { for (Place *p : {&known_, &near_, &older_, &now_}) { p->low += frames; p->high += frames; } }
+
+    /// Where is the voice against the song? The clock tells more than the level. Each group of the microphone came after
+    /// the last callback that did not see it, and before the first callback that sees it. So the place is between two
+    /// numbers, also when the groups of the microphone and of the output meet at another time than before. The group
+    /// that came the earliest counts, because a late group is not a lost one.
+    void look(std::chrono::steady_clock::time_point begin, int32_t frames) {
+        auto at = [](std::chrono::steady_clock::time_point time) { return std::chrono::duration<double>(time.time_since_epoch()).count() * kRate; };
+        const int64_t given = used_ + available();
+        const double now = at(std::chrono::steady_clock::now()); // after `available`, or a group could seem too early
+        if (given > given_) {
+            came_.best({given - now, given - looked_in_});
+            if (given_ > 0 && phase_ == Phase::Settle) group_ = std::min(group_, static_cast<int32_t>(given - given_));
+        }
+        if (given_ > 0 && phase_ == Phase::Settle) pause_ = std::max(pause_, now - looked_in_);
+        given_ = given;
+        looked_in_ = now;
+        out_ = std::max(out_, written_ - at(begin));
+        written_ += frames;
+        if (++looks_ < kWindow) return;
+        looks_ = 0;
+        usual_out_ = std::max(out_, usual_out_ + (out_ - usual_out_) / 256); // slow, for a clock that is not exact
+        slow_ = usual_out_ - out_;
+        if (told_.exchange(false, std::memory_order_relaxed)) { known_ = {-kFar, kFar}; near_ = older_ = {}; calm_ = 0; found(); }
+        const Place place{came_.low - out_, came_.high - out_};
+        const bool came = came_.low > -kFar;
+        came_ = {};
+        out_ = -kFar;
+        early_ = came ? place.low - known_.high : 0;
+        // A late output or silence that must still go in: the place is not the true one.
+        if (!came || slow_ > input_burst_ || late_ > 0 || gap_ > 0 || pad_ > 0) return;
+        const double lack = known_.low - place.high;
+        if (lack > input_burst_ / 2) {
+            lack_ = std::min(lack_, lack);
+            if (lacks_++ < kDebtWindows) now_.best(place); // soon after the loss, or the groups meet at another time
+        } else if (lacks_ == 0 || place.low > known_.low - input_burst_ / 2) { // else it can be both
+            found();
+            if (++calm_ > kWindow) {
+                calm_ = 1;
+                known_.high = std::max(known_.low, std::min(known_.high, near_.high));
+                older_ = near_;
+                near_ = {};
+            }
+            near_.best(place);
+            known_.low = std::min(known_.high, std::max(known_.low, place.low));
+        }
+    }
+    void found() { lacks_ = 0; lack_ = kFar; now_ = {}; }
+    /// Frames of the voice that never came, or 0.
+    int32_t lost() {
+        if (lacks_ < (lack_ > 4 * input_burst_ ? kDebtWindows : kLostWindows)) return 0;
+        Place then = older_;
+        then.best(near_);
+        const double most = std::min({then.low - now_.low, then.high - now_.high, known_.high - now_.low});
+        const auto frames = static_cast<int32_t>(std::max(lack_, most));
+        found();
+        return frames > input_burst_ ? frames : 0;
+    }
+
     void watch(oboe::AudioStream *stream, std::chrono::steady_clock::time_point begin, int32_t frames) {
+        look(begin, frames);
         if (skip_ > 0) { skip_--; turns_ = 0; lowest_ = INT32_MAX; highest_ = 0; return; }
         if (turns_ == 0) { window_ = begin; heard_ = 0; most_ = INT32_MIN; }
         heard_ += frames;
@@ -528,7 +601,7 @@ private:
         if (phase_ == Phase::Settle) {
             phase_ = Phase::Run;
             normal_.store(lowest, std::memory_order_relaxed);
-            top_ = highest;
+            top_ = highest + std::max(0, static_cast<int32_t>(std::min<double>(group_, pause_)) - input_burst_); // when the groups meet at another time
             late_ = 0;
             output_xruns_ = xruns;
             steady.store(true);
@@ -551,28 +624,30 @@ private:
         int32_t extra = lowest - normal_.load(std::memory_order_relaxed);
         // The output is late too: this input is not too much, it goes with the blocks that must still come.
         if (taking && extra > 0) extra = std::max(0, extra - std::max(0, roof_ - most_));
-        // Input that comes in uneven groups makes only the lowest level low. Lost input makes the highest level low too.
-        const int32_t lost = std::min(-extra, top_ - highest);
-        if (lost > input_burst_) { lost_ = std::min(lost_, lost); lost_windows_++; }
-        else { lost_ = INT32_MAX; lost_windows_ = 0; }
-        if (late_ > 0 && extra * 2 >= late_) { // the late frames came
-            drop(late_); // counted when it was missing
+        // The output is in time: then only input that the clock sees too is too much.
+        if (slow_ <= input_burst_) extra = std::min(extra, static_cast<int32_t>(std::max(0., early_)));
+        if (const int32_t gone = lost(); gone > 0) {
+            pad_ = gone;
+            shift(-gone);
+            sc_add_xruns(engine_, 1);
+        } else if (late_ > 0 && extra * 2 >= late_) { // the late frames came
+            shift(drop(late_)); // counted when it was missing
             late_ = 0;
         } else if (extra > input_burst_) {
-            if (taking) leap(extra); else drop(extra);
+            if (taking) leap(extra); else shift(drop(extra));
+            usual_out_ = -kFar; // the output keeps its new place
             late_ = 0;
-            sc_add_xruns(engine_, 1);
-        } else if (lost_windows_ >= kDebtWindows) {
-            pad_ = lost_;
-            late_ = 0;
-            lost_windows_ = 0;
-            lost_ = INT32_MAX;
             sc_add_xruns(engine_, 1);
         } else if (late_ > 0 && ++late_windows_ >= kDebtWindows) {
             late_ = 0;
         }
     }
 
+    /// The voice against the song, in frames: at least `low`, at most `high`. Less = a part of the voice is missing.
+    struct Place {
+        double low = -kFar, high = -kFar;
+        void best(const Place &other) { if (other.low > low) *this = other; }
+    };
     enum class Phase { Drain, Fill, Settle, Run, Listen };
 
     ScEngine *engine_;
@@ -583,7 +658,7 @@ private:
     std::atomic<int32_t> holes_{0}; // moments when the input was empty
     std::atomic<bool> sound_{false}; // the microphone gave more than zeros
     std::atomic<int64_t> left_out_{0}; // frames of the song that a take left out, because the phone was too slow
-    std::atomic<bool> moved_{false}, broken_{false};
+    std::atomic<bool> moved_{false}, broken_{false}, told_{false}; // told: the core knows the round trip of now
     std::atomic<int32_t> kept_{0}; // input that waits in the app and not in the phone (`store`)
     std::atomic<bool> waits_{false}; // the next blocks change the round trip
     std::atomic<int32_t> load_{0}; // the slowest block of the last window, in percent of its length
@@ -596,9 +671,16 @@ private:
     int32_t lowest_ = INT32_MAX;
     std::chrono::steady_clock::time_point window_{};
     int64_t heard_ = 0;                            // frames of this window
-    int32_t highest_ = 0, top_ = 0;                // the highest level of a window, and its normal value
-    int32_t lost_ = INT32_MAX;
-    int lost_windows_ = 0;
+    int32_t highest_ = 0, top_ = 0;                // the highest level of a window, and what is normal
+    int64_t used_ = 0, given_ = 0, written_ = 0;   // all input that the app took, that the phone gave; all output
+    double looked_in_ = 0;                         // the time of the last look
+    Place came_, near_, older_, now_;              // this window, the last calm windows, and since something is missing
+    Place known_{-kFar, kFar};                     // since the core knows the round trip
+    double out_ = -kFar, usual_out_ = -kFar;       // the place of the output on the clock
+    double slow_ = 0, early_ = 0, lack_ = kFar;    // the output is late; too much input; input is missing (at least)
+    int looks_ = 0, calm_ = 0, lacks_ = 0;
+    int32_t group_ = INT32_MAX;                    // the microphone gives so much at once
+    double pause_ = 0;                             // the longest time between two callbacks. Both: from the start
     int32_t late_ = 0;
     int32_t gap_ = 0, pad_ = 0;                    // silence that goes in next
     int32_t grown_ = 0, base_ = 0, end_ = 0;       // the input cushion grew by so much; at the start; at most

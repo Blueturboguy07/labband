@@ -31,6 +31,7 @@ template <typename T> struct ResultWithValue {
 };
 
 struct Span { double from, to; };
+struct Loss { double at; int64_t frames; };
 /// The phone and its faults. All numbers are frames.
 struct Phone {
     double now = 0;
@@ -45,6 +46,7 @@ struct Phone {
     double jitter = 0;          // the callback comes up to so much later
     double drift = 0;           // the microphone runs faster (+) or slower (-), 1e-6 = one millionth
     std::vector<Span> hold;     // the microphone gives nothing in this time, then all at once
+    std::vector<Loss> loss;     // the microphone throws away so many frames from this time on
     std::vector<Span> stop;     // the app gets no time to work
     bool waits = false;         // the plain mixer of Android: a late app stops the song, and the song goes on later
     bool ghosts = false;        // the exclusive way counts a gap for each block, although none is there
@@ -84,7 +86,7 @@ public:
     void stop() {}
     void close() {}
 
-    /// Input: all that the microphone heard until now, and what of it the app can read.
+    /// Input: all that the microphone heard until now, and what of it came out. The thrown away frames count here.
     double heard(double at) const { return (at - begin) * (1 + phone.drift * 1e-6); }
     int64_t given() const {
         double at = phone.now;
@@ -94,13 +96,23 @@ public:
         while (count > 0 && at < begin + count * group / (1 + phone.drift * 1e-6) + phone.shake * std::fmod(count * .61803398875, 1.)) count--;
         return count * group;
     }
-    ResultWithValue<int32_t> getAvailableFrames() { return {static_cast<int32_t>(std::max<int64_t>(0, given() - taken))}; }
+    /// The next frames that the app reads are not there: `taken` goes over them.
+    bool lost(int64_t frame) const {
+        for (auto &l : phone.loss) { const auto from = static_cast<int64_t>(heard(l.at)); if (frame > from && frame <= from + l.frames) return true; }
+        return false;
+    }
+    ResultWithValue<int32_t> getAvailableFrames() {
+        const int64_t have = given();
+        int64_t n = std::max<int64_t>(0, have - taken);
+        for (auto &l : phone.loss) { const auto from = static_cast<int64_t>(heard(l.at)); n -= std::max<int64_t>(0, std::min(have, from + l.frames) - std::max(taken, from)); }
+        return {static_cast<int32_t>(n)};
+    }
     /// Each sample says which one it is: 1, 2, 3 ... So a test sees each hole and each cut.
     ResultWithValue<int32_t> read(float *to, int32_t frames, int64_t) {
         const int64_t have = given();
         if (have - taken > getBufferCapacityInFrames()) { taken = have - getBufferCapacityInFrames(); gaps++; }
-        const auto n = static_cast<int32_t>(std::clamp<int64_t>(have - taken, 0, frames));
-        for (int32_t i = 0; i < n; i++) to[i] = static_cast<float>(++taken);
+        int32_t n = 0;
+        while (n < frames && taken < have) if (!lost(++taken)) to[n++] = static_cast<float>(taken);
         return {n};
     }
     ResultWithValue<double> calculateLatencyMillis() const {
