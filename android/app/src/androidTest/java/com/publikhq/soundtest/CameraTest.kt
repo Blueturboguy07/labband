@@ -291,7 +291,7 @@ class CameraTest : FilmTools() {
             if (played.getString("can") != "") {
                 assertEquals("good", played.getString("what"))
                 assertEquals(listOf(720, 1280), listOf(played.getInt("w"), played.getInt("h")))
-                assertEquals(film.getDouble("seconds"), played.getDouble("s"), .1)
+                assertEquals(film.getDouble("seconds"), played.getDouble("s"), .3) // the last picture lasts as long as the one before it: 0.1 s and more on a slow phone
             }
             assertTrue(call("join", "{film: '/data/x.mp4', cutMs: 0, sound: '/data/x.wav', name: 'x'}").getString("e").startsWith("not_found"))
             good("drop")
