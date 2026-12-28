@@ -260,7 +260,9 @@ extension SelfTest {
         func choose(_ url: URL, _ then: () async throws -> Void = {}) async throws -> [String: Any] {
             guard try await ask() != nil else { return ["code": "no picker"] }
             await dismiss()
-            plugin.camera?.chosen(NSItemProvider(contentsOf: url))
+            let item = NSItemProvider(contentsOf: url)
+            item?.suggestedName = url.deletingPathExtension().lastPathComponent // the picker gives the name, a plain provider does not
+            plugin.camera?.chosen(item)
             try await then()
             return try await answer()
         }

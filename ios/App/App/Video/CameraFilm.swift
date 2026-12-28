@@ -105,6 +105,8 @@ enum FilmJoin {
 
         // The new file counts in the time of the film, 10 s later, so no time is under 0.
         let shift = CMTime(value: 10, timescale: 1)
+        // Added to the time of a picture from the reader, it gives the time in the new file.
+        let place = overlay == nil ? shift + delay(track) : shift
         let start = shift + CMTime(seconds: cutMs / 1000, preferredTimescale: 90_000)
         let end = start + CMTime(value: wav.length, timescale: CMTimeScale(wav.fileFormat.sampleRate))
 
@@ -138,7 +140,7 @@ enum FilmJoin {
         }
         writer.startSession(atSourceTime: start) // hides the pictures between the key frame and the start
 
-        var waiting = try head(copied, start - shift, decoded: painter != nil)[...], began = false
+        var waiting = try head(copied, start - place, decoded: painter != nil)[...], began = false
         var filmEnds = false, soundEnds = false, filmAt = 0.0, soundAt = 0.0, told = 0.0
         while !filmEnds || !soundEnds {
             if stopped() { throw CameraFault.cancelled }
@@ -146,14 +148,14 @@ enum FilmJoin {
             if !filmEnds, video.isReadyForMoreMediaData {
                 idle = false
                 // One picture ahead: the last one stays until the end of the sound.
-                if waiting.count < 2, let next = picture(copied), next.presentationTimeStamp + shift < end { waiting.append(next) }
+                if waiting.count < 2, let next = picture(copied), next.presentationTimeStamp + place < end { waiting.append(next) }
                 guard let now = waiting.popFirst() else { throw CameraFault.decodeFailed }
-                let own = now.presentationTimeStamp + shift
+                let own = now.presentationTimeStamp + place
                 // The film starts later than the sound: its first picture stands from the start on. A new picture has no key frame before the start.
                 let begins = !began && (own > start || painter != nil) ? start : own
                 // A new last picture: once more at the end, so that it stays.
                 if painter != nil, waiting.isEmpty, (end - begins).seconds > 0.1, let tail = moved(now, to: end - shift - CMTime(value: 1, timescale: 30), lasts: nil) { waiting.append(tail) }
-                let next = waiting.first.map { $0.presentationTimeStamp + shift }
+                let next = waiting.first.map { $0.presentationTimeStamp + place }
                 if let painter {
                     guard painter.add(now, at: begins) else { throw fault(writer.error) }
                 } else {
@@ -202,6 +204,13 @@ enum FilmJoin {
         do { try FileManager.default.moveItem(at: work, to: target) } catch { throw CameraFault.diskError }
         progress(1)
         return seconds
+    }
+
+    /// A copied picture comes with the time of its media, a new one with the time of the film. This is the way from the first to the second.
+    /// Between them lies the edit list: a film with pictures in another order has one.
+    static func delay(_ track: AVAssetTrack) -> CMTime {
+        guard let map = track.segments.first(where: { !$0.isEmpty })?.timeMapping else { return .zero }
+        return map.target.start - map.source.start
     }
 
     /// The next picture. The reader can also give marks without a picture.

@@ -7,6 +7,9 @@ final class FilmPainter {
     let width: Int, height: Int, input: AVAssetWriterInput
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private let natural: CGSize, turn: CGAffineTransform, cover: CIImage?
+    /// HDR: the kind of light of the film, and the table that makes normal colors of it.
+    private let light: String?, table: CIFilter?
+    private var told = false
     // No color space: the numbers of the pixels stay as they are. The reader already gives BT.709.
     private let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
 
@@ -27,6 +30,9 @@ final class FilmPainter {
     init(_ track: AVAssetTrack, cover png: Data? = nil) throws {
         (width, height) = Self.size(track)
         (natural, turn) = (track.naturalSize, track.preferredTransform)
+        light = Self.hdr(track)
+        table = light.map { CIFilter(name: "CIColorCube", parameters: ["inputCubeDimension": Self.side,
+                                                                      "inputCubeData": Self.cube(pq: $0 == kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String)])! }
         if let png {
             guard let source = CGImageSourceCreateWithData(png as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
                   image.width == width, image.height == height else { throw CameraFault.encodeFailed }
@@ -41,9 +47,42 @@ final class FilmPainter {
         ])
     }
 
-    /// The decoded pictures of the track. The reader changes HDR into BT.709, and makes a large picture small.
+    /// HLG or PQ (Dolby Vision of an iPhone is HLG). Nil: normal colors.
+    static func hdr(_ track: AVAssetTrack) -> String? {
+        guard let format = track.formatDescriptions.first,
+              let light = CMFormatDescriptionGetExtension(format as! CMFormatDescription, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String,
+              light == kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String || light == kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String else { return nil }
+        return light
+    }
+
+    private static let side = 33
+
+    /// From HDR with BT.2020 colors to BT.709. White paper (203 nits, 75 % HLG) stays white: the reader alone makes it grey.
+    private static func cube(pq: Bool) -> Data {
+        var list: [Float] = []
+        list.reserveCapacity(side * side * side * 4)
+        for b in 0..<side { for g in 0..<side { for r in 0..<side {
+            var c = [r, g, b].map { Double($0) / Double(side - 1) } // 1 in the end: white paper
+            if pq {
+                c = c.map { let p = pow($0, 1 / 78.84375); return 10_000 * pow(max(p - 0.8359375, 0) / (18.8515625 - 18.6875 * p), 1 / 0.1593017578125) / 203 }
+            } else {
+                c = c.map { $0 <= 0.5 ? $0 * $0 / 3 : (exp(($0 - 0.55991073) / 0.17883277) + 0.28466892) / 12 }
+                let gain = 1000 / 203 * pow(0.2627 * c[0] + 0.678 * c[1] + 0.0593 * c[2], 0.2) // a screen with 1000 nits
+                c = c.map { $0 * gain }
+            }
+            c = [1.6605 * c[0] - 0.5876 * c[1] - 0.0728 * c[2], -0.1246 * c[0] + 1.1329 * c[1] - 0.0083 * c[2], -0.0182 * c[0] - 0.1006 * c[1] + 1.1187 * c[2]].map { max(0, $0) }
+            // Light above 0.7 goes softly to 1, with the same color.
+            let top = c.max()!
+            if top > 0.7 { let soft = (0.7 + 0.3 * (1 - exp((0.7 - top) / 0.3))) / top; c = c.map { $0 * soft } }
+            list += c.map { Float(pow($0, 1 / 2.2)) } + [1]
+        } } }
+        return list.withUnsafeBufferPointer { Data(buffer: $0) }
+    }
+
+    /// The decoded pictures of the track. The reader makes a large picture small. The colors of an HDR film stay as they are.
     func output(_ track: AVAssetTrack) -> AVAssetReaderTrackOutput {
-        var settings: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, AVVideoColorPropertiesKey: Self.colors]
+        var settings: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        if light == nil { settings[AVVideoColorPropertiesKey] = Self.colors } else { settings[AVVideoAllowWideColorKey] = true }
         let seen = Self.seen(track), scale = CGFloat(width) / seen.width
         if scale < 1, FilmImport.squarePixels(track) {
             settings[kCVPixelBufferWidthKey as String] = Int((natural.width * scale / 2).rounded()) * 2
@@ -64,7 +103,16 @@ final class FilmPainter {
             let down = CGAffineTransform(a: natural.width / CGFloat(CVPixelBufferGetWidth(source)), b: 0, c: 0, d: -natural.height / CGFloat(CVPixelBufferGetHeight(source)), tx: 0, ty: natural.height)
             let (x, y) = (rect.width / box.width, rect.height / box.height)
             let up = CGAffineTransform(a: x, b: 0, c: 0, d: -y, tx: -box.minX * x, ty: rect.height + box.minY * y)
-            let place = down.concatenating(turn).concatenating(up), picture = CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()])
+            let place = down.concatenating(turn).concatenating(up)
+            var picture = CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()])
+            if let table {
+                let given = CVBufferCopyAttachment(source, kCVImageBufferTransferFunctionKey, nil) as? String
+                if !told { told = true; NSLog("Camera: HDR film %@, pictures %@", light ?? "", given ?? "without a name") }
+                if given == nil || given == light {
+                    table.setValue(picture, forKey: kCIInputImageKey)
+                    picture = table.outputImage ?? picture
+                }
+            }
             var image = picture.clampedToExtent().transformed(by: place).cropped(to: rect)
             if abs(place.a * place.d - place.b * place.c) < 0.9 { image = picture.transformed(by: place, highQualityDownsample: true).composited(over: image).cropped(to: rect) }
             if let cover { image = cover.composited(over: image) }
@@ -154,11 +202,12 @@ enum FilmImport {
         }
 
         let shift = CMTime(value: 10, timescale: 1) // a film with pictures in another order has decode times before its start
+        let late = copies ? FilmJoin.delay(track) : .zero
         var start = CMTime.invalid, end = CMTime.invalid, top = CMTime.invalid, due = CMTime.zero, last: CMSampleBuffer?, told = 0.0
         while let sample = output.copyNextSampleBuffer() {
             if stopped() { throw CameraFault.cancelled }
             guard sample.numSamples > 0 else { continue } // a mark without a picture
-            let time = sample.presentationTimeStamp
+            let time = sample.presentationTimeStamp + late // the time in the film
             if !start.isValid {
                 (start, top, due) = (time, time, time)
                 end = CMTimeMinimum(track.timeRange.end, time + CMTime(seconds: maxSeconds, preferredTimescale: 90_000))
