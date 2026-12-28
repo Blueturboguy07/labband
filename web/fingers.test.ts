@@ -100,6 +100,37 @@ await check('Back while a pad is on the finger', () => {
   }
 })
 
+await check('own kits', () => {
+  start(song.newPad('One')); shelf.set({ extra: {} })
+  const s = open(() => pads.Sampler()), part = (name: string) => all(s.draw()).find(e => e.type?.name === name)
+  const head = () => part('Head').props.sub, menu = () => { bx.set({ pop: 'menu' }); return part('Menu').props.items }, labels = () => menu().map((m: any) => m.label).join()
+  const volume = (v: number) => song.setPad(track(), 0, { knobs: [v, .5, .5, 0, .2, .5] }), kits = () => shelf.get().extra.kits.map((k: any) => [k.name, k.pads[0].name, k.pads[0].knobs[0]])
+  /** Save as: gives the question, if there is one. */
+  const saveAs = (name: string) => {
+    bx.set({ pop: 'save' })
+    const el = part('SaveKit'), d = open(() => el.type(el.props))
+    all(d.draw()).find(e => e.type?.name === 'Field').props.onChange(name)
+    all(d.draw()).find(e => e.type?.name === 'DialogButtons').props.onYes()
+    const ask = d.draw(); return ask.type.name === 'Ask' ? ask : null
+  }
+  const load = (name: string, own?: any[]) => { bx.set({ view: 'kits', pop: '' }); part('KitPage').props.pick(name, own) }
+  saveAs('My Kit'); is.deepEqual([head(), labels()], ['My Kit', 'Save as,Clear'])
+  volume(.1); is.deepEqual([head(), labels()], ['My Kit (edited)', 'Save as,Save,Clear'])
+  menu().find((m: any) => m.label === 'Save').run(); is.deepEqual([head(), labels(), kits()], ['My Kit', 'Save as,Clear', [['My Kit', 'One', .1]]])
+  // One step back is the same sound, the next one is another sound than the saved kit.
+  undo(); is.deepEqual([head(), labels()], ['My Kit', 'Save as,Clear'])
+  undo(); is.deepEqual([head(), labels()], ['My Kit (edited)', 'Save as,Save,Clear'], 'after Undo')
+  menu().find((m: any) => m.label === 'Save').run(); is.deepEqual([head(), kits()], ['My Kit', [['My Kit', 'One', .7]]])
+  // A ready kit with the name of an own kit never writes over it without a question.
+  is.equal(saveAs('Festival'), null); load('Festival'); is.deepEqual([head(), labels()], ['Festival', 'Save as,Clear'])
+  volume(.2); is.deepEqual([head(), labels()], ['Festival (edited)', 'Save as,Clear'], 'no Save for a ready kit')
+  const ask = saveAs('Festival'), first = () => kits().find((k: any) => k[0] === 'Festival')
+  is.deepEqual(first(), ['Festival', 'One', .7], 'the own kit stays'); is.ok(ask, 'a question comes')
+  ask.props.buttons.find((b: any) => b[0] === 'Overwrite')[1](); is.deepEqual([first(), head(), kits().length], [['Festival', 'Kick', .2], 'Festival', 2])
+  // The own kit from the list has Save again.
+  load('My Kit', shelf.get().extra.kits.find((k: any) => k.name === 'My Kit').pads); is.equal(head(), 'My Kit'); volume(.3); is.equal(labels(), 'Save as,Save,Clear')
+})
+
 await vite.close()
 is.equal(red, 0, `${red} red`)
 console.log('fingers: ok')

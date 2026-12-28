@@ -933,6 +933,8 @@ Automatically slice the sample and assign to other pads in the Sampler. | Corta 
 Slice Now | Cortar ahora | Cortar agora
 Overwrite Existing Pads? | ¿Reemplazar los pads? | Substituir os pads?
 There are more slices than empty pads in the Sampler. Would you like to fill in only empty pads or overwrite? | Hay más partes que pads vacíos en el Sampler. ¿Quieres llenar solo los vacíos o reemplazar? | Há mais partes do que pads vazios no Sampler. Quer preencher só os vazios ou substituir?
+Overwrite Existing Kit? | ¿Reemplazar el kit? | Substituir o kit?
+You already have a kit with this name. | Ya tienes un kit con este nombre. | Você já tem um kit com este nome.
 Fill In Pads | Llenar vacíos | Preencher vazios
 Overwrite | Reemplazar | Substituir
 Gate | = | =

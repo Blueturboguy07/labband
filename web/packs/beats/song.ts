@@ -130,7 +130,7 @@ export const newKeys = (inst: string) => { addTrack('Instrument', 'instrument', 
 
 // Sampler
 export type Pad = { name: string; clip?: string; voice?: number; start: number; end: number; trig: 'Gate' | 'One–Shot' | 'Loop'; group: string; color: number; knobs: number[]; /** One bit for each knob that has the way of BandLab (dials.ts). A pad from before 0.1.19 has none, so its song keeps its sound; a knob gets its bit when somebody turns it. */ law?: number; reversed?: boolean; loud?: boolean; range?: [number, number] }
-export type Sampler = { kit: string | null; edited: boolean; pads: (Pad | null)[] }
+export type Sampler = { kit: string | null; /** The kit comes from My Kits. A ready kit can have the same name. */ own?: boolean; edited: boolean; pads: (Pad | null)[] }
 /** Knobs: volume, pan, pitch, attack, release, tone. */
 export const KNOBS = [.7, .5, .5, 0, .195, .5]
 export const newPad = (name: string, more: Partial<Pad> = {}): Pad => ({ name, start: 0, end: 1, trig: 'Gate', group: 'None', color: 0, knobs: KNOBS, law: 63, ...more })

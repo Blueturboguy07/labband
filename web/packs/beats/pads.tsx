@@ -323,17 +323,17 @@ export function editPads() {
 export function Sampler() {
   const wide = useWide(), t = useTrack('sampler'), kits = shelf.use(s => s.extra.kits) as MyKit[] | undefined, s = bx.use(s => ({ pop: s.pop, view: s.view, pad: s.pad, editing: s.editing, mode: s.mode })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin')
   if (!t) return null
-  const d = sampler(t), none = d.pads.every(p => !p), close = () => bx.set({ pop: '' }), pad = d.pads[s.pad], editing = s.editing && s.mode === 'keys', mine = d.edited && kits?.some(k => k.name === d.kit)
+  const d = sampler(t), none = d.pads.every(p => !p), close = () => bx.set({ pop: '' }), pad = d.pads[s.pad], editing = s.editing && s.mode === 'keys', kept = d.own && kits?.find(k => k.name === d.kit), changed = kept ? JSON.stringify(kept.pads) !== JSON.stringify(d.pads) : d.edited
   const col = s.pad % 4, row = 3 - Math.floor(s.pad / 4)
   const load = () => { bx.set({ pop: 'arm' }); fill(t.id, s.pad) }
   return <>
     <Panel><div style={colorVar(t)}>
-      <Head t={t} sub={`${d.kit ?? 'Browse Sampler Kits'}${d.kit && d.edited ? ' (edited)' : ''}`} accent={!d.kit} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>
+      <Head t={t} sub={`${d.kit ?? 'Browse Sampler Kits'}${d.kit && changed ? ' (edited)' : ''}`} accent={!d.kit} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>
         <button style={{ position: 'absolute', right: wide ? 42 : 41, top: 99, width: 48, height: 48, opacity: none ? .3 : 1 }} aria-label="View More" disabled={none} onClick={() => pop('menu')}><Icon name="dots" size={22} /></button>
       </Head>
       {s.mode === 'midi' ? <NoteEditor key={t.id} t={t} low={NOTE} high={NOTE + 15} names={m => String(m - NOTE + 1)} />
         : editing ? <>{pad ? <PadEditor t={t} i={s.pad} pad={pad} /> : <EmptyEditor t={t} i={s.pad} />}<EditBar t={t} i={s.pad} none={!pad} /><Pads t={t} small style={wide ? undefined : { top: 530, bottom: 6, gap: 4 }} /></> : <Pads t={t} style={wide ? undefined : { top: 167, bottom: 6, gap: 4 }} />}
-      {s.pop === 'menu' && <Menu left={appBox().width - 214} top={143} onClose={close} items={[{ label: 'Save as', run: () => bx.set({ pop: 'save' }) }, ...(mine ? [{ label: 'Save', run: () => keepKit(t, d.kit!, kits!.map(k => k.name === d.kit ? { ...k, pads: d.pads } : k)) }] : []), { label: 'Clear', danger: true, run: () => { setData(t.id, { kit: null, edited: false, pads: Array(16).fill(null) }); bx.set({ editing: false }) } }]} />}
+      {s.pop === 'menu' && <Menu left={appBox().width - 214} top={143} onClose={close} items={[{ label: 'Save as', run: () => bx.set({ pop: 'save' }) }, ...(kept && changed ? [{ label: 'Save', run: () => keepKit(t, d.kit!, kits!.map(k => k === kept ? { ...k, pads: d.pads } : k)) }] : []), { label: 'Clear', danger: true, run: () => { setData(t.id, { kit: null, edited: false, pads: Array(16).fill(null) }); bx.set({ editing: false }) } }]} />}
       {/* On its side the menu stands next to the pad: there is no space over or under it. */}
       {s.pop === 'add' && <Menu left={wide ? 6 + (col < 3 ? (col + 1) * (appBox().width - 7) / 4 : 3 * (appBox().width - 7) / 4 - 166) : Math.min(appBox().width - 168, 6 + col * appBox().width / 4.09)} top={wide ? `calc(100% - ${143 - row * 35}px)` : `min(calc(167px + (100% - 173px) * ${row / 4} + 70px), calc(100% - 77px))`} origin="top left" onClose={close} items={[{ label: 'Import File', run: load }, { label: 'Browse Samples', run: () => bx.set({ view: 'samples' }) }]} />}
     </div></Panel>
@@ -345,16 +345,18 @@ export function Sampler() {
     </Sheet>}
     {s.pop === 'dialog' && <PackDialog pack={d.kit ?? ''} />}
     {s.pop === 'save' && <SaveKit t={t} close={close} />}
-    {(s.view === 'kits' || s.view === 'mine') && <KitPage back={() => bx.set({ view: '' })} pick={(kit, pads) => { setData(t.id, { kit, edited: false, pads: pads ?? kitPads() }); bx.set({ view: '', pop: pads ? '' : 'dialog', editing: false }) }} />}
+    {(s.view === 'kits' || s.view === 'mine') && <KitPage back={() => bx.set({ view: '' })} pick={(kit, pads) => { setData(t.id, { kit, own: !!pads, edited: false, pads: pads ?? kitPads() }); bx.set({ view: '', pop: pads ? '' : 'dialog', editing: false }) }} />}
     {s.view === 'samples' && <Browser start="Samples" close={() => bx.set({ view: '' })} pick={(name, clip) => { setPad(t, s.pad, newPad(name, { clip })); bx.set({ view: '' }) }} />}
   </>
 }
 
 export type MyKit = { name: string; pads: (Pad | null)[] }
-const keepKit = (t: Track, kit: string, kits: MyKit[]) => { shelf.set({ extra: { ...shelf.get().extra, kits } }); setData(t.id, { kit, edited: false }); ui.set({ toast: 'Kit saved' }) }
+const keepKit = (t: Track, kit: string, kits: MyKit[]) => { shelf.set({ extra: { ...shelf.get().extra, kits } }); setData(t.id, { kit, own: true, edited: false }); ui.set({ toast: 'Kit saved' }) }
 function SaveKit({ t, close }: { t: Track; close: () => void }) {
-  const [name, set] = useState(sampler(t).kit ?? 'My Kit')
-  const save = () => { const n = name.trim(); if (!n) return; const mine = (shelf.get().extra.kits ?? []) as MyKit[]; keepKit(t, n, [{ name: n, pads: sampler(t).pads }, ...mine.filter(k => k.name !== n)]); close() }
+  const d = sampler(t), [name, set] = useState(d.kit ?? 'My Kit'), [ask, setAsk] = useState(false), n = name.trim(), mine = (shelf.get().extra.kits ?? []) as MyKit[]
+  const put = () => { keepKit(t, n, [{ name: n, pads: d.pads }, ...mine.filter(k => k.name !== n)]); close() }
+  const save = () => { if (!n) return; if (mine.some(k => k.name === n) && !(d.own && d.kit === n)) setAsk(true); else put() }
+  if (ask) return <Ask title="Overwrite Existing Kit?" text="You already have a kit with this name." onClose={() => setAsk(false)} buttons={[['Cancel', () => setAsk(false)], ['Overwrite', put]]} />
   return <Dialog title="Save as" onClose={close}><Field label="Name" value={name} onChange={set} onEnter={save} /><DialogButtons yes="Save" onYes={save} onNo={close} /></Dialog>
 }
 
