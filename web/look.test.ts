@@ -1,6 +1,6 @@
 // The light pages have a dark theme with the colors of BandLab, and no rule of these pages has a fixed color.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const read = (f: string) => readFileSync(join(import.meta.dirname, f), 'utf8')
@@ -12,6 +12,11 @@ assert.equal(dark['--light-bg'], '#010101'); assert.equal(dark['--light-card'], 
 // White text on --light-text can not be seen in the dark theme: there --light-text is white.
 for (const f of ['ui/ui.css', 'screens/screens.css', 'screens/crop.css', 'packs/tools/tx.css', 'packs/beats/beats.css'])
   for (const rule of read(f).match(/[^{}]*\{[^}]*background: var\(--light-text\)[^}]*\}/g) ?? []) assert.doesNotMatch(rule, /[; ]color: (#fff|var\(--light-card\))/, `${f}: ${rule.trim()}`)
+
+// Two animations with one name: the last one wins everywhere (report c81d0101: the rings of the Looper turned beside their place).
+const moves = globSync('**/*.css', { cwd: import.meta.dirname }).flatMap(f => [...read(f).matchAll(/@keyframes ([\w-]+)/g)].map(m => m[1]))
+assert.ok(moves.length > 5)
+assert.deepEqual(moves.filter((n, i) => moves.indexOf(n) < i), [], 'each animation has its own name')
 
 const { isDark } = await import('./look.ts')
 assert.deepEqual([undefined, '', 'dark', 'light'].map(c => [isDark(c, false), isDark(c, true)]), [[false, true], [false, true], [true, true], [false, false]])
