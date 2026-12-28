@@ -111,6 +111,30 @@ const taken = async (o = {}, seconds = 4) => { const p = await ready(o); p.d.rec
   let done = () => {}; p.d.add(() => new Promise(r => { done = () => { p.sounds.add('late'); r({ name: 'late', clip: 'late', seconds: 1, from: 0 }) } })); await p.pass(0)
   await p.d.close(); done(); await p.pass(0); p.clean()
 }
+// The person goes to another app and comes back, as the page tells it: the take stays, and the film never plays in the back.
+const other = async (p: Awaited<ReturnType<typeof ready>>, away = 5000) => { p.d.away(true); const n = p.log.length; await p.pass(away); is.equal(p.log.slice(n).includes('play'), false, 'no sound in the back'); p.d.away(false); p.d.again(); await p.pass(3000) }
+{
+  const p = await taken(); await other(p); is.equal(p.step(), 'edit', 'Home and back'); is.equal(p.files.size + p.sounds.size, 2); is.equal(p.log.filter(l => l === 'play').length, 2, 'and it plays again')
+  p.d.make('share'); await p.pass(2000); await other(p); is.equal(p.step(), 'edit', 'Share and back'); is.equal(p.files.size, 2, 'the film and the video')
+  // The file window of the phone lies over the page while a track loads.
+  await p.d.add(async () => { await other(p); p.sounds.add('song'); return { name: 's', clip: 'song', seconds: 9, from: 0 } })
+  is.equal(p.step(), 'edit', 'Add Track and back'); is.equal(p.song().track!.clip, 'song'); is.equal(p.log.at(-1), 'play'); is.equal(p.log.filter(l => l === 'open').length, 1, 'the camera stays closed')
+  p.d.make('save'); await p.pass(200); await other(p); is.equal(p.step(), 'edit', 'a video that is made in the back'); await p.d.close(); p.clean()
+  // The same window on the camera page: the camera of the phone opens again by itself.
+  const c = await ready(); await c.d.add(async () => { await other(c); return null }); is.equal(c.step(), 'camera'); is.equal(c.d.get().adding, null)
+  // A take that ends in the back.
+  const q = await ready(); q.d.record(); await q.pass(8000); q.d.away(true); q.d.ended('background'); q.d.quiet(); await q.pass(3000); is.equal(q.step(), 'edit'); is.equal(q.log.includes('play'), false)
+  q.d.away(false); q.d.again(); await q.pass(100); is.equal(q.step(), 'edit'); is.equal(q.log.at(-1), 'play')
+  // The camera was forbidden, and the person allows it in the settings.
+  const o = { camera: 'denied' as 'denied' | 'granted' }, s = phone(o); s.d.open(); await s.pass(0); is.equal(s.step(), 'denied'); o.camera = 'granted'; await other(s); is.equal(s.step(), 'camera')
+}
+{ // the phone stops the sound on the edit page: it starts again, once a second at most, and not in the back or while a track loads
+  const p = await taken(), plays = () => p.log.filter(l => l === 'play').length
+  await p.pass(3000); p.d.quiet(); await p.pass(0); is.equal(plays(), 2)
+  for (let i = 0; i < 90; i++) { p.d.quiet(); await p.pass(33) } is.ok(plays() >= 4 && plays() <= 5, `${plays()} starts in 3 s`)
+  await p.pass(3000); const n = plays(); p.d.away(true); p.d.quiet(); await p.pass(3000); is.equal(plays(), n)
+  p.d.away(false); is.equal(plays(), n + 1); p.d.discard(); p.d.quiet(); await p.pass(3000); is.equal(plays(), n + 1, 'the camera page is silent')
+}
 // The X, or the end of the app page, at each moment: nothing stays, and the Studio gets its song back.
 for (const ms of [0, 50, 900, 2999, 3000, 3500, 9000]) {
   const p = await ready({ slowRecord: ms === 900 ? 1500 : 0 }); await p.d.add(async () => { p.sounds.add('song'); return { name: 's', clip: 'song', seconds: 9, from: 0 } })

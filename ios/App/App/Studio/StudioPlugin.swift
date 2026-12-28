@@ -230,7 +230,10 @@ extension StudioPlugin: UIDocumentPickerDelegate, UIAdaptivePresentationControll
         emit("picked", [:])
         if pickMany {
             DispatchQueue.global(qos: .userInitiated).async {
-                do { call.resolve(["files": try urls.map { try self.takeIn($0) }]) } catch { call.reject("disk_error", "disk_error", error) }
+                do { call.resolve(["files": try urls.map { try self.takeIn($0) }]) } catch {
+                    let code = (error as? CocoaError)?.code == .fileWriteOutOfSpace ? "disk_full" : "disk_error"
+                    call.reject(code, code, error)
+                }
             }
             return
         }

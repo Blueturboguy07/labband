@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent as Press } from 'react'
 import { Icon, Knob, Toggle, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
-import { ui } from '../../store'
-import { engine } from '../../engine'
+import { songEnd, ui } from '../../store'
+import { engine, source } from '../../engine'
 import { exportItems } from '../../formats'
 import { Reference } from '../edit/reference'
 import { clockText, deck, fileSong, load as pickFile, pause, put, seek, shareFile, toggle } from './deck'
@@ -79,7 +79,7 @@ export function Mastering({ close }: SlotProps) {
       {s.tip && <button className="tx-tip down" onClick={() => tx.set({ tip: null })} style={s.tip.startsWith('Drag') ? at(8, 621, 250) : { ...at(97, 499), ['--ax' as string]: '98px' }}>{s.tip}</button>}
       {s.toast && <button onClick={() => tx.set({ toast: null })} style={{ ...at(16, 794, 370, 48), background: c('surface-2'), borderRadius: 8, gap: 12, justifyContent: 'flex-start', padding: '0 20px' }}><Ic n="download" s={18} />{s.toast}</button>}
     </>}
-    {s.menu === 'formats' && d.file && <div className="tx-low" style={{ zIndex: 6, height: 'auto', bottom: 0 }}><Pop x={196} y={766 - 48 * 5} w={190} items={exportItems(f => { void shareFile(`${d.file!.name} (Mastered)`, f) })} /></div>}
+    {s.menu === 'formats' && d.file && <div className="tx-low" style={{ zIndex: 6, height: 'auto', bottom: 0 }}><Pop x={150} y={766 - 48 * 5} w={236} items={exportItems(f => { void shareFile(`${d.file!.name} (Mastered)`, f) }, songEnd(source()))} /></div>}
     {s.menu === 'more' && <Pop x={212} y={76} w={174} items={[{ label: 'What is mastering?', run: () => ui.set({ toast: 'Mastering makes the final mix loud and clear' }) }, { label: 'Share' }]} />}
   </div>
 }

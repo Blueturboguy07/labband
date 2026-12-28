@@ -827,7 +827,7 @@ impl Control {
         w.flags.done.store(true, Release);
         let written = w.thread.join().map_err(|_| "writer_failed".to_string())?;
         if w.flags.dropped.load(Relaxed) > 0 { self.notice = Some("take_has_gaps".into()) }
-        if written.is_err() { self.notice = Some("disk_error".into()) }
+        if let Err(e) = written { self.notice = Some(if e.contains("os error 28)") { "take_full" } else { "take_unsaved" }.into()) }
         let c = self.clip(&w.clip)?;
         let seconds = c.frames() as f64 / SR as f64;
         if seconds < 0.1 { self.unmark(&format!("\"{}\"", w.clip)); let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", w.clip))); return Ok(Value::Null) }

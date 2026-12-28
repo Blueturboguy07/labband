@@ -76,7 +76,7 @@ Video Mix: a person films, and the core records the sound over a track. The type
 - iPhone: `automaticallyConfiguresApplicationAudioSession = false`, and no sound input in the `AVCaptureSession`. Android: no `RECORD_AUDIO` use in the camera code, and the camera feature is `required="false"`.
 - The camera view and the encoder are native. All buttons, the countdown and all texts are in the web page.
 - Films and videos are in `<app private files>/project/video/`. No backup takes them. The core does not know this folder.
-- All methods go through one serial queue, but `cancel` and `mark` never wait for it.
+- All methods go through one serial queue, but `cancel` and `mark` never wait for it. `pickFilm` takes its place in the queue when the person chose a film: an open picker stops no other method.
 
 ## Methods
 
@@ -91,9 +91,9 @@ Video Mix: a person films, and the core records the sound over a track. The type
 | `mark` | none | `{nowMs}` = the clock now. The next picture becomes a key frame (Android: `PARAMETER_KEY_REQUEST_SYNC_FRAME`; the iPhone needs nothing) |
 | `stop` | `{discard: boolean}` | Ends the film: `{film}` = `{path, seconds, firstMs, width, height}`. With `discard: true` the file goes away and `film` is null. A second call, and a call after `ended`, gives the same film. Rejects with `not_open` when there was no film |
 | `close` | none | Closes the camera and its view, and the web view is not transparent any more. A film that runs goes away. A ready film stays |
-| `pickFilm` | `{maxSeconds: number}` | Photo picker of the phone, videos only. `{film, sound, name}` or `{cancelled: true}`. `film` is a copy in the project folder without a sound track, with `firstMs: null`. `sound` = `{path, rate, channels}`: raw float32 for the core command `clip.import`, or null for a silent film. The connector puts silence before `sound` or cuts it, so its first sample belongs to the first picture. The page deletes `sound.path` with `drop`. Rejects with `too_long`, `decode_failed`, `disk_full`, `busy` |
+| `pickFilm` | `{maxSeconds: number}` | Photo picker of the phone, one video. `{film, sound, name, cut}` or `{cancelled: true}`. See "An imported film". Rejects with `film_unread`, `disk_full`, `busy`, `cancelled` |
 | `join` | `{film, cutMs, sound, name, overlays?}` | Makes the video: `{path, seconds}`. See "Join" |
-| `cancel` | none | `join` stops, deletes its file and rejects with `cancelled`. Without a `join` nothing happens |
+| `cancel` | none | `join`, or the import of `pickFilm` after `picked`, stops, deletes its files and rejects with `cancelled`. Without one of them nothing happens |
 | `save` | `{path}` | Puts the video into the photos of the phone. iPhone: "add only" permission. Android 10 and later: MediaStore without a question; Android 8 and 9: the old storage permission. Rejects with `photos_denied`, `not_found`, `disk_full` |
 | `share` | `{path}` | System share sheet, type `video/mp4`. Answers when the sheet is open. Rejects with `not_found` |
 | `drop` | `{paths?: string[]}` | Deletes files in `project/video/` and raw sounds of `pickFilm`. Without `paths`: all of them. The page calls it at the start of Video Mix and after Discard |
@@ -104,17 +104,21 @@ Video Mix: a person films, and the core records the sound over a track. The type
 
 | Event | Data | When |
 |---|---|---|
-| `progress` | `{part: 0..1}` | During `join`, at most 10 times a second |
+| `progress` | `{part: 0..1}` | During `join`, and during `pickFilm` after `picked`. At most 10 times a second. The two never run at the same time |
 | `ended` | `{reason, film}` | The film ended without `stop`. `reason`: `background`, `camera` (another app or a call took it, or a fault), `disk`, `limit` (`maxSeconds`), `heat`. `film` is null when nothing good is in it |
 | `picked` | none | The person chose a film, and its import starts |
 
 ## Error codes
 
-`camera_denied`, `photos_denied`, `no_camera`, `camera_failed`, `not_open`, `busy`, `disk_full`, `disk_error`, `encode_failed`, `decode_failed`, `too_long`, `bad_time`, `not_found`, `cancelled`.
+`camera_denied`, `photos_denied`, `no_camera`, `camera_failed`, `not_open`, `busy`, `disk_full`, `disk_error`, `encode_failed`, `decode_failed`, `film_unread`, `bad_time`, `not_found`, `cancelled`.
+
+`disk_full` = no space. `disk_error` = the file was not saved for another reason. A connector looks at the error before it says `disk_full`.
 
 ## The film
 
 H.264 (Baseline or Main), 720 x 1280, 30 pictures in 1 s, about 4 Mbit/s and never under 2, a key frame each second, MP4. A turn flag in the file is allowed: `width` and `height` are the numbers after the turn. The film looks exactly like the picture on the page (in BandLab too): the front camera shows a mirror, so its film is a mirror. The phone stays upright. Each picture keeps the time that the camera gave it: no fixed step of 33 ms.
+
+This is the film of the camera. An imported film can have another size: "An imported film". So `join` never counts on 720 x 1280.
 
 ## The clock
 
@@ -161,6 +165,64 @@ The target is under 40 ms. A clap film on a real phone can show a constant rest 
 
 `maxSeconds` of `record` is 190: the sound ends at 180 s, and the page ends it.
 
+## An imported film
+
+`pickFilm` gives a film that the edit page plays and `join` copies, without a look at where it came from. All work on the file is in `pickFilm`, once.
+
+**The picker.** Android: `PickVisualMedia` with `VideoOnly` (it opens the file window by itself on an old phone). iPhone: `PHPickerViewController`, filter `videos`, limit 1, `preferredAssetRepresentationMode = .current`, no permission. The person closes it: `{cancelled: true}`. The person chooses: event `picked`, then `progress`. Android: a file of another app can be a pipe, and `MediaExtractor` cannot read it. Then copy it into `project/video/` first.
+
+**The camera.** Its view stays under the picker, so `cancelled` and an error bring the person back to the same picture without a call. Phones with one decoder: the connector may stop the camera after `picked`. When no film comes out, it runs again before the answer.
+
+**`film`** = `{path, seconds, firstMs: null, width, height}`, a new file in `project/video/` without a sound track:
+
+| The chosen file | The new file |
+|---|---|
+| H.264, 8 bit, not HDR, short side up to 720, long side up to 1280 | The pictures are copied. The turn flag stays, and 60 pictures a second stay |
+| All others: HEVC, VP9, AV1, HDR, 10 bit, larger | New pictures like "The film": H.264, 4 Mbit/s, a key frame each second, at most 30 pictures a second (each keeps its own time, the others go away), upright without a turn flag |
+
+- New size: `scale = min(1, 720 / short side, 1280 / long side)`, both sides rounded to an even number. Nothing is cut off, and there are no black bars. `width` and `height` are what a person sees: after the turn, and with the pixel shape of the file.
+- HDR (HLG, PQ, Dolby Vision) becomes BT.709: a white wall stays white and a face does not look grey. Android 12 and later: `KEY_COLOR_TRANSFER_REQUEST`; when the decoder refuses it, and on older phones: a shader.
+- The first picture has the time 0 in the new file and is a key frame. A start of the file that an edit list hides does not come along.
+- Longer than `maxSeconds`: only the start up to `maxSeconds` is read, and `cut` is true. Else `cut` is false. A long film is never an error.
+- `name` = the name of the file without its ending, or "" .
+- Space first: 250 MB must be free, else `disk_full`. `film_unread` = no picture track, DRM, a damaged file, or no decoder. After an error or `cancelled` no file stays.
+
+**`sound`** = `{path, rate, channels}`: raw interleaved float32, little-endian, in `project/video/`, made by the decoder that `pickAudio` has. The rate and the channels are those of the file (8000 to 192000 Hz, 1 to 8). `null` = the film has no sound track, or one that the phone cannot decode.
+
+- Its first sample belongs to the first picture. When the sound of the file starts later, silence goes in front; when it starts earlier, that part goes away.
+- It is as long as the film, to 1 ms: silence at the end, or cut. So the page has one length for both.
+
+**The page then does:**
+
+| Step | What |
+|---|---|
+| 1 | Import is on the camera page only. Before `pickFilm` it sets `adding`, so that nothing opens the camera again when the app comes back from the picker (`again` in `web/mix.ts`), and `drop` without `paths` never runs in that time |
+| 2 | `picked`: the bar shows "Importing..." with `progress`, and Cancel calls `cancel` |
+| 3 | `engine.bring(sound.path, name, sound)` makes the sound of the hidden track, then `drop {paths: [sound.path]}` |
+| 4 | `close`, then the edit page with `film`, `cutMs` = 0 (`cut` gives 0 for `firstMs: null`) and `take` = `{clip, seconds: film.seconds}`. No trim page |
+| 5 | `sound: null`: the hidden voice track has no region. Its slider "Video" and Open FX are not shown. `export.render` with `to` gives silence, so `join` always gets a sound file |
+| 6 | `cut: true`: a short message. Under 1 s: the message `take_short`, `drop`, and the camera page stays |
+| 7 | Discard deletes the film and its sound and opens the camera, like after a take |
+
+**On the page** a film stands whole and in the middle of its box: `inside(film, box)` in `web/film.ts`. The rest is black.
+
+## Text and stickers
+
+- The page draws all texts and stickers with one function on a canvas: for the edit page, and for the video. For the video the canvas is exactly `width` x `height` of the film and transparent. So `overlays` has **one** entry, `whole(png)` in `web/camera.ts`: `{png, x: 0.5, y: 0.5, w: 1, h: 1}`. Without a text or sticker there is no list.
+- The place of a text or sticker is saved in parts (0..1) of the picture of the film (`inside`), and its size in parts of the width of the picture. So it does not depend on the phone.
+- `png` is the base64 text without `data:image/png;base64,`. PNG has straight alpha: `out = png * a + film * (1 - a)`, on the numbers of the pixels. Android: `Bitmap` multiplies by alpha when it loads, so blend with `ONE, ONE_MINUS_SRC_ALPHA`.
+- The PNG lies on the picture as a person sees it: after the turn flag, not mirrored, also over a film of the front camera.
+- Test: a film of one color and a PNG with a red square of 100 x 100 at a known place. In the video its edges are within 2 pixels at 720 x 1280, its color within 12 of 255, half alpha too. Do it for 720 x 1280, 1280 x 720 and a film with a turn flag of 90.
+
+## Part of the track
+
+No work for a connector. `Backing.from` in `web/mix.ts` is the second of the track at which the video begins. It is the `offset` of the region `track` in the hidden song (`songOf` in `web/packs/video/sound.ts`).
+
+- `0 <= from <= max(0, track.seconds - window)`. `window` = the length of the take, or 3:00 before a take.
+- A track of a project is made in its full length for this, at most 15 min. Today `fromSong` ends at 3:00.
+- The wave comes from `engine.peaks(clip)`. To play from a place, the page gives the hidden song this `from` and plays from 0.
+- In a recording the core plays the region from its offset, and the first sample of the take stays at the place 0 of the hidden song. So `firstMs`, `cutMs`, the take and the film do not change with `from`: only `export.render` and `join` run again. After a take only the track moves; the voice and the picture stay together.
+
 ## The edit page
 
 The film is a `<video>` element with the address `Capacitor.convertFileSrc(path)`, `muted`, `playsinline`, without controls. The sound comes from the core. Why not a second native player: effects and volumes change with `session.set`, and this never stops the clock of the song. So only the film must follow, and one rule in the page does it for both systems and for the browser. Text and stickers can lie over it as normal elements. The film has no sound track, also after an import, so a web view has no reason to touch the sound session.
@@ -177,7 +239,8 @@ The film is a `<video>` element with the address `Capacitor.convertFileSrc(path)
 - `cutMs` under 0 (the film starts later than the sound): the first picture stands from 0 on. The film ends before the sound: the last picture stays. `bad_time` when `cutMs` is under -1000 or behind the end of the film.
 - An AAC encoder puts 1024 to 2112 samples of silence in front (21 to 44 ms). When the file does not say it (edit list), begin so many samples later in the sound.
 - Before the start: free space for the size of the film and 50 MB more, else `disk_full`. A stop or a fault leaves no half file.
-- `overlays` (a later version): `{png, x, y, w, h, turn?, from?, to?}`. `png` = base64 without a head. `x`, `y` = the middle, `w`, `h` = the size, all as parts 0..1 of the picture. `turn` in degrees with the clock. `from`, `to` in s of the new video. The list goes from below to above. With an overlay the pictures are encoded again. Until then: an empty list or no list; a connector that cannot do it rejects with `encode_failed`.
+- `overlays`: `{png, x, y, w, h, turn?, from?, to?}`. The type can say more than this version needs. The page sends no list, an empty list, or one entry over the whole picture and the whole time: see "Text and stickers". A connector rejects any other list with `encode_failed`.
+- With an overlay the pictures are encoded again from `cutMs` on, like "The film" and in the size of the film. The size, the times of the pictures and the rules above stay. `progress` counts this work too, and `cancel` stops it within 1 s. The space for this is 2 times the film and 50 MB.
 - A start offset of the backing track is not a part of `join`: it is the `offset` of its region in the hidden song, and `export.render` writes it.
 
 ## When something happens
@@ -193,12 +256,27 @@ The film is a `<video>` element with the address `Capacitor.convertFileSrc(path)
 | Sound under 1 s, or no sound | The page calls `stop {discard: true}` and stays on the camera page |
 | 3:00 | The page ends both. `limit` is only for a page that hangs |
 | Countdown and a call | No take is there: `stop {discard: true}` |
-| The app closes in a take | The core offers the take with `take.recovered`. The hidden track has the id `video-mix`, and the Studio knows no track with this id, so it leaves it. `drop` removes the film |
+| Home, another app, the share sheet or a file window, and back | On the edit page the film and the take stay, and the sound plays again. The page opens the camera again only from the camera page and from the pages about a permission. The connector deletes nothing by itself |
+| The phone stops the sound on the edit page (headphones, Siri, an alarm) | The page plays again from the start, at most once a second |
+| The app closes in a take or on the edit page | The core offers the take with `take.recovered`. The hidden track has the id `video-mix`, and the Studio knows no track with this id, so it leaves it. At the next start of the app `tidy` in `web/keep.ts` calls `drop` without `paths`. So `drop` works before `open` and asks for no permission |
 
 The screen stays on: `turn {free: false, awake: true}` in the camera page.
 
 ## Commands of the core for the page (no work for a connector)
 
-- `{"cmd":"clip.import","path":...,"wav":true,"name":...}`: a file of `export.render` becomes one sound. So a project of LabBand is one region on the track of the hidden song. Without `wav`: raw float32 from `pickAudio` and `pickFilm`, as before.
+- `{"cmd":"clip.import","path":...,"wav":true,"name":...}`: a file of `export.render` becomes one sound. So a project of LabBand is one region on the track of the hidden song. Without `wav`: raw float32 with `rate` and `channels` from `pickAudio` and `pickFilm`. The page sends it with `engine.bring`.
 - `{"cmd":"clip.drop","clips":[...]}`: deletes these sounds (`take-...`, `file-...`) at once. The page calls it after Discard and when it closes, because `clip.clean` keeps each file for a day.
 - `{"cmd":"file.write","name":"export/NAME.wav","text":null}` deletes the file of `export.render`.
+
+## The fake camera of a browser
+
+`web/host.ts`, for tests of the page: `npm run build`, then `node scripts/drive.mjs start NAME --sound`, or any browser without sound. The hooks are in `window.__camera`:
+
+| Hook | What it does |
+|---|---|
+| `allow`, `only`, `fail: {method, code}`, `end(reason)` | The answer about the camera, a phone with one camera, the next error of a method, the film ends by itself |
+| `pick: {width, height, seconds, sound, cut, name}` | What `pickFilm` gives. All are optional: 720 x 1280, 3 s, with sound, not cut, "beach". `null` = the person closes the picker. It needs as long as the film is, sends `picked` and `progress`, and `cancel` stops it |
+| `joined` | The last order of `join`. `joined.overlays[0].png` is the PNG to compare with the edit page. A PNG that is not as large as the film rejects with `encode_failed` |
+| `saved`, `shared` | The videos that went out |
+
+With `--sound` the sound of an imported film is a tone of 440 Hz at -20 dBFS, and the core reads it.

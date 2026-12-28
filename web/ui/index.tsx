@@ -179,7 +179,9 @@ export function Pop({ onClose, origin = 'top right', className = 'menu', style, 
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { // stay on the screen
     const node = ref.current!, box = node.offsetParent as HTMLElement | null
-    if (fit && box) node.style.top = `${Math.max(0, Math.min(node.offsetTop, box.clientHeight - node.offsetHeight - 8))}px`
+    if (!fit || !box) return
+    node.style.top = `${Math.max(0, Math.min(node.offsetTop, box.clientHeight - node.offsetHeight - 8))}px`
+    if (node.offsetLeft + node.offsetWidth > box.clientWidth - 8) node.style.left = `${Math.max(0, box.clientWidth - node.offsetWidth - 8)}px`
   }, [])
   useMotion(ref, () => [[{ transform: 'scale(.8)', opacity: 0 }, { transform: 'none', opacity: 1 }], 120, OUT], () => [[{ opacity: 1 }, { opacity: 0 }], 75, 'linear'])
   useBack(onClose)
@@ -189,10 +191,10 @@ export function Pop({ onClose, origin = 'top right', className = 'menu', style, 
     <div ref={ref} className={className} role="menu" style={{ transformOrigin: origin, ...style }}>{children}</div>
   </>
 }
-export function Menu({ left, top, origin, items, onClose }: { left: number; top: number | string; origin?: string; items: { label: string; danger?: boolean; run: () => void }[]; onClose: () => void }) {
+export function Menu({ left, top, origin, items, onClose }: { left: number; top: number | string; origin?: string; items: { label: string; note?: string; danger?: boolean; run: () => void }[]; onClose: () => void }) {
   useTurned(onClose) // its place was next to a button that is somewhere else now
   return <Pop onClose={onClose} origin={origin} style={{ left, top }} fit>
-    {items.map(i => <button key={i.label} role="menuitem" className={i.danger ? 'danger' : ''} onClick={() => { onClose(); i.run() }}><span className="t">{i.label}</span></button>)}
+    {items.map(i => <button key={i.label} role="menuitem" className={i.danger ? 'danger' : ''} onClick={() => { onClose(); i.run() }}><span className="t">{i.label}</span>{i.note && <small className="note">{i.note}</small>}</button>)}
   </Pop>
 }
 

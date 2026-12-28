@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, unmark, type Link, type Project, type Shelf, type Track } from './store'
 import { engine, source } from './engine'
+import { camera } from './camera'
 import { isPhone, run } from './studio'
 import { clipsIn } from './spec'
 import { FX } from './packs/voice/data'
@@ -167,6 +168,8 @@ export async function start(): Promise<boolean> {
 }
 /** Sound files that no project uses any more. Runs once, a while after the start. */
 export async function tidy() {
+  // The app closed in Video Mix: its films belong to nobody. An open Video Mix has already done this, and it needs its new one.
+  if (ui.get().slot !== 'videoMix') camera.drop({}).catch(() => {})
   // The app closed in Video Mix: its take belongs to no song.
   const { result: take } = await run<{ clip: string; track: string } | null>('take.recovered')
   if (take?.track === 'video-mix' && !JSON.stringify(source().tracks).includes(take.clip)) await engine.forget([take.clip])

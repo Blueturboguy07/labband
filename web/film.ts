@@ -18,6 +18,13 @@ export function cut(film: Film, take: { firstMs?: number | null }, marked = 0, d
   return (take.firstMs ?? marked + delayMs) - film.firstMs
 }
 
+/** Where the picture of a film stands in a box, whole and in the middle: a film from another app can be wide or square.
+ *  The place of a text or sticker counts in parts of this picture, so it is the same place in the video. */
+export function inside(film: Pick<Film, 'width' | 'height'>, box: { x: number; y: number; w: number; h: number }) {
+  const scale = Math.min(box.w / film.width, box.h / film.height), w = film.width * scale, h = film.height * scale
+  return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h }
+}
+
 /** What the film must do to stay with the sound, or null = it is right. `at`: where the film is, `heard`: the place of the sound that the person hears (s). */
 export function follow(at: number, heard: number, cutMs: number): { seek: number } | { rate: number } | null {
   const aim = Math.max(0, heard + cutMs / 1000), off = aim - at

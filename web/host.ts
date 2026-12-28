@@ -41,7 +41,8 @@ export const host = new Host() as unknown as StudioPlugin
 
 // ---- the camera ----
 type Fakes = { /** What the person answers. */ allow?: Allowed; /** The phone has only this camera. */ only?: Facing; /** The next call of this method fails with this code. */ fail?: { method: string; code: CameraFault }
-  /** The film ends by itself: `window.__camera.end('disk')`. */ end?: (reason: Ended) => void; /** The files that went out. */ saved?: string[]; shared?: string[]; /** The last `join`. */ joined?: Join }
+  /** What the next photo pickers give, or null = the person closes the picker. A film takes as long as it is. */ pick?: { width?: number; height?: number; seconds?: number; /** false = a silent film. */ sound?: boolean; /** The film was longer than 3:00. */ cut?: boolean; name?: string } | null
+  /** The film ends by itself: `window.__camera.end('disk')`. */ end?: (reason: Ended) => void; /** The files that went out. */ saved?: string[]; shared?: string[]; /** The last `join`. `overlays` has the PNG that lies on the film. */ joined?: Join }
 const fakes = () => ((window as { __camera?: Fakes }).__camera ??= {})
 /** The clock of the program native/core/examples/host.rs. */
 const clock = () => performance.timeOrigin + performance.now()
@@ -65,6 +66,10 @@ function draw(g: CanvasRenderingContext2D, facing: Facing, flash: boolean, time:
   g.fillStyle = '#ffffff'; g.font = ['600', '34px', 'sans-serif'].join(' '); g.fillText((time / 1000 % 1000).toFixed(2), 470, 150)
 }
 
+const FILM = () => ['video/mp4;codecs=avc1.42E01F', 'video/webm;codecs=vp8'].find(t => MediaRecorder.isTypeSupported(t))
+/** Width and height of a PNG. */
+const pngSize = (base64: string) => { const b = Uint8Array.from(atob(base64.slice(0, 32)), c => c.charCodeAt(0)), v = new DataView(b.buffer); return v.getUint32(0) === 0x89504e47 ? `${v.getUint32(16)} x ${v.getUint32(20)}` : '' }
+
 class Lens extends WebPlugin {
   private canvas: HTMLCanvasElement | null = null
   private facing: Facing = 'front'
@@ -75,7 +80,10 @@ class Lens extends WebPlugin {
   private first = 0
   private limit = 0
   private film: Film | null = null
+  /** Width and height of each film. */
+  private sizes = new Map<string, string>()
   private stopped = false
+  private told(film: Film) { this.sizes.set(film.path, `${film.width} x ${film.height}`); return film }
   private fail(method: string) { const f = fakes(); if (f.fail?.method === method) { const { code } = f.fail; delete f.fail; throw refuse(code) } }
   private lens() { return { facing: this.facing, both: !fakes().only, flash: this.facing === 'back' } }
   private paint = () => { const g = this.canvas?.getContext('2d'); if (g) draw(g, this.facing, this.light, clock()) }
@@ -114,8 +122,7 @@ class Lens extends WebPlugin {
     this.fail('record')
     if (!this.canvas) throw refuse('not_open')
     if (this.recorder) throw refuse('busy')
-    const type = ['video/mp4;codecs=avc1.42E01F', 'video/webm;codecs=vp8'].find(t => MediaRecorder.isTypeSupported(t))
-    const recorder = this.recorder = new MediaRecorder(this.canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 2_000_000 })
+    const recorder = this.recorder = new MediaRecorder(this.canvas.captureStream(30), { mimeType: FILM(), videoBitsPerSecond: 2_000_000 })
     this.parts = []; this.film = null; this.stopped = false
     recorder.ondataavailable = e => { if (e.data.size) this.parts.push(e.data) }
     // `onstart` comes about 0.1 s after the first picture.
@@ -134,7 +141,7 @@ class Lens extends WebPlugin {
     const seconds = (clock() - this.first) / 1000
     await new Promise(r => { recorder.onstop = r; recorder.stop() })
     this.stopped = true
-    return this.film = { path: URL.createObjectURL(new Blob(this.parts, { type: recorder.mimeType })), seconds, firstMs: this.first, width: 720, height: 1280 }
+    return this.film = this.told({ path: URL.createObjectURL(new Blob(this.parts, { type: recorder.mimeType })), seconds, firstMs: this.first, width: 720, height: 1280 })
   }
   async stop({ discard }: { discard: boolean }) {
     if (!this.recorder && !this.stopped) throw refuse('not_open')
@@ -150,24 +157,35 @@ class Lens extends WebPlugin {
     this.canvas?.remove()
     this.canvas = null
   }
-  /** Three seconds of the drawn camera, without sound. */
+  /** The drawn room, as a film of another app. With the sound core its sound is a tone of 440 Hz at -20 dBFS. */
   async pickFilm() {
     this.fail('pickFilm')
+    const p = fakes().pick, { width = 720, height = 1280, seconds = 3, sound = true, cut = false, name = 'beach' } = p ?? {}
+    if (p === null) return { cancelled: true }
     this.notifyListeners('picked', {})
-    const mine = !this.canvas, kept = this.film
-    if (mine) { fakes().allow = 'granted'; await this.open({ facing: 'back', place: { x: -900, y: 0, w: 9, h: 16 } }) }
-    await this.record({ maxSeconds: 180 })
-    await wait(3000)
-    const film = { ...(await this.finish())!, firstMs: null }
-    this.film = kept
-    if (mine) await this.close()
-    return { film, sound: null, name: 'film' }
+    const mine = ++this.work, canvas = Object.assign(document.createElement('canvas'), { width, height }), g = canvas.getContext('2d')!, scale = Math.max(width / 720, height / 1280), parts: Blob[] = []
+    g.setTransform(scale, 0, 0, scale, (width - 720 * scale) / 2, (height - 1280 * scale) / 2)
+    const paint = () => draw(g, 'back', false, clock()), timer = window.setInterval(paint, 1000 / 30)
+    paint()
+    const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: FILM(), videoBitsPerSecond: 2_000_000 })
+    recorder.ondataavailable = e => { if (e.data.size) parts.push(e.data) }
+    recorder.start(200)
+    for (let i = 1; i <= 10 && mine === this.work; i++) { await wait(seconds * 100); this.notifyListeners('progress', { part: i / 10 }) }
+    await new Promise(r => { recorder.onstop = r; recorder.stop() })
+    clearInterval(timer)
+    if (mine !== this.work) throw refuse('cancelled')
+    const film = this.told({ path: URL.createObjectURL(new Blob(parts, { type: recorder.mimeType })), seconds, firstMs: null, width, height })
+    const tone = sound && (window as { __core?: boolean }).__core ? JSON.parse(await ask(`TONE ${film.seconds}`)) : { path: 'film.f32', rate: 48_000, channels: 2 }
+    return { film, sound: sound ? tone : null, name, cut }
   }
+  /** `join` or `pickFilm`: a newer number ends it. */
   private work = 0
-  /** A browser joins nothing: the video is the film. `window.__camera.joined` has the order. */
+  /** A browser joins nothing: the video is the film. `window.__camera.joined` has the order. Like a connector it refuses an overlay that is not one PNG as large as the film. */
   async join(order: Join) {
     this.fail('join')
     fakes().joined = order
+    const list = order.overlays ?? [], o = list[0]
+    if (list.length > 1 || o && (o.x !== .5 || o.y !== .5 || o.w !== 1 || o.h !== 1 || o.turn || o.from !== undefined || o.to !== undefined || pngSize(o.png) !== this.sizes.get(order.film))) throw refuse('encode_failed')
     const mine = ++this.work
     for (let i = 0; i <= 10; i++) { this.notifyListeners('progress', { part: i / 10 }); await wait(100); if (mine !== this.work) throw refuse('cancelled') }
     return { path: order.film, seconds: this.film?.seconds ?? 0 }

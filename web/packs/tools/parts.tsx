@@ -70,14 +70,14 @@ export function Head({ title, sub, back, onBack, light }: { title: string; sub?:
     {sub && <T x={52} y={54} h={19} s={14} color={c('muted')}>{sub}</T>}
   </>
 }
-export type Item = { label: string; icon?: P | IconName; own?: boolean; danger?: boolean; on?: boolean; check?: boolean; dot?: boolean; run?: () => void }
+export type Item = { label: string; /** Quiet text at the right end. */ note?: string; icon?: P | IconName; own?: boolean; danger?: boolean; on?: boolean; check?: boolean; dot?: boolean; run?: () => void }
 export function Pop({ x, y, w, items, right }: { x: number; y: number; w: number; items: Item[]; right?: boolean }) {
   const icon = (i: Item) => !i.icon ? null : i.icon in PATHS ? <Ic n={i.icon as P} /> : <Icon name={i.icon as IconName} />
   return <>
     <button className="tx-dismiss" aria-label="Close menu" onClick={() => tx.set({ menu: null })} />
     <div className="tx-menu" role="menu" style={at(x, y, w)}>
       {items.map(i => <button key={i.label} role="menuitem" className={i.danger ? 'danger' : i.on ? 'on' : ''} onClick={() => { tx.set({ menu: null }); i.run ? i.run() : ui.set({ toast: `${i.label} is not available yet` }) }}>
-        {!right && icon(i)}<span className="t">{i.label}</span>{i.dot && <i style={{ width: 6, height: 6, borderRadius: 3, background: c('link'), marginLeft: -6 }} />}
+        {!right && icon(i)}<span className="t">{i.label}</span>{i.dot && <i style={{ width: 6, height: 6, borderRadius: 3, background: c('link'), marginLeft: -6 }} />}{i.note && <small className="note">{i.note}</small>}
         {right && <span style={{ marginLeft: 'auto', display: 'flex' }}>{icon(i)}</span>}{i.check && <span style={{ marginLeft: 'auto', display: 'flex' }}><Ic n="check" /></span>}
       </button>)}
     </div>

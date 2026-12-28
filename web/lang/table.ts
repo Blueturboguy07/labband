@@ -69,6 +69,9 @@ No beeps heard. Turn the volume up, or use Advanced Settings | No se oyeron los 
 The results were not steady. Find a quiet place | Los resultados no fueron estables. Busca un lugar tranquilo | Os resultados não foram estáveis. Procure um lugar silencioso
 This recording has gaps. The phone was too slow | Esta grabación tiene cortes. El teléfono iba muy lento | Esta gravação tem falhas. O celular estava lento demais
 The phone is full. A part of the recording is not saved | El teléfono está lleno. Una parte de la grabación no se guardó | O celular está cheio. Uma parte da gravação não foi salva
+The phone did not save a part of the recording | El teléfono no guardó una parte de la grabación | O celular não salvou uma parte da gravação
+The phone did not save the file. Try again | El teléfono no guardó el archivo. Prueba otra vez | O celular não salvou o arquivo. Tente de novo
+This video does not open. Choose another one | Este video no se abre. Elige otro | Este vídeo não abre. Escolha outro
 There is nothing to export yet | Todavía no hay nada para exportar | Ainda não há nada para exportar
 This file does not open. Change it to MP3, WAV or M4A and try again | Este archivo no se abre. Conviértelo a MP3, WAV o M4A y prueba otra vez | Este arquivo não abre. Converta para MP3, WAV ou M4A e tente de novo
 This phone cannot open * files. Change it to MP3, WAV or M4A first | Este teléfono no puede abrir archivos *. Conviértelo primero a MP3, WAV o M4A | Este celular não consegue abrir arquivos *. Converta antes para MP3, WAV ou M4A

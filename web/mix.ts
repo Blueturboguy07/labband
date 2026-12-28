@@ -67,10 +67,24 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
   /** The camera has no film any more when this ends. */
   let free: Promise<unknown> = Promise.resolve()
   let video: string | null = null
+  /** The app is in the back. */
+  let hidden = false
+  /** The song of the edit page starts again after the phone stopped it. */
+  let soon = false
   const subs = new Set<() => void>(), quietly = (p: Promise<unknown> | undefined) => (p ?? Promise.resolve()).then(() => {}, () => {})
   const set = (patch: Partial<Mix>) => { m = { ...m, ...patch }; subs.forEach(f => f()) }
   const go = (step: Step, patch: Partial<Mix> = {}) => { if (!NEXT[m.step].includes(step)) return false; set({ ...patch, step }); return true }
   const gone = () => m.step === 'closed', codeOf = (e: unknown) => (e as { code?: string })?.code
+  /** The edit page plays, but never in the back: `away` starts it when the person returns. */
+  const play = () => { if (!hidden) voice.play() }
+  /** Not more than once a second: a phone in a call stops each new start too. */
+  async function playAgain() {
+    if (soon || hidden || m.step !== 'edit' || m.adding !== null) return
+    soon = true
+    voice.play()
+    await wait(1000)
+    soon = false
+  }
   const forgetVideo = () => { if (video) quietly(cam.drop({ paths: [video] })); video = null }
 
   async function look() {
@@ -137,7 +151,7 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
     if (my !== turn) return
     go('edit', { film, cutMs, take: { clip: take!.clip!, seconds: Math.min(LONG, take!.seconds) } })
     voice.song(m)
-    voice.play()
+    play()
   }
   async function discard() {
     const { film, take } = m
@@ -167,12 +181,12 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
       if (my === turn) done(kind)
     } catch (e) { if (my === turn && codeOf(e) !== 'cancelled') say(e) } finally {
       if (sound) quietly(voice.forget([sound]))
-      if (my === turn && go('edit')) voice.play()
+      if (my === turn && go('edit')) play()
     }
   }
   function cancel() {
     if (m.step === 'count') backOff()
-    if (m.step === 'making') { turn++; quietly(cam.cancel()); go('edit'); voice.play() }
+    if (m.step === 'making') { turn++; quietly(cam.cancel()); go('edit'); play() }
   }
   /** Another sound for the same film: the video that is ready is old. */
   function change(patch: Partial<Pick<Mix, 'preset' | 'volume' | 'track'>>) { forgetVideo(); set(patch); voice.song(m) }
@@ -186,7 +200,7 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
     set({ adding: null })
     if (track) change({ track }); else voice.song(m)
     if (track && old) quietly(voice.forget([old.clip]))
-    if (m.step === 'edit') voice.play()
+    if (m.step === 'edit') play()
   }
   async function close() {
     const { step, take, track, film } = m
@@ -207,8 +221,9 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
     get: () => m,
     on: (f: () => void) => { subs.add(f); return () => { subs.delete(f) } },
     open, record, stop, cancel, discard, make, add, close,
-    /** The person comes back from the settings of the phone. */
+    /** The person comes back from the settings of the phone or from another app. A take stays on its page, and a file window over the camera page is no reason to ask again. */
     again: async () => {
+      if (!['denied', 'deaf', 'broken', 'camera'].includes(m.step) || m.adding !== null) return
       if (m.step === 'denied' && (await cam.permission({ ask: false }).catch(() => null))?.camera !== 'granted') return
       if (go('start')) await open()
     },
@@ -222,14 +237,14 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
     time: (t: number) => { if (m.step !== 'record') return; const time = Math.min(LONG, Math.floor(t)); if (time > m.time) set({ time }); if (t >= LONG) stop() },
     progress: (part: number) => { if (m.step === 'making') set({ part: .3 + part * .7 }) },
     /** The phone stopped the sound: a call, the headphones, the background. */
-    quiet: () => { if (m.step === 'record') stop() },
+    quiet: () => { if (m.step === 'record') stop(); else playAgain() },
     ended: (reason: Ended) => {
       if (m.step === 'count') { backOff(); if (reason !== 'background') { go('start'); look() } }
       else if (m.step === 'record') stop(); else return
       if (reason === 'disk') say('disk_full'); else if (reason === 'heat') say('heat'); else if (reason === 'camera') say('camera_failed')
     },
     /** The app goes to the background, or comes back. */
-    away: (hidden: boolean) => { if (m.step !== 'edit' || m.adding !== null) return; if (hidden) quietly(voice.stop(false)); else voice.play() },
+    away: (now: boolean) => { hidden = now; if (m.step !== 'edit' || m.adding !== null) return; if (hidden) quietly(voice.stop(false)); else play() },
   }
 }
 export type Director = ReturnType<typeof director>

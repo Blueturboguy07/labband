@@ -12,7 +12,7 @@ import { goBack, still } from './feel'
 import { isPhone, plugin } from './studio'
 import { lang, own, speak, t } from './lang'
 import { hasTakes, showTakes, takeRows } from './screens/Takes'
-import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, shelf, stop, ui, type UI } from './store'
+import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, shelf, songEnd, stop, ui, type UI } from './store'
 import { changed, language, leaveStudio, start, tidy, wipe } from './keep'
 import { useSound } from './engine'
 import { open, phone, rescue } from './native'
@@ -56,7 +56,7 @@ function TrackMenu({ id }: { id: string }) {
     { label: t.frozen ? 'Unfreeze' : 'Freeze', run: () => editTrack(id, { frozen: !t.frozen }) },
     { label: 'Rename', run: () => ui.set({ rename: id }) },
     { label: 'Change Color', run: () => ui.set({ sheet: 'color', target: id }) },
-    ...exportItems(panel => ui.set({ slot: 'exportAudio', target: id, panel })),
+    ...exportItems(panel => ui.set({ slot: 'exportAudio', target: id, panel }), songEnd(p)),
     ['drums', 'instrument', 'sampler'].includes(t.kind) && { label: 'Export as MIDI', run: () => { exportMidi(t).catch(() => ui.set({ toast: 'Export failed' })) } },
     { label: 'Remove', danger: true, run: () => removeTrack(id) },
   ].filter(x => !!x)

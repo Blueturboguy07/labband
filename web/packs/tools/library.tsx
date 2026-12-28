@@ -230,7 +230,7 @@ export function Library(_: SlotProps) {
           : projectItems(menu.id!, menu.kind === 'project')} />}
     {s.sheet === 'audio' && p && dialog(<>
       <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Audio</span>
-      {exportItems(panel => { shut(); openSaved(p.id).then(() => ui.set({ slot: 'exportAudio', target: null, panel })) }).map(i => <button key={i.label} onClick={i.run} style={LINE}>{i.label}</button>)}
+      {exportItems(panel => { shut(); openSaved(p.id).then(() => ui.set({ slot: 'exportAudio', target: null, panel })) }, p.seconds).map(i => <button key={i.label} onClick={i.run} style={LINE}><span className="t">{i.label}</span>{i.note && <small className="note">{i.note}</small>}</button>)}
     </>)}
     {s.sheet === 'saveas' && dialog(<>
       <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Save As</span>

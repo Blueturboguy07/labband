@@ -1,6 +1,6 @@
 // The time of picture and sound. From the main folder: node web/film.test.ts
 import { strict as is } from 'node:assert'
-import { chase, cut, follow, type Film } from './film.ts'
+import { chase, cut, follow, inside, type Film } from './film.ts'
 
 const film: Film = { path: 'f', seconds: 10, firstMs: 50_000, width: 720, height: 1280 }
 is.equal(cut(film, { firstMs: 53_120 }), 3120, 'the film starts in the countdown, so its first 3.12 s go away')
@@ -36,3 +36,9 @@ for (const slow of [.3, .6, 1.5]) {
   is.equal(jumps, 0, `a jump of ${slow} s: the film still jumps after 6 s`)
 }
 console.log('film ok on a slow phone')
+
+// ---- a film of another app in the box of the edit page ----
+const box = { x: 0, y: 0, w: 402, h: 714 }, stands = (width: number, height: number, b = box) => { const p = inside({ width, height }, b); return [p.x, p.y, p.w, p.h].map(v => Math.round(v * 100) / 100) }
+is.deepEqual(stands(1280, 720), [0, 243.94, 402, 226.13], 'a wide film')
+is.deepEqual(stands(720, 720), [0, 156, 402, 402], 'a square film')
+is.deepEqual(stands(720, 1280, { x: 8, y: 0, w: 720, h: 1280 }), [8, 0, 720, 1280])

@@ -10,8 +10,11 @@ export type Place = { x: number; y: number; w: number; h: number; radius?: numbe
 export type Lens = { facing: Facing; both: boolean; flash: boolean }
 /** Why the film ended without `stop`. */
 export type Ended = 'background' | 'camera' | 'disk' | 'limit' | 'heat'
-/** Text or a sticker: a PNG that lies on the film. Place and size are parts (0..1) of the picture, `x` and `y` are its middle, `turn` is in degrees. */
+/** A PNG that lies on the film. Place and size are parts (0..1) of the picture as a person sees it, `x` and `y` are its middle, `turn` is in degrees.
+ *  The page sends one PNG with all texts and stickers, as large as the film (`whole`). A connector may refuse any other one. */
 export type Overlay = { png: string; x: number; y: number; w: number; h: number; turn?: number; /** Seconds of the new video. Not there = the whole video. */ from?: number; to?: number }
+/** The only overlay of this version. */
+export const whole = (png: string): Overlay => ({ png, x: .5, y: .5, w: 1, h: 1 })
 export type Join = {
   film: string
   /** The place in the film (ms) for the first sample of the sound (`cut` in film.ts). */
@@ -22,10 +25,10 @@ export type Join = {
   /** File name without its ending. */
   name: string
 }
-/** Raw interleaved float32 for `clip.import`. Its first sample belongs to the first picture. */
+/** Raw interleaved float32 for `engine.bring`. Its first sample belongs to the first picture, and it is as long as the film. */
 export type FilmSound = { path: string; rate: number; channels: number }
 /** `code` of an error. */
-export type CameraFault = 'camera_denied' | 'photos_denied' | 'no_camera' | 'camera_failed' | 'not_open' | 'busy' | 'disk_full' | 'disk_error' | 'encode_failed' | 'decode_failed' | 'too_long' | 'bad_time' | 'not_found' | 'cancelled'
+export type CameraFault = 'camera_denied' | 'photos_denied' | 'no_camera' | 'camera_failed' | 'not_open' | 'busy' | 'disk_full' | 'disk_error' | 'encode_failed' | 'decode_failed' | 'film_unread' | 'bad_time' | 'not_found' | 'cancelled'
 
 export interface CameraPlugin {
   /** `ask`: the system asks the person, when it can still ask. */
@@ -41,9 +44,10 @@ export interface CameraPlugin {
   /** Also after the event `ended`: then it gives the same film. */
   stop(options: { discard: boolean }): Promise<{ film: Film | null }>
   close(): Promise<void>
-  pickFilm(options: { maxSeconds: number }): Promise<{ film?: Film; sound?: FilmSound | null; name?: string; cancelled?: boolean }>
+  /** `sound: null` = a silent film. `cut` = the film was longer than `maxSeconds`, and only its start is here. */
+  pickFilm(options: { maxSeconds: number }): Promise<{ film: Film; sound: FilmSound | null; name: string; cut: boolean; cancelled?: undefined } | { cancelled: true }>
   join(options: Join): Promise<{ path: string; seconds: number }>
-  /** Stops `join`: it rejects with `cancelled`. */
+  /** Stops `join`, or the import of `pickFilm`: it rejects with `cancelled`. */
   cancel(): Promise<void>
   /** Puts the video into the photos of the phone. */
   save(options: { path: string }): Promise<void>

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef } from 'react'
 import { Icon, Sheet, Slider } from '../../ui'
 import { drag, still, useBack } from '../../feel'
 import { newProject, saveProject } from '../../keep'
-import { edit, freshId, nextColor, project, ui } from '../../store'
+import { edit, freshId, nextColor, project, songEnd, ui } from '../../store'
+import { source } from '../../engine'
 import { deck, fileSong, load, pause, put, retime, seek, shareFile, toggle } from './deck'
 import { exportItems } from '../../formats'
 import { idea, GENRE_NAMES, styleTempo } from './ideas'
@@ -85,7 +86,7 @@ export function Stretch({ close }: SlotProps) {
     {small(327, 702, 'Sharp', () => tx.set({ pitch: step(s.pitch, 1, -12, 12) }), <span style={{ fontSize: 24 }}>♯</span>)}
     <T center x={-90} y={746} h={16} s={12} color={c('muted')}>SPEED</T><T center x={90} y={746} h={16} s={12} color={c('muted')}>PITCH</T>
     </div>
-    {s.menu === 'formats' && f && <Pop x={164} y={132} w={190} items={exportItems(format => { void shareFile(f.name, format) })} />}
+    {s.menu === 'formats' && f && <Pop x={118} y={132} w={236} items={exportItems(format => { void shareFile(f.name, format) }, songEnd(source()))} />}
     {s.menu === 'more' && <Pop x={157} y={76} w={229} items={[{ label: 'Import new song', icon: 'plus', run: open }, { label: 'Settings', icon: 'hex' }, { label: 'Reset tooltips', icon: 'reset' }, { label: 'Share link', icon: 'share' }, { label: 'What is AudioStretch?', icon: 'help', run: () => tx.set({ sheet: 'intro' }) }]} />}
     {s.sheet === 'intro' && <Sheet top={252} onClose={() => tx.set({ sheet: null })}>
       <Para y={44} s={20} h={28} style={{ fontWeight: 600 }}>{'Transcribe and learn any song with\nAudioStretch'}</Para>

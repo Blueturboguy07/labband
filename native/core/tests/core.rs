@@ -1091,4 +1091,8 @@ fn a_song_becomes_one_sound_and_goes_away() {
     p.cmd(json!({"cmd": "clip.drop", "clips": [name, "../files/x", "lib:Beat"]}));
     assert!(!p.dir.join(format!("clips/{name}.wav")).exists());
     assert!(p.dir.join(format!("clips/{click}.wav")).exists(), "the sounds of the user stay");
+    // A film without a sound and without a track: the video still needs its silence.
+    p.song(song_of(vec![track("video-mix", json!({"audio": []}))], json!({"end": 0.0})));
+    let r = p.cmd(json!({"cmd": "export.render", "name": "Silent", "from": 0, "to": 1.5}));
+    assert_eq!((r["ok"].as_bool(), r["result"]["seconds"].as_f64()), (Some(true), Some(1.5)), "{r}");
 }
