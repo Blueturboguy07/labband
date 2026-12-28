@@ -442,7 +442,7 @@ internal class Studio private constructor(private val context: Context) {
         send(
             // Another microphone has another delay, so a measured delay belongs to both.
             JSONObject().put("cmd", "route.set").put("name", route.name + (input?.let { ", ${it.key}" } ?: "")).put("headphones", route.headphones)
-                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).put("outMs", Native.playLatency()).put("input", mic).toString()
+                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).put("ownMs", Native.ownLatency()).put("outMs", Native.playLatency()).put("input", mic).toString()
         )
     }
 
