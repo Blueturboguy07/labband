@@ -1,0 +1,72 @@
+// Two exports at the same time: each file has its own song, track, name and format.
+import { strict as is } from 'node:assert'
+import { createServer } from 'vite'
+
+const none = () => {}, events = { addEventListener: none, removeEventListener: none }, wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+const state = { recording: false, monitor: false, notice: null, route: { name: '', headphones: false, bluetooth: false }, latency: {} }, reply = (result: unknown) => JSON.stringify({ ok: true, result, state })
+/** The core of the test does one command after the other, and an export takes 200 ms. It exports the song that it has. */
+let queue: Promise<unknown> = Promise.resolve(), has = '', broken = 0, renders = 0
+const files: string[] = [], songs: string[] = []
+const work = async (json: string) => {
+  const v = JSON.parse(json)
+  if (v.cmd === 'session.set') { has = v.song.tracks.map((t: { id: string }) => t.id).join(); songs.push(has) }
+  if (v.cmd !== 'export.render') return reply(null)
+  renders++
+  await wait(200)
+  if (broken && broken--) return JSON.stringify({ ok: false, error: 'encode_failed' })
+  return reply({ path: `${has}/${v.track ?? 'all'}/${v.name}.${v.format}` })
+}
+const calls: Record<string, (o: any) => Promise<unknown>> = {
+  command: ({ json }: { json: string }) => { const done = queue.then(() => work(json)); queue = done; return done.then(reply => ({ reply })) },
+  share: async ({ path, m4a }: { path: string; m4a?: boolean }) => { files.push(path + (m4a ? ' as m4a' : '')) }, start: async () => ({ reply: reply(null), mic: true }), volume: async () => ({ volume: 1 }) }
+Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform: { name: 'android', plugins: {} }, Capacitor: {
+  PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }] }],
+  nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: () => '1' }, document: { ...events, hidden: false }, requestAnimationFrame: () => 0, cancelAnimationFrame: none, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none } })
+const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
+const [{ project, track }, native, { engine, stage, useSound }] = await Promise.all(['/store.ts', '/native.ts', '/engine.ts'].map(f => vite.ssrLoadModule(f)))
+useSound(native.phone)
+await native.open()
+const open = (...ids: string[]) => project.set({ tracks: ids.map(id => track(id, id, 1, [])) }), made = () => files.splice(0)
+open('v', 'd')
+
+await Promise.all([engine.share('Vocals', 'wav', 'v'), engine.share('Drums', 'mp3', 'd')])
+is.deepEqual(made(), ['v,d/v/Vocals.wav', 'v,d/d/Drums.mp3'], 'another track and format gives another file')
+
+renders = 0
+await Promise.all([engine.share('Song', 'm4a'), engine.share('Song', 'm4a'), engine.share('Song', 'wav'), engine.share('Song', 'm4a'), engine.share('Song', 'wav')])
+is.deepEqual(made(), ['v,d/all/Song.wav as m4a', 'v,d/all/Song.wav'], 'the same request twice gives one file')
+is.equal(renders, 2)
+await engine.share('Song', 'wav')
+is.equal(made().length, 1, 'later the same request makes a new file')
+
+broken = 1
+const [one, two] = await Promise.allSettled([engine.share('Vocals', 'wav', 'v'), engine.share('Drums', 'mp3', 'd')])
+is.deepEqual([one.status, two.status, made()], ['rejected', 'fulfilled', ['v,d/d/Drums.mp3']], 'a failed export does not block the next one')
+
+// Another project opens while the second export waits. Then the phone plays the open project again.
+const first = engine.share('Vocals', 'wav', 'v'), second = engine.share('Song', 'mp3')
+open('other')
+await wait(80)
+const third = engine.share('Song', 'mp3')
+await Promise.all([first, second, third]); await wait(80)
+is.deepEqual(made(), ['v,d/v/Vocals.wav', 'v,d/all/Song.mp3', 'other/all/Song.mp3'], 'each file has the song of its tap')
+is.equal(has, 'other')
+// The same with a tool that closes: its song is gone, the project is back.
+stage({ ...project.get(), tracks: [track('stem0', 'Vocals', 1, []), track('stem1', 'Drums', 1, [])] })
+const stems = [engine.share('Vocals', 'wav', 'stem0'), engine.share('Drums', 'mp3', 'stem1')]
+stage(null)
+await Promise.all(stems); await wait(80)
+is.deepEqual(made(), ['stem0,stem1/stem0/Vocals.wav', 'stem0,stem1/stem1/Drums.mp3'])
+is.equal(has, 'other', 'the phone has the open project again')
+
+// A recording that started in between goes on: no other song comes into the core.
+const late = [engine.share('Song', 'wav'), engine.share('Song', 'mp3')], held = is.rejects(late[1], /recording/), sent = songs.length
+await wait(50); open('third'); project.set({ transport: 'recording' })
+await late[0]; await held
+is.deepEqual(made(), ['other/all/Song.wav'])
+is.ok(!songs.slice(sent).includes('other'))
+project.set({ transport: 'stopped' })
+
+await vite.close()
+console.log('exports ok')
+process.exit(0)

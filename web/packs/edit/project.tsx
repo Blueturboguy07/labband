@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Ask, Fade, Icon, Repeat, Sheet, Toggle, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
-import { still } from '../../feel'
+import { still, useBack } from '../../feel'
 import { engine } from '../../engine'
 import type { Format } from '../../formats'
 import { keepPicture, leaveStudio, library, newProject, saveProject, usePicture, type Saved } from '../../keep'
@@ -137,6 +137,8 @@ export function Exit({ close }: SlotProps) {
 }
 
 export function Export({ close }: SlotProps) {
+  // Back does nothing until the file is ready.
+  useBack(() => {})
   useEffect(() => {
     if (still()) return
     let live = true

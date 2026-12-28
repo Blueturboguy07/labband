@@ -116,3 +116,16 @@ fn a_song_of_ten_minutes_needs_little_memory() {
         if ffmpeg() { assert_eq!(decode(&path).len() as u64, wav, "{format}") }
     }
 }
+
+/// The last step fails: a folder has the name of the file.
+#[test]
+fn an_export_that_fails_leaves_no_part() {
+    let d = Desk::new("fails");
+    d.song(2, 0.5, 1, music);
+    for format in ["wav", "flac", "mp3", "ogg"] {
+        let folder = d.dir.join("files/export");
+        std::fs::create_dir_all(folder.join(format!("My song.{format}/x"))).unwrap();
+        assert_eq!(d.raw(json!({"cmd": "export.render", "name": "My song", "format": format}))["ok"], false);
+        assert!(!folder.join(format!(".part.{format}")).exists(), "{format}");
+    }
+}

@@ -237,14 +237,33 @@ class Phone implements Sound {
   mix(whole?: false): Promise<(Look & { track: string })[]>
   async mix(whole?: boolean): Promise<never> { await this.push(); return (await run('mix.measure', { whole: !!whole })).result as never }
   async hits(clip: string, from: number, to: number) { return (await run<[number, number][]>('clip.hits', { clip, from, to })).result }
-  private sharing: Promise<void> | null = null
-  /** A second tap waits for the file that is on its way. */
-  share(name: string, format: Format, track?: string) { return this.sharing ??= this.send(name, format, track).finally(() => { this.sharing = null }) }
+  private files = new Map<string, Promise<void>>()
+  private last: Promise<void> = Promise.resolve()
+  /** The same request again waits for the file that is on its way. Another request comes after it, with the song of the moment of its tap. */
+  share(name: string, format: Format, track?: string) {
+    const song = JSON.stringify(specOf(source())), key = JSON.stringify([name, format, track, song])
+    let file = this.files.get(key)
+    if (!file) {
+      file = this.last.then(() => this.send(song, name, format, track)).finally(() => { this.files.delete(key) })
+      this.files.set(key, file)
+      this.last = file.catch(() => {})
+    }
+    return file
+  }
   /** The core writes all files but M4A: the phone makes that one from a WAV. */
-  private async send(name: string, format: Format, track?: string) {
-    await this.push()
+  private async send(song: string, name: string, format: Format, track?: string) {
+    // Another song in the core would break a recording that started in between.
+    if (/recording|countin/.test(project.get().transport)) throw new Error('recording')
     const m4a = format === 'm4a'
-    const { result } = await run<{ path: string }>('export.render', { format: m4a ? 'wav' : format, title: name, name: name.replace(/[/\\:]/g, '-').replace(/^\.+/, '').trim() || 'Untitled', track })
+    // The core exports the song that it has. So both commands go out together, and then it gets the open song again.
+    let given: Promise<void> | undefined
+    if (song !== this.text || this.sending) {
+      given = plugin.command({ json: `{"cmd":"session.set","song":${song}}` }).then(r => { read(r.reply); this.push() }).catch(e => { this.text = ''; this.push(); throw e })
+      this.text = song; this.sent = []; this.has = []
+    }
+    const [{ result }] = await Promise.all([run<{ path: string }>('export.render', { format: m4a ? 'wav' : format, title: name, name: name.replace(/[/\\:]/g, '-').replace(/^\.+/, '').trim() || 'Untitled', track }), given])
+    // A share sheet does not open while another app is on the screen.
+    if (document.hidden) await new Promise<void>(r => document.addEventListener('visibilitychange', () => r(), { once: true }))
     await plugin.share({ path: result.path, m4a })
   }
   async delay() {

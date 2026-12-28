@@ -38,8 +38,8 @@ impl Out {
         Ok(self.path.clone())
     }
 }
-/// An export that ended early leaves nothing behind.
-impl Drop for Out { fn drop(&mut self) { if self.kind.take().is_some() { let _ = fs::remove_file(&self.part); } } }
+/// An export that ended early leaves nothing behind. A complete file has its own name now, so nothing is there.
+impl Drop for Out { fn drop(&mut self) { let _ = fs::remove_file(&self.part); } }
 
 fn failed(what: &'static str) -> io::Error { io::Error::new(io::ErrorKind::Other, what) }
 /// Like the numbers in a WAV file: no louder than full scale.
