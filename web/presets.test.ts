@@ -32,9 +32,10 @@ s.bringSaved(); s.bringSaved()
 is.deepEqual([names(), shelf.get().favs], [['Haze (1)', 'Soul', 'Haze'], ['my/Haze (1)', 'Clear Rap', 'my/Soul']])
 is.equal(project.get(), steps, 'the song does not change')
 
-// A new effect has the settings of BandLab: the Noise Gate starts at -30 dB.
-const { standard } = await vite.ssrLoadModule('/packs/voice/data.ts')
-is.deepEqual([standard('Noise Gate', 'Threshold'), standard('Clean Limiter', 'Input')], [-30, 0])
+// A new Noise Gate starts at -44 dB, so it keeps a quiet voice (BandLab: -30 dB). An old one without a value keeps -30 dB.
+const { START, standard } = await vite.ssrLoadModule('/packs/voice/data.ts')
+is.deepEqual([START['Noise Gate'], standard('Noise Gate', 'Threshold')], [{ Threshold: -44 }, -30])
+is.deepEqual([START['Clean Limiter'], standard('Clean Limiter', 'Input')], [undefined, 0], 'the Clean Limiter starts as in BandLab')
 
 // The tile "Custom" is a switch: off, and the same effects with the same Blend again. Undo knows both steps.
 const own = [s.link('Noise Gate', true, { Threshold: -40 }), s.link('Room', false)], track = () => s.current()

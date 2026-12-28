@@ -145,13 +145,15 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         let m4a = call.getBool("m4a") ?? false
         DispatchQueue.global(qos: .userInitiated).async {
             guard let item = m4a ? try? AudioFiles.m4a(file) : file else { return call.reject("encode_failed", "encode_failed") }
-            DispatchQueue.main.async {
-                guard let host = self.freeHost() else { return call.reject("busy", "busy") }
-                let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
-                self.setCenteredPopover(sheet) // iPad shows the sheet as a popover and needs an anchor
-                host.present(sheet, animated: true) { call.resolve() }
-            }
+            DispatchQueue.main.async { self.offer(item, call) }
         }
+    }
+    /// The sheet of the file before can still be open. Then this one comes after it.
+    private func offer(_ item: URL, _ call: CAPPluginCall) {
+        guard let host = freeHost() else { return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.offer(item, call) } }
+        let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+        setCenteredPopover(sheet) // iPad shows the sheet as a popover and needs an anchor
+        host.present(sheet, animated: true) { call.resolve() }
     }
 
     // `hold`: the strong click when a hold opens a menu. `switch`: the light tick of a system switch.

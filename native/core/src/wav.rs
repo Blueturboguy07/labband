@@ -111,6 +111,9 @@ pub fn read_raw(file: &mut File) -> io::Result<Vec<f32>> {
     Ok(out)
 }
 
+/// The number with 24 bits, the same in a WAV and in a FLAC file.
+pub fn pcm24(sample: f32) -> i32 { (sample.clamp(-1.0, 1.0) as f64 * 8_388_607.0).round() as i32 }
+
 /// 24-bit PCM for export.
 pub struct Pcm24Writer { file: BufWriter<File>, channels: u16, bytes: u64 }
 
@@ -121,8 +124,7 @@ impl Pcm24Writer {
         Ok(Self { file, channels, bytes: 0 })
     }
     pub fn push(&mut self, sample: f32) -> io::Result<()> {
-        let v = (sample.clamp(-1.0, 1.0) as f64 * 8_388_607.0).round() as i32;
-        self.file.write_all(&v.to_le_bytes()[..3])?;
+        self.file.write_all(&pcm24(sample).to_le_bytes()[..3])?;
         self.bytes += 3;
         Ok(())
     }

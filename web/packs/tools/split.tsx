@@ -5,10 +5,11 @@ import { hold, useBack } from '../../feel'
 import type { SlotProps } from '../../routes'
 import { say } from '../../device'
 import { engine } from '../../engine'
+import { exportItems } from '../../formats'
 import { newProject } from '../../keep'
 import { edit, emptyProject, freshId, makeStore, project, removeRegion, shelf, track, ui, type Project, type Region, type Track } from '../../store'
 import { copyOf, withPrint } from '../voice/print'
-import { clockText, deck, fileSong, load as pickFile, pause, put, retime, seek, toggle } from './deck'
+import { clockText, deck, fileSong, load as pickFile, pause, put, retime, seek, shareFile, toggle } from './deck'
 import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
 import { corners, ImportCard } from './produce'
 import { own } from '../../lang'
@@ -128,7 +129,8 @@ export function Splitter({ close }: SlotProps) {
     edit({ ...(song.bpm ? { tempo: Math.round(song.bpm * s.speed) } : {}), tracks: made })
     project.set({ selectedTrack: made[0].id })
   }
-  const share = async (stem: number) => { pause(); ui.set({ toast: 'Exporting...' }); try { await engine.share(stem < 0 ? title : `${title} (${stems[stem]})`, false, stem < 0 ? undefined : `stem${stem}`); ui.set({ toast: null }) } catch (e) { ui.set({ toast: say(e) }) } }
+  /** First which part, then which file. -1 = the whole mix. */
+  const [part, setPart] = useState(-1), share = (stem: number) => { setPart(stem); tx.set({ menu: 'formats' }) }
   const flip = (k: string) => tx.set({ mutes: s.mutes.includes(k) ? s.mutes.filter(x => x !== k) : [...s.mutes, k] })
   const fader = (i: number) => (e: Press<HTMLElement>) => {
     const node = e.currentTarget, id = e.pointerId, box = node.getBoundingClientRect(), move = (y: number) => mixer.set({ vols: names(mixer.get().song?.split ?? s.split).map((_, k) => k === i ? Math.min(1, Math.max(0, (box.bottom - y) / box.height)) : mixer.get().vols[k] ?? .708) })
@@ -203,9 +205,10 @@ export function Splitter({ close }: SlotProps) {
       <B x={330} y={766} label="Download" run={() => tx.set({ menu: 'stems' })}><Ic n="download" /></B>
       </div>
     </>}
-    {s.menu === 'stems' && <div className="tx-low" style={{ zIndex: 6, height: 'auto', bottom: 0 }}><Pop x={196} y={766 - 48 * (n + 1) - 12} w={190} items={[...stems.map((label, i) => ({ label, run: () => { void share(i) } })), { label: 'Whole mix', run: () => { void share(-1) } }]} /></div>}
+    {s.menu === 'stems' && <div className="tx-low" style={{ zIndex: 6, height: 'auto', bottom: 0 }}><Pop x={196} y={766 - 48 * (n + 1) - 12} w={190} items={[...stems.map((label, i) => ({ label, run: () => share(i) })), { label: 'Whole mix', run: () => share(-1) }]} /></div>}
+    {s.menu === 'formats' && <div className="tx-low" style={{ zIndex: 6, height: 'auto', bottom: 0 }}><Pop x={196} y={766 - 48 * 5 - 12} w={190} items={exportItems(f => { void shareFile(part < 0 ? title : `${title} (${stems[part]})`, f, part < 0 ? undefined : `stem${part}`) })} /></div>}
     {s.menu === 'more' && (result
-      ? <Pop x={156} y={76} w={230} right items={[{ label: 'Reset all tracks', icon: 'refresh', run: () => { mixer.set({ vols: stems.map(() => .708), loop: [0, seconds] }); tx.set({ mutes: [], speed: 1, pitch: 0, loop: true }) } }, { label: 'Import new song', icon: 'plus', run: load }, { label: 'Share', icon: 'share', run: () => { void share(-1) } }, what, { label: 'Change instruments', icon: 'music', dot: true, run: () => { pause(); tx.set({ page: 'options' }) } }]} />
+      ? <Pop x={156} y={76} w={230} right items={[{ label: 'Reset all tracks', icon: 'refresh', run: () => { mixer.set({ vols: stems.map(() => .708), loop: [0, seconds] }); tx.set({ mutes: [], speed: 1, pitch: 0, loop: true }) } }, { label: 'Import new song', icon: 'plus', run: load }, { label: 'Share', icon: 'share', run: () => share(-1) }, what, { label: 'Change instruments', icon: 'music', dot: true, run: () => { pause(); tx.set({ page: 'options' }) } }]} />
       : <Pop x={143} y={76} w={243} right items={[what]} />)}
     {s.sheet === 'recent' && <Sheet top={874 - 100 - Math.max(1, recent.length) * 64} onClose={() => tx.set({ sheet: null })}><span className="sheet-title" style={{ top: 14 }}>Recent Songs</span>
       <div className="tx-recent">{recent.map(x => <div key={x.id} role="button" aria-label={own(x.name)} onClick={() => { tx.set({ sheet: null }); show(x) }}><span className="t">{own(x.name)}<small>{`${SPLITS[x.split][0]} • ${clockText(x.seconds)}`}</small></span><button aria-label={`Delete ${own(x.name)}`} onClick={e => { e.stopPropagation(); keep(recent.filter(y => y.id !== x.id)); if (recent.length === 1) tx.set({ sheet: null }) }}><Icon name="trash" size={20} /></button></div>)}</div></Sheet>}

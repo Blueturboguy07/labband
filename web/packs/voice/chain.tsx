@@ -5,7 +5,7 @@ import { device, toggleMonitor } from '../../device'
 import { cardAfter } from '../../rules'
 import { Icon, Pop, Slider, Toggle } from '../../ui'
 import { OUT, SLOP, drag, hold, still, useTwice } from '../../feel'
-import { BANDS, FX, MS, ONE_KNOB, dropsOf, help, standard, type Drop, type Param } from './data'
+import { BANDS, FX, MS, ONE_KNOB, START, dropsOf, help, standard, type Drop, type Param } from './data'
 import { engine, levels } from '../../engine'
 import { clock, makeStore, ui, useClock, type OwnPreset } from '../../store'
 import { laneOf, lineAt, settingsOf, valueOn } from '../../auto'
@@ -197,7 +197,7 @@ const Effect = memo(function Effect({ l }: { l: Link }) {
         <Special uid={l.uid} name={l.name} get={get} put={put} band={band} setBand={setBand} />
         {rows.map(({ p, d }) => d ? <Row key={d.n} d={d} value={String(get(d.n))} pick={o => put({ [d.n]: o })} info={v.fxInfo} />
           : p!.n.endsWith('Crossover') ? band < 4 && <div key={p!.n} className="vx-row" style={{ height: 64 }}><T x={24} y={19} h={19} cls="vx-m">{p!.n}</T><div className="vx-val" style={at({ r: 24, y: 14, h: 28 })}>{Math.round(Number(get(p!.n)))} <em>Hz</em></div></div>
-          : <Fragment key={p!.n}>{l.name === 'Multi-Band Comp' && p!.n === 'Input' && <hr className="vx-hr" />}<Line of={l.uid} moving={moving(p!.n)} p={p!} start={Number(standard(l.name, p!.n))} get={get} put={put} info={v.fxInfo} dim={l.name === 'Visual EQ' && p!.n.endsWith('Width') && /shelf/.test(String(get(`${band}: Type`))) || l.name === 'Multi Filter' && p!.n === 'Gain' && !/Peak|shelf|Bell/i.test(String(get('Filter')))}
+          : <Fragment key={p!.n}>{l.name === 'Multi-Band Comp' && p!.n === 'Input' && <hr className="vx-hr" />}<Line of={l.uid} moving={moving(p!.n)} p={p!} start={Number(START[l.name]?.[p!.n] ?? standard(l.name, p!.n))} get={get} put={put} info={v.fxInfo} dim={l.name === 'Visual EQ' && p!.n.endsWith('Width') && /shelf/.test(String(get(`${band}: Type`))) || l.name === 'Multi Filter' && p!.n === 'Gain' && !/Peak|shelf|Bell/i.test(String(get('Filter')))}
             left={many && p!.n.endsWith('Frequency') ? <span className="vx-bandname"><Toggle label={`Band ${band}`} checked={get(`${band}: On`) !== 'Off'} onChange={on => put({ [`${band}: On`]: on ? 'On' : 'Off' })} />{band}</span> : undefined}
             extra={many && (p!.n.endsWith('Frequency') ? <button className="vx-val type" aria-label="Type" onClick={() => set({ drop: `${band}: Type` })}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.500"><path d={TYPE[String(get(`${band}: Type`))]} /></svg>{get(`${band}: Type`)}</button> : p!.n.endsWith('Threshold') ? <span className="vx-solo"><Toggle label="Solo" checked={get(`${band}: Solo`) === 'On'} onChange={on => put({ [`${band}: Solo`]: on ? 'On' : 'Off' })} />Solo</span> : null)} /></Fragment>)}
       </div>

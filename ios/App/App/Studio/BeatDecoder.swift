@@ -41,11 +41,23 @@ enum BeatDecoder {
 enum AudioFiles {
     /// An AAC copy of a WAV file with the same name, in the temporary folder.
     static func m4a(_ source: URL) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory, name = source.deletingPathExtension().lastPathComponent
+        // The file gets its name only when it is complete: another app can still read the one of the last export.
+        let target = folder.appendingPathComponent(name).appendingPathExtension("m4a"), part = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("m4a")
+        do {
+            try encode(source, to: part)
+            try? FileManager.default.removeItem(at: target)
+            try FileManager.default.moveItem(at: part, to: target)
+        } catch {
+            try? FileManager.default.removeItem(at: part)
+            throw error
+        }
+        return target
+    }
+    /// The file is complete when this returns: `output` closes there.
+    private static func encode(_ source: URL, to target: URL) throws {
         let input = try AVAudioFile(forReading: source)
         let format = input.processingFormat
-        let target = FileManager.default.temporaryDirectory
-            .appendingPathComponent(source.deletingPathExtension().lastPathComponent).appendingPathExtension("m4a")
-        try? FileManager.default.removeItem(at: target)
         let output = try AVAudioFile(forWriting: target, settings: [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: format.sampleRate,
             AVNumberOfChannelsKey: format.channelCount, AVEncoderBitRateKey: 256_000,
@@ -56,6 +68,5 @@ enum AudioFiles {
             if buffer.frameLength == 0 { break }
             try output.write(from: buffer)
         }
-        return target
     }
 }

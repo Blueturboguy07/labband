@@ -21,6 +21,9 @@ Rename | Renombrar | Renomear
 Change Color | Cambiar color | Mudar cor
 Export as M4A | Exportar en M4A | Exportar em M4A
 Export as WAV | Exportar en WAV | Exportar em WAV
+Export as MP3 | Exportar en MP3 | Exportar em MP3
+Export as FLAC | Exportar en FLAC | Exportar em FLAC
+Export as OGG | Exportar en OGG | Exportar em OGG
 Export as MIDI | Exportar en MIDI | Exportar em MIDI
 Export failed | No se pudo exportar | Não deu para exportar
 Remove | Quitar | Remover
