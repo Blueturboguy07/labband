@@ -1,10 +1,12 @@
 package com.publikhq.soundtest;
 
+import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
 
 public class MainActivity extends BridgeActivity {
 
@@ -22,6 +24,13 @@ public class MainActivity extends BridgeActivity {
         web.setOnLongClickListener(view -> {
             web.setHapticFeedbackEnabled(web.getHitTestResult().getType() == WebView.HitTestResult.EDIT_TEXT_TYPE);
             return false;
+        });
+        // Android puts a gray play sign on a video until its first picture is ready. Video Mix shows its own dark page there.
+        web.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
+            @Override
+            public Bitmap getDefaultVideoPoster() {
+                return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+            }
         });
         // The page closes its own panels and screens first. On the first screen the app goes to the back.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {

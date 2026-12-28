@@ -57,6 +57,15 @@ class CameraTest : FilmTools() {
     }
     private val whole = Place(0.0, 80.0, 360.0, 640.0, 24.0)
 
+    /** Without its own picture, Android shows a gray play sign on the edit page until the film is ready. */
+    @Test fun aFilmHasNoGrayPlaySign() = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        scenario.onActivity {
+            val sign = it.bridge.webView.webChromeClient?.defaultVideoPoster
+            assertNotNull("Android would take its own sign", sign)
+            assertEquals("nothing to see", 0, Color.alpha(sign!!.getPixel(0, 0)))
+        }
+    }
+
     @Test fun filmsWithATakeAndSavesTheVideo() = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
         val camera = camera(scenario)
         val front = camera.open(true, whole)
