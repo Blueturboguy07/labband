@@ -85,7 +85,8 @@ class StudioTest {
         val core = Native.create(folder.path.toByteArray())
         try {
             fun say(json: String) = ok(String(Native.command(core, json.toByteArray())))
-            val raw = File(folder, "in.f32"), n = 4 * 48_000
+            val raw = File(folder, "in.f32")
+            val n = 4 * 48_000
             val sound = ByteBuffer.allocate(n * 8).order(ByteOrder.LITTLE_ENDIAN)
             for (i in 0 until n) { sound.putFloat(tone(i, 48_000)); sound.putFloat(tone(i, 48_000) / 2) }
             raw.writeBytes(sound.array())
