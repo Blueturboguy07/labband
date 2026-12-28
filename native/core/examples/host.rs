@@ -44,6 +44,8 @@ fn main() {
         while run.load(Relaxed) {
             { let m = mic.lock().unwrap(); for (i, x) in input.iter_mut().enumerate() { *x = if m.is_empty() { 0.0 } else { m[(frame + i) % m.len()] } } }
             if looped.load(Relaxed) { let h = heard.lock().unwrap(); let at = h.len().saturating_sub(2048); for (i, x) in input.iter_mut().enumerate() { *x = h.get(at + i * 2).copied().unwrap_or(0.0) * 0.3 } }
+            // The clock of the browser is `performance.timeOrigin + performance.now()`. The newest frame of the block is heard now.
+            engine.shared.clock.store(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64 - N as i64 * 1_000_000_000 / 48_000, Relaxed);
             engine.process(Some(&input), &mut output);
             { let mut h = heard.lock().unwrap(); h.extend_from_slice(&output); let extra = h.len().saturating_sub(48_000 * 2 * 120); if extra > 48_000 * 20 { h.drain(..extra); } }
             frame += N;

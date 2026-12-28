@@ -5,6 +5,7 @@
    One RemoteIO unit does input and output. The output callback pulls the input of the same IO cycle, so the
    distance between the two never changes while the unit runs. AVAudioEngine or two units give no such promise. */
 #include "StudioIO.h"
+#include <mach/mach_time.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,8 +20,19 @@ struct StudioIO {
     double next_time; /* the sample time that the next callback must have; audio thread only */
     _Atomic uint64_t callbacks;
     _Atomic int32_t input_error;
+    _Atomic int64_t input_latency; /* ns from the microphone to the block, says the session */
+    mach_timebase_info_data_t ticks;
     float mic[MAX_FRAMES];
 };
+
+/* The host time in ns when the microphone heard the first frame of this cycle. The last frame came out of the microphone when the
+   cycle began. The time stamp of the output can be the moment when its block will sound, and that is after now. */
+static int64_t heard(const StudioIO *io, const AudioTimeStamp *time, UInt32 frames) {
+    uint64_t at = mach_absolute_time();
+    if (time->mFlags & kAudioTimeStampHostTimeValid && time->mHostTime != 0 && time->mHostTime < at) at = time->mHostTime;
+    int64_t now = (int64_t)(at * io->ticks.numer / io->ticks.denom);
+    return io->input ? now - (int64_t)frames * 1000000000 / 48000 - atomic_load_explicit(&io->input_latency, memory_order_relaxed) : now;
+}
 
 /* Real-time thread: no lock, no allocation, no log. */
 static OSStatus render(void *context, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *time,
@@ -41,6 +53,7 @@ static OSStatus render(void *context, AudioUnitRenderActionFlags *flags, const A
         if (io->next_time > 0 && (jump > 1.0 || jump < -1.0)) sc_add_xruns(io->engine, 1);
         io->next_time = time->mSampleTime + frames;
     }
+    const int64_t first = heard(io, time, frames);
     const float *input = NULL;
     if (io->input) {
         AudioBufferList list = { .mNumberBuffers = 1 };
@@ -54,6 +67,7 @@ static OSStatus render(void *context, AudioUnitRenderActionFlags *flags, const A
         if (status == noErr) input = list.mBuffers[0].mData;
         else sc_add_xruns(io->engine, 1);
     }
+    sc_input_time(io->engine, first);
     sc_process(io->engine, input, output, frames);
     atomic_fetch_add_explicit(&io->callbacks, 1, memory_order_relaxed);
     return noErr;
@@ -106,6 +120,7 @@ StudioIO *studio_io_create(ScEngine *engine, bool input, OSStatus *error) {
     if (io == NULL) { *error = kAudio_MemFullError; return NULL; }
     io->engine = engine;
     io->input = input;
+    mach_timebase_info(&io->ticks);
     *error = prepare(io);
     if (*error != noErr) { studio_io_destroy(io); return NULL; }
     return io;
@@ -122,5 +137,6 @@ void studio_io_destroy(StudioIO *io) {
     free(io);
 }
 
+void studio_io_set_input_latency(StudioIO *io, double seconds) { atomic_store_explicit(&io->input_latency, (int64_t)(seconds * 1e9), memory_order_relaxed); }
 uint64_t studio_io_callbacks(const StudioIO *io) { return atomic_load_explicit(&io->callbacks, memory_order_relaxed); }
 OSStatus studio_io_input_error(const StudioIO *io) { return atomic_load_explicit(&io->input_error, memory_order_relaxed); }

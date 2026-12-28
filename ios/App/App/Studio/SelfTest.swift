@@ -178,6 +178,7 @@ final class SelfTest {
         let left = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasSuffix(".raw") }
         check("no temp file stays", left.isEmpty)
 
+        let asked = Date()
         let take = try await js("return JSON.stringify(await cmd({cmd: 'record.start', track: 'a', at: 0, lead: 0}))")
         check("record.start on RemoteIO", Self.ok(Self.object(take)), Self.error(Self.object(take)))
         let before = try await count("live"), began = Date()
@@ -188,6 +189,9 @@ final class SelfTest {
         try await interrupt(.began)
         var state = try await last("state", "reply")
         check("an interruption saves the take", state.contains(#""recording":false"#) && Self.clip(Self.object(state)) != nil, Self.text(Self.object(state)))
+        // Video Mix puts the picture under the sound with this time. It is on the host clock, like the times of the camera.
+        let first = (Self.object(state)["result"] as? [String: Any])?["firstMs"] as? Double ?? 0, ago = CACurrentMediaTime() * 1000 - first
+        check("the take knows when its first sample was heard", ago > 900 && ago < Date().timeIntervalSince(asked) * 1000, String(format: "%.0f ms ago", ago))
         check("an interruption stops the stream", try await last("stream") == #"{"running":false,"reason":"interruption"}"#)
         try await interrupt(.ended)
         check("the stream restarts", try await last("stream") == #"{"running":true,"reason":"interruption_ended"}"#)

@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -30,6 +31,9 @@ constexpr int kRepeated = 3;    // from this late moment on, the input cushion g
 constexpr int32_t kCushionEnd = 1536; // so much can it grow (32 ms); the input has space for 4096 frames
 constexpr int32_t kSafeCushion = 7200; // the same on the ways with a large input (150 ms). A moto g(10) had 813 holes, because 32 ms was not enough
 
+int64_t nanos(int64_t frames) { return frames * 1'000'000'000 / kRate; }
+int64_t now_ns() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
 /// The ways to open the streams. A phone that gives no sound on one way gets the next one (Studio.kt).
 /// Fast: low latency. Safe: the plain mixer of Android with large buffers. Old: the same with OpenSL ES, without AAudio.
 /// Shared: like fast, but Android writes to the sound chip and not the app. For phones whose exclusive way breaks the sound.
@@ -44,6 +48,8 @@ constexpr int32_t kBehind = 1920;  // so much input waits in a take (40 ms): the
 constexpr int32_t kPiece = 256;    // after so many frames of a take, the app looks at the input again
 constexpr int32_t kStore = 65536;  // input that waits in the app, because the phone keeps only 4096 frames
 constexpr int32_t kFade = 192;     // the song goes to silence in 4 ms: a hard edge cracks
+constexpr int64_t kTooEarly = 500'000'000; // ns: a frame that needs longer from the microphone to the app has a wrong time
+constexpr int64_t kTooLate = 5'000'000;    // ns: nobody hears a frame after it is here, but the clock of a phone can shake
 constexpr int kAfterTake = 2;      // the buffer grows by up to this many bursts after a take with gaps
 
 /// Bursts in the output buffer of the fast way. It only grows, and the next stream starts with it.
@@ -215,6 +221,13 @@ public:
         return frames * 1000.0 / kRate;
     }
 
+    /// Asks the phone when the microphone heard its frames. Not in the callback: old ways of Android take a lock for it.
+    void look() {
+        if (!in) return;
+        auto stamp = in->getTimestamp(CLOCK_MONOTONIC);
+        told_.store(stamp && stamp.value().timestamp > 0 ? stamp.value().timestamp - nanos(stamp.value().position) : INT64_MIN, std::memory_order_relaxed);
+    }
+
     /// The part of it from the core to the loudspeaker: so late does the player hear the song.
     double play_latency() {
         if (!out) return 0;
@@ -236,6 +249,7 @@ public:
                ",\"holes\":" + std::to_string(holes_.load()) +
                ",\"leftOut\":" + std::to_string(left_out_.load() * 1000 / kRate) +
                ",\"load\":" + std::to_string(load_.load()) +
+               ",\"stampMs\":" + std::to_string(early_.load()) +
                ",\"heard\":" + (sound_.load() ? "true" : "false") + ",\"loudOut\":" + g_out.json() + ",\"loudIn\":" + g_in.json() + "}";
     }
 
@@ -256,6 +270,7 @@ public:
         if (g_stall.load() > 0 && callbacks.load() % 25 == 24) std::this_thread::sleep_for(std::chrono::milliseconds(g_stall.load()));
 #endif
         const bool have_input = align(frames);
+        if (have_input) clock();
         const bool silent = have_input && behind(begin, frames);
         if (silent) quiet(output, frames);
         for (int32_t done = 0; done < frames;) {
@@ -265,8 +280,11 @@ public:
             if (have_input && way_ < g_mute.load()) std::memset(block_, 0, sizeof(float) * static_cast<size_t>(n));
 #endif
             if (silent) hear(n);
-            else if (!have_input) sc_process(engine_, nullptr, output + done * 2, static_cast<uint32_t>(n));
-            else for (int32_t k = 0; k < n; k += kPiece) {
+            else if (!have_input) {
+                sc_input_time(engine_, now_ns());
+                sc_process(engine_, nullptr, output + done * 2, static_cast<uint32_t>(n));
+            } else for (int32_t k = 0; k < n; k += kPiece) {
+                sc_input_time(engine_, zero_ + nanos(from_ + k));
                 sc_process(engine_, block_ + k, output + (done + k) * 2, static_cast<uint32_t>(std::min(kPiece, n - k)));
                 store();
             }
@@ -275,7 +293,7 @@ public:
             done += n;
         }
         if (!silent && frames > 0) { land(output, frames); fade_ = kFade; std::copy_n(output + (frames - 1) * 2, 2, last_); }
-        if ((played_ += frames) >= 10 * kRate) { played_ = 0; g_out.turn(); g_in.turn(); }
+        if ((played_ += frames) >= 10 * kRate) { played_ = 0; g_out.turn(); g_in.turn(); before_zero_ = now_zero_; now_zero_ = INT64_MAX; }
         if (have_input) watch(stream, begin, frames);
         if (phase_ == Phase::Listen) steady.store(true);
         tune(stream, begin, frames);
@@ -358,6 +376,19 @@ private:
         used_ += result.value();
         return result.value();
     }
+    /// The frame of the microphone that `read` gives next.
+    int64_t next() { return in->getFramesRead() - stored_; }
+    /// When did the microphone hear its frame 0? The phone says it (`look`). Some phones do not, or their answer cannot be true.
+    /// Then: the newest frame was heard just now. Frames come in groups and late, so the earliest answer of the last 10 to 20 s counts.
+    void clock() {
+        auto waiting = in->getAvailableFrames();
+        const int64_t newest = in->getFramesRead() + (waiting ? std::max(0, waiting.value()) : 0);
+        now_zero_ = std::min(now_zero_, now_ns() - nanos(newest));
+        const int64_t guess = std::min(now_zero_, before_zero_), told = told_.load(std::memory_order_relaxed);
+        const bool good = told > guess - kTooEarly && told < guess + kTooLate;
+        zero_ = good ? told : guess;
+        early_.store(good ? static_cast<int32_t>((guess - told) / 1'000'000) : -1, std::memory_order_relaxed);
+    }
     /// A slow block of the song must not fill the input buffer of the phone: then the phone throws sound away.
     void store() {
         if (!g_taking.load(std::memory_order_relaxed)) return;
@@ -410,6 +441,7 @@ private:
     /// Frames that wait in the output. Under 0 = the sound chip did not wait for the app, and the app must catch up.
     int32_t ready() { return static_cast<int32_t>(std::clamp<int64_t>(out->getFramesWritten() - out->getFramesRead(), -kStore, kStore)); }
     void hear(int32_t frames) {
+        sc_input_time(engine_, zero_ + nanos(from_));
         sc_hear(engine_, block_, static_cast<uint32_t>(frames));
         away_ = true;
         left_out_.fetch_add(frames, std::memory_order_relaxed);
@@ -419,6 +451,7 @@ private:
         while (frames > 0) {
             const int32_t got = read(block_, std::min(frames, kMaxBlock));
             if (got <= 0) return;
+            from_ = next() - got;
             hear(got);
             frames -= got;
         }
@@ -472,9 +505,10 @@ private:
                 if (got <= 0) break;
                 have += got;
             }
-            if (have > 0) return have;
+            if (have > 0) { from_ = next() - have; return have; }
             late(frames);
         }
+        from_ = next();
         // `gap_` makes the cushion larger: the sound after it comes later, so this silence is not in the take.
         // `pad_` stands for sound that is lost: it is in the take, and the sound after it stays in time.
         int32_t &rest = gap_ > 0 ? gap_ : pad_;
@@ -603,6 +637,8 @@ private:
     std::atomic<bool> moved_{false}, broken_{false};
     std::atomic<int32_t> kept_{0}; // input that waits in the app and not in the phone (`store`)
     std::atomic<bool> waits_{false}; // the next blocks change the round trip
+    std::atomic<int64_t> told_{INT64_MIN}; // the phone says: frame 0 of the microphone was heard at this time (ns). INT64_MIN = it does not say it
+    std::atomic<int32_t> early_{-1}; // so many ms from the microphone to the app, says the phone. -1 = its times are not good
     std::atomic<int32_t> load_{0}; // the slowest block of the last window, in percent of its length
     // Only the callback uses the rest.
     Phase phase_ = Phase::Drain;
@@ -640,6 +676,8 @@ private:
     float before_[2] = {}; // the last sample before a jump
     int32_t under_ = 0;  // frames until it is silent
     int32_t first_ = 0, stored_ = 0;
+    int64_t zero_ = 0, from_ = 0; // the time of frame 0 of the microphone (ns), and the first frame in `block_`
+    int64_t now_zero_ = INT64_MAX, before_zero_ = INT64_MAX; // the earliest answer of these 10 s, and of the 10 s before
     float store_[kStore] = {};
     float block_[kMaxBlock] = {};
 };
@@ -722,7 +760,10 @@ STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic, jint way,
     }
     return nullptr;
 }
-STUDIO(void, taking)(JNIEnv *, jclass, jboolean on) { g_taking.store(on); }
+STUDIO(void, taking)(JNIEnv *, jclass, jboolean on) {
+    if (on) if (auto duplex = current()) duplex->look();
+    g_taking.store(on);
+}
 #ifndef NDEBUG
 extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_set(JNIEnv *, jclass, jint deaf, jint stall, jint bursts) {
     g_deaf.store(deaf);

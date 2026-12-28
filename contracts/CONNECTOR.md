@@ -38,7 +38,7 @@ On Android, `window.studioFingers.touch(track, note, vel)` brings a finger on a 
 ## Core commands that a connector sends
 
 - `{"cmd":"route.set","name":"<port type + name>","headphones":bool,"bluetooth":bool,"latencyMs":n}`: at start and at each route change. `headphones` is true for wired and USB headsets and for Bluetooth output. `latencyMs` is the best round-trip number that the phone reports (input + output + buffers). `outMs` is its part from the core to the loudspeaker.
-- `{"cmd":"record.stop"}`: at an interruption, or when the stream dies during a take. Then send `state`. Its result is `{clip, seconds}` of the saved take, or null.
+- `{"cmd":"record.stop"}`: at an interruption, or when the stream dies during a take. Then send `state`. Its result is `{clip, seconds, firstMs}` of the saved take, or null. `firstMs`: see "The clock" in the part about the plugin `Camera`.
 - `{"cmd":"clip.import", ...}`: from `pickAudio`.
 
 The web side sends the `bring.*` commands (a song from another app). They work on files in `import/`. `bring.end` deletes this folder.
@@ -66,3 +66,133 @@ A song without points gives the core the same text as before version 0.1.13. The
 7. After an interruption ends, the stream restarts. It does not start a new take.
 8. The app does not record in the background: when the app leaves the front during a take, the take ends cleanly and stays.
 9. When the microphone opens after a stream without it, playback goes on in the new stream.
+10. Each callback says when the microphone heard its first frame (`sc_input_time`), just before `sc_process` or `sc_hear`. This is one atomic number. On Android the callback never asks the phone for a time stamp: the command queue does it before a take (`look`).
+
+# Connector contract (Capacitor plugin `Camera`)
+
+Video Mix: a person films, and the core records the sound over a track. The types are in `web/camera.ts`. The formula is in `web/film.ts`. `web/host.ts` has a drawn camera for a browser.
+
+- The camera never opens the microphone, and the film has no sound track. The core records the sound, so monitoring, effects, USB input and the delay correction are the same as in the Studio.
+- iPhone: `automaticallyConfiguresApplicationAudioSession = false`, and no sound input in the `AVCaptureSession`. Android: no `RECORD_AUDIO` use in the camera code, and the camera feature is `required="false"`.
+- The camera view and the encoder are native. All buttons, the countdown and all texts are in the web page.
+- Films and videos are in `<app private files>/project/video/`. No backup takes them. The core does not know this folder.
+- All methods go through one serial queue, but `cancel` and `mark` never wait for it.
+
+## Methods
+
+| Method | Input | Result |
+|---|---|---|
+| `permission` | `{ask: boolean}` | `{camera: "granted" \| "denied" \| "ask"}`. With `ask: true` the system asks, when it still can. `ask` = nobody asked yet. The microphone question stays in `Studio.start` |
+| `open` | `{facing: "front" \| "back", place}` | Shows the camera behind the web view and makes the web view transparent. `place` = `{x, y, w, h, radius?}` in CSS px of the page. The picture fills it and what is too much is cut off. Returns `{facing, both, flash}`: the camera that is open (the other one, when the phone does not have `facing`), if the phone has both, if this one has a light. Safe to call again. Rejects with `camera_denied`, `no_camera`, `camera_failed` |
+| `place` | `{place}` | Another place for the picture |
+| `flip` | none | The other camera, light off. Same result as `open`. Rejects with `busy` during a film, `no_camera`, `not_open` |
+| `flash` | `{on: boolean}` | The light stays on or goes off (torch). `{on}` = how it is now. A camera without a light gives `{on: false}` |
+| `record` | `{maxSeconds: number}` | Starts the film and answers when its first picture is encoded: `{firstMs}`. Rejects with `not_open`, `busy`, `disk_full`, `camera_failed` |
+| `mark` | none | `{nowMs}` = the clock now. The next picture becomes a key frame (Android: `PARAMETER_KEY_REQUEST_SYNC_FRAME`; the iPhone needs nothing) |
+| `stop` | `{discard: boolean}` | Ends the film: `{film}` = `{path, seconds, firstMs, width, height}`. With `discard: true` the file goes away and `film` is null. A second call, and a call after `ended`, gives the same film. Rejects with `not_open` when there was no film |
+| `close` | none | Closes the camera and its view, and the web view is not transparent any more. A film that runs goes away. A ready film stays |
+| `pickFilm` | `{maxSeconds: number}` | Photo picker of the phone, videos only. `{film, sound, name}` or `{cancelled: true}`. `film` is a copy in the project folder without a sound track, with `firstMs: null`. `sound` = `{path, rate, channels}`: raw float32 for the core command `clip.import`, or null for a silent film. The connector puts silence before `sound` or cuts it, so its first sample belongs to the first picture. The page deletes `sound.path` with `drop`. Rejects with `too_long`, `decode_failed`, `disk_full`, `busy` |
+| `join` | `{film, cutMs, sound, name, overlays?}` | Makes the video: `{path, seconds}`. See "Join" |
+| `cancel` | none | `join` stops, deletes its file and rejects with `cancelled`. Without a `join` nothing happens |
+| `save` | `{path}` | Puts the video into the photos of the phone. iPhone: "add only" permission. Android 10 and later: MediaStore without a question; Android 8 and 9: the old storage permission. Rejects with `photos_denied`, `not_found`, `disk_full` |
+| `share` | `{path}` | System share sheet, type `video/mp4`. Answers when the sheet is open. Rejects with `not_found` |
+| `drop` | `{paths?: string[]}` | Deletes files in `project/video/` and raw sounds of `pickFilm`. Without `paths`: all of them. The page calls it at the start of Video Mix and after Discard |
+
+`path` must be in `project/video/`, else `not_found`. `sound` of `join` must be in the project folder.
+
+## Events
+
+| Event | Data | When |
+|---|---|---|
+| `progress` | `{part: 0..1}` | During `join`, at most 10 times a second |
+| `ended` | `{reason, film}` | The film ended without `stop`. `reason`: `background`, `camera` (another app or a call took it, or a fault), `disk`, `limit` (`maxSeconds`), `heat`. `film` is null when nothing good is in it |
+| `picked` | none | The person chose a film, and its import starts |
+
+## Error codes
+
+`camera_denied`, `photos_denied`, `no_camera`, `camera_failed`, `not_open`, `busy`, `disk_full`, `disk_error`, `encode_failed`, `decode_failed`, `too_long`, `bad_time`, `not_found`, `cancelled`.
+
+## The film
+
+H.264 (Baseline or Main), 720 x 1280, 30 pictures in 1 s, about 4 Mbit/s and never under 2, a key frame each second, MP4. A turn flag in the file is allowed: `width` and `height` are the numbers after the turn. The film looks exactly like the picture on the page (in BandLab too): the front camera shows a mirror, so its film is a mirror. The phone stays upright. Each picture keeps the time that the camera gave it: no fixed step of 33 ms.
+
+## The clock
+
+All times of a Video Mix are ms (a number with a fraction) on one clock:
+
+| | Android | iPhone |
+|---|---|---|
+| The clock | `CLOCK_MONOTONIC` = `System.nanoTime()` | Host time = `mach_absolute_time` = `CMClockGetHostTimeClock` |
+| Sound | Oboe `getTimestamp(CLOCK_MONOTONIC)` of the input stream | `mHostTime` of the cycle, minus the block, minus `inputLatency` |
+| Picture | The time stamp of the camera, see below | The time of the sample buffer, changed with `CMSyncConvertTime` from the `synchronizationClock` of the session to the host clock |
+
+**`firstMs` of a take** comes from the core, in the result of `record.stop`: the moment when the microphone heard the first sample of the file. The core gets the time of each input block (`sc_input_time`) and counts the samples that a take leaves out: the count-in, the delay correction and the silence that waits for late input (`sc_skip_input`). So this time needs no more correction.
+
+- Android: some phones give no time stamp (OpenSL ES never does), or one that cannot be true (later than the frame came, or more than 500 ms before it). Then the newest frame counts as heard when it came. This is late by the way from the microphone to the app, most times 5 to 20 ms. `facts` shows it as "stamp": the way in ms, or -1 for a phone without good times.
+- `null` = not known. Then the page uses `mark` and `usedMs` of `latency`.
+
+**`firstMs` of a film** comes from the connector: the time of the first picture that is in the file. Not the time of the call, and not of an event of a library. Android: `presentationTimeUs` of the encoder has the time of the camera when the camera or OpenGL writes straight into its input surface.
+
+**Android has two camera clocks.** `SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME` = `CLOCK_BOOTTIME`, `UNKNOWN` = near `CLOCK_MONOTONIC`. But the camera service itself changes the times to `CLOCK_MONOTONIC` for the surface of an encoder, and not for a `SurfaceTexture`. So look at the number `t` of the first picture and do not trust the flag alone:
+
+    as it is:       age1 = MONOTONIC now - t
+    from BOOTTIME:  age2 = MONOTONIC now - (t - (BOOTTIME now - MONOTONIC now))
+
+Take the one with an age from 0 to 1000 ms. When both fit, take the flag for a `SurfaceTexture` and `age1` for the surface of an encoder. When none fits, the time is the moment when the picture came, minus 50 ms. Decide once for each film.
+
+**The formula** (`cut` in `web/film.ts`):
+
+    cutMs = take.firstMs - film.firstMs
+
+A picture with the time `p` in the film (ms, the first one is 0) stands in the video at `p - cutMs`. Sample `n` of the sound stands at `n / 48`. The backing track needs no number of its own: the core put the take at its place in the song with the delay correction, so the song at the place `at` is the first sample of the take.
+
+The target is under 40 ms. A clap film on a real phone can show a constant rest (exposure time, sensor). Then it goes into `firstMs` of the film, in the connector, for all phones of this system. A USB interface has its own clock: 0.01 % is 18 ms in 3 min, and nobody corrects it.
+
+## Who starts first
+
+| Step | The page does |
+|---|---|
+| 1 | `Studio.start {mic: true}`, `permission`, `open`. The song of the take is a hidden song with one empty voice track and the backing track. It is not a project |
+| 2 | Tap on Record: `record` at once, then the countdown 3-2-1. So the encoder is warm. A tap in the countdown: `stop {discard: true}` |
+| 3 | At 0: `mark`, then the core command `record.start` with `lead: 0`. The time on the page counts from its answer. When it fails: `stop {discard: true}` |
+| 4 | Stop: first `record.stop`, then `stop {discard: false}`. So the film is longer than the sound at both ends |
+| 5 | Edit page: `close`, then the film in a `<video>` |
+| 6 | Download or Share: `export.render {from: 0, to: seconds}`, `join`, then `save` or `share`. The bar: 0 to 0.3 is `progress` of the live event, 0.3 to 1 is `progress` of `join` |
+
+`maxSeconds` of `record` is 190: the sound ends at 180 s, and the page ends it.
+
+## The edit page
+
+The film is a `<video>` element with the address `Capacitor.convertFileSrc(path)`, `muted`, `playsinline`, without controls. The sound comes from the core. Why not a second native player: effects and volumes change with `session.set`, and this never stops the clock of the song. So only the film must follow, and one rule in the page does it for both systems and for the browser. Text and stickers can lie over it as normal elements. The film has no sound track, also after an import, so a web view has no reason to touch the sound session.
+
+- The hidden song plays in a cycle from 0 to `seconds`. `engine.heardAt(performance.now())` is the place that the person hears now (the delay to the loudspeaker is in it).
+- For each picture: `follow(video.currentTime, heard, cutMs)` in `web/film.ts`. Under 15 ms beside: nothing. Up to 250 ms: the film runs up to 10 % faster or slower. More, and at each new round: a seek.
+- iPhone: `play()` can fail in Low Power Mode without a touch. Call it in the tap that opens the page, and again at the next tap.
+
+## Join
+
+- Input: a film, a WAV file of the core (48000 Hz, stereo, 24 bit) and `cutMs`. The length of the sound is the length of the video. Output: MP4, H.264 as in the film, AAC LC 48000 Hz stereo 192 kbit/s, `moov` in front when the system can do it. Its folder is `project/video/`, its name is `name`.
+- The first sample of the sound and the picture at `cutMs` are at the same time in the output, to 10 ms. Test it with a made film that is white for one picture and a sound with one click.
+- Copy the pictures and do not encode them again, when no overlay is there. A video must begin with a key frame. iPhone: begin at the key frame before `cutMs`, and `startSession(atSourceTime:)` hides the pictures before it. Android: begin at the last key frame before `cutMs`. When it is up to 300 ms before, the sound starts so much later, with silence in front. When it is further away, encode again from `cutMs` on.
+- `cutMs` under 0 (the film starts later than the sound): the first picture stands from 0 on. The film ends before the sound: the last picture stays. `bad_time` when `cutMs` is under -1000 or behind the end of the film.
+- An AAC encoder puts 1024 to 2112 samples of silence in front (21 to 44 ms). When the file does not say it (edit list), begin so many samples later in the sound.
+- Before the start: free space for the size of the film and 50 MB more, else `disk_full`. A stop or a fault leaves no half file.
+- `overlays` (a later version): `{png, x, y, w, h, turn?, from?, to?}`. `png` = base64 without a head. `x`, `y` = the middle, `w`, `h` = the size, all as parts 0..1 of the picture. `turn` in degrees with the clock. `from`, `to` in s of the new video. The list goes from below to above. With an overlay the pictures are encoded again. Until then: an empty list or no list; a connector that cannot do it rejects with `encode_failed`.
+- A start offset of the backing track is not a part of `join`: it is the `offset` of its region in the hidden song, and `export.render` writes it.
+
+## When something happens
+
+| Case | What happens |
+|---|---|
+| A call, or another app takes the sound | The core ends the take, and `state` brings its result. The page calls `stop {discard: false}` and opens the edit page with this part |
+| Another app takes the camera, heat | `ended`. The page sends `record.stop` and opens the edit page |
+| App to the background | The Studio connector ends the take, the camera connector ends the film by itself (`ended`, `background`) and closes the camera. The iPhone asks for background time to finish the file. The page has both when it is back. On the camera page without a film: the connector opens the same camera again when the app is back, without a call |
+| Background in `join` | iPhone: background time, and when it is not enough `join` rejects with `cancelled`. Android: it goes on |
+| Headphones out | The core turns the monitor off (`headphones_removed`). The page ends the take and the film, like the Studio, and keeps them |
+| The disk is full | `record` needs 250 MB free (film, take, mix and video of 3 min), else `disk_full`. In a film: at 50 MB free it ends with `ended`, `disk` |
+| Sound under 1 s, or no sound | The page calls `stop {discard: true}` and stays on the camera page |
+| 3:00 | The page ends both. `limit` is only for a page that hangs |
+| Countdown and a call | No take is there: `stop {discard: true}` |
+| The app closes in a take | The core offers the take with `take.recovered`. The hidden track has the id `video-mix`, and the Studio knows no track with this id, so it leaves it. `drop` removes the film |
+
+The screen stays on: `turn {free: false, awake: true}` in the camera page.

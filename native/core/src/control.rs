@@ -822,7 +822,9 @@ impl Control {
         let c = self.clip(&w.clip)?;
         let seconds = c.frames() as f64 / SR as f64;
         if seconds < 0.1 { self.unmark(&format!("\"{}\"", w.clip)); let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", w.clip))); return Ok(Value::Null) }
-        Ok(json!({"clip": w.clip, "seconds": seconds}))
+        // Video Mix puts the picture under the sound with this time.
+        let first = Some(w.flags.first.load(Relaxed)).filter(|t| *t > 0).map(|t| t as f64 / 1e6);
+        Ok(json!({"clip": w.clip, "seconds": seconds, "firstMs": first}))
     }
 
     /// Writes what the parts with `mine` sound like between two places as one new sound: with their gain, fades, speed and pitch, without the effects of the track.

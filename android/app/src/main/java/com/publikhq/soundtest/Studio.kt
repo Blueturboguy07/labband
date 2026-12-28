@@ -223,7 +223,7 @@ internal class Studio private constructor(private val context: Context) {
             // The loudest sample of the last seconds, and since the app started.
             "to ${device("output", AudioManager.GET_DEVICES_OUTPUTS)} ${peak("loudOut")}", "from ${device("input", AudioManager.GET_DEVICES_INPUTS)} ${peak("loudIn")}",
             "microphone ${if (!allowed) "not allowed" else if (blocked()) "blocked" else "allowed"}${JSONObject(poll()).optInt("revived").let { if (it > 0) ", core started again $it" else "" }}",
-            "load ${now.optInt("load")}%", "gaps ${now.optInt("xruns")}", "input holes ${now.optInt("holes")}$left", "left out ${now.optInt("leftOut")} ms", if (fault.isEmpty()) "no faults" else "fault $fault").joinToString(", ")
+            "load ${now.optInt("load")}%", "gaps ${now.optInt("xruns")}", "input holes ${now.optInt("holes")}$left", "left out ${now.optInt("leftOut")} ms", "stamp ${now.optInt("stampMs")} ms", if (fault.isEmpty()) "no faults" else "fault $fault").joinToString(", ")
     }
 
     // ---- called from any thread ----

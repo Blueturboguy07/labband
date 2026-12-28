@@ -2,7 +2,7 @@
 // A browser has no sound: it only runs the clock, so every screen can be tested there.
 import type { Project, Transport } from './store'
 
-export type Take = { clip?: string; seconds: number }
+export type Take = { clip?: string; seconds: number; /** The clock of the phone (ms) when the microphone heard the first sample, for Video Mix. null = the phone does not know it. */ firstMs?: number | null }
 export type Clip = { clip: string; name: string; seconds: number }
 /** Work on a part of a sound file (s). "clean": the switches of the Voice Cleaner. "voice": another singer (native/core/src/lab.rs). */
 export type Print = { from: number; to: number; quiet?: boolean; clean?: { noise: boolean; echo: boolean; tone: boolean }; voice?: Partial<Record<'semis' | 'throat' | 'air' | 'grit' | 'bright' | 'double', number>> }

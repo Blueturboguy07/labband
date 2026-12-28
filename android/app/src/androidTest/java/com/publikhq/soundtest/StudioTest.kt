@@ -119,7 +119,9 @@ class StudioTest {
             assertTrue(ok(command("""{"cmd":"state.get"}""")).getJSONObject("state").getJSONObject("route").getString("name").endsWith(main.key))
 
             val before = JSONObject(studio.poll())
+            val asked = System.nanoTime() / 1e6
             assertTrue(ok(command("""{"cmd":"record.start","track":"a","at":0,"lead":0}""")).getJSONObject("state").getBoolean("recording"))
+            val started = System.nanoTime() / 1e6
             Thread.sleep(2_500)
             val during = JSONObject(studio.poll())
             log("while recording: $during")
@@ -129,6 +131,10 @@ class StudioTest {
             val take = ok(command("""{"cmd":"record.stop"}""")).getJSONObject("result")
             log("take: $take")
             assertTrue(take.getDouble("seconds") in 1.5..4.0)
+            // Video Mix puts the picture under the sound with this time (CLOCK_MONOTONIC).
+            val first = take.getDouble("firstMs")
+            log("first sample: ${first - asked} ms after the command, the phone says ${JSONObject(studio.describe()).getInt("stampMs")} ms to the app")
+            assertTrue("the time of the first sample is not in the take: ${first - asked}", first > asked - 100 && first < started + 1_000)
 
             ok(command("""{"cmd":"transport.play","at":0}"""))
             Thread.sleep(1_000)

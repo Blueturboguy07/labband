@@ -1,5 +1,8 @@
-// Tests only (scripts/drive.mjs --sound): the plugin over HTTP. The real Rust core runs beside the browser with a made-up microphone.
+// Tests only. `host`: the plugin `Studio` over HTTP (scripts/drive.mjs --sound), the real Rust core runs beside the browser with a made-up
+// microphone. `camera`: the plugin `Camera` with a drawn picture, in each browser.
 import { WebPlugin } from '@capacitor/core'
+import type { Allowed, CameraFault, CameraPlugin, Ended, Facing, Join, Place } from './camera'
+import type { Film } from './film'
 import type { StudioPlugin } from './studio'
 
 const ask = async (body: string) => (await fetch('/core', { method: 'POST', body })).text()
@@ -35,3 +38,143 @@ class Host extends WebPlugin {
   async turn({ free, awake }: { free: boolean; awake: boolean }) { Object.assign(window, { __free: free, __awake: awake }) }
 }
 export const host = new Host() as unknown as StudioPlugin
+
+// ---- the camera ----
+type Fakes = { /** What the person answers. */ allow?: Allowed; /** The phone has only this camera. */ only?: Facing; /** The next call of this method fails with this code. */ fail?: { method: string; code: CameraFault }
+  /** The film ends by itself: `window.__camera.end('disk')`. */ end?: (reason: Ended) => void; /** The files that went out. */ saved?: string[]; shared?: string[]; /** The last `join`. */ joined?: Join }
+const fakes = () => ((window as { __camera?: Fakes }).__camera ??= {})
+/** The clock of the program native/core/examples/host.rs. */
+const clock = () => performance.timeOrigin + performance.now()
+const refuse = (code: CameraFault) => Object.assign(new Error(code), { code })
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+/** A room with a singer. The hand goes up and down once a second and the clock runs, so a picture shows its time. */
+function draw(g: CanvasRenderingContext2D, facing: Facing, flash: boolean, time: number) {
+  const front = facing === 'front', beat = time / 1000 % 1, sway = Math.sin(time / 1000 * Math.PI) * 14
+  const box = (color: string, x: number, y: number, w: number, h: number) => { g.fillStyle = color; g.fillRect(x, y, w, h) }
+  const ball = (color: string, x: number, y: number, r: number) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill() }
+  box(front ? '#8d6f63' : '#5f7f8c', 0, 0, 720, 1280)
+  box(front ? '#6d5148' : '#40606c', 0, 960, 720, 320)
+  box('#f3d9a4', 70, 180, 190, 250); box('#7fb2d6', 84, 194, 162, 222)
+  if (front) {
+    box('#2f3e63', 190 + sway, 760, 340, 520); ball('#e9b996', 360 + sway, 600, 130); box('#33241d', 236 + sway, 470, 248, 84)
+    ball('#222222', 315 + sway, 600, 12); ball('#222222', 405 + sway, 600, 12); ball('#a34a45', 360 + sway, 668, 12 + 14 * Math.abs(Math.sin(time / 130)))
+    ball('#e9b996', 610, 980 - 260 * Math.abs(Math.sin(beat * Math.PI)), 46)
+  } else { box('#8a4b2a', 250, 520, 220, 520); box('#e8c98c', 330, 200, 60, 520); ball('#241a14', 360, 830, 62) }
+  if (flash) box('rgba(255, 250, 225, .3)', 0, 0, 720, 1280)
+  g.fillStyle = '#ffffff'; g.font = ['600', '34px', 'sans-serif'].join(' '); g.fillText((time / 1000 % 1000).toFixed(2), 470, 150)
+}
+
+class Lens extends WebPlugin {
+  private canvas: HTMLCanvasElement | null = null
+  private facing: Facing = 'front'
+  private light = false
+  private timer = 0
+  private recorder: MediaRecorder | null = null
+  private parts: Blob[] = []
+  private first = 0
+  private limit = 0
+  private film: Film | null = null
+  private stopped = false
+  private fail(method: string) { const f = fakes(); if (f.fail?.method === method) { const { code } = f.fail; delete f.fail; throw refuse(code) } }
+  private lens() { return { facing: this.facing, both: !fakes().only, flash: this.facing === 'back' } }
+  private paint = () => { const g = this.canvas?.getContext('2d'); if (g) draw(g, this.facing, this.light, clock()) }
+
+  async permission({ ask }: { ask: boolean }) { const f = fakes(); return { camera: f.allow ?? (ask ? f.allow = 'granted' as const : 'ask' as const) } }
+  async open({ facing, place }: { facing: Facing; place: Place }) {
+    this.fail('open')
+    if (fakes().allow !== 'granted') throw refuse('camera_denied')
+    if (!this.canvas) {
+      this.canvas = Object.assign(document.createElement('canvas'), { width: 720, height: 1280 })
+      document.body.prepend(this.canvas)
+      this.timer = window.setInterval(this.paint, 1000 / 30)
+    }
+    fakes().end = reason => { if (this.recorder) this.finish().then(film => this.notifyListeners('ended', { reason, film })) }
+    this.facing = fakes().only ?? facing
+    this.light = false
+    await this.place({ place })
+    this.paint()
+    return this.lens()
+  }
+  async place({ place: p }: { place: Place }) {
+    if (!this.canvas) throw refuse('not_open')
+    this.canvas.style.cssText = `position:fixed;z-index:-1;object-fit:cover;left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;border-radius:${p.radius ?? 0}px`
+  }
+  async flip() {
+    if (!this.canvas) throw refuse('not_open')
+    if (this.recorder) throw refuse('busy')
+    if (fakes().only) throw refuse('no_camera')
+    this.facing = this.facing === 'front' ? 'back' : 'front'
+    this.light = false
+    this.paint()
+    return this.lens()
+  }
+  async flash({ on }: { on: boolean }) { if (!this.canvas) throw refuse('not_open'); this.light = on && this.lens().flash; return { on: this.light } }
+  async record({ maxSeconds }: { maxSeconds: number }) {
+    this.fail('record')
+    if (!this.canvas) throw refuse('not_open')
+    if (this.recorder) throw refuse('busy')
+    const type = ['video/mp4;codecs=avc1.42E01F', 'video/webm;codecs=vp8'].find(t => MediaRecorder.isTypeSupported(t))
+    const recorder = this.recorder = new MediaRecorder(this.canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 2_000_000 })
+    this.parts = []; this.film = null; this.stopped = false
+    recorder.ondataavailable = e => { if (e.data.size) this.parts.push(e.data) }
+    // `onstart` comes about 0.1 s after the first picture.
+    this.paint()
+    this.first = clock()
+    await new Promise(r => { recorder.onstart = r; recorder.start(200) })
+    this.limit = window.setTimeout(() => fakes().end?.('limit'), maxSeconds * 1000)
+    return { firstMs: this.first }
+  }
+  async mark() { return { nowMs: clock() } }
+  private async finish(): Promise<Film | null> {
+    const recorder = this.recorder
+    if (!recorder) return this.film
+    clearTimeout(this.limit)
+    this.recorder = null
+    const seconds = (clock() - this.first) / 1000
+    await new Promise(r => { recorder.onstop = r; recorder.stop() })
+    this.stopped = true
+    return this.film = { path: URL.createObjectURL(new Blob(this.parts, { type: recorder.mimeType })), seconds, firstMs: this.first, width: 720, height: 1280 }
+  }
+  async stop({ discard }: { discard: boolean }) {
+    if (!this.recorder && !this.stopped) throw refuse('not_open')
+    const film = await this.finish()
+    if (!discard) return { film }
+    if (film) await this.drop({ paths: [film.path] })
+    this.film = null
+    return { film: null }
+  }
+  async close() {
+    if (this.recorder) await this.stop({ discard: true })
+    clearInterval(this.timer)
+    this.canvas?.remove()
+    this.canvas = null
+  }
+  /** Three seconds of the drawn camera, without sound. */
+  async pickFilm() {
+    this.fail('pickFilm')
+    this.notifyListeners('picked', {})
+    const mine = !this.canvas, kept = this.film
+    if (mine) { fakes().allow = 'granted'; await this.open({ facing: 'back', place: { x: -900, y: 0, w: 9, h: 16 } }) }
+    await this.record({ maxSeconds: 180 })
+    await wait(3000)
+    const film = { ...(await this.finish())!, firstMs: null }
+    this.film = kept
+    if (mine) await this.close()
+    return { film, sound: null, name: 'film' }
+  }
+  private work = 0
+  /** A browser joins nothing: the video is the film. `window.__camera.joined` has the order. */
+  async join(order: Join) {
+    this.fail('join')
+    fakes().joined = order
+    const mine = ++this.work
+    for (let i = 0; i <= 10; i++) { this.notifyListeners('progress', { part: i / 10 }); await wait(100); if (mine !== this.work) throw refuse('cancelled') }
+    return { path: order.film, seconds: this.film?.seconds ?? 0 }
+  }
+  async cancel() { this.work++ }
+  async save({ path }: { path: string }) { this.fail('save'); (fakes().saved ??= []).push(path) }
+  async share({ path }: { path: string }) { this.fail('share'); (fakes().shared ??= []).push(path) }
+  async drop({ paths }: { paths?: string[] }) { for (const p of paths ?? []) URL.revokeObjectURL(p) }
+}
+export const camera = new Lens() as unknown as CameraPlugin

@@ -253,6 +253,7 @@ final class StudioAudio {
         let bluetoothTypes: Set<AVAudioSession.Port> = [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP]
         let bluetooth = outputs.contains { bluetoothTypes.contains($0.portType) }
         let wired = outputs.contains { $0.portType == .headphones || $0.portType == .usbAudio }
+        if let io { studio_io_set_input_latency(io, session.inputLatency) }
         // The mic block waits one buffer, and the speaker block waits one buffer.
         let seconds = session.inputLatency + session.outputLatency + 2 * session.ioBufferDuration
         let json = Self.json([

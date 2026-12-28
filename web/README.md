@@ -14,6 +14,7 @@ Run `npm run dev` for the look only. The sound needs a phone or `scripts/drive.m
 | `spec.ts` | Turns the song into the text that the sound core reads |
 | `engine.ts` | The sound for the screens. `native.ts` is the phone version. `source()` = the song that sounds now |
 | `studio.ts` | The Capacitor plugin (`contracts/CONNECTOR.md`). `host.ts` = the same plugin for tests in a browser |
+| `camera.ts`, `film.ts` | The plugin `Camera` for Video Mix, and the time of picture and sound. `host.ts` has a drawn camera |
 | `device.ts` | Headphones, monitoring, delay and the texts of all sound errors |
 | `keep.ts` | Saves the open song and the project list on the phone |
 | `midi.ts` | Notes of patterns, MIDI export |
