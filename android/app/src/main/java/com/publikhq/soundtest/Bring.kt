@@ -117,12 +117,14 @@ internal class Bring(private val context: Context, private val progress: (Double
             Log.i("Studio", "film: ${format.getString(MediaFormat.KEY_MIME)}, ${look.width} x ${look.height}, turn ${look.turn}, $duration µs, begins at $begin, edit ${edit?.wait} ${edit?.skip} ${edit?.first}")
             val simple = format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_AVC && profile(format) in setOf(66, 77, 88, 100) && !look.hdr && look.stretch == 1.0
             val key = first.any { it.second && it.first == begin }
-            val same = if (simple && key && short <= 720 && long <= 1280) copy(from, format, look, begin, length, target) { progress(.85 * it / bar) } else null
+            // A copy can fail at its end. It takes little time, so it gets a small part of the bar and the bar never goes back.
+            var done = 0.0
+            val same = if (simple && key && short <= 720 && long <= 1280) copy(from, format, look, begin, length, target) { done = .2 * (it / bar).coerceAtMost(1.0); progress(done) } else null
             copied = same != null
             film = same ?: run {
                 val scale = minOf(1.0, 720.0 / short, 1280.0 / long)
                 fun even(n: Int) = maxOf(2, (n * scale / 2).roundToInt() * 2)
-                redraw(from, format, begin, length, target, even(look.width), even(look.height), calm = true, check = ::check) { progress(.85 * (it * length / bar).coerceAtMost(1.0)) }
+                redraw(from, format, begin, length, target, even(look.width), even(look.height), calm = true, check = ::check) { progress(done + (.85 - done) * (it * length / bar).coerceAtMost(1.0)) }
             }
         } finally { from.release() }
         progress(.85)

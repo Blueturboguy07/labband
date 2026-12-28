@@ -79,7 +79,7 @@ class FilmTest : FilmTools() {
         return list
     }
 
-    private class Case(val name: String, val uri: () -> Uri, val width: Int, val height: Int, val seconds: Double, val corner: Int, val copied: Boolean, val sound: Boolean = true, val pictures: Int = 0, val hdr: Boolean = false, val flash: Double = 1000.0)
+    private class Case(val name: String, val uri: () -> Uri, val width: Int, val height: Int, val seconds: Double, val corner: Int, val copied: Boolean, val sound: Boolean = true, val pictures: Int = 0, val tenBits: Boolean = false, val flash: Double = 1000.0)
 
     /** Each kind of film: the new file, the place of its white corner, and picture and sound together, also in the video. Corners: 0 1 above, 2 3 below. */
     @Test fun bringsAllKindsOfFilms() {
@@ -98,8 +98,11 @@ class FilmTest : FilmTools() {
             Case("a part of a file", { given("film-bframes.mp4", "offset") }, 640, 360, 3.0, 0, waiting, flash = 2000.0),
             Case("hidden start", { given("film-trimmed.mp4") }, 640, 360, 3.6, 0, false, flash = 1600.0),
             Case("VP9", { given("film-vp9.webm") }, 1280, 720, 2.0, 0, false),
-            Case("HEVC, HLG, turn 90", { given("film-hlg.mov") }, 720, 1280, 2.0, 1, false, hdr = true),
-            Case("HEVC, PQ, turn 90", { given("film-pq.mov") }, 720, 1280, 2.0, 1, false, hdr = true),
+            // HDR in 8 bits: every phone can decode it, so the way to normal colors runs on every emulator.
+            Case("HDR, HLG", { given("film-hlg8.mp4") }, 720, 1280, 2.0, 1, false),
+            Case("HDR, PQ", { given("film-pq8.mp4") }, 720, 1280, 2.0, 1, false),
+            Case("HEVC, HLG, turn 90", { given("film-hlg.mov") }, 720, 1280, 2.0, 1, false, tenBits = true),
+            Case("HEVC, PQ, turn 90", { given("film-pq.mov") }, 720, 1280, 2.0, 1, false, tenBits = true),
         )) try {
             val uri = c.uri()
             empty()
@@ -144,8 +147,8 @@ class FilmTest : FilmTools() {
             }
         } catch (e: Throwable) {
             log("${c.name}: WRONG ${android.util.Log.getStackTraceString(e)}")
-            // The decoder of old versions for this kind has only 8 bits. Then the page gets a clear code.
-            if (c.hdr && Build.VERSION.SDK_INT < 33 && (e as? CameraFault)?.code == "film_unread") continue
+            // The emulators have no HEVC decoder for 10 bits, old phones also. Then the page gets a clear code.
+            if (c.tenBits && (e as? CameraFault)?.code == "film_unread") continue
             wrong += "${c.name}: ${e.message}"
         }
         assertEquals("", wrong.joinToString("\n"))
