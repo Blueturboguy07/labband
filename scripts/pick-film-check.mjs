@@ -32,7 +32,7 @@ const press = test => {
 }
 /** Taps the first film in the picker. Some pickers also want "Add" or "Done". */
 const choose = async () => {
-  await until('a film in the picker', () => press(n => /content-desc="[^"]*(Video|Media|taken)[^"]*"/.test(n) || n.includes('icon_thumbnail')))
+  await until('a film in the picker', () => press(n => /text="0?0:03"/.test(n)) || press(n => /content-desc="[^"]*(Video|Media|taken)[^"]*"/.test(n) || n.includes('icon_thumbnail')))
   await sleep(2000)
   if (open()) press(n => /text="(Add|Done|Select)[^"]*"/.test(n))
 }
@@ -64,6 +64,8 @@ const good = r => r?.film?.width === 640 && r.film.height === 360 && r.film.firs
 
 async function run() {
   adb(['install', '-r', '-t', apk])
+  // CameraTest leaves a video on the phone, and the picker shows the newest film first: only the film of this test may be there.
+  sh('content delete --uri content://media/external/video/media; rm -rf /sdcard/Movies/LabBand')
   adb(['push', film, PHONE])
   sh(`content call --uri content://media --method scan_file --arg ${PHONE} || am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://${PHONE}`)
   sh(`pm clear ${APP}; svc wifi disable; svc data disable; cmd connectivity airplane-mode enable; input keyevent 82`)
