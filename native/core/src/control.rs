@@ -505,8 +505,9 @@ impl Control {
                 let tempo = pcm.tempo;
                 let made = self.stem(&mut pcm, v["whole"] == true, shared)?;
                 let _ = fs::remove_file(path);
-                self.sketches.push(Some(made.sketch));
-                return Ok(json!({"n": self.sketches.len() - 1, "seconds": made.seconds, "stereo": made.stereo, "peak": made.peak, "rate": pcm.rate, "tempo": tempo,
+                // Only the page with many files looks for the finished mix.
+                let n = (v["whole"] != true).then(|| { self.sketches.push(Some(made.sketch)); self.sketches.len() - 1 });
+                return Ok(json!({"n": n, "seconds": made.seconds, "stereo": made.stereo, "peak": made.peak, "rate": pcm.rate, "tempo": tempo,
                     "parts": made.parts.iter().map(|(c, at, s)| json!({"clip": c, "at": at, "seconds": s})).collect::<Vec<_>>()}));
             }
             "bring.notes" => {
@@ -520,11 +521,16 @@ impl Control {
                 let of: Vec<Option<&bring::Sketch>> = self.sketches.iter().enumerate().map(|(i, s)| s.as_ref().filter(|_| v["of"].is_null() || list(&v["of"]).iter().any(|n| n.as_u64() == Some(i as u64)))).collect();
                 return Ok(bring::matching(&of).map_or(Value::Null, |m| json!({"mix": m.mix, "gains": m.gains, "rest": m.rest})));
             }
-            // The import is over. `drop`: sounds that the user does not want.
+            // An import is over. `files`: what it left in the folder `import`. `of`: its numbers from `bring.sound`. `drop`: sounds that the user does not want.
+            // Another import can be at work, so nothing else goes. The connector empties the folder when the app starts.
             "bring.end" => {
-                self.sketches.clear();
+                match v["of"].as_array() {
+                    Some(of) => for n in of.iter().filter_map(Value::as_u64) { if let Some(s) = self.sketches.get_mut(n as usize) { *s = None } },
+                    None => self.sketches.clear(),
+                }
+                while let Some(None) = self.sketches.last() { self.sketches.pop(); }
                 for n in list(&v["drop"]).iter().filter_map(Value::as_str) { if n.starts_with("file-") { self.clips.remove(n); let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", safe(n)?))); } }
-                let _ = fs::remove_dir_all(self.dir.join("import"));
+                for f in list(&v["files"]).iter().filter_map(Value::as_str) { if f.starts_with("import/") { let _ = fs::remove_file(self.dir.join(safe(f)?)); } }
             }
             // A part of a sound with work on it, as a new file: cleaner, other voice.
             "clip.print" => {

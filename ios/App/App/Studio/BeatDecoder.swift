@@ -5,7 +5,8 @@ enum BeatDecoder {
     struct Result { let url: URL; let rate: Double; let channels: Int; let frames: Int64 }
     enum Failure: Error { case empty, noMemory }
 
-    static func decode(_ source: URL, to place: URL? = nil) throws -> Result {
+    /// `tell` hears 0..1 of the file, at most 50 times.
+    static func decode(_ source: URL, to place: URL? = nil, tell: (Double) -> Void = { _ in }) throws -> Result {
         let file = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: true)
         let format = file.processingFormat
         let channels = Int(format.channelCount)
@@ -13,7 +14,7 @@ enum BeatDecoder {
 
         let target = place ?? FileManager.default.temporaryDirectory.appendingPathComponent("beat-\(UUID().uuidString).raw")
         guard FileManager.default.createFile(atPath: target.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
-        var frames: Int64 = 0
+        var frames: Int64 = 0, told: Int64 = 0
         do {
             let output = try FileHandle(forWritingTo: target)
             defer { try? output.close() }
@@ -28,6 +29,7 @@ enum BeatDecoder {
                 }
                 if buffer.frameLength == 0 { break }
                 frames += Int64(buffer.frameLength)
+                if file.framePosition * 50 / file.length > told { told = file.framePosition * 50 / file.length; tell(Double(file.framePosition) / Double(file.length)) }
             }
             guard frames > 0 else { throw Failure.empty }
         } catch {

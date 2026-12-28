@@ -147,19 +147,22 @@ export function Export({ close }: SlotProps) {
     stop().then(() => engine.share(name, (panel ?? 'm4a') as Format, t?.id)).then(() => live && close(), e => { if (live) { close(); ui.set({ toast: say(e) }) } })
     return () => { live = false }
   }, [])
-  return <div className="ed-busy"><i style={at(0, 0, { left: 'calc(50% - 2px)', top: 'calc(50% - 23px)', width: 4, height: 4, borderRadius: 2, background: 'var(--text)' })} />
-    <span style={at(0, 0, { top: 'calc(50% - 9px)', right: 0, textAlign: 'center', fontSize: 16, fontWeight: 620 })}>Loading...</span></div>
+  return <Loading />
 }
+const Loading = () => <div className="ed-busy"><i style={at(0, 0, { left: 'calc(50% - 2px)', top: 'calc(50% - 23px)', width: 4, height: 4, borderRadius: 2, background: 'var(--text)' })} />
+  <span style={at(0, 0, { top: 'calc(50% - 9px)', right: 0, textAlign: 'center', fontSize: 16, fontWeight: 620 })}>Loading...</span></div>
 
 /** The system file picker, then a bar at the top. The new track starts at bar 1; the playhead does not move. */
 export function Import({ close }: SlotProps) {
   const [part, setPart] = useState(still() ? .37 : -1)
+  // Like the X. Without it, Back left the Studio and the import with it.
+  useBack(close)
   useEffect(() => {
     if (still()) return
     let live = true
     // A new project can also start from a ZIP or from many tracks.
     const work = (v: number) => { if (live) setPart(v) }
-    ;(isPhone && !project.get().tracks.length ? importFile(work) : engine.pick(work)).then(c => {
+    ;(isPhone && !project.get().tracks.length ? importFile(work, () => live) : engine.pick(work)).then(c => {
       if (!live) return
       if (c === 'many') { leaveStudio(); ui.set({ screen: 'create', slot: 'move', panel: null }); return }
       close()
@@ -172,7 +175,8 @@ export function Import({ close }: SlotProps) {
     }, e => { const toast = say(e); if (live) { close(); ui.set({ toast }) } })
     return () => { live = false }
   }, [])
-  if (part < 0) return null
+  // The file window of a slow phone needs a moment. A second tap must not open another page: that would end the import.
+  if (part < 0) return <Loading />
   return <div className="ed-busy"><T x={12} y={16} style={{ top: 'calc(var(--st) + 16px)' }}>Importing...</T><i style={at(0, 0, { top: 'calc(var(--st) + 52px)', width: `${part * 100}%`, height: 3, background: 'var(--text)', transition: 'width .1s linear' })} />
     <button aria-label="Cancel" style={{ position: 'absolute', right: 4, top: 'calc(var(--st) + 2px)', width: 48, height: 48 }} onClick={close}><Icon name="close" /></button></div>
 }

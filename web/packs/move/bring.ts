@@ -3,7 +3,7 @@
 import { beatSeconds, freshId, makeStore, project, shelf, stop, track, ui, VOL0, type Note, type Region, type Track } from '../../store'
 import { changed, load, saveProject } from '../../keep'
 import { engine, levels } from '../../engine'
-import { isPhone, plugin, run, type Incoming } from '../../studio'
+import { plugin, run, type Incoming } from '../../studio'
 import { say } from '../../device'
 import { keysData, kitPads } from '../beats/song'
 import { tempoOf } from '../tools/split'
@@ -39,19 +39,36 @@ const find = (id: string) => move.get().songs.find(s => s.id === id)
 const newSong = (name: string, zip: boolean): Song => ({ id: freshId(), name, named: !!name, zip, rows: [], tempo: 0, beats: 4, note: 4, from: '', mix: null, check: null })
 const newRow = (name: string): Row => ({ id: freshId(), name, title: bare(name), kind: NOTES.test(name) ? 'notes' : 'sound', state: 'wait', seconds: 0, parts: [], lines: [], muted: false, vol: VOL0, pan: .5, gain: 0 })
 
+/** What one import has on the phone: files in the folder `import`, sketches and sounds in the core. Its end removes these and nothing else: the next import can be at work already. */
+type Own = { files: string[]; of: number[]; clips: string[]; /** The person stopped it. */ over: () => boolean; /** Start of the file in work, and 0..1 of it. */ from: number; part: () => number }
+const own = (over: () => boolean): Own => ({ files: [], of: [], clips: [], over, from: performance.now(), part: () => 0 })
+/** What comes later (a decoder does not stop) goes with the next call. */
+async function clear(o: Own) {
+  const [files, of, drop] = [o.files.splice(0), o.of.splice(0), o.clips.splice(0)]
+  if (files.length + of.length + drop.length) await run('bring.end', { files, of, drop }).catch(() => {})
+}
+
 type Job = { song: string; row: string; get: () => Promise<string> }
 let queue: Promise<void> = Promise.resolve(), stopped = 0
+const fresh = () => { const mine = stopped; return own(() => mine !== stopped) }
+/** The import of the page. More files can come until its end. */
+let page = fresh()
 /** Takes the files that the user chose, or that another app sent. The rows show at once, then the work goes from file to file. */
 export function add(files: Incoming[]) {
-  const mine = stopped
+  const o = page
+  o.files.push(...files.map(f => f.file))
   move.set({ busy: true })
-  return queue = queue.then(() => take(files, () => mine !== stopped)).catch(e => { if (mine === stopped) ui.set({ toast: say(e) }) }).then(() => { if (mine === stopped) move.set({ busy: false, part: 0 }) })
+  // More files can wait behind these. Only the last ones end the work: before, "Open in Studio" left the others out.
+  const mine: Promise<void> = queue.then(() => take(files, o)).catch(e => { if (!o.over()) ui.set({ toast: say(e) }) }).then(() => { if (o.over()) void clear(o); else if (queue === mine) move.set({ busy: false, part: 0 }) })
+  return queue = mine
 }
-async function take(files: Incoming[], off: () => boolean) {
+async function take(files: Incoming[], o: Own) {
+  const off = o.over
   const jobs: Job[] = [], touched = new Set<string>()
   const put = (song: string, name: string, get: Job['get']) => { const row = newRow(name); patch(song, s => ({ ...s, rows: [...s.rows, row] })); jobs.push({ song, row: row.id, get }); touched.add(song) }
   for (const f of files) {
-    const { result } = await run<{ zip: boolean; files: { i: number; name: string; size: number }[] }>('bring.list', { file: f.file }).catch(e => { ui.set({ toast: `${last(f.name)}: ${say(e)}` }); return { result: null } })
+    if (off()) return
+    const { result } = await run<{ zip: boolean; files: { i: number; name: string; size: number }[] }>('bring.list', { file: f.file }).catch(e => { if (!off()) ui.set({ toast: `${last(f.name)}: ${say(e)}` }); return { result: null } })
     if (off()) return
     if (!result) continue
     if (!result.zip) {
@@ -68,7 +85,7 @@ async function take(files: Incoming[], off: () => boolean) {
     for (const d of many ? folders : ['']) {
       const s = newSong(songName(many ? `${last(d)}.zip` : f.name) || 'Imported Song', true)
       move.set({ songs: [...move.get().songs, s] })
-      for (const e of good) if (!many || folder(e.name) === d) put(s.id, e.name, async () => (await run<{ file: string }>('bring.take', { file: f.file, i: e.i })).result.file)
+      for (const e of good) if (!many || folder(e.name) === d) put(s.id, e.name, async () => { const { file } = (await run<{ file: string }>('bring.take', { file: f.file, i: e.i })).result; o.files.push(file); return file })
     }
   }
   touched.forEach(rename)
@@ -78,10 +95,12 @@ async function take(files: Incoming[], off: () => boolean) {
     const there = () => find(j.song)?.rows.some(r => r.id === j.row)
     if (!there()) { done++; continue }
     patchRow(j.song, j.row, { state: 'work' })
-    levels.done = 0
+    o.from = performance.now()
+    o.part = () => 0
     try {
-      const file = await j.get(), more = find(j.song)!.rows.find(r => r.id === j.row)!.kind === 'notes' ? await notes(file) : await sound(file)
-      if (off() || !there()) { trash.push(...(more.parts ?? []).map(p => p.clip)); if (off()) return } else patchRow(j.song, j.row, { ...more, state: 'ok' })
+      const file = await j.get(), more = find(j.song)!.rows.find(r => r.id === j.row)!.kind === 'notes' ? await notes(file) : await sound(file, o)
+      if (off()) return
+      if (there()) patchRow(j.song, j.row, { ...more, state: 'ok' })
     } catch (e) {
       if (off()) return // the user stopped the import, so its files are gone
       patchRow(j.song, j.row, { state: 'bad', error: say(e) })
@@ -90,10 +109,30 @@ async function take(files: Incoming[], off: () => boolean) {
   }
   for (const id of touched) if (!off() && find(id)) await check(id)
 }
-async function sound(file: string, whole = false): Promise<Partial<Row>> {
-  type Made = { n: number; seconds: number; stereo: boolean; tempo: number | null; parts: Part[] }
-  const r = (await run<Made>('bring.sound', { file, whole }).catch(async e => { if (e?.message !== 'not_wav') throw e; return run<Made>('bring.sound', { ...await plugin.decode({ file }), whole }) })).result
-  return { n: r.n, seconds: r.seconds, stereo: r.stereo, parts: r.parts, bpm: r.tempo ?? undefined }
+/** The decoder of the phone needs about this part of the time. */
+const DECODE = .6
+/** The core takes the file in. Its number still shows the end of the work before, until this work begins. */
+function taking(o: Own, from: number) { let old = levels.done; o.part = () => { if (levels.done !== old) old = -1; return from + (old < 0 ? (1 - from) * levels.done / 100 : 0) } }
+/** 0..1 for the bar. It moves from the first moment on, also while the phone copies and opens the file. */
+const bar = (o: Own) => .1 * (1 - Math.exp((o.from - performance.now()) / 1000)) + .9 * o.part()
+export const working = () => bar(page)
+async function sound(file: string, o: Own, whole = false): Promise<Partial<Row>> {
+  type Made = { n: number | null; seconds: number; stereo: boolean; tempo: number | null; parts: Part[] }
+  taking(o, 0)
+  const r = (await run<Made>('bring.sound', { file, whole }).catch(async e => {
+    if (e?.message !== 'not_wav' || o.over()) throw e
+    let part = 0
+    o.part = () => DECODE * part
+    const heard = await plugin.addListener('decoding', d => { if (d.file === file) part = d.part })
+    const raw = await plugin.decode({ file }).finally(() => heard.remove())
+    o.files.push(raw.file)
+    if (o.over()) throw e
+    taking(o, DECODE)
+    return run<Made>('bring.sound', { ...raw, whole })
+  })).result
+  if (r.n !== null) o.of.push(r.n)
+  o.clips.push(...r.parts.map(p => p.clip))
+  return { n: r.n ?? undefined, seconds: r.seconds, stereo: r.stereo, parts: r.parts, bpm: r.tempo ?? undefined }
 }
 async function notes(file: string): Promise<Partial<Row>> {
   const r = (await run<{ tempo: number; beats: number; note: number; tracks: Line[] }>('bring.notes', { file })).result
@@ -162,19 +201,15 @@ const sum = (r: Row) => r.parts.reduce((n, p) => n + p.seconds, 0)
 export const setTempo = (id: string, tempo: number) => patch(id, s => ({ ...s, tempo: Math.round(tempo * 100) / 100, from: 'hand' }))
 export const setName = (id: string, name: string) => patch(id, s => ({ ...s, name, named: true }))
 export const toggleRow = (song: string, r: Row) => patchRow(song, r.id, { muted: !r.muted })
-/** Sounds that no project gets. The core deletes them at the end. */
-let trash: string[] = []
 export function dropRow(song: string, r: Row) {
-  trash.push(...r.parts.map(p => p.clip))
   patch(song, s => ({ ...s, rows: s.rows.filter(x => x.id !== r.id), ...s.mix === r.id ? { mix: null, check: null } : {} }))
   move.set({ songs: move.get().songs.filter(s => s.rows.length) })
 }
-const reset = () => { stopped++; queue = Promise.resolve(); move.set({ songs: [], busy: false, copying: false, part: 0 }) }
+const reset = () => { stopped++; page = fresh(); queue = Promise.resolve(); move.set({ songs: [], busy: false, copying: false, part: 0 }) }
 export function cancel() {
-  const drop = [...trash, ...move.get().songs.flatMap(s => s.rows.flatMap(r => r.parts.map(p => p.clip)))]
-  trash = []
+  const o = page
   reset()
-  if (isPhone) run('bring.end', { drop }).catch(() => {})
+  void clear(o)
 }
 export const ready = (songs: Song[]) => songs.filter(s => s.rows.some(r => r.state === 'ok' && (r.parts.length || r.lines.length)))
 /** Bytes on the phone: floats at 48 kHz. */
@@ -209,8 +244,7 @@ const known = (title: string, program: number) => (INST.find(([x]) => x.test(tit
 
 /** Makes the projects and saves them. One song opens in the Studio. */
 export async function finish() {
-  const songs = ready(move.get().songs), used = new Set(songs.flatMap(s => s.rows.filter(r => r.state === 'ok').flatMap(r => r.parts.map(p => p.clip))))
-  const drop = [...trash, ...move.get().songs.flatMap(s => s.rows.flatMap(r => r.parts.map(p => p.clip)))].filter(c => !used.has(c))
+  const o = page, songs = ready(move.get().songs), used = new Set(songs.flatMap(s => s.rows.filter(r => r.state === 'ok').flatMap(r => r.parts.map(p => p.clip))))
   await stop()
   // The open project of the user is safe first.
   if (ui.get().screen !== 'create' && changed()) await saveProject(project.get().name ?? 'Untitled')
@@ -218,34 +252,40 @@ export async function finish() {
     load({ tempo: s.tempo || 120, beats: s.beats, note: s.note, tracks: tracksOf(s) })
     await saveProject(s.name.trim() || 'Imported Song')
   }
-  trash = []
+  // The other sounds belong to rows that the person took out. The core deletes them.
+  o.clips = o.clips.filter(c => !used.has(c))
   reset()
   markSeen()
   ui.set(songs.length > 1 ? { screen: 'create', slot: 'library', panel: null, toast: `${songs.length} projects imported` } : { screen: 'studio', slot: null, panel: null, from: null, mixer: false, trackView: null, zoom: 1 })
-  await run('bring.end', { drop }).catch(() => {})
+  await clear(o)
 }
 
 /** Opens the file window of the phone. Returns false when the user chose nothing. */
 export async function choose(): Promise<boolean> {
-  const heard = await plugin.addListener('picked', () => move.set({ copying: true }))
+  const o = page, heard = await plugin.addListener('picked', () => { if (!o.over()) move.set({ copying: true }) })
   try {
     const r = await plugin.pickFiles()
     if (r.cancelled || !r.files?.length) return false
+    // Stopped while the phone copied the files.
+    if (o.over()) { o.files.push(...r.files.map(f => f.file)); void clear(o); return false }
     void add(r.files)
     return true
-  } catch (e) { ui.set({ toast: say(e) }); return false } finally { heard.remove(); move.set({ copying: false }) }
+  } catch (e) { if (!o.over()) ui.set({ toast: say(e) }); return false } finally { heard.remove(); if (!o.over()) move.set({ copying: false }) }
 }
 
-/** Import File of the Create page. One sound is a new project at once. A ZIP or many files go to the import page. */
-export async function importFile(progress: (part: number) => void): Promise<{ clip: string; name: string; seconds: number } | 'many' | null> {
+/** Import File of the Create page. One sound is a new project at once. A ZIP or many files go to the import page. `open` says no when the person closed the import. */
+export async function importFile(progress: (part: number) => void, open: () => boolean): Promise<{ clip: string; name: string; seconds: number } | 'many' | null> {
   let timer = 0
-  const heard = await plugin.addListener('picked', () => { levels.done = 0; progress(0); timer = window.setInterval(() => progress(levels.done / 100), 60) })
+  const o = own(() => !open()), heard = await plugin.addListener('picked', () => { o.from = performance.now(); progress(0); timer = window.setInterval(() => progress(bar(o)), 60) })
   try {
     const r = await plugin.pickFiles()
     if (r.cancelled || !r.files?.length) return null
-    if (r.files.length > 1 || !SOUND.test(r.files[0].name)) { void add(r.files); return 'many' }
-    const made = await sound(r.files[0].file, true), part = made.parts![0]
-    await run('bring.end')
+    if (open() && (r.files.length > 1 || !SOUND.test(r.files[0].name))) { void add(r.files); return 'many' }
+    o.files.push(...r.files.map(f => f.file))
+    if (!open()) return null
+    const made = await sound(r.files[0].file, o, true), part = made.parts![0]
+    if (!open()) return null
+    o.clips = [] // the song has it now
     return { clip: part.clip, name: last(r.files[0].name), seconds: part.seconds }
-  } finally { clearInterval(timer); heard.remove() }
+  } catch (e) { if (!open()) return null; throw e } finally { clearInterval(timer); heard.remove(); void clear(o) }
 }

@@ -184,11 +184,13 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         if (result.resultCode != Activity.RESULT_OK || uris.isEmpty()) return call.resolve(JSObject().put("cancelled", true))
         notifyListeners("picked", JSObject())
         thread(name = "studio-files") {
+            val files = JSArray()
             try {
-                val files = JSArray()
                 for (uri in uris) files.put(takeIn(uri))
                 call.resolve(JSObject().put("files", files))
             } catch (e: Exception) {
+                // The page never hears of the files before this one.
+                for (i in 0 until files.length()) File(studio.projectDir, files.getJSONObject(i).getString("file")).delete()
                 ImportFault.unread(e, "file").let { call.reject(it.message, it.code) }
             }
         }
@@ -202,7 +204,8 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         thread(name = "studio-decode") {
             val target = File(source.parentFile, "${source.nameWithoutExtension}.f32")
             try {
-                val raw = BeatDecoder.decode(context, Uri.fromFile(source), target)
+                val name = "import/${source.name}"
+                val raw = BeatDecoder.decode(context, Uri.fromFile(source), target) { notifyListeners("decoding", JSObject().put("file", name).put("part", it)) }
                 call.resolve(JSObject().put("file", "import/${target.name}").put("rate", raw.rate).put("channels", raw.channels))
             } catch (e: Exception) {
                 target.delete()

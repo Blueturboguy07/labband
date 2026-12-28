@@ -259,6 +259,8 @@ fn the_end_of_an_import_leaves_another_import() {
     assert!(!clip(&old).exists() && clip(&files[0]).exists());
     d.cmd(json!({"cmd": "bring.end", "files": ["clips/x.wav", format!("clips/{}.wav", files[0]["parts"][0]["clip"].as_str().unwrap())], "of": n}));
     assert!(clip(&files[0]).exists());
+    let one = d.put("one.wav", &wav16(&band[5], 44_100));
+    assert_eq!(d.cmd(json!({"cmd": "bring.sound", "file": one, "whole": true}))["n"], Value::Null, "one song needs no sketch");
     assert_eq!(d.sound("new.wav", &wav16(&band[5], 44_100))["n"], 0, "the sketches stay in memory");
 }
 

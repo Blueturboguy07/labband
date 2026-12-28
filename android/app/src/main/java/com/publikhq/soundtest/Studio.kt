@@ -45,6 +45,11 @@ internal class Studio private constructor(private val context: Context) {
 
     companion object {
         private const val TAG = "Studio"
+        /**
+         * Raise this by 1 when the sound core needs clearly less time than before. Then each phone that left the fast way tries it one time again:
+         * the slow way has about 0.15 s more delay. 1: after version 0.1.18.
+         */
+        const val CORE = 1
         @Volatile private var instance: Studio? = null
         fun get(context: Context): Studio =
             instance ?: synchronized(this) { instance ?: Studio(context.applicationContext).also { instance = it } }
@@ -72,8 +77,8 @@ internal class Studio private constructor(private val context: Context) {
     private var input: Input? = null // the microphone of the open stream, when the user chose it
     private var safe = false        // "Audio Safe Mode" of the settings
     private val saved = context.getSharedPreferences("sound", Context.MODE_PRIVATE)
-    /** The way of [Native.open] to begin with. A phone keeps the way that [care] found, until Android gets an update. */
-    private val first get() = if (safe) 1 else if (saved.getString("android", "") == Build.FINGERPRINT) saved.getInt("way", 0) else 0
+    /** The way of [Native.open] to begin with. A phone keeps the way that [care] found, until Android gets an update or the core gets better. */
+    private val first get() = if (safe) 1 else if (saved.getString("android", "") == Build.FINGERPRINT && saved.getInt("core", 0) == CORE) saved.getInt("way", 0) else 0
     private var way = first         // the way that worked last
     @Volatile private var left = "" // the ways that broke the sound, for bug reports
     private val zeros = HashSet<Int>() // the ways that gave only zeros from the microphone
@@ -101,8 +106,8 @@ internal class Studio private constructor(private val context: Context) {
         .build()
 
     init {
-        // An import that the end of the app stopped.
-        File(projectDir, "import").listFiles { f -> f.name.startsWith("beat") }?.forEach { it.delete() }
+        // Imports that the end of the app stopped. No new file is there yet: each one comes in through this object.
+        File(projectDir, "import").listFiles()?.forEach { it.delete() }
         audio.registerAudioDeviceCallback(object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(devices: Array<AudioDeviceInfo>) = devicesChanged()
             override fun onAudioDevicesRemoved(devices: Array<AudioDeviceInfo>) = devicesChanged()
@@ -182,7 +187,7 @@ internal class Studio private constructor(private val context: Context) {
 
     /** After a take with sound: this way is good. */
     private fun heard() {
-        if (zeros.isNotEmpty()) saved.edit().putInt("way", way).putString("android", Build.FINGERPRINT).apply()
+        if (zeros.isNotEmpty()) keep()
         zeros.clear()
     }
     /** After a take without sound: on some phones the microphone gives only zeros on one way. Then the next take gets the next way. */
@@ -252,7 +257,7 @@ internal class Studio private constructor(private val context: Context) {
 
     /** Decodes on the thread of the caller. Returns the reply of `clip.import`. */
     fun importAudio(uri: Uri, done: (Result<String>) -> Unit) {
-        // Not in the cache: a phone with little space empties it, also while the app is open. `bring.end` empties this folder.
+        // Not in the cache: a phone with little space empties it, also while the app is open.
         val folder = File(projectDir, "import").apply { mkdirs() }
         val raw = File(folder, "beat-${UUID.randomUUID()}.f32")
         val end = ending(fileName(uri))
@@ -424,8 +429,9 @@ internal class Studio private constructor(private val context: Context) {
         left += ", left way $way $why"
         // Without an exclusive way, shared is the way that we have now.
         way = if (way == 0 && JSONObject(describe()).optJSONObject("output")?.optString("sharing") == "Exclusive") 3 else if (way == 1) 2 else 1
-        saved.edit().putInt("way", way).putString("android", Build.FINGERPRINT).apply()
+        keep()
     }
+    private fun keep() = saved.edit().putInt("way", way).putString("android", Build.FINGERPRINT).putInt("core", CORE).apply()
 
     private fun sendRoute() {
         val route = Route.now(audio, Native.outputDevice())
