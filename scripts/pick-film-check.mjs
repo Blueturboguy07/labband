@@ -73,6 +73,8 @@ async function run() {
   put('files/project/files/shelf.json', JSON.stringify({ favs: [], presets: [], recentFx: [], favFx: [], extra: { warned: 1, moved: 1 }, verbs: 4 }))
   sh(`am start -W -n ${APP}/.MainActivity`)
   await connect()
+  // 8 s after its start the page deletes the films that belong to nobody. An open Video Mix stops that, but here the test asks the phone without it.
+  await sleep(12_000)
 
   await ask()
   await until('the picker', open)
