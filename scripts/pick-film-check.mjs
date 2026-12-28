@@ -109,12 +109,12 @@ async function run() {
   await choose()
   await connect()
   // Nobody asked for the film on this page: it opens Video Mix by itself, and the raw sound of the film goes away.
-  const film = () => js(`(() => { const v = document.querySelector('.vm video.vm-film'); return v && v.readyState > 1 && document.querySelector('.vm [aria-label="Share"]') ? { width: v.videoWidth, height: v.videoHeight, seconds: v.duration, at: v.currentTime } : null })()`)
-  const late = await until('the edit page with the film', film, 60)
+  const edit = () => js(`(() => { const v = document.querySelector('.vm video.vm-film'); return v && v.readyState > 1 && document.querySelector('.vm [aria-label="Share"]') ? { width: v.videoWidth, height: v.videoHeight, seconds: v.duration, at: v.currentTime } : null })()`)
+  const late = await until('the edit page with the film', edit, 60)
   check('the film opens on the edit page when the system closes the app', late.width === 640 && late.height === 360 && Math.abs(late.seconds - 3) < .1, `${JSON.stringify(late)} ${files()}`)
   await sleep(12_000) // the page deletes old films 8 s after its start
   const places = []
-  for (let i = 0; i < 8; i++) { places.push((await film())?.at); await sleep(400) }
+  for (let i = 0; i < 8; i++) { places.push((await edit())?.at); await sleep(400) }
   shot('22-edit')
   check('it stays there and plays', files().length === 1 && new Set(places).size > 4 && !places.includes(undefined), `${places.map(p => p?.toFixed(2))} ${files()}`)
   const tap = label => js(`(() => { const b = [...document.querySelectorAll('.app button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === '${label}'); b?.click(); return !!b })()`)

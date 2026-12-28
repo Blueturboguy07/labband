@@ -60,7 +60,9 @@ grep -q 'SELFTEST PASS' "$out/selftest.txt"
 size="$(LC_ALL=C sed -n 's/^SAVED //p' "$out/selftest.txt")"
 photos="$HOME/Library/Developer/CoreSimulator/Devices/$phone/data/Media/DCIM"
 find "$photos" -type f -exec stat -f '%z %N' {} \; | tee "$out/photos.txt" | grep -i "^$size .*\.mp4$" || { echo "The video is not in the photos" >&2; exit 1; }
-# Video Mix on the real page.
+# Video Mix on the real page. It opens Settings at a line AWAY, and the first start of Settings takes minutes on iOS 16: so that start is here.
+xcrun simctl launch "$phone" com.apple.Preferences >/dev/null || true
+sleep 8
 test_app pagetest.txt -page-test
 LC_ALL=C grep -av '^⚡️' "$out/pagetest.txt" | LC_ALL=C grep -aE '^(ok|FAIL|PAGETEST|PICTURE|AWAY)|error|Error' | head -200 || true
 LC_ALL=C grep -aq 'PAGETEST PASS' "$out/pagetest.txt"

@@ -532,7 +532,7 @@ final class PageTestController: StudioViewController {
         trips = []
         print("AWAY")
         fflush(stdout)
-        for _ in 0..<240 where !(trips.first == "back" && trips.last == "front") { try await Task.sleep(nanoseconds: 250_000_000) }
+        for _ in 0..<1200 where !(trips.first == "back" && trips.last == "front") { try await Task.sleep(nanoseconds: 250_000_000) }
         try await Task.sleep(nanoseconds: 1_000_000_000)
         let page = try await js("return hides.join(' ')"), now = try await js(look)
         check("the app was in the back, and the take is still there", trips.first == "back" && trips.last == "front" && now == film && film != "no film" && files() == was && was.contains { $0.hasPrefix("film-") }, "\(trips), page: \(page), \(files())")
