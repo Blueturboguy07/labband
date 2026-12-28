@@ -28,7 +28,8 @@ The C interface of the core is `native/core/include/studio_core.h`. The commands
 | `state` | `{reply}` = the text of a command that the connector started itself | Each route change or interruption |
 | `stream` | `{running: boolean, reason: string, mic?: boolean}` | The stream starts, stops or restarts. `mic: false` with `running: true` (Android) = the microphone is not open |
 | `picked` | none | The user chose a file, and its import starts |
-| `incoming` | `{files}` like `pickFiles` | Another app sent files to LabBand. The event waits until the web side listens |
+| `decoding` | `{file, part}` | `decode` is at work: 0..1 of this file. At most 50 for each file |
+| `incoming` | `{files}` like `pickFiles` | Another app sent files to LabBand, or Android closed the app while the window of `pickFiles` was open. The event waits until the web side listens |
 | `report` | `{}` | The person chose "Report a Bug" in the menu of the app's icon. The event waits until the web side listens |
 
 On Android the back button runs `window.studioBack()`. When it returns false, the app goes to the back.
@@ -41,7 +42,7 @@ On Android, `window.studioFingers.touch(track, note, vel)` brings a finger on a 
 - `{"cmd":"record.stop"}`: at an interruption, or when the stream dies during a take. Then send `state`. Its result is `{clip, seconds}` of the saved take, or null.
 - `{"cmd":"clip.import", ...}`: from `pickAudio`.
 
-The web side sends the `bring.*` commands (a song from another app). They work on files in `import/`. `bring.end` deletes this folder.
+The web side sends the `bring.*` commands (a song from another app). They work on files in `import/`. `bring.end` deletes only the files that it names: another import can be at work. The connector empties the folder when the app starts, before the first file comes in.
 
 `route.set` with headphones gone stops a take in the core. The connector does nothing extra.
 

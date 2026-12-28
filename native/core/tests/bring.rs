@@ -232,8 +232,38 @@ fn opens_zip_archives() {
     let small = zip(&[("a.wav", &song[..2000]), ("b.mid", b"MThd")], true, true);
     let mut dice = Dice(11);
     for k in 0..600 { let mut b = small.clone(); if k < 300 { b.truncate(b.len() * k / 300) } else { for _ in 0..4 { let i = ((dice.next() + 1.0) * 0.5 * (b.len() - 1) as f32) as usize; b[i] = (dice.next() * 127.0) as i8 as u8 } } let p = d.dir.join("import/f.zip"); std::fs::write(&p, &b).unwrap(); if let Ok(l) = bring::zip_list(&p) { for e in &l { let _ = bring::zip_take(&p, e, &d.dir.join("import/out")); } } }
-    d.cmd(json!({"cmd": "bring.end"}));
-    assert!(!d.dir.join("import").exists());
+    let left = || std::fs::read_dir(d.dir.join("import")).unwrap().map(|e| format!("import/{}", e.unwrap().file_name().to_str().unwrap())).collect::<Vec<_>>();
+    assert!(left().contains(&"import/f.zip".to_string()));
+    d.cmd(json!({"cmd": "bring.end", "files": left()}));
+    assert_eq!(left(), Vec::<String>::new());
+}
+
+/// Report c74cc14d: a stopped import ends late, while the next one works. Before, its end took the whole folder and the sketches of all.
+#[test]
+fn the_end_of_an_import_leaves_another_import() {
+    let d = Desk::new();
+    let band = band(44_100, 6.0);
+    let mix = sum(&band[..3], &|_| [1.0, 1.0]);
+    let old = d.sound("old.wav", &wav16(&band[3], 44_100));
+    let left = d.put("left.mp3", b"not read yet");
+    // The next import: two tracks are in, two files wait.
+    let (a, b) = (d.sound("a.wav", &wav16(&band[0], 44_100)), d.sound("b.wav", &wav16(&band[1], 44_100)));
+    let (c, m) = (d.put("c.wav", &wav16(&band[2], 44_100)), d.put("m.wav", &wav16(&mix, 44_100)));
+    d.cmd(json!({"cmd": "bring.end", "files": [&left, "import/never.f32"], "of": [old["n"]], "drop": old["parts"].as_array().unwrap().iter().map(|p| p["clip"].clone()).collect::<Vec<_>>()}));
+    assert!(!d.dir.join(&left).exists());
+    let files = [a, b, d.cmd(json!({"cmd": "bring.sound", "file": c})), d.cmd(json!({"cmd": "bring.sound", "file": m}))];
+    let n: Vec<u64> = files.iter().map(|f| f["n"].as_u64().unwrap()).collect();
+    let r = d.cmd(json!({"cmd": "bring.match", "of": n}));
+    assert_eq!(r["mix"], n[3], "{r}");
+    for i in &n[..3] { assert!((r["gains"][*i as usize][0].as_f64().unwrap() - 1.0).abs() < 0.02, "{r}") }
+    // Each end takes only its own sounds and nothing outside of the folder.
+    let clip = |f: &Value| d.dir.join(format!("clips/{}.wav", f["parts"][0]["clip"].as_str().unwrap()));
+    assert!(!clip(&old).exists() && clip(&files[0]).exists());
+    d.cmd(json!({"cmd": "bring.end", "files": ["clips/x.wav", format!("clips/{}.wav", files[0]["parts"][0]["clip"].as_str().unwrap())], "of": n}));
+    assert!(clip(&files[0]).exists());
+    let one = d.put("one.wav", &wav16(&band[5], 44_100));
+    assert_eq!(d.cmd(json!({"cmd": "bring.sound", "file": one, "whole": true}))["n"], Value::Null, "one song needs no sketch");
+    assert_eq!(d.sound("new.wav", &wav16(&band[5], 44_100))["n"], 0, "the sketches stay in memory");
 }
 
 #[test]

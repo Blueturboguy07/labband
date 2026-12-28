@@ -55,6 +55,8 @@ export interface StudioPlugin {
   addListener(event: 'report', cb: () => void): Promise<PluginListenerHandle>
   /** The file is chosen, its import starts. */
   addListener(event: 'picked', cb: () => void): Promise<PluginListenerHandle>
+  /** `decode` is at work: 0..1 of this file. */
+  addListener(event: 'decoding', cb: (data: { file: string; part: number }) => void): Promise<PluginListenerHandle>
 }
 
 declare global { interface Window { __core?: boolean; /** Android: a touch without the queue of the commands. False = not taken. */ studioFingers?: { touch(track: string, note: number, vel: number): boolean } } }

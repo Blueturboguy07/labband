@@ -59,7 +59,8 @@ internal object BeatDecoder {
     /** Android does not know the file, or it cannot jump in it: another app can give a stream and not a file. */
     class Unknown(cause: Exception) : IOException("Android does not read it", cause)
 
-    fun decode(context: Context, uri: Uri, target: File): Result {
+    /** `tell` hears 0..1 of the file, at most 50 times. */
+    fun decode(context: Context, uri: Uri, target: File, tell: (Double) -> Unit = {}): Result {
         val extractor = MediaExtractor()
         try {
             try { extractor.setDataSource(context, uri, null) } catch (e: Exception) { throw Unknown(e) }
@@ -83,7 +84,7 @@ internal object BeatDecoder {
                 codec.start()
                 return RandomAccessFile(target, "rw").use { file ->
                     file.setLength(0)
-                    pump(extractor, codec, file.channel, mime.startsWith("audio/g711"))
+                    pump(extractor, codec, file.channel, mime.startsWith("audio/g711"), if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0, tell)
                 }
             } finally {
                 codec.release()
@@ -103,12 +104,13 @@ internal object BeatDecoder {
         if (delay > 8000) format.setInteger("encoder-delay", Math.round(delay * 1000.0 / format.getInteger(MediaFormat.KEY_SAMPLE_RATE)).toInt())
     }
 
-    private fun pump(extractor: MediaExtractor, codec: MediaCodec, out: FileChannel, pieces: Boolean): Result {
+    private fun pump(extractor: MediaExtractor, codec: MediaCodec, out: FileChannel, pieces: Boolean, long: Long, tell: (Double) -> Unit): Result {
         val info = MediaCodec.BufferInfo()
         val writer = Writer(out)
         // Android reads up to 64 KB of A-law or µ-law at once, but its decoder takes only 8 KB.
         val big = if (pieces) ByteBuffer.allocateDirect(1 shl 17).apply { window(0, 0) } else null
         var inputDone = false
+        var told = 0L
         var lastProgress = System.nanoTime()
         while (true) {
             if (!inputDone) {
@@ -119,8 +121,10 @@ internal object BeatDecoder {
                         codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         inputDone = true
                     } else {
-                        codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
+                        val at = extractor.sampleTime
+                        codec.queueInputBuffer(index, 0, size, at, 0)
                         if (big?.hasRemaining() != true) extractor.advance()
+                        if (long > 0 && at * 50 / long > told) { told = at * 50 / long; tell(minOf(1.0, at.toDouble() / long)) }
                     }
                     lastProgress = System.nanoTime()
                 }
@@ -182,6 +186,8 @@ internal object BeatDecoder {
         private var encoding = AudioFormat.ENCODING_PCM_16BIT
         private var frames = 0L
         private var buffer: ByteBuffer = ByteBuffer.allocateDirect(1 shl 16).order(ByteOrder.LITTLE_ENDIAN)
+        private var shorts = ShortArray(0)
+        private var floats = FloatArray(0)
         val ready get() = inChannels > 0
 
         fun format(format: MediaFormat) {
@@ -233,7 +239,13 @@ internal object BeatDecoder {
             val start = source.position()
             // After a change of the channels: mono goes to all, and extra channels fall away.
             fun at(frame: Int, c: Int) = sample(source, start + (frame * inChannels + (if (inChannels == 1) 0 else c % inChannels)) * width)
-            if (made == count) {
+            if (made == count && channels == inChannels && encoding == AudioFormat.ENCODING_PCM_16BIT) {
+                // Almost every file. A song of 3 minutes: 0.2 s, and 0.5 s with a call for each sample (emulator).
+                if (shorts.size < count * channels) { shorts = ShortArray(count * channels); floats = FloatArray(count * channels) }
+                source.asShortBuffer().get(shorts, 0, count * channels)
+                for (i in 0 until count * channels) floats[i] = shorts[i] / 32768f
+                buffer.asFloatBuffer().put(floats, 0, count * channels)
+            } else if (made == count) {
                 for (frame in 0 until count) for (c in 0 until channels) buffer.putFloat(at(frame, c))
             } else {
                 // Another rate than the file: on a line between two samples.

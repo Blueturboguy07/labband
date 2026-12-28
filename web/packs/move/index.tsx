@@ -3,11 +3,10 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { Ask, Dialog, DialogButtons, Field, Icon, NumberDialog, type IconName } from '../../ui'
 import { useBack } from '../../feel'
-import { levels } from '../../engine'
 import { ui } from '../../store'
 import { closeReport } from '../../report'
 import type { SlotProps } from '../../routes'
-import { add, cancel, choose, dropRow, finish, lengthOf, markSeen, move, ready, room, setName, setTempo, toggleRow, type Row, type Song } from './bring'
+import { add, cancel, choose, dropRow, finish, lengthOf, markSeen, move, ready, room, setName, setTempo, toggleRow, working, type Row, type Song } from './bring'
 import { pairs } from './names'
 import './move.css'
 import { own } from '../../lang'
@@ -59,7 +58,7 @@ const FROM: Record<Song['from'], string> = { notes: 'From your MIDI file', file:
 
 function Line({ song, r }: { song: Song; r: Row }) {
   const [part, setPart] = useState(0), work = r.state === 'work', mix = song.mix === r.id
-  useEffect(() => { if (!work) return; const t = setInterval(() => setPart(levels.done), 80); return () => clearInterval(t) }, [work])
+  useEffect(() => { if (!work) return; const t = setInterval(() => setPart(working() * 100), 80); return () => clearInterval(t) }, [work])
   const n = r.parts.length, info = r.state === 'wait' ? 'Waiting' : work ? 'Reading' : r.state === 'bad' ? r.error : r.kind === 'notes' ? `Notes · ${r.lines.reduce((s, l) => s + l.notes.length, 0)}` : !n ? 'Silent. It comes as an empty track' : `${time(r.seconds)}${n > 1 ? ` · ${n} regions` : ''}`
   return <div className="mv-row" data-state={r.state}>
     <span className="kind"><Icon name={r.state === 'bad' ? 'warn' : mix ? 'sliders' : r.kind === 'notes' ? 'note' : 'wave'} size={20} /></span>

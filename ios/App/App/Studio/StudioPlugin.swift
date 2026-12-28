@@ -113,7 +113,8 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
             defer { try? FileManager.default.removeItem(at: source) }
             let target = source.deletingPathExtension().appendingPathExtension("f32")
             do {
-                let raw = try BeatDecoder.decode(source, to: target)
+                let name = "import/\(source.lastPathComponent)"
+                let raw = try BeatDecoder.decode(source, to: target) { self.emit("decoding", ["file": name, "part": $0]) }
                 call.resolve(["file": "import/\(target.lastPathComponent)", "rate": raw.rate, "channels": raw.channels])
             } catch { call.reject("\(source.pathExtension), \((error as NSError).domain) \((error as NSError).code)", "decode_failed", error) }
         }
