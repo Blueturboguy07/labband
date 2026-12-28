@@ -223,4 +223,147 @@ extension SelfTest {
         check("drop", one == 2 && none == 0, "\(one), \(none)")
     }
 }
+
+/// Launch argument `-page-test`: goes through Video Mix on the real web page, with the drawn camera and silence as the microphone.
+/// The page hears that this phone is signed in and that publik is not reachable: the test talks to nobody. Its files are in a new folder.
+final class PageTestController: StudioViewController {
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pagetest-\(UUID().uuidString)")
+    private var project: URL { folder.appendingPathComponent("project") }
+    private var passed = 0, failed = 0, begun = false
+
+    override func makeStudio() -> StudioPlugin {
+        let audio = StudioAudio(projectURL: project)
+        audio.outputOnly = true
+        return StudioPlugin(audio: audio)
+    }
+
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        // A project with a click on each beat, and no questions of the first start.
+        let files = project.appendingPathComponent("files"), date = Int(Date().timeIntervalSince1970 * 1000)
+        try? FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+        for (name, text) in [
+            ("shelf.json", #"{"favs":[],"presets":[],"recentFx":[],"favFx":[],"extra":{"warned":1,"moved":1},"verbs":4}"#),
+            ("library.json", #"[{"id":"p1","name":"Night Drive","date":\#(date),"made":\#(date),"revs":[{"id":"r1","date":\#(date)}],"tracks":1,"seconds":20,"tempo":120,"key":"-"}]"#),
+            ("song-r1.json", #"{"verbs":4,"tracks":[{"id":"a","name":"Beat","kind":"voice","color":1,"muted":false,"solo":false,"vol":0.7079,"pan":0.5,"fx":null,"collapsed":false,"frozen":false,"regions":[{"id":"r","start":0,"dur":2,"len":2,"offset":0,"wave":"silent","clip":"click:120|4|1|Side-stick","loop":10}]}],"tempo":120,"beats":4,"note":4,"key":"-","master":0.7079,"cycle":false,"cycleFrom":0,"cycleTo":1}"#),
+        ] { try? Data(text.utf8).write(to: files.appendingPathComponent(name)) }
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: """
+            { const real = Capacitor.nativePromise.bind(Capacitor), me = JSON.stringify({key: 'pk_offline_test', installId: 'test', embedUrl: null, claimed: true});
+              Capacitor.nativePromise = async (plugin, method, o) => {
+                if (plugin === 'CapacitorHttp') throw new Error('offline');
+                if (plugin === 'Publik' && (method === 'read' || method === 'write')) return o.name === 'install' ? {value: me} : {};
+                const r = await real(plugin, method, o);
+                return plugin === 'Studio' && method === 'start' ? {...r, mic: true} : r;
+              } }
+            window.at = name => [...document.querySelectorAll('button, [role=slider]')].find(e => (e.getAttribute('aria-label') || e.textContent).trim().startsWith(name) && e.getBoundingClientRect().width && !e.disabled);
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !begun else { return }
+        begun = true
+        Task {
+            do { try await run() } catch {
+                check("the test ran to its end", false, "\(error)")
+                try? await picture("99-stopped")
+            }
+            try? FileManager.default.removeItem(at: folder)
+            print("PAGETEST \(failed == 0 ? "PASS" : "FAIL"): \(passed) passed, \(failed) failed")
+            fflush(stdout)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            exit(failed == 0 ? 0 : 1)
+        }
+    }
+
+    private struct Late: Error { let what: String }
+    private func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+        if ok { passed += 1 } else { failed += 1 }
+        print("\(ok ? "ok  " : "FAIL") page: \(name)\(detail.isEmpty ? "" : ": \(detail)")")
+        fflush(stdout)
+    }
+    private func js(_ body: String) async throws -> String { try await webView!.callAsyncJavaScript(body, arguments: [:], in: nil, contentWorld: .page) as? String ?? "" }
+    private func until(_ what: String, _ test: String, _ seconds: Double = 60) async throws {
+        let end = Date() + seconds
+        while Date() < end {
+            if (try? await js("return \(test) ? 'yes' : ''")) == "yes" { return }
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        throw Late(what: what)
+    }
+    private func sees(_ name: String) async throws { try await until(name, "at('\(name)')") }
+    /// `part`: the place on a slider.
+    private func tap(_ name: String, _ part: Double = 0.5) async throws {
+        try await sees(name)
+        _ = try await js("const e = at('\(name)'), q = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: q.x + q.width * \(part), clientY: q.y + q.height / 2})); return ''")
+        try await Task.sleep(nanoseconds: 700_000_000)
+    }
+    private func back() async throws {
+        _ = try await js("window.studioBack(); return ''")
+        try await Task.sleep(nanoseconds: 700_000_000)
+    }
+    private func picture(_ name: String) async throws {
+        try await Task.sleep(nanoseconds: 700_000_000)
+        print("PICTURE page-\(name)")
+        fflush(stdout)
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+    }
+
+    private func run() async throws {
+        try await tap("Produce")
+        try await tap("Video Mix")
+        try await until("the first sheet", "document.body.innerText.includes('Make your music more discoverable')")
+        try await picture("03-first")
+        try await back()
+        try await sees("Record")
+        try await picture("04-camera")
+        try await tap("Change Camera")
+        try await tap("Open FX")
+        try await tap("Soul")
+        try await picture("07-fx-chosen")
+        try await back()
+        try await tap("Add Track")
+        try await picture("08-pick")
+        try await tap("Night Drive")
+        try await sees("Remove Track")
+        try await picture("09-track")
+        try await tap("Record")
+        try await sees("Stop")
+        try await picture("11-record")
+        try await until("5 s", "/0:(0[5-9]|[1-5][0-9]) \\/ 3:00/.test(document.body.innerText)")
+        try await tap("Stop")
+        try await sees("Download")
+        try await until("the film plays", "document.querySelector('video.vm-film')?.currentTime > 0.5 && !document.querySelector('video.vm-film').paused")
+        let film = try await js("const v = document.querySelector('video.vm-film'), a = v.currentTime; await new Promise(r => setTimeout(r, 700)); return `${v.videoWidth} x ${v.videoHeight}, ${a.toFixed(2)} s, ${v.currentTime.toFixed(2)} s, ${v.currentTime !== a ? 'moves' : 'stands'}`")
+        check("the film plays on the edit page", film.hasPrefix("720 x 1280") && film.hasSuffix("moves"), film)
+        try await picture("12-edit")
+        try await tap("Change Volume")
+        try await tap("Track", 0.98)
+        try await picture("15-volume")
+        try await tap("Done")
+        try await tap("Download")
+        try await until("the message about the saved video", "document.body.innerText.includes('Video saved to your photos')", 90)
+        try await picture("13-saved")
+        let folder = project.appendingPathComponent("video").path, name = try FileManager.default.contentsOfDirectory(atPath: folder).first { $0.hasPrefix("LabBand") }
+        if let name {
+            let seen = try FilmTest.look(URL(fileURLWithPath: folder + "/" + name))
+            check("the video", seen.size == CGSize(width: 720, height: 1280) && seen.kinds == "AAC 48000 Hz 2 ch" && seen.end > 4.8 && seen.pictures > 60, "\(name): \(seen.pictures) pictures, \(seen.end) s, \(seen.tracks), \(seen.kinds)")
+            let raw = try BeatDecoder.decode(URL(fileURLWithPath: folder + "/" + name))
+            let bytes = try Data(contentsOf: raw.url), second = Int(raw.rate) * raw.channels
+            try? FileManager.default.removeItem(at: raw.url)
+            let all = bytes.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+            let loud = stride(from: 0, to: all.count - second, by: second).map { all[$0..<$0 + second].reduce(0) { max($0, abs($1)) } }
+            check("the track is in the whole video", !loud.isEmpty && loud.allSatisfy { $0 > 0.02 }, "loudest sample of each second: \(loud)")
+        } else { check("the video", false, "no file") }
+        try await back()
+        try await picture("18-discard")
+        try await tap("Discard")
+        try await sees("Record")
+        try await tap("Close")
+        try await sees("Video Mix")
+        try await picture("19-closed")
+        let rest = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [], clips = (try? FileManager.default.contentsOfDirectory(atPath: project.appendingPathComponent("clips").path)) ?? []
+        check("nothing is left", rest.isEmpty && clips.isEmpty && webView!.isOpaque, "\(rest) \(clips)")
+    }
+}
 #endif

@@ -30,7 +30,7 @@ final class CameraPlugin: CAPInstancePlugin, CAPBridgedPlugin {
 
     #if DEBUG
     /// The simulator has no camera. With this launch argument a drawn one takes its place, also in the normal app.
-    static let isDrawn = CommandLine.arguments.contains("-drawn-camera") || CommandLine.arguments.contains("-selftest")
+    static let isDrawn = ["-drawn-camera", "-selftest", "-page-test"].contains(where: CommandLine.arguments.contains)
     #else
     static let isDrawn = false
     #endif

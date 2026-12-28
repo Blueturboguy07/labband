@@ -28,25 +28,33 @@ xcrun simctl boot "$phone" 2>/dev/null || true
 xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$app"
 xcrun simctl privacy "$phone" grant photos-add "$bundle"
-# The self test ends the app by itself. The timer stops a test that hangs.
-xcrun simctl launch --console "$phone" "$bundle" -selftest -photos >"$out/selftest.txt" 2>&1 & test=$!
-( sleep 600; kill "$test" 2>/dev/null ) & timer=$!
-# The self test waits 4 s at each line "PICTURE <name>".
-taken=" "
-while kill -0 "$test" 2>/dev/null; do
-  for name in $(sed -n 's/^PICTURE //p' "$out/selftest.txt"); do
-    case "$taken" in *" $name "*) ;; *) taken="$taken$name "; xcrun simctl io "$phone" screenshot "$out/$name.png" 2>/dev/null || true ;; esac
+# A test ends the app by itself. The timer stops a test that hangs. $1 = the file for its text, then the launch arguments.
+test_app() {
+  local text="$out/$1" taken=" " test timer name
+  shift
+  xcrun simctl launch --console "$phone" "$bundle" "$@" >"$text" 2>&1 & test=$!
+  ( sleep 600; kill "$test" 2>/dev/null ) & timer=$!
+  # The test waits at each line "PICTURE <name>".
+  while kill -0 "$test" 2>/dev/null; do
+    for name in $(sed -n 's/^PICTURE //p' "$text"); do
+      case "$taken" in *" $name "*) ;; *) taken="$taken$name "; xcrun simctl io "$phone" screenshot "$out/$name.png" 2>/dev/null || true ;; esac
+    done
+    sleep 0.5
   done
-  sleep 0.5
-done
-wait "$test" || true
-kill "$timer" 2>/dev/null || true
+  wait "$test" || true
+  kill "$timer" 2>/dev/null || true
+}
+test_app selftest.txt -selftest -photos
 cat "$out/selftest.txt"
 grep -q 'SELFTEST PASS' "$out/selftest.txt"
 # The saved video is in the photos of the simulator.
 size="$(sed -n 's/^SAVED //p' "$out/selftest.txt")"
 photos="$HOME/Library/Developer/CoreSimulator/Devices/$phone/data/Media/DCIM"
 find "$photos" -type f -exec stat -f '%z %N' {} \; | tee "$out/photos.txt" | grep -i "^$size .*\.mp4$" || { echo "The video is not in the photos" >&2; exit 1; }
+# Video Mix on the real page.
+test_app pagetest.txt -page-test
+grep -v '^⚡️' "$out/pagetest.txt" | grep -E '^(ok|FAIL|PAGETEST|PICTURE)|error|Error' | head -80 || true
+grep -q 'PAGETEST PASS' "$out/pagetest.txt"
 xcrun simctl launch "$phone" "$bundle"
 sleep 25 # a cold simulator is slow
 xcrun simctl io "$phone" screenshot "$out/first-page.png"

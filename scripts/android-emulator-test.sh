@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the two debug APKs on the running emulator and runs the instrumentation tests.
-# Then it opens the release APK and checks that the first screen shows.
+# Then it opens the release APK and checks that the first screen shows. At last it goes through Video Mix (video-mix-check.mjs).
 # Usage: android-emulator-test.sh app-debug.apk app-debug-androidTest.apk [app-release.apk]
 set -eu
 # ABI=armeabi-v7a = the library for phones with 32 bits. The emulator must be able to translate it.
@@ -47,3 +47,5 @@ adb shell input tap $at
 sleep 12
 adb exec-out screencap -p > signin.png
 adb shell pidof com.publikhq.soundtest
+adb uninstall com.publikhq.soundtest
+node scripts/video-mix-check.mjs "$1" video-mix

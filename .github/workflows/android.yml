@@ -107,6 +107,9 @@ jobs:
         with:
           path: apk
           merge-multiple: true
+      # ffmpeg reads the saved videos of video-mix-check.mjs.
+      - if: matrix.release != ''
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: Free disk space for the emulator
         run: sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet && df -h /
       - name: Turn on KVM
@@ -137,6 +140,7 @@ jobs:
             instrument.txt
             logcat.txt
             shots
+            video-mix
             release.png
             signin.png
             release.txt
