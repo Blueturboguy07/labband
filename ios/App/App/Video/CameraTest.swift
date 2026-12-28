@@ -72,7 +72,7 @@ enum FilmTest {
         try file.write(from: buffer)
     }
 
-    struct Seen { var white = -1.0, click = -1.0, pictures = 0, first = -1.0, last = -1.0, end = 0.0, size = CGSize.zero, turned = false, tracks = "", kinds = "" }
+    struct Seen { var white = -1.0, click = -1.0, pictures = 0, first = -1.0, last = -1.0, end = 0.0, size = CGSize.zero, turned = false, tracks = "", kinds = "", codec = "" }
 
     /// Reads a video back like a player: the ms of the white picture and of the click.
     static func look(_ url: URL) throws -> Seen {
@@ -83,6 +83,7 @@ enum FilmTest {
         guard let video = asset.tracks(withMediaType: .video).first else { return seen }
         seen.size = video.naturalSize.applying(video.preferredTransform)
         seen.turned = !video.preferredTransform.isIdentity
+        if let format = video.formatDescriptions.first { seen.codec = CMFormatDescriptionGetMediaSubType(format as! CMFormatDescription) == kCMVideoCodecType_H264 ? "H.264" : "not H.264" }
         let reader = try AVAssetReader(asset: asset)
         let pictures = AVAssetReaderTrackOutput(track: video, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         reader.add(pictures)
@@ -115,6 +116,43 @@ enum FilmTest {
             if let i = all.firstIndex(where: { abs($0) > 0.4 }) { seen.click = Clock.ms(block.presentationTimeStamp) + Double(i / 2) / 48 }
         }
         return seen
+    }
+
+    /// The left channel of a video of 48000 Hz and two channels, as a player gives it: sample 0 belongs to the time 0.
+    static func hear(_ url: URL) throws -> [Float] {
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let track = asset.tracks(withMediaType: .audio).first else { return [] }
+        let ears = try AVAssetReader(asset: asset)
+        let blocks = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
+                                                                             AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false])
+        ears.add(blocks)
+        ears.startReading()
+        var heard: [Float] = []
+        while let block = blocks.copyNextSampleBuffer() {
+            guard let data = CMSampleBufferGetDataBuffer(block) else { continue }
+            var all = [Float](repeating: 0, count: CMBlockBufferGetDataLength(data) / 4)
+            CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: all.count * 4, destination: &all)
+            let place = Int((block.presentationTimeStamp.seconds * 48_000).rounded())
+            if place > heard.count { heard += [Float](repeating: 0, count: place - heard.count) }
+            heard += stride(from: max(0, heard.count - place) * 2, to: all.count, by: 2).map { all[$0] }
+        }
+        return heard
+    }
+
+    /// The clicks at these times (s): how far each one is away (ms), how loud it is, and the loudest sound beside them.
+    static func clicks(_ heard: [Float], at times: [Double]) -> (far: [Double], loud: [Float], beside: Float) {
+        func part(_ from: Double, _ to: Double) -> Range<Int> { let a = min(heard.count, max(0, Int(from * 48_000))); return a..<max(a, min(heard.count, Int(to * 48_000))) }
+        var far: [Double] = [], loud: [Float] = [], beside: Float = 0, silentFrom = 0.0
+        for time in times {
+            let near = part(time - 0.06, time + 0.06), top = heard[near].reduce(0) { max($0, abs($1)) }
+            loud.append(top)
+            far.append(top > 0 ? (Double(heard[near].firstIndex { abs($0) >= top * 0.3 }!) / 48_000 - time) * 1000 : 999)
+        }
+        for time in times.sorted() + [Double(heard.count) / 48_000 + 0.06] {
+            beside = heard[part(silentFrom, time - 0.06)].reduce(beside) { max($0, abs($1)) }
+            silentFrom = time + 0.35
+        }
+        return (far, loud, beside)
     }
 
     /// Returns the last joined video.

@@ -105,11 +105,11 @@ enum ImportTest {
     private static func far(_ a: [[Int]], _ b: [[Int]]) -> Int { zip(a, b).flatMap { zip($0, $1).map { abs($0 - $1) } }.max() ?? 999 }
 
     /// The numbers of one picture as they are in the file, without the turn: BGRA.
-    private struct Raw {
+    struct Raw {
         var width = 0, height = 0, bytes: [UInt8] = []
         func at(_ x: Int, _ y: Int) -> [Int] { [2, 1, 0].map { Int(bytes[(y * width + x) * 4 + $0]) } }
     }
-    private static func raw(_ url: URL, picture number: Int) throws -> Raw {
+    static func raw(_ url: URL, picture number: Int) throws -> Raw {
         let asset = AVURLAsset(url: url), reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: asset.tracks(withMediaType: .video)[0], outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         reader.add(output)

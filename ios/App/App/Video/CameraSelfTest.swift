@@ -308,6 +308,8 @@ final class PageTestController: StudioViewController {
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pagetest-\(UUID().uuidString)")
     private var project: URL { folder.appendingPathComponent("project") }
     private var passed = 0, failed = 0, begun = false
+    /// `back` and `front`: where the phone put this app.
+    private var trips: [String] = []
 
     override func makeStudio() -> StudioPlugin {
         let audio = StudioAudio(projectURL: project)
@@ -322,8 +324,10 @@ final class PageTestController: StudioViewController {
         try? FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
         for (name, text) in [
             ("shelf.json", #"{"favs":[],"presets":[],"recentFx":[],"favFx":[],"extra":{"warned":1,"moved":1},"verbs":4}"#),
-            ("library.json", #"[{"id":"p1","name":"Night Drive","date":\#(date),"made":\#(date),"revs":[{"id":"r1","date":\#(date)}],"tracks":1,"seconds":20,"tempo":120,"key":"-"}]"#),
+            ("library.json", #"[{"id":"p1","name":"Night Drive","date":\#(date),"made":\#(date),"revs":[{"id":"r1","date":\#(date)}],"tracks":1,"seconds":20,"tempo":120,"key":"-"},{"id":"p2","name":"Long Road","date":\#(date),"made":\#(date),"revs":[{"id":"r2","date":\#(date)}],"tracks":1,"seconds":20,"tempo":120,"key":"-"}]"#),
             ("song-r1.json", #"{"verbs":4,"tracks":[{"id":"a","name":"Beat","kind":"voice","color":1,"muted":false,"solo":false,"vol":0.7079,"pan":0.5,"fx":null,"collapsed":false,"frozen":false,"regions":[{"id":"r","start":0,"dur":2,"len":2,"offset":0,"wave":"silent","clip":"click:120|4|1|Side-stick","loop":10}]}],"tempo":120,"beats":4,"note":4,"key":"-","master":0.7079,"cycle":false,"cycleFrom":0,"cycleTo":1}"#),
+            // Four clicks from 8 s on, and nothing before them: the clicks in a video tell which part of the track is in it.
+            ("song-r2.json", #"{"verbs":4,"tracks":[{"id":"a","name":"Beat","kind":"voice","color":1,"muted":false,"solo":false,"vol":0.7079,"pan":0.5,"fx":null,"collapsed":false,"frozen":false,"regions":[{"id":"r","start":8,"dur":2,"len":2,"offset":0,"wave":"silent","clip":"click:120|4|1|Side-stick"},{"id":"s","start":18,"dur":2,"len":2,"offset":0,"wave":"silent","clip":"click:120|4|1|Side-stick"}]}],"tempo":120,"beats":4,"note":4,"key":"-","master":0.7079,"cycle":false,"cycleFrom":0,"cycleTo":1}"#),
         ] { try? Data(text.utf8).write(to: files.appendingPathComponent(name)) }
         webView?.configuration.userContentController.addUserScript(WKUserScript(source: """
             { const real = Capacitor.nativePromise.bind(Capacitor), me = JSON.stringify({key: 'pk_offline_test', installId: 'test', embedUrl: null, claimed: true});
@@ -339,6 +343,23 @@ final class PageTestController: StudioViewController {
             window.at = name => [...document.querySelectorAll('button, [role=slider]')].find(e => { if (e.disabled || !(e.getAttribute('aria-label') || e.textContent).trim().startsWith(name)) return false
               let q = e.getBoundingClientRect(); if (q.right > innerWidth) { e.scrollIntoView({ inline: 'center', block: 'nearest' }); q = e.getBoundingClientRect() }
               const t = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); return q.width && t && (e.contains(t) || t.contains(e)) });
+            // Fingers on the page. `steps`: the places of all fingers, one list after the other. The first one touches, the last one lets go.
+            window.fingers = async steps => {
+              const wait = () => new Promise(r => setTimeout(r, 40)), on = [];
+              const send = (type, i, [x, y]) => (on[i] ||= document.elementFromPoint(x, y)).dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, composed: true,
+                pointerId: 71 + i, pointerType: 'touch', isPrimary: !i, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y}));
+              for (const [i, p] of steps[0].entries()) { send('pointerdown', i, p); await wait() }
+              for (const step of steps) { step.forEach((p, i) => send('pointermove', i, p)); await wait() }
+              steps.at(-1).forEach((p, i) => send('pointerup', i, p)); await wait() };
+            // Each jump of the film on the edit page (s on the clock of the page), and what else its player says.
+            window.jumps = []; window.said = []; { let at = 0;
+              for (const name of ['loadstart', 'loadedmetadata', 'canplay', 'emptied', 'error', 'waiting', 'stalled', 'playing', 'pause', 'timeupdate', 'seeking', 'seeked']) document.addEventListener(name, ({target: v}) => {
+                if (!v.matches?.('video.vm-film')) return;
+                const now = performance.now() / 1000, open = jumps.find(j => !j.end);
+                if (name === 'timeupdate') { if (!v.seeking) at = v.currentTime; return }
+                if (name === 'seeking' || name === 'seeked' || name === 'emptied') { if (open) { open.end = now; open.how = name } }
+                if (name === 'seeking') jumps.push({at: now, from: at, to: v.currentTime}); else if (name !== 'seeked') said.push(`${now.toFixed(2)} ${name}`);
+              }, true) }
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
@@ -396,6 +417,8 @@ final class PageTestController: StudioViewController {
     }
 
     private func run() async throws {
+        // Where the sound of the core is.
+        _ = try await js("await Capacitor.Plugins.Studio.addListener('live', d => { window.live = JSON.parse(d.json) }); return ''")
         try await tap("Produce")
         try await tap("Video Mix")
         try await until("the first sheet", "document.body.innerText.includes('Make your music more discoverable')")
@@ -421,38 +444,238 @@ final class PageTestController: StudioViewController {
         try await tap("Stop")
         try await sees("Download")
         await replies()
-        try await until("the film plays", "document.querySelector('video.vm-film')?.currentTime > 0.5 && !document.querySelector('video.vm-film').paused && !document.querySelector('video.vm-film').seeking", 90)
-        // 12 looks, as on Android: a slow simulator seeks for more than a second, and `paused` is false in that time.
-        let film = try await js("const v = document.querySelector('video.vm-film'), all = []; for (let i = 0; i < 12; i++) { all.push([v.currentTime.toFixed(2), +v.seeking, +v.paused, v.readyState]); await new Promise(r => setTimeout(r, 500)) } const moves = all.slice(1).filter((p, i) => p[0] !== all[i][0]).length; return `${v.videoWidth} x ${v.videoHeight}, ${moves > 6 ? 'moves' : 'stands'}, ${moves} of 11 (time/seeking/paused/ready ${all.map(p => p.join('/')).join(' ')}), ${v.error?.code ?? 'no error'}`")
-        check("the film plays on the edit page", film.hasPrefix("720 x 1280, moves"), film)
+        try await plays("the film plays on the edit page", "720 x 1280")
         try await picture("12-edit")
+        try await away()
         try await tap("Change Volume")
         try await tap("Track", 0.98)
         try await picture("15-volume")
         try await tap("Done")
-        try await tap("Download")
-        try await until("the message about the saved video", "document.body.innerText.includes('Video saved to your photos')", 90)
-        try await picture("13-saved")
-        let folder = project.appendingPathComponent("video").path, name = try FileManager.default.contentsOfDirectory(atPath: folder).first { $0.hasPrefix("LabBand") }
-        if let name {
-            let seen = try FilmTest.look(URL(fileURLWithPath: folder + "/" + name))
-            check("the video", seen.size == CGSize(width: 720, height: 1280) && seen.kinds == "AAC 48000 Hz 2 ch" && seen.end > 4.8 && seen.pictures > 60, "\(name): \(seen.pictures) pictures, \(seen.end) s, \(seen.tracks), \(seen.kinds)")
-            let raw = try BeatDecoder.decode(URL(fileURLWithPath: folder + "/" + name))
+        if let video = try await download("13-saved") {
+            let seen = try FilmTest.look(video)
+            check("the video", seen.size == CGSize(width: 720, height: 1280) && seen.kinds == "AAC 48000 Hz 2 ch" && seen.codec == "H.264" && seen.end > 4.8 && seen.pictures > 60, "\(video.lastPathComponent): \(seen.pictures) pictures, \(seen.end) s, \(seen.tracks), \(seen.codec), \(seen.kinds)")
+            let raw = try BeatDecoder.decode(video)
             let bytes = try Data(contentsOf: raw.url), second = Int(raw.rate) * raw.channels
             try? FileManager.default.removeItem(at: raw.url)
             let all = bytes.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
             let loud = stride(from: 0, to: all.count - second, by: second).map { all[$0..<$0 + second].reduce(0) { max($0, abs($1)) } }
             check("the track is in the whole video", !loud.isEmpty && loud.allSatisfy { $0 > 0.02 }, "loudest sample of each second: \(loud)")
         } else { check("the video", false, "no file") }
-        try await back()
-        try await picture("18-discard")
-        try await tap("Discard")
-        try await sees("Record")
+        try await discard("18-discard")
+        try await imported()
+        try await discard("29-discard")
         try await tap("Close")
         try await sees("Video Mix")
         try await picture("19-closed")
-        let rest = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [], clips = (try? FileManager.default.contentsOfDirectory(atPath: project.appendingPathComponent("clips").path)) ?? []
+        let rest = files(), clips = (try? FileManager.default.contentsOfDirectory(atPath: project.appendingPathComponent("clips").path)) ?? []
         check("nothing is left", rest.isEmpty && clips.isEmpty && webView!.isOpaque, "\(rest) \(clips)")
+    }
+
+    private var videos: URL { project.appendingPathComponent("video") }
+    private func files() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: videos.path).sorted()) ?? [] }
+
+    /// Presses Download. Gives the video that is in the photos then.
+    private func download(_ name: String) async throws -> URL? {
+        let told = "document.body.innerText.includes('Video saved to your photos')"
+        try await until("the old message goes away", "!\(told)")
+        try await tap("Download")
+        try await until("the message about the saved video", told, 120)
+        try await picture(name)
+        return files().first { $0.hasPrefix("LabBand") }.map { videos.appendingPathComponent($0) }
+    }
+
+    private func discard(_ name: String) async throws {
+        try await back()
+        try await picture(name)
+        let had = files()
+        try await tap("Discard")
+        try await sees("Record")
+        for _ in 0..<40 where !files().isEmpty { try await Task.sleep(nanoseconds: 250_000_000) }
+        check("Discard leaves no film file", !had.isEmpty && files().isEmpty, "before \(had), after \(files())")
+    }
+
+    /// Looks at the film each 0.5 s, until it moved in more than 6 of 11 looks in a row, but not longer than 30 s. A slow simulator jumps for more than a second, and `paused` is false in that time.
+    /// The log has each look and each jump: a jump without an end is a player that hangs, many jumps are a page that chases the sound.
+    private func plays(_ name: String, _ size: String) async throws {
+        // A film that hangs ends this wait, and the looks tell why.
+        try? await until("the film starts", "(v => v && v.currentTime > 0.5 && v.readyState > 1 && !v.paused && !v.seeking)(document.querySelector('video.vm-film'))")
+        let text = try await js("""
+            const film = () => document.querySelector('video.vm-film'), all = [], clock = () => performance.now() / 1000, began = clock(); let moves = 0;
+            while (clock() - began < 30) {
+              const v = film(); if (v) all.push([clock().toFixed(2), v.currentTime.toFixed(2), +v.seeking, v.readyState, +v.paused, window.live?.position?.toFixed(2) ?? '-', window.live?.playing ? 1 : 0]);
+              const last = all.slice(-12); moves = last.slice(1).filter((p, i) => p[1] !== last[i][1]).length;
+              if (last.length === 12 && moves > 6) break;
+              await new Promise(r => setTimeout(r, 500));
+            }
+            const v = film(), now = clock(), long = j => (j.end ?? now) - j.at, top = jumps.reduce((a, j) => !a || long(j) > long(a) ? j : a, null), sound = new Set(all.slice(-12).map(p => p[5])).size;
+            const list = jumps.slice(-60).map(j => `${j.at.toFixed(2)}-${j.end?.toFixed(2) ?? 'open'} (${long(j).toFixed(2)} s, ${j.how ?? 'no end'}) ${j.from.toFixed(2)}->${j.to.toFixed(2)}`), words = said.slice(-60);
+            const text = `${v?.videoWidth} x ${v?.videoHeight}, ${moves > 6 ? 'moves' : 'stands'}, ${moves} of 11 after ${(now - began).toFixed(1)} s, ${jumps.length} jumps, the longest ${top ? long(top).toFixed(2) + ' s' + (top.end ? '' : ' without an end') : '-'}, ${v?.error ? 'error ' + v.error.code : 'no error'}, the sound is at ${sound} places`;
+            window.jumps = jumps.filter(j => !j.end); window.said = [];
+            return [text, `time/film/seeking/ready/paused/sound/sound plays: ${all.map(p => p.join('/')).join(' ')}`, `jumps (start-end, from->to): ${list.join(', ')}`, `player: ${words.join(', ')}`].join('\\n');
+            """)
+        let lines = text.components(separatedBy: "\n")
+        for line in lines.dropFirst() { print("PAGETEST film: \(line)") }
+        check(name, lines[0].hasPrefix("\(size), moves") && !lines[0].hasSuffix(" at 1 places"), lines[0])
+    }
+
+    @objc private func wentBack() { trips.append("back") }
+    @objc private func cameFront() { trips.append("front") }
+
+    /// Another app comes to the front, then this one again: scripts/ios-simulator-test.sh does it at the line AWAY. The take stays, and it plays.
+    private func away() async throws {
+        let center = NotificationCenter.default, was = files(), look = "return document.querySelector('video.vm-film')?.src ?? 'no film'", film = try await js(look)
+        center.addObserver(self, selector: #selector(wentBack), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(cameFront), name: UIApplication.didBecomeActiveNotification, object: nil)
+        _ = try await js("window.hides = []; document.addEventListener('visibilitychange', () => hides.push(document.hidden ? 'hidden' : 'seen')); return ''")
+        trips = []
+        print("AWAY")
+        fflush(stdout)
+        for _ in 0..<240 where !(trips.first == "back" && trips.last == "front") { try await Task.sleep(nanoseconds: 250_000_000) }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let page = try await js("return hides.join(' ')"), now = try await js(look)
+        check("the app was in the back, and the take is still there", trips.first == "back" && trips.last == "front" && now == film && film != "no film" && files() == was && was.contains { $0.hasPrefix("film-") }, "\(trips), page: \(page), \(files())")
+        try await plays("the take plays after the return", "720 x 1280")
+        try await picture("14-returned")
+    }
+
+    /// A film of the phone: without text, then with a text, a sticker and a part of a track. The saved videos must show and play what the edit page does.
+    private func imported() async throws {
+        try await tap("Remove Track")
+        let source = folder.appendingPathComponent("My holiday.mp4")
+        // 4 s, as an iPhone writes it. At 2 s one picture is white, and a click sounds.
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global().async { do { try ImportTest.film(source, .init(width: 1920, height: 1080, turn: 90, seconds: 4)); done.resume() } catch { done.resume(throwing: error) } }
+        }
+        try await tap("Import")
+        for _ in 0..<60 { if let open = presentedViewController as? PHPickerViewController, !open.isBeingPresented { break }; try await Task.sleep(nanoseconds: 500_000_000) }
+        guard presentedViewController is PHPickerViewController, let camera = bridge?.plugin(withName: "Camera") as? CameraPlugin else { return check("Import opens the picker", false) }
+        try await picture("20-picker")
+        // The picker is another process, and a test cannot tap in it. So the plugin gets the film here, as from its delegate.
+        await withCheckedContinuation { done in dismiss(animated: true) { done.resume() } }
+        let item = NSItemProvider(contentsOf: source)
+        item?.suggestedName = "My holiday"
+        camera.chosen(item)
+        try await picture("21-importing")
+        try await sees("Download")
+        try await plays("the imported film plays on the edit page", "720 x 1280")
+        try await picture("22-imported")
+
+        guard let first = try await download("22-saved-without-text") else { return check("the video without a text", false, "no file") }
+        let plain = try FilmTest.look(first), plainSound = FilmTest.clicks(try FilmTest.hear(first), at: [2]), plainPicture = try ImportTest.raw(first, picture: 30)
+        check("the video without a text", good(plain, seconds: 4) && abs(plain.white - 2000) < 40, told(plain))
+        check("the sound of the film in it", good(plainSound), "\(plainSound)")
+
+        try await tap("Add Text")
+        let wrote = try await js("""
+            const f = document.querySelector('.vm-text textarea'); f.focus(); document.execCommand('insertText', false, 'FILM');
+            if (f.value !== 'FILM') { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(f, 'FILM'); f.dispatchEvent(new Event('input', {bubbles: true})) }
+            return f.value
+            """)
+        check("the text page", wrote == "FILM", wrote)
+        try await picture("23-text")
+        try await tap("Done")
+        // One finger moves the text up and the sticker down. Two fingers make the sticker larger and turn it.
+        let middle = "const q = at(name).getBoundingClientRect(), x = q.x + q.width / 2, y = q.y + q.height / 2, h = document.querySelector('video.vm-film').getBoundingClientRect().height;"
+        func pull(_ name: String, _ part: Double) async throws {
+            try await sees(name)
+            _ = try await js("const name = '\(name)'; \(middle) await fingers([0, 1, 2, 3, 4, 5, 6].map(i => [[x + i, y + h * \(part) * i / 6]])); return ''")
+            try await Task.sleep(nanoseconds: 700_000_000)
+        }
+        try await pull("FILM", -0.22)
+        try await tap("Stickers")
+        try await picture("24-stickers")
+        try await tap("Piano Keys")
+        try await pull("Piano Keys", 0.18)
+        _ = try await js("const name = 'Piano Keys'; \(middle) await fingers([0, 1, 2, 3, 4, 5, 6].map(i => { const a = Math.PI / 36 * i, r = 45 + i * 1.5, c = r * Math.cos(a), s = r * Math.sin(a); return [[x - c, y - s], [x + c, y + s]] })); return ''")
+        try await Task.sleep(nanoseconds: 700_000_000)
+        try await picture("25-text-and-sticker")
+
+        // The track has its first click at 8 s. The finger touches beside the window and pulls it.
+        try await tap("Add Track")
+        try await tap("Long Road")
+        try await sees("Start of the track")
+        _ = try await js("const q = at('Start of the track').getBoundingClientRect(), y = q.y + q.height / 2; await fingers([8, 8.3, 8.7, 9, 9.3].map(s => [[q.x + q.width * s / 20, y]])); return ''")
+        try await picture("26-part")
+        let part = try await js("return at('Start of the track').getAttribute('aria-valuetext')"), numbers = part.split(separator: ":").compactMap { Double($0) }, from = numbers.count == 2 ? numbers[0] * 60 + numbers[1] : -1
+        check("the part of the track", from > 6.5 && from < 7.9, "from \(part)")
+        try await tap("Done")
+
+        // Where the page shows the text (above the middle) and the sticker (below it), in pixels of the film: left, top, right, bottom.
+        let page = try await js("""
+            const c = document.querySelector('canvas.vm-layer'), b = c.getBoundingClientRect(), v = document.querySelector('video.vm-film').getBoundingClientRect(), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            return JSON.stringify([0, 1].map(half => {
+              let l = 1e9, t = 1e9, r = -1, o = -1;
+              for (let y = half * c.height >> 1; y < (half + 1) * c.height >> 1; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 127) { l = Math.min(l, x); r = Math.max(r, x + 1); t = Math.min(t, y); o = y + 1 }
+              const X = n => (n * b.width / c.width + b.x - v.x) / v.width * 720, Y = n => (n * b.height / c.height + b.y - v.y) / v.height * 1280;
+              return [X(l), Y(t), X(r), Y(o)] }))
+            """)
+        let shown = (try? JSONDecoder().decode([[Double]].self, from: Data(page.utf8))) ?? []
+        guard let second = try await download("27-saved") else { return check("the video with a text", false, "no file") }
+        let seen = try FilmTest.look(second), times = [0, 0.5, 1, 1.5].map { 8 + $0 - from } + [2], sound = FilmTest.clicks(try FilmTest.hear(second), at: times), picture = try ImportTest.raw(second, picture: 30)
+        check("the video with a text", good(seen, seconds: 4) && abs(seen.white - 2000) < 40, told(seen))
+        check("the part of the track and the film in it", good(sound), "clicks at \(times): \(sound)")
+        let marks = Self.marks(picture, plainPicture), far = zip(marks, shown).map { mark, box in zip(mark.box, box).map { abs(Double($0) - $1) }.max() ?? 999 }
+        func short(_ list: [Double]) -> String { list.map { String(format: "%.1f", $0) }.joined(separator: " ") }
+        for (i, name) in ["the text", "the sticker"].enumerated() where i < shown.count {
+            check("\(name) is at its place in the video", marks[i].count > 500 && far[i] <= 2, "page \(short(shown[i])), video \(short(marks[i].box.map(Double.init))), at most \(short([far[i]])) px away, \(marks[i].count) pixels")
+        }
+        check("the page shows a text and a sticker", shown.count == 2, page)
+        let stray = Self.stray(plainPicture, in: marks.map { $0.box })
+        check("no text in the video without a text", stray == 0, "\(stray) pixels")
+        Self.write(picture, "page-28-video-with-text")
+        Self.write(plainPicture, "page-28-video-without-text")
+    }
+
+    private func good(_ seen: FilmTest.Seen, seconds: Double) -> Bool {
+        seen.size == CGSize(width: 720, height: 1280) && abs(seen.end - seconds) < 0.05 && seen.codec == "H.264" && seen.kinds == "AAC 48000 Hz 2 ch" && seen.pictures >= 119
+    }
+    private func told(_ seen: FilmTest.Seen) -> String { "\(Int(seen.size.width)) x \(Int(seen.size.height)), \(seen.pictures) pictures, white at \(seen.white) ms, \(seen.end) s, \(seen.tracks), \(seen.codec), \(seen.kinds)" }
+    /// Each click is at its time, and beside them it is quiet.
+    private func good(_ sound: (far: [Double], loud: [Float], beside: Float)) -> Bool {
+        let least = sound.loud.min() ?? 0
+        return sound.far.allSatisfy { abs($0) < 40 } && least > 0.02 && sound.beside < least / 10
+    }
+
+    /// Where the first picture is another one than the second, above and below the middle: left, top, right, bottom, and how many pixels.
+    private static func marks(_ one: ImportTest.Raw, _ other: ImportTest.Raw) -> [(box: [Int], count: Int)] {
+        let (w, h) = (one.width, one.height)
+        guard (w, h) == (other.width, other.height) else { return [([], 0), ([], 0)] }
+        return one.bytes.withUnsafeBufferPointer { a in other.bytes.withUnsafeBufferPointer { b in
+            [0, 1].map { half -> (box: [Int], count: Int) in
+                var box = [w, h, 0, 0], count = 0
+                for y in half * h / 2..<(half + 1) * h / 2 {
+                    for x in 0..<w {
+                        let i = (y * w + x) * 4
+                        // Half of the way from the grey film to white: the edge of a letter.
+                        guard abs(Int(a[i]) - Int(b[i])) > 95 || abs(Int(a[i + 1]) - Int(b[i + 1])) > 95 || abs(Int(a[i + 2]) - Int(b[i + 2])) > 95 else { continue }
+                        count += 1
+                        box = [min(box[0], x), min(box[1], y), max(box[2], x + 1), max(box[3], y + 1)]
+                    }
+                }
+                return (box, count)
+            }
+        } }
+    }
+
+    /// Pixels in these places that are not the grey of the film. Its corners have other colors.
+    private static func stray(_ raw: ImportTest.Raw, in boxes: [[Int]]) -> Int {
+        let grey = raw.at(raw.width / 2, raw.height / 2)
+        var count = 0
+        for box in boxes where box.count == 4 && box[0] < box[2] {
+            for y in max(box[1], raw.height / 4 + 8)..<min(box[3], raw.height * 3 / 4 - 8) {
+                for x in box[0]..<box[2] where zip(raw.at(x, y), grey).contains(where: { abs($0 - $1) > 40 }) { count += 1 }
+            }
+        }
+        return count
+    }
+
+    /// For the eyes of a person: the script gives the folder.
+    private static func write(_ raw: ImportTest.Raw, _ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["PICTURES"] else { return }
+        var bytes = raw.bytes
+        let image = CGContext(data: &bytes, width: raw.width, height: raw.height, bitsPerComponent: 8, bytesPerRow: raw.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.makeImage()
+        do { try image.flatMap { UIImage(cgImage: $0).pngData() }?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")) } catch { print("PAGETEST no picture: \(error)") }
     }
 }
 #endif
