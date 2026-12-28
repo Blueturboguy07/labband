@@ -44,13 +44,13 @@ function PadWave({ pad, n = 60, whole }: { pad: Pad; n?: number; whole?: boolean
 const taping = makeStore<{ pad: number; from: number; locked: boolean; near: boolean } | { pad: -1 }>({ pad: -1 })
 const PULL = 44
 let begun: Promise<unknown> = Promise.resolve()
-async function tape(t: Track, i: number, locked = false) {
+export async function tape(t: Track, i: number, locked = false) {
   if (project.get().transport !== 'stopped') await stop()
   taping.set({ pad: i, from: 0, locked, near: false })
   haptic('hold')
   begun = engine.sample(true).then(() => { taping.set({ from: performance.now() }); return true }, e => { taping.set({ pad: -1 }); ui.set({ toast: say(e) }); return false })
 }
-async function tapeEnd(id: string, i: number) {
+export async function tapeEnd(id: string, i: number) {
   const ok = await begun
   if (taping.get().pad !== i) return
   taping.set({ pad: -1 })
@@ -113,6 +113,8 @@ const padsOf = (t: Track) => sampler(project.get().tracks.find(x => x.id === t.i
 /** The pad under the finger, or null between the pads. */
 const under = (m: PointerEvent) => { const el = document.elementFromPoint(m.clientX, m.clientY)?.closest<HTMLElement>('[data-pad]'); return el ? Number(el.dataset.pad) : null }
 const dark: number[] = []
+/** The fingers on each pad: the pad stops when the last one goes. */
+const held = new Map<string, number>()
 /** One finger plays the pad under it: the pad that it leaves stops, the pad that it reaches begins. On an empty pad nothing sounds. `stay`: only the first pad, because in the editor a drag makes a copy. Gives a function that ends the note. */
 function playPads(t: Track, first: number, e: ReactPointer<HTMLElement>, stay = false) {
   const id = e.pointerId, grid = e.currentTarget.parentElement!, light = (k: number, on: boolean) => grid.querySelector(`[data-pad="${k}"]`)?.toggleAttribute('data-lit', on)
@@ -122,8 +124,10 @@ function playPads(t: Track, first: number, e: ReactPointer<HTMLElement>, stay = 
     stopIt(when); at = k; stopIt = () => {}
     const pad = padsOf(t)[k]
     if (!pad) return
+    const key = `${t.id}:${k}`
+    held.set(key, (held.get(key) ?? 0) + 1)
     clearTimeout(dark[k]); light(k, true); touchNote(t, NOTE + k, .8, when)
-    stopIt = end => { touchNote(t, NOTE + k, 0, end); dark[k] = window.setTimeout(() => light(k, false), pad.trig === 'Gate' ? 0 : 350) }
+    stopIt = end => { const left = held.get(key)! - 1; held.set(key, left); if (left) return; touchNote(t, NOTE + k, 0, end); dark[k] = window.setTimeout(() => light(k, false), pad.trig === 'Gate' ? 0 : 350) }
   }
   const move = (m: PointerEvent) => { if (m.pointerId !== id) return; const k = under(m); if (k !== null && k !== at) { muteClick(); to(k, m.timeStamp) } }
   const up = (m: PointerEvent) => { if (m.pointerId !== id) return; to(-1, m.timeStamp); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
@@ -161,7 +165,7 @@ function Carried({ t }: { t: Track }) {
   const i = carry.use(c => c.from), pad = sampler(t).pads[i]
   return pad ? <div className="bx-pad full carried" style={{ '--p': `var(${COLORS[pad.color]})`, gridArea: `${4 - (i >> 2)} / ${i % 4 + 1} / span 1 / span 1` } as CSSProperties} aria-hidden><b>{i + 1}</b><PadWave pad={pad} /></div> : null
 }
-function PadButton({ t, i, pad, small, sel }: { t: Track; i: number; pad: Pad | null; small?: boolean; sel: boolean }) {
+export function PadButton({ t, i, pad, small, sel }: { t: Track; i: number; pad: Pad | null; small?: boolean; sel: boolean }) {
   const armed = bx.use(s => !small && !pad && (s.pop === 'add' || s.pop === 'arm') && s.pad === i), taped = taping.use().pad, dim = taped >= 0 && taped !== i, aim = carry.use(c => c.to === i), filled = filling.use(f => f.list.find(x => x.track === t.id && x.pad === i))
   const down = (e: ReactPointer<HTMLElement>) => {
     if (e.button || !pad || dim) return
@@ -181,7 +185,7 @@ function Bubble() {
   const col = s.pad % 4, row = 3 - Math.floor(s.pad / 4)
   return <span className={s.near ? 'bx-bubble shut' : 'bx-bubble'} aria-label={s.near ? 'Lock closed' : 'Pull up to lock'} style={{ left: `calc(${(col + .5) * 25}% - 22px)`, top: `calc(${row * 25}% - 26px)` }}>{!s.near && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M12 21V4M5 11l7-7 7 7" /></svg>}<Lock shut={s.near} /></span>
 }
-const Pads = ({ t, small, style }: { t: Track; small?: boolean; style?: CSSProperties }) => {
+export const Pads = ({ t, small, style }: { t: Track; small?: boolean; style?: CSSProperties }) => {
   const pads = sampler(t).pads, s = bx.use(s => ({ pad: s.pad, pop: s.pop, editing: s.editing })), carried = carry.use(c => c.from >= 0)
   return <div className={['bx-pads', small && 'small', carried && 'carry'].filter(Boolean).join(' ')} style={style}>{[3, 2, 1, 0].flatMap(r => [0, 1, 2, 3].map(c => r * 4 + c)).map(i => <PadButton key={i} t={t} i={i} pad={pads[i]} small={small} sel={s.pad === i && (s.editing || s.pop === 'starter')} />)}{small && <Carried t={t} />}<Bubble /></div>
 }
@@ -190,7 +194,7 @@ const Seg = ({ list, value, pick, style }: { list: string[]; value: string; pick
   <div className="bx-seg" style={{ position: 'absolute', left: 16, right: 16, height: 31, ...style }}>{list.map(l => <button key={l} aria-pressed={value === l} className={value === l ? 'on' : ''} onClick={() => pick(l)}>{l}</button>)}</div>
 
 /** The sound of the pad. Two fingers make it up to 8 times wider, one finger moves it, and a tap puts the start marker there. */
-function WaveBox({ i, pad }: { i: number; pad: Pad }) {
+export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
   const box = useRef<HTMLDivElement>(null), [see, setSee] = useState<Zoom>({ z: 1, x: 0 }), now = useRef(see), fingers = useRef(new Map<number, number>()), base = useRef({ z: 1, x: 0, d: 1, mid: 0 }), tap = useRef(true)
   const set = (p: Partial<Pad>) => setPad(selected(), i, p), show = (v: Zoom) => { now.current = v; setSee(v) }
   const pull = (e: ReactPointer, end: 'start' | 'end') => {

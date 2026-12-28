@@ -1,5 +1,5 @@
 // The beat tracks: what they hold and how their parts get into the song. The settings live in Track.data, so undo and save cover them.
-import { addTrack, barSeconds, beatSeconds, carve, clock, edit, editRegion, freshId, lastTake, makeStore, placeRegion, project, seek, ui, type Project, type Region, type Track } from '../../store'
+import { addTrack, barSeconds, beatSeconds, carve, clock, edit, editRegion, freshId, lastTake, makeStore, placeRegion, project, seek, ui, type Note, type Project, type Region, type Track } from '../../store'
 import { engine } from '../../engine'
 
 const data = <T,>(t: Track, base: T): T => ({ ...base, ...t.data as Partial<T> })
@@ -98,14 +98,15 @@ export function useStarter(t: Track, n: number) {
 export const newDrums = () => { addTrack('Drum Machine', 'drums', { data: { ...DRUMS } }); ui.set({ screen: 'studio', slot: 'drumMachine', trackView: null, mixer: false }) }
 
 // Notes: a finger on a key or pad sounds at once. While the song records, it is also written down, at the place that the person heard when the finger came down.
-const down = new Map<string, number>()
+const down = new Map<string, Note>()
 export function touchNote(t: Track, m: number, v: number, when = performance.now()) {
   engine.touch(t.id, m, v)
   const k = `${t.id}:${m}`, rec = project.get().transport === 'recording' && lastTake.track === t.id, at = () => Math.max(0, engine.heardAt(when) - lastTake.start) / beatSeconds(project.get())
-  if (v > 0) { if (rec) down.set(k, lastTake.notes.push({ t: at(), d: 0, m, v }) - 1); return }
-  const i = down.get(k), n = i === undefined ? undefined : lastTake.notes[i]
+  // The same key again, without an "up" between: the note before ends here.
+  const n = down.get(k)
   down.delete(k)
   if (n) n.d = Math.max(.05, at() - n.t)
+  if (v > 0 && rec) { const next = { t: at(), d: 0, m, v }; lastTake.notes.push(next); down.set(k, next) }
 }
 
 // Virtual instrument
