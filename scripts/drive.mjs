@@ -71,7 +71,15 @@ function startCore(name) {
   child.on('error', e => console.error(e))
   const say = text => new Promise(ok => { waiting.set(String(++id), ok); child.stdin.write(`${id} ${text}\n`) })
   let many = []
-  const core = { say, dir, kill: () => child.kill(), choose: f => { next = f }, chooseMany: l => { many = l },
+  const core = { say, dir, kill: () => child.kill(),
+    // The sound of a film that the photo picker gives (web/host.ts, pickFilm).
+    tone(seconds) {
+      const path = join(dir, 'video', `film-${Date.now()}.f32`), n = Math.round(seconds * 48_000)
+      mkdirSync(join(dir, 'video'), { recursive: true })
+      writeFileSync(path, Buffer.from(Float32Array.from({ length: n * 2 }, (_, i) => .1 * Math.sin(2 * Math.PI * 440 * (i >> 1) / 48_000)).buffer))
+      return JSON.stringify({ path, rate: 48_000, channels: 2 })
+    },
+     choose: f => { next = f }, chooseMany: l => { many = l },
     // The connector copies the chosen files into the folder "import".
     files() {
       mkdirSync(join(dir, 'import'), { recursive: true })
@@ -103,7 +111,7 @@ async function serve(name, flat, sound) {
   const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.wav': 'audio/wav' }
   const core = sound ? startCore(name) : null
   const files = createServer((q, s) => {
-    if (q.url === '/core' && core) { let b = ''; q.on('data', d => b += d).on('end', async () => s.end(b === 'PICK' ? await core.pick() : b === 'FILES' ? core.files() : b.startsWith('DECODE ') ? core.decode(b.slice(7)) : await core.say(b))); return }
+    if (q.url === '/core' && core) { let b = ''; q.on('data', d => b += d).on('end', async () => s.end(b === 'PICK' ? await core.pick() : b === 'FILES' ? core.files() : b.startsWith('TONE ') ? core.tone(+b.slice(5)) : b.startsWith('DECODE ') ? core.decode(b.slice(7)) : await core.say(b))); return }
     const path = join(dist, new URL(q.url, 'http://x').pathname.replace(/\/$/, '/index.html'))
     if (!path.startsWith(dist) || !existsSync(path)) return s.writeHead(404).end()
     s.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(core && path.endsWith('index.html') ? readFileSync(path, 'utf8').replace('<head>', '<head><script>window.__core = true</script>') : readFileSync(path))

@@ -154,10 +154,13 @@ fn late_input_makes_no_hole_in_a_take() {
     let ask = |v: Value| -> Value { let r: Value = serde_json::from_str(&engine.command(&v.to_string())).unwrap(); assert_eq!(r["ok"], true, "{v} -> {r}"); r };
     let mut out = vec![0.0f32; 192];
     let mut next = 0u32;
+    let heard_at = |sample: i64| 7_000_000_000 + (sample - 1) * 1_000_000_000 / 48_000;
     // Each sample of the microphone says which one it is.
     let mut block = |silence: usize| {
         let mic: Vec<f32> = (0..96).map(|i| if i < silence { 0.0 } else { next += 1; next as f32 }).collect();
         engine.shared.padded.fetch_add(silence as u32, Relaxed); // sc_skip_input
+        // sc_input_time: sample 1 was heard at 7 s on the clock of the phone. The silence stands before the sound that comes late.
+        engine.shared.clock.store(heard_at(next as i64 + 1 - 96), Relaxed);
         engine.process(Some(&mic), &mut out);
     };
     std::thread::scope(|s| {
@@ -174,6 +177,8 @@ fn late_input_makes_no_hole_in_a_take() {
     let take = wav::read_float(&dir.join(format!("clips/{}.wav", stop["result"]["clip"].as_str().unwrap()))).unwrap().0;
     assert!(take.len() > 100 * 96, "{}", take.len());
     assert!(take.windows(2).all(|w| w[1] == w[0] + 1.0), "the take has a hole or a cut");
+    let first = stop["result"]["firstMs"].as_f64().unwrap() * 1e6 - heard_at(take[0] as i64) as f64;
+    assert!(first.abs() < 100.0, "the time of the first sample is wrong by {first} ns");
 }
 
 /// A phone that is too slow for the song leaves out parts of the song. The take and the time of the song go on.
@@ -191,6 +196,7 @@ fn a_slow_phone_makes_no_hole_in_a_take() {
     let mut block = || {
         let mic: Vec<f32> = (0..96).map(|_| { next += 1; next as f32 }).collect();
         k += 1;
+        engine.shared.clock.store(1 + (next as i64 - 96) * 1_000_000_000 / 48_000, Relaxed); // sc_input_time
         // Two of three blocks are not played.
         IN_CALLBACK.with(|c| c.set(true));
         if k % 3 == 0 { engine.process(Some(&mic), &mut out) } else { engine.hear(&mic) }
@@ -212,6 +218,8 @@ fn a_slow_phone_makes_no_hole_in_a_take() {
     let take = wav::read_float(&dir.join(format!("clips/{}.wav", stop["result"]["clip"].as_str().unwrap()))).unwrap().0;
     assert!(take.len() > 370 * 96, "{}", take.len());
     assert!(take.windows(2).all(|w| w[1] == w[0] + 1.0), "the take has a hole or a cut");
+    let first = stop["result"]["firstMs"].as_f64().unwrap() * 48.0 + 1.0;
+    assert!((first - take[0] as f64).abs() < 0.01, "sample {first}, not {}", take[0]);
     assert_eq!(BAD_ALLOCS.load(Relaxed), 0, "the audio thread used the allocator");
 }
 
@@ -1107,4 +1115,25 @@ fn a_typed_delay_stays_with_bluetooth() {
     p.cmd(json!({"cmd": "route.set", "name": "speaker", "latencyMs": 7.0, "input": false}));
     set(&p, 20.0);
     assert_eq!(on(&p, "speaker", 40.0, 30.0), (20.0, Some(20.0)));
+}
+
+/// Video Mix: a song becomes one sound for the track, and its sounds go away when the page closes.
+#[test]
+fn a_song_becomes_one_sound_and_goes_away() {
+    let p = Phone::new("videomix", 0, 0.0, 6.0, silent());
+    let click = p.file(|i| if i < 200 { 0.5 } else { 0.0 }, 48_000, 48_000);
+    p.song(song_of(vec![track("a", json!({"audio": [{"clip": click, "at": 0.5, "dur": 1.0, "from": 0.0}]}))], json!({"end": 1.5})));
+    let path = p.cmd(json!({"cmd": "export.render", "name": "Video Mix", "from": 0, "to": 1.5}))["result"]["path"].clone();
+    let r = p.cmd(json!({"cmd": "clip.import", "path": path, "wav": true, "name": "Song"}))["result"].clone();
+    assert!((r["seconds"].as_f64().unwrap() - 1.5).abs() < 0.001, "{r}");
+    let name = r["clip"].as_str().unwrap();
+    let sound = p.clip(name);
+    assert_eq!(first(&sound, 0.2) / (sound.len() / 72_000), 24_000, "the click stands at its place in the song");
+    p.cmd(json!({"cmd": "clip.drop", "clips": [name, "../files/x", "lib:Beat"]}));
+    assert!(!p.dir.join(format!("clips/{name}.wav")).exists());
+    assert!(p.dir.join(format!("clips/{click}.wav")).exists(), "the sounds of the user stay");
+    // A film without a sound and without a track: the video still needs its silence.
+    p.song(song_of(vec![track("video-mix", json!({"audio": []}))], json!({"end": 0.0})));
+    let r = p.cmd(json!({"cmd": "export.render", "name": "Silent", "from": 0, "to": 1.5}));
+    assert_eq!((r["ok"].as_bool(), r["result"]["seconds"].as_f64()), (Some(true), Some(1.5)), "{r}");
 }

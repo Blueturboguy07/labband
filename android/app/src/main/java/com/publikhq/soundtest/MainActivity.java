@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(StudioPlugin.class);
         registerPlugin(PublikPlugin.class);
+        registerPlugin(CameraPlugin.class);
         registerPlugin(UpdatePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);

@@ -496,9 +496,14 @@ impl Control {
             "live.fx" => { let which = match text(&v, "name")? { "Filter" => 0, "Gater" => 1, "Repeat" => 2, _ => 3 }; let at = v["x"].as_f64().map(|x| (x as f32, or(&v, "y", 0.0) as f32)); self.send(Msg::Live { track: id(&v), which, at }) }
             "live.preview" => { let c = match v["clip"].as_str() { Some(c) => Some(self.clip(c)?), None => None }; let seconds = c.as_ref().map(|c| c.frames() as f64 / SR as f64); self.send(Msg::Preview(c, v["clip"].as_str().is_some_and(|n| n.starts_with("click:")))); self.turn += 1; self.tidy_after_preview(); return Ok(json!({"seconds": seconds})) }
             "clip.import" => {
-                let (path, rate, channels) = (text(&v, "path")?, num(&v, "rate")? as u32, num(&v, "channels")? as usize);
-                if !(8_000..=192_000).contains(&rate) || !(1..=8).contains(&channels) { return Err("bad_format".into()) }
-                let made = self.stem(&mut bring::Pcm::raw(Path::new(path), rate, channels)?, true, shared)?;
+                let path = Path::new(text(&v, "path")?);
+                // A file of `export.render`: a song becomes one sound (the track of a Video Mix).
+                let mut pcm = if v["wav"] == true { bring::Pcm::wav(path)?.ok_or("not_wav")? } else {
+                    let (rate, channels) = (num(&v, "rate")? as u32, num(&v, "channels")? as usize);
+                    if !(8_000..=192_000).contains(&rate) || !(1..=8).contains(&channels) { return Err("bad_format".into()) }
+                    bring::Pcm::raw(path, rate, channels)?
+                };
+                let made = self.stem(&mut pcm, true, shared)?;
                 return Ok(json!({"clip": made.parts[0].0, "name": v["name"].as_str().unwrap_or("Audio"), "seconds": made.parts[0].2}));
             }
             // ---- songs from another app. The connector puts the files into the folder `import`. ----
@@ -541,6 +546,10 @@ impl Control {
             "bring.match" => {
                 let of: Vec<Option<&bring::Sketch>> = self.sketches.iter().enumerate().map(|(i, s)| s.as_ref().filter(|_| v["of"].is_null() || list(&v["of"]).iter().any(|n| n.as_u64() == Some(i as u64)))).collect();
                 return Ok(bring::matching(&of).map_or(Value::Null, |m| json!({"mix": m.mix, "gains": m.gains, "rest": m.rest})));
+            }
+            // A Video Mix is over: its sounds go away at once. `clip.clean` waits a day.
+            "clip.drop" => {
+                for n in list(&v["clips"]).iter().filter_map(Value::as_str) { if n.starts_with("file-") || n.starts_with("take-") { self.unmark(&format!("\"{n}\"")); self.clips.remove(n); let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", safe(n)?))); } }
             }
             // An import is over. `files`: what it left in the folder `import`. `of`: its numbers from `bring.sound`. `drop`: sounds that the user does not want.
             // Another import can be at work, so nothing else goes. The connector empties the folder when the app starts.
@@ -851,11 +860,13 @@ impl Control {
         w.flags.done.store(true, Release);
         let written = w.thread.join().map_err(|_| "writer_failed".to_string())?;
         if w.flags.dropped.load(Relaxed) > 0 { self.notice = Some("take_has_gaps".into()) }
-        if written.is_err() { self.notice = Some("disk_error".into()) }
+        if let Err(e) = written { self.notice = Some(if e.contains("os error 28)") { "take_full" } else { "take_unsaved" }.into()) }
         let c = self.clip(&w.clip)?;
         let seconds = c.frames() as f64 / SR as f64;
         if seconds < 0.1 { self.unmark(&format!("\"{}\"", w.clip)); let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", w.clip))); return Ok(Value::Null) }
-        Ok(json!({"clip": w.clip, "seconds": seconds}))
+        // Video Mix puts the picture under the sound with this time.
+        let first = Some(w.flags.first.load(Relaxed)).filter(|t| *t > 0).map(|t| t as f64 / 1e6);
+        Ok(json!({"clip": w.clip, "seconds": seconds, "firstMs": first}))
     }
 
     /// Writes what the parts with `mine` sound like between two places as one new sound: with their gain, fades, speed and pitch, without the effects of the track.

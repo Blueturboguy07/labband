@@ -42,9 +42,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>LabBand uses the camera only when you take a picture for a preset or a bug report.</string>
+	<string>LabBand uses the camera to film you in Video Mix, and when you take a picture for a preset or a bug report.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>LabBand records your voice for your song.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>LabBand saves your videos to your photos.</string>
 	<key>UIApplicationShortcutItems</key>
 	<array>
 		<dict>

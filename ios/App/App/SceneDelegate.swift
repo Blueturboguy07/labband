@@ -21,7 +21,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: place)
         self.window = window
         #if DEBUG
-        window.rootViewController = CommandLine.arguments.contains("-selftest") ? SelfTestController() : StudioViewController()
+        window.rootViewController = CommandLine.arguments.contains("-selftest") ? SelfTestController() : CommandLine.arguments.contains("-page-test") ? PageTestController() : StudioViewController()
         #else
         window.rootViewController = StudioViewController()
         #endif

@@ -25,8 +25,9 @@ enum class DataCallbackResult { Continue };
 template <typename T> const char *convertToText(T) { return "fake"; }
 template <typename T> struct ResultWithValue {
     T v;
-    explicit operator bool() const { return true; }
-    bool operator!() const { return false; }
+    bool ok = true;
+    explicit operator bool() const { return ok; }
+    bool operator!() const { return !ok; }
     T value() const { return v; }
 };
 
@@ -54,11 +55,14 @@ struct Phone {
     std::vector<Loss> loss;     // the microphone throws away so many frames from this time on
     std::vector<Span> stop;     // the app gets no time to work
     bool waits = false;         // the plain mixer of Android: a late app stops the song, and the song goes on later
+    int stamp = 1;              // the phone says when the microphone heard a frame: 1 = right, 0 = not at all, 2 = 3 s wrong, 3 = the time of another clock
+    double way_in = 0;          // so much later a frame of the microphone comes to the app
     bool ghosts = false;        // the exclusive way counts a gap for each block, although none is there
 };
 inline Phone phone;
 
 class AudioStream;
+struct FrameTimestamp { int64_t position, timestamp; };
 struct AudioStreamDataCallback { virtual ~AudioStreamDataCallback() = default; virtual DataCallbackResult onAudioReady(AudioStream *, void *, int32_t) = 0; };
 struct AudioStreamErrorCallback { virtual ~AudioStreamErrorCallback() = default; virtual void onErrorAfterClose(AudioStream *, Result) {} };
 
@@ -79,7 +83,7 @@ public:
         return {buffer = std::clamp(n, phone.burst, phone.space - phone.burst)};
     }
     int64_t getFramesWritten() const { return written; }
-    int64_t getFramesRead() const { return static_cast<int64_t>(phone.waits ? std::min<double>(written, phone.now - later) : phone.now); }
+    int64_t getFramesRead() const { if (direction == Direction::Input) return taken; return static_cast<int64_t>(phone.waits ? std::min<double>(written, phone.now - later) : phone.now); }
     ResultWithValue<int32_t> getXRunCount() const { return {gaps}; }
     int32_t getSampleRate() const { return 48000; }
     int32_t getChannelCount() const { return channels; }
@@ -105,7 +109,7 @@ public:
     /// Input: all that the microphone heard until now, and what of it came out. The thrown away frames count here.
     double heard(double at) const { return (at - begin) * (1 + phone.drift * 1e-6); }
     int64_t given() const {
-        double at = phone.now;
+        double at = std::max(begin, phone.now - phone.way_in);
         for (auto &h : phone.hold) if (at >= h.from && at < h.to) at = h.from;
         const int32_t group = phone.group ? phone.group : getFramesPerBurst();
         auto count = static_cast<int64_t>(std::max(0.0, heard(at)) / group);
@@ -130,6 +134,13 @@ public:
         int32_t n = 0;
         while (n < frames && taken < have) if (!lost(++taken)) to[n++] = static_cast<float>(taken);
         return {n};
+    }
+    /// Frame `position` was heard at `timestamp` ns. The frames begin with 0.
+    ResultWithValue<FrameTimestamp> getTimestamp(int) const {
+        if (phone.stamp == 0) return {{0, 0}, false};
+        const double at = std::max(begin, phone.now - 480);
+        const auto position = static_cast<int64_t>(heard(at));
+        return {{position, static_cast<int64_t>((begin + position / (1 + phone.drift * 1e-6)) / 48000 * 1e9 + (phone.stamp == 2 ? -3e9 : phone.stamp == 3 ? 86400e9 : 0))}};
     }
     ResultWithValue<double> calculateLatencyMillis() const {
         if (phone.bluetooth && direction == Direction::Output) return {phone.told};

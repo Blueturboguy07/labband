@@ -26,6 +26,8 @@ pub struct Shared {
     pub xruns: AtomicU32,
     /// So many frames of the next input are silence that makes the delay of the phone larger. A take leaves them out.
     pub padded: AtomicU32,
+    /// The clock of the phone in ns when the microphone heard the first frame of the next input. 0 = not known.
+    pub clock: AtomicI64,
     pub callbacks: AtomicU64,
     pub frames_max: AtomicU32,
     pub input_peak: AtomicU32,
@@ -96,10 +98,11 @@ impl Scope {
     }
 }
 
+fn nanos(frames: usize) -> i64 { frames as i64 * 1_000_000_000 / crate::SR }
 /// One recording. The writer thread owns the other end of `sink`.
 pub struct Recording { pub sink: Producer<f32>, pub flags: Arc<RecFlags>, /** Samples to drop: count-in and round-trip delay. */ pub skip: i64 }
 #[derive(Default)]
-pub struct RecFlags { pub done: AtomicBool, pub dropped: AtomicU64, pub written: AtomicI64, /** Top and bottom of each 5 ms of the take, for the screen. The audio thread does not touch it. */ pub wave: std::sync::Mutex<Vec<u8>> }
+pub struct RecFlags { pub done: AtomicBool, pub dropped: AtomicU64, pub written: AtomicI64, /** The clock in ns when the microphone heard the first sample of the file. 0 = no sample yet, -1 = not known. */ pub first: AtomicI64, /** Top and bottom of each 5 ms of the take, for the screen. The audio thread does not touch it. */ pub wave: std::sync::Mutex<Vec<u8>> }
 
 pub struct Calibration { pub probe: Vec<f32>, pub every: usize, pub capture: Vec<f32>, pub at: usize, /** Samples that went out, and samples of silence to drop: the phone puts them in when its microphone is late. */ pub out: usize, pub skip: usize }
 /// One pattern that goes round without the song.
@@ -152,12 +155,14 @@ pub struct Audio {
     pub free: i64,
     /// The sound comes back after a left-out part: 0..1.
     pub back: f32,
+    /// `Shared::clock` of this piece.
+    pub clock: i64,
 }
 
 impl Audio {
     pub fn new(inbox: Consumer<Msg>, trash: Producer<Trash>, shared: Arc<Shared>) -> Self {
         Self { inbox, trash, shared, plan: Box::new(Plan::empty()), ear: Ear::new(), master: Master::new(), recording: None, calibration: None, jam: None, preview: None,
-            playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0, back: 1.0 }
+            playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0, back: 1.0, clock: 0 }
     }
     fn discard(&mut self, item: Trash) {
         // A full queue leaks the item. That is safer than a free on this thread.
@@ -248,6 +253,7 @@ impl Audio {
         let padded = self.shared.padded.swap(0, Relaxed);
         if let Some(r) = self.recording.as_mut() { r.skip += padded as i64 }
         if let Some(c) = self.calibration.as_mut() { c.skip += padded as usize }
+        let clock = self.shared.clock.swap(0, Relaxed);
         self.shared.frames_max.fetch_max(total as u32, Relaxed);
         let mut at = 0;
         while at < total {
@@ -257,6 +263,7 @@ impl Audio {
                 if self.counting > 0 { n = n.min(self.counting as usize) }
                 else if let Some((_, b)) = self.plan.cycle { if self.pos < b { n = n.min((b - self.pos) as usize) } }
             }
+            self.clock = if clock == 0 { 0 } else { clock + nanos(at) };
             let mut mic = [0.0f32; CHUNK];
             if let Some(input) = input { for (d, s) in mic[..n].iter_mut().zip(&input[at..at + n]) { *d = if s.is_finite() { *s } else { 0.0 } } }
             self.chunk(&mic[..n], output.as_mut().map(|o| &mut o[at * 2..(at + n) * 2]));
@@ -285,6 +292,7 @@ impl Audio {
         if let Some(r) = self.recording.as_mut() {
             let skip = r.skip.min(n as i64).max(0) as usize;
             r.skip -= skip as i64;
+            if skip < n && r.flags.first.load(Relaxed) == 0 { r.flags.first.store(if self.clock == 0 { -1 } else { self.clock + nanos(skip) }, Relaxed) }
             for (i, s) in mic[skip..].iter().enumerate() {
                 // The queue holds 10 s. If it still fills up, the take is damaged, and the app tells the user.
                 if r.sink.push(*s).is_err() { r.flags.dropped.fetch_add((n - skip - i) as u64, Relaxed); break; }

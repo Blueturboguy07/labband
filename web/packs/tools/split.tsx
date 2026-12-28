@@ -4,10 +4,10 @@ import { Ask, Icon, Sheet } from '../../ui'
 import { hold, useBack } from '../../feel'
 import type { SlotProps } from '../../routes'
 import { say } from '../../device'
-import { engine } from '../../engine'
+import { engine, source } from '../../engine'
 import { exportItems } from '../../formats'
 import { newProject } from '../../keep'
-import { edit, emptyProject, freshId, makeStore, project, removeRegion, shelf, track, ui, type Project, type Region, type Track } from '../../store'
+import { edit, emptyProject, freshId, makeStore, project, removeRegion, shelf, songEnd, track, ui, type Project, type Region, type Track } from '../../store'
 import { copyOf, withPrint } from '../voice/print'
 import { clockText, deck, fileSong, load as pickFile, pause, put, retime, seek, shareFile, toggle } from './deck'
 import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
@@ -206,7 +206,7 @@ export function Splitter({ close }: SlotProps) {
       </div>
     </>}
     {s.menu === 'stems' && <div className="tx-low" style={{ zIndex: 6, height: 'auto', bottom: 0 }}><Pop x={196} y={766 - 48 * (n + 1) - 12} w={190} items={[...stems.map((label, i) => ({ label, run: () => share(i) })), { label: 'Whole mix', run: () => share(-1) }]} /></div>}
-    {s.menu === 'formats' && <div className="tx-low" style={{ zIndex: 6, height: 'auto', bottom: 0 }}><Pop x={196} y={766 - 48 * 5 - 12} w={190} items={exportItems(f => { void shareFile(part < 0 ? title : `${title} (${stems[part]})`, f, part < 0 ? undefined : `stem${part}`) })} /></div>}
+    {s.menu === 'formats' && <div className="tx-low" style={{ zIndex: 6, height: 'auto', bottom: 0 }}><Pop x={150} y={766 - 48 * 5 - 12} w={236} items={exportItems(f => { void shareFile(part < 0 ? title : `${title} (${stems[part]})`, f, part < 0 ? undefined : `stem${part}`) }, songEnd(source()))} /></div>}
     {s.menu === 'more' && (result
       ? <Pop x={156} y={76} w={230} right items={[{ label: 'Reset all tracks', icon: 'refresh', run: () => { mixer.set({ vols: stems.map(() => .708), loop: [0, seconds] }); tx.set({ mutes: [], speed: 1, pitch: 0, loop: true }) } }, { label: 'Import new song', icon: 'plus', run: load }, { label: 'Share', icon: 'share', run: () => share(-1) }, what, { label: 'Change instruments', icon: 'music', dot: true, run: () => { pause(); tx.set({ page: 'options' }) } }]} />
       : <Pop x={143} y={76} w={243} right items={[what]} />)}

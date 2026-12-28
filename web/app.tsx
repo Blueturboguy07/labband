@@ -12,7 +12,7 @@ import { goBack, still } from './feel'
 import { isPhone, plugin } from './studio'
 import { lang, own, speak, t } from './lang'
 import { hasTakes, showTakes, takeRows } from './screens/Takes'
-import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, shelf, stop, ui, type UI } from './store'
+import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, shelf, songEnd, stop, ui, type UI } from './store'
 import { changed, language, leaveStudio, start, tidy, wipe } from './keep'
 import { useSound } from './engine'
 import { open, phone, rescue } from './native'
@@ -37,6 +37,7 @@ import { followTheme } from './look'
 import { appBox, useWide, view, watchKeys, watchTurn } from './wide'
 import { bx } from './packs/beats/state'
 import { watch } from './update'
+import { waitForFilm } from './late'
 
 const TABS = [{ id: 'studio', label: 'Studio', icon: 'wave' }, { id: 'lyrics', label: 'Lyrics', icon: 'pen' }, { id: 'settings', label: 'Settings', icon: 'gear' }] as const
 
@@ -57,7 +58,7 @@ function TrackMenu({ id }: { id: string }) {
     { label: t.frozen ? 'Unfreeze' : 'Freeze', run: () => editTrack(id, { frozen: !t.frozen }) },
     { label: 'Rename', run: () => ui.set({ rename: id }) },
     { label: 'Change Color', run: () => ui.set({ sheet: 'color', target: id }) },
-    ...exportItems(panel => ui.set({ slot: 'exportAudio', target: id, panel })),
+    ...exportItems(panel => ui.set({ slot: 'exportAudio', target: id, panel }), songEnd(p)),
     ['drums', 'instrument', 'sampler'].includes(t.kind) && { label: 'Export as MIDI', run: () => { exportMidi(t).catch(() => ui.set({ toast: 'Export failed' })) } },
     { label: 'Remove', danger: true, run: () => removeTrack(id) },
   ].filter(x => !!x)
@@ -78,7 +79,7 @@ function Toasts() {
   const [list, drop] = useToasts(useCallback(push => ui.on(() => { const t = ui.get().toast; if (t && !still()) { ui.set({ toast: null }); push(t) } }), []))
   const u = ui.use(u => ({ toast: u.toast, screen: u.screen, slot: u.slot, open: openPanel(u) })), shown = u.toast, some = project.use(p => p.tracks.length > 0)
   // 8 px above the lowest bar that shows: page bar, transport, chip bar or voice tools.
-  const less = useWide() ? 16 : 0, base = u.slot === 'move' ? 80 : u.screen === 'create' ? 58 : u.open === 'track' ? 163 - less : u.screen === 'studio' && some ? 116 - less : 64 - less
+  const less = useWide() ? 16 : 0, base = u.slot === 'move' ? 80 : u.slot === 'videoMix' ? 24 : u.screen === 'create' ? 58 : u.open === 'track' ? 163 - less : u.screen === 'studio' && some ? 116 - less : 64 - less
   // Two messages stand one above the other. A long one has three lines.
   const step = list.some(t => typeof t.text === 'string' && t.text.length > 80) ? 87 : 50
   // The light pages keep 24 px free below their bar (see .bar24).
@@ -209,6 +210,7 @@ async function boot() {
   await open()
   plugin.addListener('incoming', d => arrive(d.files))
   plugin.addListener('late', () => ui.set({ slot: 'import', panel: 'late' }))
+  waitForFilm()
   if (again) rescue().catch(() => {})
   setTimeout(() => { if (ui.get().slot !== 'move') tidy().catch(() => {}) }, 8000)
 }

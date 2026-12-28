@@ -41,10 +41,11 @@ constexpr int kShared = 3;
 using oboe::phone;
 
 // ---- the core: only the part of audio.rs that records ----
-struct Take { bool asked = false, on = false; int64_t skip = 0; std::vector<float> sound; std::vector<double> song; /* when each frame of the song sounds; -1 = never */ };
+struct Take { bool asked = false, on = false; int64_t skip = 0; std::vector<float> sound; std::vector<double> song; /* when each frame of the song sounds; -1 = never */ double first = 0; /* the time of the first sample, in frames */ };
 static Take take;
 static double place = 0; // the sound chip plays the next frame of the core at this time
 static int64_t moved = 0; // sc_skip_input
+static int64_t heard_at = 0; // sc_input_time, ns
 static double back = 1; // after a part that nobody heard, the song comes back from 0 in 240 frames
 extern "C" {
 static void hear(const float *in, uint32_t n, bool sounds) {
@@ -53,10 +54,13 @@ static void hear(const float *in, uint32_t n, bool sounds) {
         take.skip += moved;
         for (uint32_t i = 0; i < n; i++) {
             take.song.push_back(sounds ? place + i : -1);
-            if (take.skip > 0) take.skip--; else take.sound.push_back(in ? in[i] : 0);
+            if (take.skip > 0) { take.skip--; continue; }
+            if (take.sound.empty()) take.first = heard_at * 48e-6 + i;
+            take.sound.push_back(in ? in[i] : 0);
         }
     }
     moved = 0;
+    heard_at = 0;
 }
 void sc_process(ScEngine *, const float *in, float *out, uint32_t n) {
     hear(in, n, true);
@@ -66,6 +70,7 @@ void sc_process(ScEngine *, const float *in, float *out, uint32_t n) {
 }
 void sc_hear(ScEngine *, const float *in, uint32_t n) { hear(in, n, false); back = 0; phone.now += .01 * n; }
 void sc_skip_input(ScEngine *, uint32_t n) { moved += n; }
+void sc_input_time(ScEngine *, int64_t ns) { heard_at = ns; }
 void sc_add_xruns(ScEngine *, uint32_t) {}
 ScEngine *sc_create(const char *) { return nullptr; }
 char *sc_command(ScEngine *, const char *) { return nullptr; }
@@ -78,6 +83,7 @@ struct Told {
     int gaps = 0, buffer = 0, cushion = 0, holes = 0, cuts = 0, way = 0;
     double longest = 0, silence = 0, wrong = 0, trip = 0, after = 0; // ms
     double lost = 0, usual = 0, song = 0, end = 0; // ms of the voice that the take does not have; the usual place of the voice; percent of the song that sounds; how far the voice is beside the song at the end (+ = too early)
+    double clock = 1e9; // so many ms is the time of the first sample wrong
     double edge = 0; // the hardest step that the app makes. The song is .5 all the time
 };
 
@@ -156,6 +162,9 @@ static Told record(double at, double seconds, int takes) {
     take.skip = static_cast<int64_t>(told * 48 + .5);
     take.asked = true;
     edge = 0;
+#ifndef BEFORE
+    d->look(); // Native.taking
+#endif
     until(at + seconds, true);
     const auto microphone = d->in;
     Told r;
@@ -190,6 +199,7 @@ static Told record(double at, double seconds, int takes) {
         r.wrong = off.back();
         r.usual = off[off.size() / 2];
     }
+    if (!take.sound.empty() && take.sound[0] > 0) r.clock = (take.first - microphone->begin - (take.sound[0] - 1) / (1 + phone.drift * 1e-6)) / 48;
     r.lost += std::max(0., seconds * 1000 - told - (last - first) / 48); // the end of the voice that never came
     return r;
 }
@@ -395,6 +405,39 @@ int main() {
         r = phone_with(name, 3, 60, [&] { headset(chip, group, uneven); phone.bursts = 4; }, 2);
         check(r.holes <= (group == 96 ? 15 : 0) && r.cuts == 0, "the voice is whole"); // with groups of 96 the cushion grows by 2 ms for each hole
         check(r.wrong - r.usual < 11, "the voice stays in time"); // the phone does not tell the true delay here
+    }
+
+    // Video Mix: the time of the first sample of a take, on the clock of the phone. The picture stands under the sound with it.
+    puts("the time of the first sample, ms too late");
+    auto first = [&](const char *name, double most, const std::function<void()> &fault) {
+        for (int stamp = 0; stamp < 4; stamp++) {
+            const char *says[] = {"the phone does not say it", "the phone says it", "the phone is 3 s wrong", "the time of another clock"};
+            phone = {};
+            phone.jitter = 20;
+            dice.seed(1);
+            fault();
+            phone.stamp = stamp;
+            const Told r = record(25, 5, 1);
+            printf("%-46s | %-26s | %6.2f\n", name, says[stamp], r.clock);
+            check(std::abs(r.clock) < (stamp == 1 ? .1 : most), "the time of the first sample is right");
+        }
+    };
+    first("a good phone", 1, [] {});
+    first("the microphone needs 15 ms to the app", 16.5, [] { phone.way_in = 720; });
+    first("microphone 960", 2, [] { phone.group = 960; });
+    first("microphone 0.01 % slower", 3, [] { phone.drift = -100; });
+    first("microphone 0.01 % faster", 3, [] { phone.drift = 100; });
+    first("late input when the take starts", 3, [] { phone.hold = each(24.9, 26, .05, 6 * 96); });
+    first("a slow phone, load 300 %", 3, [] { phone.heavy = 3; });
+    for (int group : {960, 4096}) for (double shake : {0., 60.}) {
+        char name[80];
+        std::snprintf(name, sizeof name, "output 4096, mic %d, %.0f ms uneven", group, shake);
+        first(name, 10, [&] { plain(4096, group); phone.shake = shake * 48; });
+    }
+    for (int chip : {960, 3840}) for (int group : {96, 1920}) for (double uneven : {0., 20.}) {
+        char name[80];
+        std::snprintf(name, sizeof name, "Bluetooth %d, mic %d, %.0f ms uneven", chip, group, uneven);
+        first(name, 10, [&] { headset(chip, group, uneven); });
     }
     return bad ? 1 : 0;
 }

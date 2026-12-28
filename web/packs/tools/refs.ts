@@ -47,8 +47,6 @@ export const refs: Record<string, () => State> = {
   'sst-mixer': on('songStarter', { page: 'result', playing: true, sheet: 'mixer' }),
   'vtr-top': on('voiceTrainer'),
   'vtr-main': on('voiceTrainer', { page: 'survey' }),
-  'vmx-permission': on('videoMix'),
-  'vmx-denied': on('videoMix', { page: 'denied' }),
   'lib-top': lib(),
   'lib-filter-menu': lib({ menu: 'filter' }),
   'lib-sort-menu': lib({ menu: 'sort' }),
