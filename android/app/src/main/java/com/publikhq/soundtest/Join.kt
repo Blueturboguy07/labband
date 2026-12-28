@@ -110,17 +110,19 @@ internal class Join(private val context: Context, private val progress: (Double)
             var bytes = ByteArray(0)
             var at = first
             if (at > silent) input.skipBytes(((at - silent) * FRAME).toInt())
-            encode(total - first) { buffer, n ->
+            // Some encoders do not give out their last frames. So silence follows the sound, and the muxer takes only the packets of the video.
+            encode(total + PIECE) { buffer, n ->
                 check()
                 val zeros = (silent - at).coerceIn(0, n.toLong()).toInt()
                 repeat(zeros * 2) { buffer.putShort(0) }
-                val real = (n - zeros) * FRAME
+                val real = ((total - at).coerceIn(zeros.toLong(), n.toLong()).toInt() - zeros) * FRAME
                 if (bytes.size < real) bytes = ByteArray(real)
                 input.readFully(bytes, 0, real)
                 // The encoder takes 16 bits: the two high bytes of each sample.
                 for (i in 0 until real / 3) buffer.putShort(((bytes[i * 3 + 1].toInt() and 0xff) or (bytes[i * 3 + 2].toInt() shl 8)).toShort())
+                repeat((n - zeros) * 2 - real / 3) { buffer.putShort(0) }
                 at += n
-                progress(done + (1 - done) * .8 * at / total)
+                progress(done + (1 - done) * .8 * minOf(at, total) / total)
             }
         }
         read(film) { from, format ->

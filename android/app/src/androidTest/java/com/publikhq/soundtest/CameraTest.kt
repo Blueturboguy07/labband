@@ -146,7 +146,7 @@ class CameraTest {
         assertEquals("the first picture is a key frame at 0", listOf(0L, 0L), listOf(tracks.pictures.first(), tracks.keys.first()))
         val length = (wav.length() - 44) / 6 / 48_000.0
         assertTrue("length $seconds, sound $length", seconds - length in -.001..0.301)
-        assertTrue("the sound track is as long", abs(tracks.soundUs / 1e6 - seconds) < .06)
+        assertTrue("the sound track is whole: ${tracks.soundUs} µs", tracks.soundUs / 1e6 - seconds in -.001..0.03)
         assertEquals("the bar", 1.0, parts.last(), 0.0)
         assertTrue(parts.zipWithNext().all { (a, b) -> b >= a })
         video.copyTo(File(shots, "video.mp4"), true)

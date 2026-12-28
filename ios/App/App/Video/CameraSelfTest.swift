@@ -255,7 +255,10 @@ final class PageTestController: StudioViewController {
                 const r = await real(plugin, method, o);
                 return plugin === 'Studio' && method === 'start' ? {...r, mic: true} : r;
               } }
-            window.at = name => [...document.querySelectorAll('button, [role=slider]')].find(e => (e.getAttribute('aria-label') || e.textContent).trim().startsWith(name) && e.getBoundingClientRect().width && !e.disabled);
+            // Only a control that a finger can reach: a page behind the tool page can hold the same words.
+            window.at = name => [...document.querySelectorAll('button, [role=slider]')].find(e => { if (e.disabled || !(e.getAttribute('aria-label') || e.textContent).trim().startsWith(name)) return false
+              let q = e.getBoundingClientRect(); if (q.right > innerWidth) { e.scrollIntoView({ inline: 'center', block: 'nearest' }); q = e.getBoundingClientRect() }
+              const t = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); return q.width && t && (e.contains(t) || t.contains(e)) });
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
