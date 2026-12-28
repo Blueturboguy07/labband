@@ -257,9 +257,12 @@ function Tones({ uid }: { uid: number }) {
     if (slot < 0 || !track) return
     engine.scope(track, slot)
     const now = Array<number>(121).fill(H)
+    let drawn = ''
     let frame = requestAnimationFrame(function draw() {
       now.forEach((y, i) => { now[i] = y + (limit((levels.tones?.[i] ?? -72) * -H / 72, 0, H) - y) * .4 })
-      path.current?.setAttribute('d', `M${now.map((y, i) => `${(i * W / 120).toFixed(1)} ${Math.min(H - .5, y).toFixed(1)}`).join('L')}`)
+      const line = `M${now.map((y, i) => `${(i * W / 120).toFixed(1)} ${Math.min(H - .5, y).toFixed(1)}`).join('L')}`
+      // Android paints the whole page again for each write, also for the same line. A line that stands is not written.
+      if (line !== drawn) path.current?.setAttribute('d', drawn = line)
       frame = requestAnimationFrame(draw)
     })
     return () => { cancelAnimationFrame(frame); engine.scope(null) }
