@@ -448,6 +448,49 @@ fn autopitch_keeps_the_consonants_of_a_deep_voice_in_time() {
     }
 }
 
+/// A voice cracked at a light setting (vivo 1901, 0.1.14): short wrong notes. A strong high partial has small dips beside the true period, and the detector took the first one.
+#[test]
+fn autopitch_hears_the_note_under_a_strong_high_partial() {
+    use studio_core::pitch::{mask, Pitch, Tune};
+    let mut worst = 0.0f32;
+    for (hz, partial) in [110.0f32, 160.0, 220.0, 300.0].into_iter().flat_map(|hz| [8.0f32, 10.0, 12.0].map(|p| (hz, p))) {
+        let mut p = Pitch::new(&Tune { key: 0, mask: mask("Chromatic"), amount: 0.25, style: 0, harmony: 1.0, algo: 0 });
+        let x: Vec<f32> = (0..24_000).map(|i| { let t = i as f32 / 48_000.0 * std::f32::consts::TAU * hz; (t.sin() + (t * partial).sin()) * 0.2 }).collect();
+        for c in x.chunks(96) { p.run(c, &mut [0.0; 96], &mut [0.0; 96]) }
+        let (sung, _, voiced) = p.reading();
+        let off = sung - (69.0 + 12.0 * (hz / 440.0).log2());
+        println!("{hz} Hz with partial {partial}: {off:+.2} semitones, {voiced}");
+        worst = worst.max(off.abs());
+        assert!(voiced);
+    }
+    assert!(worst < 0.2, "{worst} semitones beside the note");
+}
+
+/// The same report: a crack at the start of a word. The marks from before the note were a guess, and the first tuned grain jumped up to
+/// half a period away from the sound before it.
+#[test]
+fn autopitch_starts_a_word_without_a_crack() {
+    use studio_core::pitch::{mask, Pitch, Tune};
+    for algo in 0..3 {
+        let mut p = Pitch::new(&Tune { key: 0, mask: mask("Chromatic"), amount: 0.25, style: 0, harmony: 1.0, algo });
+        // 24 words of 0.25 s and 0.25 s of silence, 105 to 161 Hz.
+        let hz = |word: usize| 105.0 + (word * 7 % 24) as f32 * 2.43;
+        let x: Vec<f32> = (0..24 * 24_000).map(|i| { let (word, at) = (i / 24_000, i % 24_000); let t = at as f32 / 48_000.0; if at < 12_000 { (1..12).map(|k| (t * hz(word) * k as f32 * std::f32::consts::TAU).sin() / k as f32).sum::<f32>() * 0.15 * (at.min(12_000 - at) as f32 / 480.0).min(1.0) } else { 0.0 } }).collect();
+        let mut y = vec![];
+        for c in x.chunks(96) { let mut l = [0.0; 96]; p.run(c, &mut l, &mut [0.0; 96]); y.extend_from_slice(&l) }
+        // The smallest agreement of a period with the next one, in the first 0.12 s of each word. A steady voice has almost 1.
+        let agree: Vec<f32> = (0..23).map(|word| {
+            let (from, len) = (word * 24_000 + p.delay() as usize + 960, (48_000.0 / hz(word)) as usize);
+            (from..from + 4800).step_by(96).map(|at| {
+                let a = &y[at..at + len];
+                (len - len / 16..len + len / 16).map(|d| { let b = &y[at + d..at + d + len]; a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>() / (a.iter().map(|a| a * a).sum::<f32>() * b.iter().map(|b| b * b).sum::<f32>()).sqrt() }).fold(-1.0f32, f32::max)
+            }).fold(1.0f32, f32::min)
+        }).collect();
+        println!("algorithm {algo}: {agree:.2?}");
+        assert!(agree.iter().all(|a| *a > 0.95), "{algo}: {agree:.2?}");
+    }
+}
+
 /// Low-Latency made every voice under 100 Hz sing 100 Hz.
 #[test]
 fn low_latency_tunes_a_deep_voice() {
@@ -494,8 +537,8 @@ fn effects_do_what_they_say() {
     assert!(level(run("Multi Filter", &[500.0, 1.0, 0.0, 0.0], &high, 48_000)) < 0.05);
     assert!(level(run("Noise Gate", &[5.0, 100.0, -5.0], &low, 96_000)) < 0.01);
     assert!((level(run("Noise Gate", &[5.0, 100.0, -40.0], &low, 96_000)) - 1.0).abs() < 0.05);
-    let hot = run("Clean Limiter", &[12.0, -6.0, 0.0, 0.0, 0.0, 0.0], &low, 48_000);
-    assert!(hot.iter().all(|s| s.abs() < 0.52), "limiter");
+    let hot = run("Clean Limiter", &[12.0, -10.0, 0.0, 0.0, 0.0, 0.0], &low, 48_000);
+    assert!(hot.iter().all(|s| s.abs() < 0.52), "limiter: its ceiling is 4 dB over Threshold");
     // An echo of one click: 0.25 s later, then again, softer.
     let click = |i: usize| if i < 48 { 0.5 } else { 0.0 };
     let e = run("Filter Echo +", &[50.0, 0.25, 50.0, 12_000.0], &click, 48_000);
@@ -583,9 +626,10 @@ fn an_old_song_keeps_its_loud_reverbs() {
         let (mut l, mut r) = (vec![], vec![]);
         for b in 0..750 { let v: [f32; 128] = std::array::from_fn(|i| voice(b * 128 + i)); let (mut a, mut c) = ([0.0; 128], [0.0; 128]); p.run(&v, &mut a, &mut c); l.extend(a); r.extend(c) }
         let got = [rms(&l), rms(&r)];
-        // 3 % = 0.26 dB: the voice itself got cleaner on Dec 27. Another reverb would be 17 dB away.
+        // 5 % = 0.4 dB: the voice itself got cleaner on Dec 27 and 28. The voices of a harmony add up by chance: the same song that starts
+        // a few ms later moved Halo by up to 9 % in version 0.1.17 too. Another reverb would be 17 dB away.
         println!("{style}: {got:?}, in version 0.1.8 {want:?}");
-        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < b * 0.03), "{style}: {got:?}, in version 0.1.8 {want:?}");
+        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < b * 0.05), "{style}: {got:?}, in version 0.1.8 {want:?}");
     }
 }
 
@@ -625,6 +669,61 @@ fn three_compressors_have_the_level_of_bandlab_and_old_songs_keep_theirs() {
         let now = 20.0 * rms(&l).log10(); if k > 400 { far = far.max((now - last).abs()) } last = now;
     }
     assert!(far < 0.3, "{far} dB in 1 ms");
+}
+
+/// The other eight compressors and limiters: BandLab recorded Dec 28 2026, LabBand 0.1.17.
+const LIMITED: [(&str, &[f32], &[(f32, f32, f32)]); 21] = [
+    ("Clean Limiter", &[0.0, 0.0, 0.0, 0.0, 0.0, 1.0], &[(-40.0, -32.0, -40.00), (-10.0, -2.0, -10.00), (0.0, 1.6, -0.35)]),
+    ("Clean Limiter", &[0.0, -24.0, 0.0, 0.0, 0.0, 1.0], &[(-30.0, -22.0, -30.00), (0.0, -20.0, -23.89)]),
+    ("Clean Limiter", &[0.0, -12.0, 1.0, 0.0, 0.0, 1.0], &[(-20.0, -12.0, -20.00), (0.0, -9.0, -12.00)]),
+    ("Clean Limiter", &[0.0, -12.0, 2.0, 0.0, 0.0, 1.0], &[(-20.0, -12.0, -20.33), (0.0, -8.8, -13.79)]),
+    ("FBK Compressor", &[50.0, 400.0, 5.0, 6.0, 0.0], &[(-40.0, -35.5, -35.50), (-20.0, -22.2, -16.32), (0.0, -10.4, -12.15)]),
+    ("FBK Compressor", &[50.0, 400.0, 8.0, 6.0, 0.0], &[(-40.0, -41.8, -32.80), (0.0, -19.0, -19.45)]),
+    ("FBK Compressor", &[50.0, 400.0, 5.0, 19.9, 0.0], &[(-20.0, -22.8, -16.43), (0.0, -11.2, -14.47)]),
+    ("TecLab BA-2A", &[60.0, 70.0, 1.0], &[(-40.0, -35.4, -30.60), (-20.0, -23.0, -15.58), (0.0, -11.4, -9.88)]),
+    ("TecLab BA-2A", &[60.0, 0.0, 1.0], &[(-40.0, -40.0, -32.00), (0.0, 0.0, 3.72)]),
+    ("TecLab BA-2A", &[60.0, 70.0, 0.0], &[(-30.0, -31.0, -20.79), (0.0, -14.1, -16.24)]),
+    ("Vintage Limiter", &[0.0, 10.0, 4.74, -5.0, 0.0, 0.0], &[(-40.0, -40.0, -40.00), (-10.0, -10.0, -10.29), (0.0, -1.0, -7.80)]),
+    ("Vintage Limiter", &[17.92, 10.0, 4.74, -5.0, 0.0, 0.0], &[(-30.0, -12.1, -12.21), (0.0, 0.0, -6.64)]),
+    ("Vintage Limiter", &[0.0, 10.0, 4.74, -5.0, -8.0, 0.0], &[(-20.0, -20.0, -20.03), (0.0, -8.0, -7.79)]),
+    ("Compander", &[-18.0, -40.0, 3.0, 2.0], &[(-30.0, -27.0, -27.00), (-20.0, -17.0, -17.06), (-10.0, -11.3, -12.99)]),
+    ("Compander", &[-18.0, -40.0, 3.0, 0.0], &[(-20.0, -18.1, -17.09)]),
+    ("Compander", &[-18.0, -40.0, 3.0, 1.0], &[(-30.0, -27.1, -27.00), (-10.0, -12.5, -10.99)]),
+    ("Multi-Band Comp", &[0.0, 200.0, 50.0, 50.0, 2.0, 0.0, 0.0, 1000.0, 50.0, 50.0, 2.0, 0.0, 0.0, 5000.0, 50.0, 50.0, 2.0, 0.0, 0.0, 0.0, 50.0, 50.0, 2.0, 0.0, 0.0, 0.0], &[(-40.0, -41.8, -40.37), (-20.0, -21.8, -20.37), (0.0, -1.8, -0.37)]),
+    ("Leveller", &[0.0], &[(-40.0, -40.0, -40.00), (0.0, 0.0, -9.99)]),
+    ("Leveller", &[1.0], &[(-40.0, -32.0, -30.00), (-20.0, -12.0, -19.98), (0.0, -5.0, -16.66)]),
+    ("Punchy", &[0.0], &[(-40.0, -40.0, -40.00), (0.0, 0.0, -7.47)]),
+    ("Punchy", &[1.0], &[(-40.0, -28.8, -33.00), (-20.0, -12.5, -17.47), (0.0, -7.3, -12.47)]),
+];
+#[test]
+fn eight_limiters_have_the_level_of_bandlab_and_old_songs_keep_theirs() {
+    for (name, v, levels) in LIMITED {
+        for (at, bandlab, before) in levels {
+            let x = |i: usize| sine(1000.0)(i) * 2.5 * 10f32.powf(at / 20.0);
+            let out = |name: &str| { let [l, _] = through(name, v, &x, 96_000); 20.0 * rms(&l[72_000..]).log10() + 3.01 };
+            let (new, old) = (out(name), out(&format!("{name} 1")));
+            println!("{name} {v:?} {at} dBFS: {new:.2}, BandLab {bandlab}, before {old:.2}");
+            // The Compander is slow: in BandLab each level lasted only 0.5 s.
+            assert!((new - bandlab).abs() < if name == "Compander" { 1.2 } else { 0.7 }, "{name} {v:?} at {at} dBFS: {new}, BandLab {bandlab}");
+            assert!((old - before).abs() < 0.03, "{name} 1 {v:?} at {at} dBFS: {old}, in version 0.1.17 {before}");
+        }
+        assert_eq!(fx::numbers(name), fx::numbers(&format!("{name} 1")));
+    }
+    // Knobs that turn slowly make no jump.
+    let turns: [(&str, &[f32], &[f32]); 8] = [("Clean Limiter", &[-24.0, 0.0, 0.0, 0.0, 0.0, 1.0], &[24.0, -24.0, 0.0, 0.0, 0.0, 1.0]), ("FBK Compressor", &[1.0, 40.0, 0.0, 1.0, -15.0], &[200.0, 4000.0, 10.0, 20.0, 15.0]), ("TecLab BA-2A", &[40.0, 0.0, 1.0], &[80.0, 100.0, 1.0]),
+        ("Vintage Limiter", &[-18.0, 0.0, 0.0, -15.0, -8.0, -8.0], &[18.0, 100.0, 10.0, 0.0, 8.0, 8.0]), ("Compander", &[-30.0, -90.0, 0.0, 2.0], &[40.0, -30.0, 12.0, 2.0]), ("Leveller", &[0.0], &[1.0]), ("Punchy", &[0.0], &[1.0]),
+        ("Multi-Band Comp", &[-30.0, 60.0, 1.0, 40.0, 1.0, -12.0], &[0.0, 400.0, 200.0, 2000.0, 20.0, 12.0])];
+    for (name, a, b) in turns {
+        let mut f = fx::make(name).unwrap();
+        let (mut last, mut far) = (0.0f32, 0.0f32);
+        for k in 0..4000 {
+            let mut v = [0.0; fx::VALS]; for (i, x) in v.iter_mut().enumerate().take(a.len()) { *x = a[i] + (b[i] - a[i]) * k as f32 / 4000.0 } f.set(&v);
+            let mut l: [f32; 48] = std::array::from_fn(|i| sine(1000.0)(k * 48 + i) * 0.5); let mut r = l; f.run(&mut l, &mut r);
+            let now = 20.0 * rms(&l).log10(); if k > 400 { far = far.max((now - last).abs()) } last = now;
+        }
+        println!("{name}: {far:.2} dB in 1 ms");
+        assert!(far < 0.3, "{name}: {far} dB in 1 ms");
+    }
 }
 
 #[test]

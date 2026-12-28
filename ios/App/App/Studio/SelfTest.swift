@@ -2,6 +2,7 @@
 import AVFoundation
 import Capacitor
 import UIKit
+import UniformTypeIdentifiers
 
 /// Debug only: launch argument `-selftest`, and `-selftest-file <path>` for one more audio file.
 /// It uses no microphone and plays only silence, so it asks for no permission and makes no sound.
@@ -158,6 +159,19 @@ final class SelfTest {
         let tuned = Self.pitch(Array(voice[48_000..<96_000]), 48_000)
         check("export.render", Self.ok(r) && file.length > 48_000 * 5 / 2, "\(file.fileFormat.settings[AVLinearPCMBitDepthKey] ?? "?") bit, "
               + "\(file.fileFormat.sampleRate) Hz, \(file.fileFormat.channelCount) ch, \(Double(file.length) / 48_000) s, peak \(result?["peak"] ?? "")")
+        for (format, type) in [("mp3", "audio/mpeg"), ("flac", "audio/flac"), ("ogg", "audio/ogg")] {
+            r = await send(["cmd": "export.render", "name": "voice", "title": "voice", "format": format])
+            let url = URL(fileURLWithPath: (r["result"] as? [String: Any])?["path"] as? String ?? "")
+            check("export.render, \(format)", Self.ok(r) && url.lastPathComponent == "voice.\(format)", Self.text(r))
+            check("the share sheet knows \(format)", UTType(filenameExtension: format)?.preferredMIMEType == type, UTType(filenameExtension: format)?.preferredMIMEType ?? "no type")
+            // Another program opens it: the decoder of the iPhone. Old systems do not play OGG.
+            do {
+                let raw = try BeatDecoder.decode(url)
+                defer { try? FileManager.default.removeItem(at: raw.url) }
+                let all = try Self.floats(raw.url), left = stride(from: 48_000 * raw.channels, to: 96_000 * raw.channels, by: raw.channels).map { all[$0] }
+                check("open the \(format)", abs(raw.frames - file.length) < 1_200 && abs(Self.pitch(left, raw.rate) - tuned) < 1, "\(raw.frames) frames, WAV \(file.length), \(Self.pitch(left, raw.rate)) Hz")
+            } catch { check("open the \(format)", format == "ogg", "\(error)") }
+        }
         check("autotune moves 226 Hz to the note 220 Hz", abs(tuned - 220) < 1.5, String(format: "%.1f Hz", tuned))
     }
 

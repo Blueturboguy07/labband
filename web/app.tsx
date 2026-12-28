@@ -32,6 +32,7 @@ import { arrive } from './packs/move'
 import { seen } from './packs/move/bring'
 import { Report } from './screens/Report'
 import { closeReport, report, reportFromIcon, warned } from './report'
+import { exportItems } from './formats'
 import { followTheme } from './look'
 import { appBox, useWide, view, watchKeys, watchTurn } from './wide'
 import { bx } from './packs/beats/state'
@@ -55,8 +56,7 @@ function TrackMenu({ id }: { id: string }) {
     { label: t.frozen ? 'Unfreeze' : 'Freeze', run: () => editTrack(id, { frozen: !t.frozen }) },
     { label: 'Rename', run: () => ui.set({ rename: id }) },
     { label: 'Change Color', run: () => ui.set({ sheet: 'color', target: id }) },
-    { label: 'Export as M4A', run: () => ui.set({ slot: 'exportAudio', target: id, panel: 'm4a' }) },
-    { label: 'Export as WAV', run: () => ui.set({ slot: 'exportAudio', target: id, panel: 'wav' }) },
+    ...exportItems(panel => ui.set({ slot: 'exportAudio', target: id, panel })),
     ['drums', 'instrument', 'sampler'].includes(t.kind) && { label: 'Export as MIDI', run: () => { exportMidi(t).catch(() => ui.set({ toast: 'Export failed' })) } },
     { label: 'Remove', danger: true, run: () => removeTrack(id) },
   ].filter(x => !!x)

@@ -2,8 +2,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Ask, Fade, Icon, Repeat, Sheet, Toggle, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
-import { still } from '../../feel'
+import { still, useBack } from '../../feel'
 import { engine } from '../../engine'
+import type { Format } from '../../formats'
 import { keepPicture, leaveStudio, library, newProject, saveProject, usePicture, type Saved } from '../../keep'
 import { PickCover } from '../../screens/Crop'
 import { chooseInput, device, inputs, lookInputs, say } from '../../device'
@@ -136,12 +137,14 @@ export function Exit({ close }: SlotProps) {
 }
 
 export function Export({ close }: SlotProps) {
+  // Back does nothing until the file is ready.
+  useBack(() => {})
   useEffect(() => {
     if (still()) return
     let live = true
     const { target, panel } = ui.get(), p = project.get(), t = p.tracks.find(t => t.id === target)
     const name = [p.name ?? 'New Project', t?.name].filter(Boolean).join(' - ')
-    stop().then(() => engine.share(name, panel !== 'wav', t?.id)).then(() => live && close(), e => { if (live) { close(); ui.set({ toast: say(e) }) } })
+    stop().then(() => engine.share(name, (panel ?? 'm4a') as Format, t?.id)).then(() => live && close(), e => { if (live) { close(); ui.set({ toast: say(e) }) } })
     return () => { live = false }
   }, [])
   return <div className="ed-busy"><i style={at(0, 0, { left: 'calc(50% - 2px)', top: 'calc(50% - 23px)', width: 4, height: 4, borderRadius: 2, background: 'var(--text)' })} />

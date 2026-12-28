@@ -23,8 +23,10 @@ internal object M4a {
         format.setInteger(MediaFormat.KEY_BIT_RATE, 256_000)
         format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        // The file gets its name only when it is complete: another app can still read the one of the last export.
+        val part = File.createTempFile("part", ".m4a", wav.parentFile)
         try {
-            val muxer = MediaMuxer(target.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val muxer = MediaMuxer(part.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             try {
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 codec.start()
@@ -39,8 +41,9 @@ internal object M4a {
             } finally {
                 muxer.release()
             }
+            if (!part.renameTo(target)) throw IOException("the file gets no name")
         } catch (e: Exception) {
-            target.delete()
+            part.delete()
             throw e
         } finally {
             codec.release()

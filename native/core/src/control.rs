@@ -7,7 +7,7 @@ use crate::song::{Auto, Master, Now, Piece, Plan, Slot, Strip, Track};
 use crate::synth::{dialed, drum, patch, Clip, Hit, Pad, Sound, DRUMS};
 use crate::split::{stems, Splitter};
 use crate::disk::Samples;
-use crate::{bring, calibrate, clip, lab, loops, wav, SR};
+use crate::{bring, calibrate, clip, encode, lab, loops, wav, SR};
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde_json::{json, Value};
 use std::cell::UnsafeCell;
@@ -882,7 +882,7 @@ impl Control {
         Ok(json!({"clip": name, "seconds": s(to - from), "fadeIn": s(fades[0]), "fadeOut": s(fades[1])}))
     }
 
-    /// Writes the whole song, one track or a part of the time as a WAV file.
+    /// Writes the whole song, one track or a part of the time as a file: `format` is "wav", "flac", "mp3" or "ogg". The sound goes to the file block by block.
     fn export(&mut self, v: &Value, shared: &Shared) -> Res<Value> {
         self.send(Msg::Stop);
         let song = std::mem::take(&mut self.song);
@@ -897,8 +897,8 @@ impl Control {
         let mut master = Master::new();
         let name = safe(v["name"].as_str().unwrap_or("Mix"))?.replace('/', "-");
         fs::create_dir_all(self.dir.join("files/export")).map_err(err)?;
-        let path = self.dir.join("files/export").join(format!("{name}.wav"));
-        let mut out = wav::Pcm24Writer::create(&path, 2).map_err(err)?;
+        let tags = encode::Tags { title: v["title"].as_str().unwrap_or(""), artist: v["artist"].as_str().unwrap_or("") };
+        let mut out = encode::Out::create(&self.dir.join("files/export"), &name, v["format"].as_str().unwrap_or("wav"), &tags).map_err(err)?;
         for t in &mut plan.tracks { t.warm(from, None) }
         let (mut pos, mut peak, mut still) = (from, 0.0f32, 0i64);
         let mut curve = vec![];
@@ -909,14 +909,15 @@ impl Control {
             plan.mix(Now::file(pos), &mut l[..n], &mut r[..n]);
             master.run(&mut l[..n], &mut r[..n]);
             let mut loud = 0.0f32;
-            for i in 0..n { loud = loud.max(l[i].abs()).max(r[i].abs()); out.push(l[i]).map_err(err)?; out.push(r[i]).map_err(err)?; }
+            for i in 0..n { loud = loud.max(l[i].abs()).max(r[i].abs()) }
+            out.write(&l[..n], &r[..n]).map_err(err)?;
             peak = peak.max(loud); top = top.max(loud);
             still = if pos > end && loud < 0.0005 { still + n as i64 } else { 0 };
             pos += n as i64;
             if (pos - from) / 4800 > curve.len() as i64 { curve.push((top * 255.0) as u8); top = 0.0 }
             shared.progress.store(((pos - from) * 100 / (end - from)).min(100) as u32, Relaxed);
         }
-        out.finish().map_err(err)?;
+        let path = out.finish().map_err(err)?;
         Ok(json!({"path": path.to_string_lossy(), "seconds": (pos - from) as f64 / SR as f64, "peak": peak, "rate": 10, "base64": base64(&curve)}))
     }
 }

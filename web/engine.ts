@@ -1,5 +1,6 @@
 // The sound side of the app. The phone uses the Rust core through the Studio plugin (native.ts).
 // A browser has no sound: it only runs the clock, so every screen can be tested there.
+import type { Format } from './formats'
 import type { Project, Transport } from './store'
 
 export type Take = { clip?: string; seconds: number; /** The clock of the phone (ms) when the microphone heard the first sample, for Video Mix. null = the phone does not know it. */ firstMs?: number | null }
@@ -68,7 +69,7 @@ export interface Sound {
   /** The places (s) in a part of a sound file where something new starts, with their force 0..1. */
   hits(clip: string, from: number, to: number): Promise<[number, number][]>
   /** Mixes the song, or one track, into a file and opens the share sheet. */
-  share(name: string, m4a: boolean, track?: string): Promise<void>
+  share(name: string, format: Format, track?: string): Promise<void>
   /** Mixes the song from its start to `seconds` into a file and gives its path. For Video Mix. */
   render(name: string, seconds: number, progress: (part: number) => void): Promise<string>
   /** Makes one sound of the project from such a file. The file goes away. */

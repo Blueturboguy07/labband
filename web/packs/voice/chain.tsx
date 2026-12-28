@@ -5,7 +5,7 @@ import { device, toggleMonitor } from '../../device'
 import { cardAfter } from '../../rules'
 import { Icon, Pop, Slider, Toggle } from '../../ui'
 import { OUT, SLOP, drag, hold, still, useTwice } from '../../feel'
-import { BANDS, FX, MS, ONE_KNOB, START, help, standard, type Drop, type Param } from './data'
+import { BANDS, FX, MS, ONE_KNOB, START, dropsOf, help, standard, type Drop, type Param } from './data'
 import { engine, levels } from '../../engine'
 import { clock, makeStore, ui, useClock, type OwnPreset } from '../../store'
 import { laneOf, lineAt, settingsOf, valueOn } from '../../auto'
@@ -182,8 +182,8 @@ const Effect = memo(function Effect({ l }: { l: Link }) {
     if (held) setAsk(held)
     if (free.length) patch({ on: true, vals: { ...vx.get().chain.find(c => c.uid === l.uid)!.vals, ...Object.fromEntries(free) } })
   }
-  const rows: { y: number; p?: Param; d?: Drop }[] = [...f.params.map(p => ({ y: p.y, p: /^1: /.test(p.n) && band > 1 ? { ...p, n: p.n.replace('1', String(band)) } : p })), ...f.drops.map(d => ({ y: d.y, d }))].sort((a, b) => a.y - b.y)
-  const drop = v.drop ? f.drops.find(d => d.n === v.drop) ?? (v.drop.endsWith(': Type') ? { n: v.drop, d: '', y: 0, o: ['Lowshelf', 'Peak', 'Highshelf', 'Lowpass', 'Highpass', 'Notch'].map(x => [x, '']) } : null) : null
+  const rows: { y: number; p?: Param; d?: Drop }[] = [...f.params.map(p => ({ y: p.y, p: /^1: /.test(p.n) && band > 1 ? { ...p, n: p.n.replace('1', String(band)) } : p })), ...dropsOf(l).map(d => ({ y: d.y, d }))].sort((a, b) => a.y - b.y)
+  const drop = v.drop ? dropsOf(l).find(d => d.n === v.drop) ?? (v.drop.endsWith(': Type') ? { n: v.drop, d: '', y: 0, o: ['Lowshelf', 'Peak', 'Highshelf', 'Lowpass', 'Highpass', 'Notch'].map(x => [x, '']) } : null) : null
   return <section className={`vx-fx ${tint ? 'tint' : ''} ${tint?.ink ? 'ink' : ''} ${zigzag ? 'zigzag' : ''} ${l.on ? '' : 'off'}`} style={tint ? { '--fx': tint.bg, minHeight: flat ? undefined : one ? 502 : 470 } as React.CSSProperties : undefined}>
     <Toggle label={`${l.name} enabled`} checked={l.on} onChange={on => patch({ on })} />
     <B x={48} y={2} w={48} h={48} label="Effect info" onClick={() => set({ fxInfo: !v.fxInfo })}><Icon name="info" size={22} /></B>
@@ -217,7 +217,7 @@ function Row({ d, value, pick, info }: { d: Drop; value: string; pick: (o: strin
   return <div className="vx-row" style={{ height: info ? 83 : 64 }}>
     <T x={24} y={19} h={19} cls="vx-m">{d.n}</T>
     {d.show === 'two' ? <span className="vx-two" style={at({ r: 24, y: 12 })}>{d.o.map(([o]) => <button key={o} aria-pressed={o === value} onClick={() => pick(o)}><span className="vx-t">{o}</span></button>)}</span>
-      : d.show === 'switch' ? <span className="vx-solo" style={at({ r: 13, y: 4 })}><Toggle label={d.n} checked={value === 'On'} onChange={on => pick(on ? 'On' : 'Off')} /></span>
+      : d.show === 'switch' ? <span className="vx-solo" style={at({ r: 17, y: 4 })}><Toggle label={d.n} checked={value === 'On'} onChange={on => pick(on ? 'On' : 'Off')} /></span>
       : <button className="vx-select" aria-label={d.n} style={at({ r: 24, y: 10, w: 132, h: 32 })} onClick={() => set({ drop: d.n })}><span className="vx-t">{value}</span><I n="down" size={16} /></button>}
     {info && <T x={24} y={50} h={15} cls="vx-help">{help(d.n)}</T>}
   </div>

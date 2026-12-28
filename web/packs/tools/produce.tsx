@@ -3,6 +3,7 @@ import { Icon, Knob, Toggle, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { ui } from '../../store'
 import { engine } from '../../engine'
+import { exportItems } from '../../formats'
 import { Reference } from '../edit/reference'
 import { clockText, deck, fileSong, load as pickFile, pause, put, seek, shareFile, toggle } from './deck'
 import { at, B, Box, c, Head, Ic, Para, PAUSE, Peaks, Pop, T, Tri, tx, Wave } from './parts'
@@ -74,10 +75,11 @@ export function Mastering({ close }: SlotProps) {
       <div role="slider" aria-label="Preview position" aria-valuenow={Math.round(at0 * 100)} onPointerDown={scrub} style={{ ...at(76, 688, 306, 57), touchAction: 'none' }} />
       <T x={73} y={745} h={16} s={12} color={c('muted')}>{d.file ? clockText(d.at) : s.playing ? '00:08' : '00:04'}</T><T x={352} y={745} h={16} s={12} color={c('muted')}>{d.file ? clockText(d.end) : '00:20'}</T>
       <B x={16} y={778} label="Import new track" run={load} style={{ borderRadius: 24, background: c('surface-2') }}><Ic n="plusDoc" /></B>
-      <B x={80} y={778} w={306} run={() => d.file && shareFile(`${d.file.name} (Mastered)`, false)} style={{ borderRadius: 24, background: c('surface-2'), fontSize: 16, fontWeight: 600 }}>Export</B></div>
+      <B x={80} y={778} w={306} run={() => d.file && tx.set({ menu: 'formats' })} style={{ borderRadius: 24, background: c('surface-2'), fontSize: 16, fontWeight: 600 }}>Export</B></div>
       {s.tip && <button className="tx-tip down" onClick={() => tx.set({ tip: null })} style={s.tip.startsWith('Drag') ? at(8, 621, 250) : { ...at(97, 499), ['--ax' as string]: '98px' }}>{s.tip}</button>}
       {s.toast && <button onClick={() => tx.set({ toast: null })} style={{ ...at(16, 794, 370, 48), background: c('surface-2'), borderRadius: 8, gap: 12, justifyContent: 'flex-start', padding: '0 20px' }}><Ic n="download" s={18} />{s.toast}</button>}
     </>}
+    {s.menu === 'formats' && d.file && <div className="tx-low" style={{ zIndex: 6, height: 'auto', bottom: 0 }}><Pop x={196} y={766 - 48 * 5} w={190} items={exportItems(f => { void shareFile(`${d.file!.name} (Mastered)`, f) })} /></div>}
     {s.menu === 'more' && <Pop x={212} y={76} w={174} items={[{ label: 'What is mastering?', run: () => ui.set({ toast: 'Mastering makes the final mix loud and clear' }) }, { label: 'Share' }]} />}
   </div>
 }

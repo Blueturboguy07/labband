@@ -33,6 +33,7 @@ pub struct Psola {
     bend: f64,
     // LabBand: nothing to tune (a consonant, a breath, a voice without a clear pitch): the sound goes straight through.
     through: bool,
+    join: bool, // the last grain went straight through
     slip: f64, // how far the last grain lay from its place in the input
     piece: [f32; PIECE], // the sound that the present grain reads, and the grain
     grain: [f32; WINDOW_CACHE],
@@ -77,7 +78,10 @@ impl Psola {
     /// `true`: the sound goes through as it is, only late. The ratio waits.
     pub fn set_through(&mut self, through: bool) { self.through = through }
     /// `true`: no period in this sound, so nobody has to look for one.
-    pub fn set_plain(&mut self, plain: bool) { self.ear.plain = plain }
+    pub fn set_plain(&mut self, plain: bool) {
+        if self.ear.plain && !plain {self.ear.look_back();}
+        self.ear.plain = plain;
+    }
     /// Call it before the first sound. `period` is the longest half of a grain, at most the default one.
     pub fn set_reach(&mut self, period: u32) { self.ear.reach = (period as i64).clamp(160, MAX_PERIOD); self.reset() }
 
@@ -88,6 +92,7 @@ impl Psola {
         self.window_half = 0;
         self.through = false;
         self.slip = 0.0;
+        self.join = false;
         self.ear.plain = false;
         self.ear.marks.fill(0);
         self.ear.fine.fill(0.0);
@@ -100,16 +105,16 @@ impl Psola {
 
     pub fn process(&mut self, input: &[f32], out: &mut [f32], from: usize, to: usize) {
         for index in from..to { self.ear.hear(input[index]) }
-        let Self { ear, output, window_sum, window_cache, window_half, next_synth, ratio, bend, through, slip, piece, grain } = self;
-        let mut voice = Voice { output, window_sum, window_cache, window_half, next_synth, slip, piece, grain, ratio: *ratio, bend: *bend, through: *through };
+        let Self { ear, output, window_sum, window_cache, window_half, next_synth, ratio, bend, through, join, slip, piece, grain } = self;
+        let mut voice = Voice { output, window_sum, window_cache, window_half, next_synth, join, slip, piece, grain, ratio: *ratio, bend: *bend, through: *through };
         for index in from..to { out[index] = voice.speak(ear, ear.write_pos - (to - index) as i64 + 1) }
     }
 
     /// One more voice for the sound that `lead` just heard with the same `from` and `to`.
     pub fn follow(&mut self, lead: &Psola, out: &mut [f32], from: usize, to: usize) {
         let ear = &lead.ear;
-        let Self { output, window_sum, window_cache, window_half, next_synth, ratio, bend, through, slip, piece, grain, .. } = self;
-        let mut voice = Voice { output, window_sum, window_cache, window_half, next_synth, slip, piece, grain, ratio: *ratio, bend: *bend, through: *through };
+        let Self { output, window_sum, window_cache, window_half, next_synth, ratio, bend, through, join, slip, piece, grain, .. } = self;
+        let mut voice = Voice { output, window_sum, window_cache, window_half, next_synth, join, slip, piece, grain, ratio: *ratio, bend: *bend, through: *through };
         for index in from..to { out[index] = voice.speak(ear, ear.write_pos - (to - index) as i64 + 1) }
     }
 }
@@ -144,6 +149,28 @@ impl Ear {
             if self.mark_count < MARKS {self.mark_count += 1;}
             self.next_analysis = mark as f64 + fine as f64 + self.period;
         }
+    }
+
+    /// A note starts. The marks of the sound that waits for a grain came without a search and with a guess for the period. The newest
+    /// one stays, and the search goes back from there. Without this the first grains of a word do not fit to each other.
+    fn look_back(&mut self) {
+        if self.mark_count == 0 {return;}
+        let last = self.marks[(self.mark_head + MARKS - 1) % MARKS];
+        let period = libm::round(self.period) as i64;
+        let search = (self.period * 0.25) as i64;
+        let (mut mark, mut count) = (last, 0);
+        while mark > self.write_pos - self.reach - period && mark - period - search > 0 && count < MARKS - 1 {
+            // The sound after the newest mark can be shorter than a period.
+            mark = self.refine_by_correlation(mark, mark - period, period.min(self.write_pos - mark - 1), search).0;
+            self.marks[count] = mark;
+            count += 1;
+        }
+        self.marks[count] = last;
+        self.fine[..=count].fill(0.0);
+        self.born[..=count].fill(self.write_pos);
+        self.mark_count = count + 1;
+        self.mark_head = (count + 1) % MARKS;
+        self.next_analysis = last as f64 + self.period;
     }
 
     /// `to.len()` samples from place `from` on, in one piece.
@@ -257,6 +284,7 @@ struct Voice<'a> {
     window_cache: &'a mut [f32; WINDOW_CACHE],
     window_half: &'a mut i64,
     next_synth: &'a mut f64,
+    join: &'a mut bool,
     slip: &'a mut f64,
     piece: &'a mut [f32; PIECE],
     grain: &'a mut [f32; WINDOW_CACHE],
@@ -274,6 +302,7 @@ impl Voice<'_> {
         while *self.next_synth <= (now - ear.reach) as f64 {
             let center = *self.next_synth;
             if self.through {
+                *self.join = true;
                 // All grains have the same distance from the input, so together they are the input itself.
                 *self.slip = libm::round(*self.slip);
                 // Back to the exact place, or a deep voice has its consonants up to 14 ms late. The grain before fades out while this one
@@ -285,6 +314,16 @@ impl Voice<'_> {
                 continue;
             }
             let analysis = ear.nearest_mark(libm::round(center) as i64, self.bend, now);
+            // The first tuned grain goes to the place where its mark sounds already. A jump to the mark is a crack at the start of a word.
+            if core::mem::take(self.join) {
+                let ahead = analysis - center - *self.slip;
+                let ahead = if ahead < -1.0 {ahead + ear.period} else {ahead};
+                if ahead > 1.0 {
+                    self.overlap_add(ear, center + *self.slip, center, 1.0);
+                    *self.next_synth += ahead;
+                    continue;
+                }
+            }
             *self.slip = analysis - center;
             self.overlap_add(ear, analysis, center, self.bend);
             *self.next_synth += ear.period / self.ratio;
