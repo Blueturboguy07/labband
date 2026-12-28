@@ -337,8 +337,9 @@ final class PageTestController: StudioViewController {
         try await tap("Stop")
         try await sees("Download")
         try await until("the film plays", "document.querySelector('video.vm-film')?.currentTime > 0.5 && !document.querySelector('video.vm-film').paused")
-        let film = try await js("const v = document.querySelector('video.vm-film'), a = v.currentTime; await new Promise(r => setTimeout(r, 700)); return `${v.videoWidth} x ${v.videoHeight}, ${a.toFixed(2)} s, ${v.currentTime.toFixed(2)} s, ${v.currentTime !== a ? 'moves' : 'stands'}`")
-        check("the film plays on the edit page", film.hasPrefix("720 x 1280") && film.hasSuffix("moves"), film)
+        // 12 looks, as on Android: a slow simulator seeks for more than a second, and `paused` is false in that time.
+        let film = try await js("const v = document.querySelector('video.vm-film'), all = []; for (let i = 0; i < 12; i++) { all.push([v.currentTime.toFixed(2), +v.seeking, +v.paused, v.readyState]); await new Promise(r => setTimeout(r, 500)) } const moves = all.slice(1).filter((p, i) => p[0] !== all[i][0]).length; return `${v.videoWidth} x ${v.videoHeight}, ${moves > 6 ? 'moves' : 'stands'}, ${moves} of 11 (time/seeking/paused/ready ${all.map(p => p.join('/')).join(' ')}), ${v.error?.code ?? 'no error'}`")
+        check("the film plays on the edit page", film.hasPrefix("720 x 1280, moves"), film)
         try await picture("12-edit")
         try await tap("Change Volume")
         try await tap("Track", 0.98)
