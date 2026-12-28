@@ -417,6 +417,8 @@ final class PageTestController: StudioViewController {
     }
 
     private func run() async throws {
+        // The page is not loaded yet when the app appears, and before that nothing in it answers.
+        try await sees("Produce")
         // Where the sound of the core is.
         _ = try await js("await Capacitor.Plugins.Studio.addListener('live', d => { window.live = JSON.parse(d.json) }); return ''")
         try await tap("Produce")
