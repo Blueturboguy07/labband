@@ -290,8 +290,10 @@ pub struct Midi { pub tempo: f64, pub beats: u8, pub note: u8, pub tracks: Vec<L
 /// One line of notes. Places and lengths are in quarter notes.
 #[derive(Default, Debug)]
 pub struct Line { pub name: String, pub channel: u8, pub program: u8, pub notes: Vec<(f64, f64, u8, u8)> }
+/// A length from a file. With 32 bits a wrong one could turn the place in the file back to an earlier one, and then the reading has no end.
+fn length(n: usize) -> usize { if cfg!(target_pointer_width = "32") { n.min(1 << 30) } else { n } }
 pub fn midi(b: &[u8]) -> Res<Midi> {
-    let be = |i: usize, n: usize| b.get(i..i + n).map_or(0usize, |x| x.iter().fold(0, |s, v| s << 8 | *v as usize));
+    let be = |i: usize, n: usize| length(b.get(i..i + n).map_or(0usize, |x| x.iter().fold(0, |s, v| s << 8 | *v as usize)));
     if !b.starts_with(b"MThd") { return Err("not_midi".into()) }
     let split = be(12, 2);
     // Files with film time have frames instead of beats: count one beat as half a second.
@@ -325,7 +327,7 @@ pub fn midi(b: &[u8]) -> Res<Midi> {
                     0xd0 => i += 1,
                     _ if status == 0xff => {
                         let kind = b.get(i).copied().unwrap_or(0); i += 1;
-                        let n = number(&mut i) as usize;
+                        let n = length(number(&mut i) as usize);
                         let data = b.get(i..(i + n).min(end)).unwrap_or(&[]);
                         match kind {
                             3 if name.is_empty() => name = String::from_utf8_lossy(data).trim_matches(['\0', ' ']).to_string(),
@@ -336,7 +338,7 @@ pub fn midi(b: &[u8]) -> Res<Midi> {
                         }
                         i += n;
                     }
-                    _ if status == 0xf0 || status == 0xf7 => { let n = number(&mut i) as usize; i += n }
+                    _ if status == 0xf0 || status == 0xf7 => { let n = length(number(&mut i) as usize); i += n }
                     _ => i += 1,
                 }
             }

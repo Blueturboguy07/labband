@@ -97,6 +97,9 @@ jobs:
           # The web views of these images are too old for the page. So only the sound runs here.
           - { android: 9, api: 28, classes: SoundTest ImportTest BadPhoneTest SilentTest, release: '' }
           - { android: 10, api: 29, classes: SoundTest ImportTest BadPhoneTest SilentTest, release: '' }
+          # Phones with 32 bits: only this image translates the ARM library. Its web view is too old for the page,
+          # and its own sound service stops when a test closes and opens the microphone many times.
+          - { android: '11, 32 bits', api: 30, target: google_apis, abi: armeabi-v7a, classes: 'StudioTest#recordsPlaysAndExports StudioTest#decodesAac StudioTest#decodesWavExactly StudioTest#rejectsAFileThatIsNotAudio ImportTest SoundTest', release: '' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -115,7 +118,7 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           # Without Google services: Android stopped the app when the Play services hung.
-          target: default
+          target: ${{ matrix.target || 'default' }}
           profile: pixel_6
           disable-animations: true
           disk-size: 4096M
@@ -124,6 +127,7 @@ jobs:
           script: scripts/android-emulator-test.sh apk/app-debug.apk apk/app-debug-androidTest.apk ${{ matrix.release }}
         env:
           CLASSES: ${{ matrix.classes }}
+          ABI: ${{ matrix.abi }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
