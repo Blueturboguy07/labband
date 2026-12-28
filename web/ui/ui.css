@@ -79,7 +79,8 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 .chip { height: 32px; border-radius: 16px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }
 .chip.on { background: var(--text); color: var(--ink); }
 
-.menu { position: absolute; z-index: 21; width: 160px; padding: 3px; background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: 12px; }
+/* As high as the screen, then it scrolls. */
+.menu { position: absolute; z-index: 21; width: 160px; padding: 3px; background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: 12px; max-height: 100%; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; }
 .menu button { width: 152px; height: 48px; padding: 3px 12px 0; justify-content: flex-start; font-weight: 450; font-size: 16px; line-height: 22px; }
 .menu button.danger { color: var(--danger); }
 
@@ -129,13 +130,12 @@ html:not([lang=en]) .tx-p { padding: 0 12px; }
 /* The reference pictures stand still. */
 .still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }
 
-/* A phone on its side (web/wide.ts). Sheets: 540 px in the middle, from the top edge; what does not fit scrolls. Boxes: 320 px in the middle. Menus: as high as the screen, then they scroll. */
+/* A phone on its side (web/wide.ts). Sheets: 540 px in the middle, from the top edge; what does not fit scrolls. Boxes: 320 px in the middle. */
 .wide .page { box-shadow: 0 -90px 0 var(--page), 0 90px 0 var(--page), -90px 0 0 var(--page), 90px 0 0 var(--page); }
 .wide .sheet { left: calc(50% - 270px); right: auto; width: 540px; max-height: calc(100% + var(--sb)); overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; }
 .sheet.long { touch-action: pan-y; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; }
 .wide .sheet > .grip, .sheet.long > .grip { position: sticky; left: 0; top: -18px; z-index: 2; margin: -18px auto -12px; touch-action: none; }
 .wide .ask, .wide .dialog { left: calc(50% - 160px); right: auto; width: 320px; max-height: calc(100% - 16px); overflow: hidden auto; scrollbar-width: none; }
-.wide .menu { max-height: 100%; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; }
 /* The keyboard of a phone on its side leaves 100 to 200 px. The lowest bar is behind it, and a box with a text line is flat: the buttons stand at the right of the line. */
 .app.low { --bar: 0px; } .low .transport { display: none; }
 .low .dialog { top: 4px; transform: none; left: calc(50% - 260px); width: 520px; padding: 8px 16px; display: grid; grid-template-columns: 1fr auto; column-gap: 16px; align-items: center; }

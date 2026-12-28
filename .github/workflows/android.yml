@@ -25,6 +25,8 @@ jobs:
             native/core/target
           key: core-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*') }}
           restore-keys: core-
+      # Another program opens the files of the export.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - run: cargo test --release --locked
         working-directory: native/core
       - name: Takes on phones with bad sound
@@ -99,7 +101,7 @@ jobs:
           - { android: 10, api: 29, classes: SoundTest ImportTest BadPhoneTest SilentTest, release: '' }
           # Phones with 32 bits: only this image translates the ARM library. Its web view is too old for the page,
           # and its own sound service stops when a test closes and opens the microphone many times.
-          - { android: '11, 32 bits', api: 30, target: google_apis, abi: armeabi-v7a, classes: 'StudioTest#recordsPlaysAndExports StudioTest#decodesAac StudioTest#decodesWavExactly StudioTest#rejectsAFileThatIsNotAudio ImportTest SoundTest', release: '' }
+          - { android: '11, 32 bits', api: 30, target: google_apis, abi: armeabi-v7a, classes: 'StudioTest#recordsPlaysAndExports StudioTest#exportsAllFiveFormats StudioTest#decodesAac StudioTest#decodesWavExactly StudioTest#rejectsAFileThatIsNotAudio ImportTest SoundTest', release: '' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

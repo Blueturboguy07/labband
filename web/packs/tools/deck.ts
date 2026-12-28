@@ -1,4 +1,5 @@
 // The player of the tools: one file (or one made song) plays without touching the project of the Studio.
+import type { Format } from '../../formats'
 import { engine, stage, type Clip, type Listener } from '../../engine'
 import { say } from '../../device'
 import { emptyProject, freshId, makeStore, stop as stopSong, track, ui, type Project, type Region } from '../../store'
@@ -60,10 +61,10 @@ export async function load(): Promise<boolean> {
     return true
   } catch (e) { deck.set({ importing: false }); ui.set({ toast: say(e) }); return false }
 }
-export async function shareFile(name: string, m4a: boolean) {
+export async function shareFile(name: string, format: Format, track?: string) {
   pause()
   ui.set({ toast: 'Exporting...' })
-  try { await engine.share(name, m4a); ui.set({ toast: null }) } catch (e) { ui.set({ toast: say(e) }) }
+  try { await engine.share(name, format, track); ui.set({ toast: null }) } catch (e) { ui.set({ toast: say(e) }) }
 }
 export const clockText = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 export const newId = freshId

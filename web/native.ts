@@ -1,4 +1,5 @@
 // The sound of the phone: gives the song to the Rust core and brings back position, levels, takes and notices.
+import type { Format } from './formats'
 import { engine, levels, source, type Clip, type Look, type Print, type Sound, type Take } from './engine'
 import { barSeconds, clock, endTake, lastTake, project, ui, type Track, type Transport } from './store'
 import { lineAfter } from './rules'
@@ -236,9 +237,14 @@ class Phone implements Sound {
   mix(whole?: false): Promise<(Look & { track: string })[]>
   async mix(whole?: boolean): Promise<never> { await this.push(); return (await run('mix.measure', { whole: !!whole })).result as never }
   async hits(clip: string, from: number, to: number) { return (await run<[number, number][]>('clip.hits', { clip, from, to })).result }
-  async share(name: string, m4a: boolean, track?: string) {
+  private sharing: Promise<void> | null = null
+  /** A second tap waits for the file that is on its way. */
+  share(name: string, format: Format, track?: string) { return this.sharing ??= this.send(name, format, track).finally(() => { this.sharing = null }) }
+  /** The core writes all files but M4A: the phone makes that one from a WAV. */
+  private async send(name: string, format: Format, track?: string) {
     await this.push()
-    const { result } = await run<{ path: string }>('export.render', { name: name.replace(/[/\\:]/g, '-').replace(/^\.+/, '').trim() || 'Untitled', track })
+    const m4a = format === 'm4a'
+    const { result } = await run<{ path: string }>('export.render', { format: m4a ? 'wav' : format, title: name, name: name.replace(/[/\\:]/g, '-').replace(/^\.+/, '').trim() || 'Untitled', track })
     await plugin.share({ path: result.path, m4a })
   }
   async delay() {

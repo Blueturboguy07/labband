@@ -4,6 +4,7 @@ import { Ask, BugButton, Fade, Icon, Pop, Toggle } from '../../ui'
 import { Cover, PickCover, shareCover, useCover } from '../../screens/Crop'
 import { useBack } from '../../feel'
 import { ui } from '../../store'
+import { exportItems } from '../../formats'
 import { keepPicture, deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, library, newProject, openSaved, type Saved } from '../../keep'
 import { Nav, ago } from '../../screens/Create'
 import { Account } from '../../screens/Account'
@@ -29,6 +30,8 @@ function Drop({ at, w, items, onClose }: { at: DOMRect; w: number; items: Item[]
   </Pop>
 }
 type Opened = { kind: 'deleted' | 'filter' | 'sort' | 'project' | 'page' | 'version'; at: DOMRect; id?: string; rev?: string } | null
+/** A line of the small lists "Save As" and "Audio". */
+const LINE: CSSProperties = { display: 'flex', width: '100%', padding: 0, height: 43, justifyContent: 'flex-start', fontWeight: 450 }
 const box = (e: React.MouseEvent) => e.currentTarget.getBoundingClientRect()
 
 const projectItems = (id: string, icons: boolean): Item[] => ([
@@ -225,9 +228,13 @@ export function Library(_: SlotProps) {
         : menu.kind === 'deleted' ? [{ label: 'Restore', icon: 'history', run: () => { restoreProject(menu.id!).then(() => say('Project restored')) } }, { label: 'Delete Forever', icon: 'trash', danger: true, run: () => setKill(menu.id!) }]
         : menu.kind === 'version' ? [{ label: 'Download', run: () => tx.set({ sheet: 'saveas' }) }, { label: 'Open in Studio', run: () => { openSaved(menu.id!, menu.rev) } }, { label: 'Publish', run: () => say('Publishing is not ready') }]
           : projectItems(menu.id!, menu.kind === 'project')} />}
+    {s.sheet === 'audio' && p && dialog(<>
+      <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Audio</span>
+      {exportItems(panel => { shut(); openSaved(p.id).then(() => ui.set({ slot: 'exportAudio', target: null, panel })) }).map(i => <button key={i.label} onClick={i.run} style={LINE}>{i.label}</button>)}
+    </>)}
     {s.sheet === 'saveas' && dialog(<>
       <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Save As</span>
-      {['Audio', 'Video', 'Image'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Audio' && p) openSaved(p.id).then(() => ui.set({ slot: 'exportAudio', target: null, panel: 'wav' })); else if (t === 'Image' && p) shareCover(p).catch(() => say('The image could not be saved')); else say(`${t} is not ready`) }} style={{ display: 'flex', width: '100%', padding: 0, height: 43, justifyContent: 'flex-start', fontWeight: 450 }}>{t}</button>)}
+      {['Audio', 'Video', 'Image'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Audio' && p) tx.set({ sheet: 'audio' }); else if (t === 'Image' && p) shareCover(p).catch(() => say('The image could not be saved')); else say(`${t} is not ready`) }} style={LINE}>{t}</button>)}
     </>)}
     {kill && <Ask light title="Delete this project forever?" onClose={() => setKill(null)} buttons={[['Cancel', () => setKill(null)], ['Delete', () => { setKill(null); deleteForever(kill).then(() => say('Project deleted forever')) }, true]]} />}
     {s.sheet === 'delete' && p && <Ask light title="Delete this project?" onClose={shut} buttons={[['Cancel', shut], ['Delete', () => { tx.set({ sheet: null, page: '' }); deleteProject(p.id).then(() => say('Project deleted')) }, true]]} />}

@@ -6,6 +6,7 @@ import android.content.pm.ShortcutManager
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
+import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
@@ -76,6 +77,51 @@ class StudioTest {
         val file = File(context.cacheDir, "text.mp3").apply { writeText("no sound here") }
         val raw = File(context.cacheDir, "text.f32")
         assertTrue(runCatching { BeatDecoder.decode(context, Uri.fromFile(file), raw) }.isFailure)
+    }
+
+    /** The five files of the export: another program (MediaExtractor and the decoders of the phone) opens each one and hears the same song. */
+    @Test fun exportsAllFiveFormats() {
+        val folder = File(context.cacheDir, "formats").apply { deleteRecursively(); mkdirs() }
+        val core = Native.create(folder.path.toByteArray())
+        try {
+            fun say(json: String) = ok(String(Native.command(core, json.toByteArray())))
+            val raw = File(folder, "in.f32"), n = 4 * 48_000
+            val sound = ByteBuffer.allocate(n * 8).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until n) { sound.putFloat(tone(i, 48_000)); sound.putFloat(tone(i, 48_000) / 2) }
+            raw.writeBytes(sound.array())
+            val clip = say(JSONObject().put("cmd", "clip.import").put("path", raw.path).put("rate", 48_000).put("channels", 2).put("name", "x").toString()).getJSONObject("result").getString("clip")
+            say("""{"cmd":"session.set","song":${song(clip, 4.0)}}""")
+            fun export(format: String): File {
+                val start = System.currentTimeMillis()
+                val file = File(say("""{"cmd":"export.render","name":"My song","title":"My song","format":"$format"}""").getJSONObject("result").getString("path"))
+                log("$format: ${file.length()} bytes, ${System.currentTimeMillis() - start} ms")
+                assertEquals("My song.$format", file.name)
+                return file
+            }
+            val wav = export("wav")
+            val frames = (wav.length() - 44) / 6
+            for ((format, type, near) in listOf(Triple("wav", "audio/raw", 0L), Triple("m4a", "audio/mp4a-latm", 5_000L), Triple("mp3", "audio/mpeg", 3_000L), Triple("flac", "audio/", 0L), Triple("ogg", "audio/vorbis", 48L))) {
+                val file = when (format) { "wav" -> wav; "m4a" -> M4a.from(wav); else -> export(format) }
+                val extractor = MediaExtractor()
+                extractor.setDataSource(file.path)
+                val track = extractor.getTrackFormat(0)
+                log("$format: $track")
+                assertEquals(1, extractor.trackCount)
+                assertTrue("$format is ${track.getString(MediaFormat.KEY_MIME)}", track.getString(MediaFormat.KEY_MIME)!!.startsWith(type))
+                assertEquals(48_000, track.getInteger(MediaFormat.KEY_SAMPLE_RATE))
+                assertEquals(2, track.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
+                extractor.release()
+                val back = File(folder, "back.f32")
+                val result = BeatDecoder.decode(context, Uri.fromFile(file), back)
+                log("$format: $result, WAV $frames frames")
+                assertTrue("$format has ${result.frames} frames, the WAV has $frames", abs(result.frames - frames) <= near)
+                val x = ByteBuffer.wrap(back.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+                assertTrue("$format is silent", (0 until x.limit()).maxOf { abs(x.get(it)) } > 0.05f)
+            }
+            assertEquals("no half file stays", 5, File(folder, "files/export").listFiles()!!.size)
+        } finally {
+            folder.deleteRecursively()
+        }
     }
 
     /** Import, record, play and export. The commands go from the web page through the Capacitor bridge. */
