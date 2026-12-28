@@ -100,6 +100,22 @@ await check('Back while a pad is on the finger', () => {
   }
 })
 
+await check('the page closes under a finger', () => {
+  for (const small of [false, true]) {
+    start(song.newPad('One', { trig: 'Loop' }), song.newPad('Two'))
+    const t = track(), sent: [number, number][] = [], touch = engine.touch
+    engine.touch = (_: string, m: number, v: number) => { sent.push([m, v]) }
+    const page = open(() => pads.Pads({ t, small })), pad = (i: number) => open(() => pads.PadButton({ t, i, pad: padsNow()[i], small, sel: false })).draw()
+    page.draw(); press(pad(0), 1, 50); page.close()
+    is.deepEqual(sent, [[36, .8], [36, 0]], 'the pad stops with its page')
+    // The finger goes on: it plays nothing, and its end is not a second end.
+    send('move', 1, 150); send('up', 1, 150); is.equal(sent.length, 2, 'the old finger plays nothing')
+    // A finger with a lost end does not count for the next one.
+    press(pad(0), 2, 50); send('up', 2, 50); is.deepEqual(sent.slice(2), [[36, .8], [36, 0]], 'the next finger stops the pad')
+    engine.touch = touch
+  }
+})
+
 await check('own kits', () => {
   start(song.newPad('One')); shelf.set({ extra: {} })
   const s = open(() => pads.Sampler()), part = (name: string) => all(s.draw()).find(e => e.type?.name === name)

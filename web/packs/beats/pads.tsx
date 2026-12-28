@@ -113,6 +113,8 @@ const under = (m: PointerEvent) => { const el = document.elementFromPoint(m.clie
 const dark: number[] = []
 /** The fingers on each pad: the pad stops when the last one goes. */
 const held = new Map<string, number>()
+/** Ends each finger that plays now. A page that closes calls them, because the end of its fingers can get lost. */
+const playing = new Set<() => void>()
 /** One finger plays the pad under it: the pad that it leaves stops, the pad that it reaches begins. On an empty pad nothing sounds. `stay`: only the first pad, because in the editor a drag makes a copy. Gives a function that ends the note. */
 function playPads(t: Track, first: number, e: ReactPointer<HTMLElement>, stay = false) {
   const id = e.pointerId, grid = e.currentTarget.parentElement!, light = (k: number, on: boolean) => grid.querySelector(`[data-pad="${k}"]`)?.toggleAttribute('data-lit', on)
@@ -128,11 +130,12 @@ function playPads(t: Track, first: number, e: ReactPointer<HTMLElement>, stay = 
     stopIt = end => { const left = held.get(key)! - 1; held.set(key, left); if (left) return; touchNote(t, NOTE + k, 0, end); dark[k] = window.setTimeout(() => light(k, false), pad.trig === 'Gate' ? 0 : 350) }
   }
   const move = (m: PointerEvent) => { if (m.pointerId !== id) return; const k = under(m); if (k !== null && k !== at) { muteClick(); to(k, m.timeStamp) } }
-  const up = (m: PointerEvent) => { if (m.pointerId !== id) return; to(-1, m.timeStamp); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
-  to(first, e.timeStamp)
+  const end = (when = performance.now()) => { to(-1, when); playing.delete(end); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
+  const up = (m: PointerEvent) => { if (m.pointerId === id) end(m.timeStamp) }
+  playing.add(end); to(first, e.timeStamp)
   if (!stay) window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
-  return () => to(-1, performance.now())
+  return end
 }
 /** In the editor, one drag takes a copy of a pad along (`from`). `to`: the pad under the finger, BIN = the box that deletes, -1 = nothing. */
 const BIN = 16
@@ -188,7 +191,7 @@ function Bubble() {
 }
 export const Pads = ({ t, small, style }: { t: Track; small?: boolean; style?: CSSProperties }) => {
   const pads = sampler(t).pads, s = bx.use(s => ({ pad: s.pad, pop: s.pop, editing: s.editing })), carried = carry.use(c => c.from >= 0)
-  useEffect(() => () => { closed++; carry.set({ from: -1, to: -1 }) }, [])
+  useEffect(() => () => { closed++; carry.set({ from: -1, to: -1 }); playing.forEach(end => end()) }, [])
   return <div className={['bx-pads', small && 'small', carried && 'carry'].filter(Boolean).join(' ')} style={style}>{[3, 2, 1, 0].flatMap(r => [0, 1, 2, 3].map(c => r * 4 + c)).map(i => <PadButton key={i} t={t} i={i} pad={pads[i]} small={small} sel={s.pad === i && (s.editing || s.pop === 'starter')} />)}{small && <Carried t={t} />}<Bubble /></div>
 }
 
