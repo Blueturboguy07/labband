@@ -33,7 +33,7 @@ static STYLES: [Style; 24] = [
     st("Modern Rap", 1.0, 0.0, Semis(0.0), &[(Semis(-12.0), 0.5, 0.0)], &[("Brighter", &[0.35])]),
     st("Stone", 0.95, 0.05, Semis(0.0), &[(Semis(5.0), 0.65, 0.0)], &[("Brighter", &[0.2])]),
     st("Yummy", 1.0, 0.0, Semis(0.0), &[(Semis(-7.0), 0.55, 0.0)], &[("ST Chorus", &[20.0, 35.0])]),
-    st("Play Card", 1.0, 0.0, Semis(0.0), &[(Semis(12.0), 0.3, 0.35), (Semis(-5.0), 0.5, -0.35)], &[("Leveller", &[0.9])]),
+    st("Play Card", 1.0, 0.0, Semis(0.0), &[(Semis(12.0), 0.3, 0.35), (Semis(-5.0), 0.5, -0.35)], &[("Leveller 1", &[0.9])]),
     st("Ocean", 0.8, 0.2, Semis(0.0), &[(Degree(-2), 0.4, 0.3)], &[("ST Chorus", &[15.0, 90.0]), ("Studio Reverb 1", &[22.0, 55.0, 60.0])]),
     st("Telephone", 1.0, 0.0, Semis(0.0), &[], &[("EZ EQ", &[450.0, 1600.0, 6.0, 2.0, 3400.0]), ("Distortion++", &[1.6, 5.0])]),
     st("Simulacrum", 1.0, 0.0, Semis(0.0), &[(Degree(2), 0.45, 0.6), (Degree(4), 0.5, -0.6), (Semis(12.0), 0.35, 0.0)], &[]),

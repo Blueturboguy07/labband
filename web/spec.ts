@@ -1,7 +1,7 @@
 // The song as the sound core wants it: seconds, plain numbers, no loops and no patterns (native/core/src/control.rs).
 import { barSeconds, beatSeconds, loopSeconds, songEnd, type Link, type Project, type Region, type Track } from './store'
 import { hitsOf } from './midi'
-import { BANDS, BEATS, FX, ONE_KNOB, standard } from './packs/voice/data'
+import { BANDS, BEATS, FX, ONE_KNOB, dropsOf, standard } from './packs/voice/data'
 import { drums, keys, loopPack, sampler } from './packs/beats/song'
 import { packInfo } from './packs/beats/library'
 import { masterChain } from './packs/edit/master-sound'
@@ -12,7 +12,7 @@ const PART = BEATS.map(b => { const [, n, more] = /^1\/(\d+)(.?)$/.exec(b)!; ret
 const SHAPES = ['Lowshelf', 'Peak', 'Highshelf', 'Highpass', 'Lowpass', 'Notch', 'Bandpass']
 
 /** The settings of an effect as a row of numbers: first the sliders from top to bottom, then the lists. */
-export function numbers(l: Pick<Link, 'name' | 'vals'>, tempo: number): number[] {
+export function numbers(l: Pick<Link, 'name' | 'vals' | 'old'>, tempo: number): number[] {
   const f = FX[l.name], get = (k: string) => l.vals[k] ?? standard(l.name, k) ?? 0
   if (ONE_KNOB.has(l.name)) return [Number(get('amount'))]
   if (l.name === 'Visual EQ') return [1, 2, 3].flatMap(b => get(`${b}: On`) === 'Off' ? [1000, 0, .5, 1] : [+get(`${b}: Frequency`), +get(`${b}: Gain`), +get(`${b}: Width`), Math.max(0, SHAPES.indexOf(String(get(`${b}: Type`))))])
@@ -29,7 +29,7 @@ export function numbers(l: Pick<Link, 'name' | 'vals'>, tempo: number): number[]
     if (unit === 'Hz' || unit === 'ms') { const v = +(l.vals[`${p.n} ${unit}`] ?? (rate ? 2 : 500)); return rate ? v : v / 1000 }
     const s = 240 / tempo * PART[Math.max(0, Math.min(8, Math.round(+get(p.n))))]
     return rate ? 1 / s : s
-  }), ...f.drops.map(d => Math.max(0, d.o.findIndex(o => o[0] === get(d.n))))]
+  }), ...dropsOf(l).map(d => Math.max(0, d.o.findIndex(o => o[0] === get(d.n))))]
 }
 /** The settings that move along points: the place in the numbers above, the ends of the slider, and the points. A band that is off, or silent because another one is solo, stays silent. */
 function lines(l: Omit<Link, 'uid'>) {

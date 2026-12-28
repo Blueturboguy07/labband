@@ -17,6 +17,7 @@ fn knob(v: f32) -> f32 { (v / 5.0).max(0.0).powi(2) }
 
 /// Up to version 0.1.8 the seven reverbs were much louder than in BandLab. Songs of that time keep this sound: they ask for "Studio Reverb 1".
 /// The same for DIGI Comp, GTR Squeeze and BL 1176 up to version 0.1.16: they made a voice 7 to 14 dB quieter than those of BandLab.
+/// And the same for the eight compressors and limiters below up to version 0.1.17.
 fn aged(name: &str) -> (&str, bool) { name.strip_suffix(" 1").map_or((name, false), |n| (n, true)) }
 pub fn make(name: &str) -> Option<Box<dyn Fx>> {
     let (n, old) = aged(name);
@@ -24,8 +25,13 @@ pub fn make(name: &str) -> Option<Box<dyn Fx>> {
         "Visual EQ" | "EQ3-M" | "Graphic EQ" | "EZ EQ" | "Multi Filter" | "Brighter" | "Bassy" | "Guitar Cab" | "Multi Cab Pro" | "Gain" => Box::new(Eq::new(leak(n))),
         "DIGI Comp" if !old => Box::new(Digi::new()),
         "GTR Squeeze" | "BL 1176" if !old => Box::new(Pedal::new(n == "BL 1176")),
+        "Clean Limiter" | "Leveller" if !old => Box::new(Limit::new(n == "Leveller")),
+        "FBK Compressor" | "TecLab BA-2A" if !old => Box::new(Loop::new(n == "TecLab BA-2A")),
+        "Vintage Limiter" if !old => Box::new(Vintage { pre: 1.0, post: 1.0, top: 1.0, from: 1.0, rel: 1.0, c: 0.0 }),
+        "Compander" if !old => Box::new(Expand::new()),
+        "Punchy" if !old => Box::new(Punch::default()),
         "TecLab BA-2A" | "Punchy" | "Leveller" | "Clean Limiter" | "Feedback Killer" | "DeEsser" | "Noise Gate" | "Compander" | "DIGI Comp" | "FBK Compressor" | "GTR Squeeze" | "BL 1176" | "Vintage Limiter" => Box::new(Comp::new(leak(n))),
-        "Multi-Band Comp" => Box::new(Multi::default()),
+        "Multi-Band Comp" => Box::new(Multi { old, ..Multi::default() }),
         "Shaper" => Box::new(Transient::default()),
         "Echo" | "Filter Echo +" | "D-Delay +" | "D-Delay" | "Ping Pong Delay" => Box::new(Echo::new(leak(n))),
         "Vocal Verb" | "Shimmer" | "Studio Reverb" | "Room" | "Space Maker" | "Spring Reverb" | "Univerb" => Box::new(Verb::new(leak(n), old)),
@@ -271,13 +277,150 @@ impl Fx for Digi {
         }
     }
 }
+// The laws below follow recordings of BandLab from Dec 28 2026: a voice at 5 loudness steps, a 1 kHz tone from -40 to 0 dBFS, and a jump of 30 dB. All of them end hard at 0 dBFS.
+/// Clean Limiter and Leveller: a fixed gain, and the highest peak of the last 25 ms holds the gain down. No sample goes over the ceiling.
+/// BandLab hears the next 0.2 ms (Attack Slow: 1 ms). Here nothing is late, because a late sound does not fit to the dry one behind Blend.
+struct Limit { knob: bool, pre: f32, top: f32, slow: bool, back: f32, mode: usize, real: bool, ear: Bq, was: [[f32; 3]; 2], peaks: [f32; 38], at: usize, n: usize, now: f32, most: f32, way: f32, g: f32 }
+impl Limit {
+    fn new(knob: bool) -> Self { Self { knob, pre: 1.0, top: 1.0, slow: false, back: slow(0.000_12), mode: 0, real: false, ear: Bq::default(), was: [[0.0; 3]; 2], peaks: [0.0; 38], at: 0, n: 0, now: 0.0, most: 0.0, way: 1.0, g: 1.0 } }
+}
+impl Fx for Limit {
+    fn set(&mut self, v: &Vals) {
+        if self.knob { (self.pre, self.top) = (db((12.0 * v[0] - 4.0).max(0.0)), db(-5.0 * (1.0 - (1.0 - v[0]).powi(4)))); return }
+        (self.pre, self.top) = (db(v[0] + 8.0), db(v[1] + 4.0));
+        (self.real, self.slow, self.back) = (v[3] > 0.5, v[4] > 0.5, slow(if v[5] < 0.5 { 0.000_12 } else { 0.0006 }));
+        let mode = v[2] as usize;
+        if mode == self.mode { return }
+        self.mode = mode;
+        // As it sounds in the recordings: with Bright the high peaks go over the ceiling, with Bassy the low ones.
+        if mode == 1 { self.ear.set(Shape::Low, 2700.0, 1.6, 0.0) } else { self.ear.set(Shape::High, 400.0, 1.1, 0.0) }
+    }
+    fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
+        for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+            let x = [*a * self.pre, *b * self.pre];
+            for (c, x) in x.into_iter().enumerate() {
+                let x = if self.mode == 0 { x } else { self.ear.run(c, x) };
+                self.now = self.now.max(x.abs());
+                if self.real { let w = &mut self.was[c]; self.now = self.now.max(((w[1] + w[0]) * 0.5625 - (w[2] + x) * 0.0625).abs()); *w = [x, w[0], w[1]] }
+            }
+            self.most = self.most.max(self.now);
+            self.n += 1;
+            if self.n == 32 { self.n = 0; self.peaks[self.at] = self.now; self.at = (self.at + 1) % self.peaks.len(); self.now = 0.0; self.most = self.peaks.iter().fold(0.0, |a, p| a.max(*p)) }
+            let want = (self.top / self.most.max(1e-9)).min(1.0);
+            if want > self.g { self.way += (want - self.way) * self.back; self.g = (self.g + (self.way - self.g) * self.back).min(want) }
+            else { self.g = if self.slow { self.g + (want - self.g) * 0.08 } else { want }; self.way = self.g }
+            for (o, x) in [a, b].into_iter().zip(x) { let end = self.top.max(x.abs() * want).min(1.0); *o = (x * self.g).clamp(-end, end) }
+        }
+    }
+}
+/// FBK Compressor and TecLab BA-2A: the detector hears the output, so more level always gives a bit more. The big slider makes the input louder and the threshold lower.
+struct Loop { opto: bool, pre: f32, post: f32, thr: f32, slope: f32, knee: f32, att: f32, rel: f32, /** Reduction in dB. */ c: f32 }
+impl Loop { fn new(opto: bool) -> Self { Self { opto, pre: 1.0, post: 1.0, thr: 0.0, slope: 0.0, knee: 1.0, att: 1.0, rel: 0.0, c: 0.0 } } }
+impl Fx for Loop {
+    fn set(&mut self, v: &Vals) {
+        if self.opto {
+            (self.pre, self.thr, self.post) = (db(0.15 * v[1]), 7.83 - 0.856 * v[1], db(0.3 * (v[0] - 60.0)));
+            (self.slope, self.knee, self.att, self.rel) = (if v[2] < 0.5 { 0.901 } else { 0.911 }, if v[2] < 0.5 { 12.1 } else { 24.9 }, slow(0.0027), slow(0.24));
+        } else {
+            (self.pre, self.thr, self.post) = (db(1.5 * v[2] - 3.0), 5.74 - 8.46 * v[2], db(v[4]));
+            (self.slope, self.knee, self.att, self.rel) = (0.522 + 0.41 * (1.0 - 1.0 / v[3].max(1.0)).powf(1.35), 9.1, slow(0.001_66 * (v[0] / 50.0).powf(0.874)), slow(0.000_22 * v[1]));
+        }
+    }
+    fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
+        for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+            let g = self.pre * db(-self.c);
+            let (x, y) = (*a * g, *b * g);
+            let over = (to_db(x.abs().max(y.abs())) - self.thr).max(0.0);
+            let want = self.slope * over * over / (over + self.knee);
+            self.c -= self.c * self.rel;
+            if want > self.c { self.c += (want - self.c) * self.att }
+            *a = (x * self.post).clamp(-1.0, 1.0); *b = (y * self.post).clamp(-1.0, 1.0);
+        }
+    }
+}
+/// Vintage Limiter: a soft bend up to the ceiling (Enhance). It starts at the level of Knee, in dB under the ceiling. Attack makes no difference in the recordings.
+struct Vintage { pre: f32, post: f32, top: f32, from: f32, rel: f32, c: f32 }
+impl Fx for Vintage {
+    fn set(&mut self, v: &Vals) { (self.pre, self.post, self.top, self.from, self.rel) = (db(v[0]), db(v[5]), db(v[4]), db(v[4] + v[3].min(0.0)), slow(0.013 + 0.0205 * v[2])) }
+    fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
+        let bend = self.top - self.from;
+        for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+            let (x, y) = (*a * self.pre, *b * self.pre);
+            let p = x.abs().max(y.abs());
+            let want = if p <= self.from { 0.0 } else if p >= self.top + bend { 1.0 - self.top / p } else { (p - self.from).powi(2) / (4.0 * bend * p) };
+            self.c = (self.c - self.c * self.rel).max(want);
+            let g = (1.0 - self.c) * self.post;
+            *a = (x * g).clamp(-1.0, 1.0); *b = (y * g).clamp(-1.0, 1.0);
+        }
+    }
+}
+/// Compander: under Expand the sound gets softer, over Compress it stays down, both with a soft bend. The level is that of the last 46 ms; Broken Speaker hears each single wave.
+struct Expand { thr: [f32; 2], post: f32, mode: usize, parts: [f32; 69], at: usize, sum: f32, n: usize, loud: [f32; 14], env: f32, low: f32, want: f32, g: f32 }
+impl Expand {
+    /// Slope and bend (dB) of the compressor, then of the expander.
+    const LAW: [[f32; 4]; 4] = [[0.99, 28.0, 11.6, 22.0], [0.8, 34.0, 1.04, 12.0], [0.865, 9.0, 2.25, 10.0], [0.95, 30.0, 3.03, 1.0]];
+    fn new() -> Self { Self { thr: [0.0; 2], post: 1.0, mode: 2, parts: [0.0; 69], at: 0, sum: 0.0, n: 0, loud: [0.0; 14], env: 0.0, low: 0.0, want: 0.0, g: 0.0 } }
+    fn bend(over: f32, slope: f32, wide: f32) -> f32 { let x = (over + wide / 2.0).max(0.0); if x < wide { slope * x * x / (2.0 * wide) } else { slope * over } }
+}
+impl Fx for Expand {
+    fn set(&mut self, v: &Vals) { (self.thr, self.post, self.mode) = ([v[0], v[1]], db(v[2]), (v[3] as usize).min(3)) }
+    fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
+        let [cs, cw, es, ew] = Self::LAW[self.mode];
+        for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+            if self.mode == 0 {
+                self.env = a.abs().max(b.abs()).max(self.env * 0.989_64);
+                let level = to_db(self.env) - 3.01;
+                self.want = -Self::bend(level - self.thr[0], cs, cw) - Self::bend(self.thr[1] - level, es, ew).min(90.0);
+                self.g += (self.want - self.g) * 0.5;
+            } else {
+                self.sum += (*a * *a + *b * *b) * 0.5;
+                self.n = (self.n + 1) % 32;
+                if self.n == 0 {
+                    self.parts[self.at % 69] = self.sum; self.sum = 0.0;
+                    let mean = self.parts.iter().sum::<f32>() / (69.0 * 32.0);
+                    self.loud[self.at % 14] = mean; self.at = (self.at + 1) % (69 * 14);
+                    let level = |x: f32| to_db(x.max(1e-14).sqrt());
+                    // The compressor lets go 9 ms late, the expander closes slowly.
+                    let low = Self::bend(self.thr[1] - level(mean), es, ew).min(90.0);
+                    self.low += (low - self.low) * if low < self.low { 0.283 } else { 0.022 };
+                    self.want = -self.low - Self::bend(level(self.loud.iter().fold(0.0, |a, x| a.max(*x))) - self.thr[0], cs, cw);
+                }
+                self.g += (self.want - self.g) / 16.0;
+            }
+            let g = db(self.g) * self.post;
+            *a = (*a * g).clamp(-1.0, 1.0); *b = (*b * g).clamp(-1.0, 1.0);
+        }
+    }
+}
+/// Punchy: gain, a gentle compressor that comes in the upper half of the knob, and a hard one that is a bit late, so the start of a word stays.
+#[derive(Default)]
+struct Punch { pre: f32, slope: [f32; 2], thr: f32, c: [f32; 2] }
+impl Fx for Punch {
+    fn set(&mut self, v: &Vals) {
+        let k = v[0].clamp(0.0, 1.0);
+        (self.pre, self.slope, self.thr) = (db(k * (2.72 + k * (9.42 - 0.94 * k))), [0.62 * (k - 0.46).max(0.0), 0.95 * (1.0 - (1.0 - k).powi(5))], -9.0 - 2.6 * (1.0 - k));
+    }
+    fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
+        let (att, rel) = ([slow(0.004), slow(0.0015)], [slow(0.2), slow(0.06)]);
+        for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+            let mut g = self.pre;
+            for (k, thr) in [-20.0, self.thr].into_iter().enumerate() {
+                let want = self.slope[k] * (to_db(a.abs().max(b.abs()) * g) - thr).max(0.0);
+                self.c[k] -= self.c[k] * rel[k];
+                if want > self.c[k] { self.c[k] += (want - self.c[k]) * att[k] }
+                g *= db(-self.c[k]);
+            }
+            *a = (*a * g).clamp(-1.0, 1.0); *b = (*b * g).clamp(-1.0, 1.0);
+        }
+    }
+}
 fn clip(x: f32, top: f32, soft: bool) -> f32 { if soft { (x / top).tanh() * top } else { x.clamp(-top, top) } }
 
 /// Four bands, each with its own compressor. Per band: threshold, crossover, attack, release, ratio, gain; then input and output.
-pub struct Multi { b: [Band; 4], split: [[Bq; 2]; 3], keep: [[Bq; 2]; 3], pre: f32, post: f32 }
+pub struct Multi { b: [Band; 4], split: [[Bq; 2]; 3], keep: [[Bq; 2]; 3], pre: f32, post: f32, /** Up to version 0.1.17: the four bands together are neutral. */ old: bool, /** The bands of BandLab together: 2 dB up at the first crossover and between the last two, 2 dB down under the middle one, less air. */ tint: [Bq; 4] }
 #[derive(Clone, Copy, Default)]
 struct Band { thr: f32, slope: f32, att: f32, rel: f32, gain: f32, g: f32, env: f32 }
-impl Default for Multi { fn default() -> Self { Self { b: Default::default(), split: Default::default(), keep: Default::default(), pre: 1.0, post: 1.0 } } }
+impl Default for Multi { fn default() -> Self { Self { b: Default::default(), split: Default::default(), keep: Default::default(), pre: 1.0, post: 1.0, old: false, tint: Default::default() } } }
 impl Fx for Multi {
     fn set(&mut self, v: &Vals) {
         for k in 0..4 {
@@ -287,6 +430,9 @@ impl Fx for Multi {
             if k < 3 { for j in 0..2 { self.split[k][j].set(Shape::Low, s[1], 0.707, 0.0); self.keep[k][j].set(Shape::High, s[1], 0.707, 0.0) } }
         }
         self.pre = db(v[24]); self.post = db(v[25]);
+        if self.old { return }
+        let [low, mid, high] = [v[1], v[7], v[13]];
+        for (b, (shape, hz, q, gain)) in self.tint.iter_mut().zip([(Shape::Peak, 1.24 * low, 0.69, 4.75), (Shape::Peak, 0.77 * mid, 0.29, -4.46), (Shape::Peak, 1.16 * (mid * high).sqrt(), 0.58, 5.15), (Shape::HighShelf, (2.94 * high).min(20_000.0), 0.7, -8.22)]) { b.set(shape, hz, q, gain) }
     }
     fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
         for (a, b) in l.iter_mut().zip(r.iter_mut()) {
@@ -308,6 +454,7 @@ impl Fx for Multi {
             }
             *a = out[0] * self.post; *b = out[1] * self.post;
         }
+        if !self.old { for b in &mut self.tint { b.stereo(l, r) } }
     }
 }
 

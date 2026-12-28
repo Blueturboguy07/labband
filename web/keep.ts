@@ -1,7 +1,7 @@
 // Projects on the phone. The open project is written after each change, so a restart opens the Studio where you left it.
 // Text files live in the app folder (Rust core); a browser uses localStorage.
 import { useEffect } from 'react'
-import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, unmark, type Project, type Shelf, type Track } from './store'
+import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, unmark, type Link, type Project, type Shelf, type Track } from './store'
 import { isPhone, run } from './studio'
 import { clipsIn } from './spec'
 import { FX } from './packs/voice/data'
@@ -14,17 +14,21 @@ const parse = <T,>(s: string | null): T | null => { try { return s ? JSON.parse(
 /** Every save is a version with its own file. */
 export type Saved = { id: string; name: string; date: number; made: number; revs: { id: string; date: number }[]; tracks: number; seconds: number; tempo: number; key: string; genre?: string; about?: string; forks?: boolean; /** Date of the user's own cover picture. It has its own file. */ cover?: number; /** Date of the deletion. The files stay for 30 days. */ gone?: number }
 const KEEP = 20
-type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'> & { /** 2: written since version 0.1.9, when the reverbs became as soft as in BandLab. 3: since 0.1.16, when the mastering styles got the size of those in BandLab. 4: since 0.1.17, when three compressors got the level of those in BandLab. */ verbs?: 2 | 3 | 4 }
+type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'> & { /** 2: written since version 0.1.9, when the reverbs became as soft as in BandLab. 3: since 0.1.16, when the mastering styles got the size of those in BandLab. 4: since 0.1.17, when three compressors got the level of those in BandLab. 5: since 0.1.18, when the other eight got it. */ verbs?: 2 | 3 | 4 | 5 }
 type Session = { song: Song; changed: boolean; open: boolean; position: number; zoom: number; selected: string | null }
 type Prefs = Pick<Project, 'countInBars' | 'metronome' | 'metVol' | 'snap' | 'settings'>
-const songOf = (p: Project): Song => ({ verbs: 4, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
-const PRESSED = ['DIGI Comp', 'GTR Squeeze', 'BL 1176']
-/** Does this effect of a file with that sign keep the sound that it had? The reverbs without a sign do, the three compressors up to 3. */
-const aged = (name: string, sign?: number) => !sign && FX[name]?.cat === 'Reverb' || sign !== 4 && PRESSED.includes(name)
+const songOf = (p: Project): Song => ({ verbs: 5, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
+const PRESSED = ['DIGI Comp', 'GTR Squeeze', 'BL 1176'], LIMITED = ['Clean Limiter', 'FBK Compressor', 'TecLab BA-2A', 'Vintage Limiter', 'Compander', 'Multi-Band Comp', 'Leveller', 'Punchy']
+/** Does this effect of a file with that sign keep the sound that it had? The reverbs without a sign do, three compressors up to 3, the other eight up to 4. */
+const aged = (name: string, sign = 0) => !sign && FX[name]?.cat === 'Reverb' || sign < 4 && PRESSED.includes(name) || sign < 5 && LIMITED.includes(name)
 /** The mastering of a song from before 0.1.16 keeps its sound. */
 const styled = (s: Song, now: boolean): Song => now || !s.mastering ? s : { ...s, masterMix: { eq: null, level: .5, ...s.masterMix, old: true } }
-const songFrom = (s: Song): Song => s.verbs === 4 ? s : styled({ ...s, tracks: s.tracks?.map(t => t.chain ? { ...t, chain: t.chain.map(l => aged(l.name, s.verbs) ? { ...l, old: true } : l) } : t) }, s.verbs === 3)
-const shelfFrom = (s: Shelf): Shelf => s.verbs === 4 ? s : { ...s, presets: s.presets?.map(p => ({ ...p, chain: p.chain.map(c => aged(c[0], s.verbs) ? [c[0], c[1], c[2], true] : c) })) ?? [], verbs: 4 }
+const songFrom = (s: Song): Song => {
+  if (s.verbs === 5) return s
+  const older = <T extends { chain?: Link[] }>(t: T): T => t.chain ? { ...t, chain: t.chain.map(l => aged(l.name, s.verbs) ? { ...l, old: true } : l) } : t
+  return styled({ ...s, tracks: s.tracks?.map(t => older(t.aside ? { ...t, aside: older(t.aside) } : t)) }, (s.verbs ?? 0) >= 3)
+}
+const shelfFrom = (s: Shelf): Shelf => s.verbs === 5 ? s : { ...s, presets: s.presets?.map(p => ({ ...p, chain: p.chain.map(c => aged(c[0], s.verbs) ? [c[0], c[1], c[2], true] : c) })) ?? [], verbs: 5 }
 const prefsOf = (p: Project): Prefs => ({ countInBars: p.countInBars, metronome: p.metronome, metVol: p.metVol, snap: p.snap, settings: p.settings })
 
 let saved: Saved[] = []

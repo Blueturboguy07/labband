@@ -57,13 +57,13 @@ function oldChain(m: typeof OLD[string], mix: MasterMix, own: number[]): Fx[] {
     ...end(m.squeeze, m.push * k, mix, on, k),
   ]
 }
-/** Four bands, the input gain and the limiter. */
+/** Four bands, the input gain and the limiter. `old`: the sizes above were measured with the band compressor and the limiter of version 0.1.17, so the styles keep these. */
 function end(squeeze: number, push: number, mix: MasterMix, on: boolean, k = 1): Fx[] {
   const band = (b: number, thr: number, ratio: number) => ({ [`${b}: Threshold`]: thr * squeeze * k, [`${b}: Ratio`]: 1 + (ratio - 1) * squeeze * k, [`${b}: Attack`]: b < 3 ? 25 : 8, [`${b}: Release`]: 120, [`${b}: Gain`]: 0 })
   return [
-    { name: 'Multi-Band Comp', on, vals: { ...band(1, -18, 3.500), ...band(2, -20, 2.500), ...band(3, -22, 2.500), ...band(4, -24, 2.500), Input: 0, Output: 1.500 * squeeze * k } },
+    { name: 'Multi-Band Comp', old: true, on, vals: { ...band(1, -18, 3.500), ...band(2, -20, 2.500), ...band(3, -22, 2.500), ...band(4, -24, 2.500), Input: 0, Output: 1.500 * squeeze * k } },
     // Measured with a drum beat: here, in front of the limiter, the loudness goes with the gain more like in the reference than at the start of the chain.
     ...(mix.gain === undefined ? [] : [{ name: 'Gain', on, vals: { Gain: mix.gain - GAIN0 } }]),
-    { name: 'Clean Limiter', on, vals: { Input: push, Threshold: -.5, Mode: 'Smooth', 'True Peak': 'On', Attack: 'Fast', Release: 'Slow' } },
+    { name: 'Clean Limiter', old: true, on, vals: { Input: push, Threshold: -.5, Mode: 'Smooth', 'True Peak': 'On', Attack: 'Fast', Release: 'Slow' } },
   ]
 }

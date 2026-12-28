@@ -31,7 +31,9 @@ put('song-bare1', song({ verbs: 2, mastering: 'Tape' })); put('song-dry1', song(
 let a = await app()
 // All styles, four intensities, with and without the knobs: the same settings as in version 0.1.15. The hash is from that version.
 const all = STYLES.flatMap(n => [0, .3, .5, 1].flatMap(level => [{ eq: null, level }, { eq: [.2, .5, .9], level, gain: 6 }].map(m => a.masterChain(n, { ...m, old: true }))))
-is.equal(createHash('sha256').update(JSON.stringify(all)).digest('hex'), '42c55b2db694cf172370c0c8417cffd9cbc0f4bcbf72573a61385ac821901281')
+// Since 0.1.18 the two effects at the end say that they are the old ones.
+const settings = JSON.stringify(all).replace(/("name":"(?:Multi-Band Comp|Clean Limiter)"),"old":true/g, '$1')
+is.equal(createHash('sha256').update(settings).digest('hex'), '42c55b2db694cf172370c0c8417cffd9cbc0f4bcbf72573a61385ac821901281')
 const open = async (id: string) => { is.ok(await a.openProject(id)); return a.master() }
 const fire = a.was('Fire', { eq: [.2, .5, .9], level: .3, gain: 6 })
 is.deepEqual(await open('v15'), fire)
@@ -60,19 +62,23 @@ const rap = [{ uid: 1, name: 'Noise Gate', on: true, vals: { Threshold: -42 } },
 const limiter = () => { const f = a.core().at(-1); return [a.core().length, f.name, f.v[0], a.vx.get().dirty] }
 a.flush(); put('session', { song: song({ verbs: 2 }, track(rap, { preset: 'Clear Rap', fx: 'Clear Rap' })), changed: true, open: true, position: 0, zoom: 1, selected: 't' })
 a = await app()
-is.deepEqual(limiter(), [5, 'Clean Limiter', 3, false])
+is.deepEqual(limiter(), [5, 'Clean Limiter 1', 3, false])
 // The same preset from version 0.1.16: other make-up, same name.
 rap[4].vals.Input = 10; a.flush(); put('session', { song: song({ verbs: 3 }, track(rap, { preset: 'Clear Rap', fx: 'Clear Rap' })), changed: true, open: true, position: 0, zoom: 1, selected: 't' })
 a = await app()
-is.deepEqual([limiter(), a.core()[2].name], [[5, 'Clean Limiter', 10, false], 'DIGI Comp 1'])
+is.deepEqual([limiter(), a.core()[2].name], [[5, 'Clean Limiter 1', 10, false], 'DIGI Comp 1'])
+// And from version 0.1.17.
+rap[4].vals.Input = -2; a.flush(); put('session', { song: song({ verbs: 4 }, track(rap, { preset: 'Clear Rap', fx: 'Clear Rap' })), changed: true, open: true, position: 0, zoom: 1, selected: 't' })
+a = await app()
+is.deepEqual([limiter(), a.core()[2].name], [[5, 'Clean Limiter 1', -2, false], 'DIGI Comp'])
 a.vx.set({ chain: a.chainFor('Clear Rap'), preset: 'Clear Rap' })
-is.deepEqual(limiter(), [5, 'Clean Limiter', -2, false])
+is.deepEqual(limiter(), [5, 'Clean Limiter', -10, false])
 a.vx.set({ chain: a.chainFor('Podcast'), preset: 'Podcast' })
-is.deepEqual(limiter(), [5, 'Clean Limiter', -1, false])
+is.deepEqual(limiter(), [5, 'Clean Limiter', -9, false])
 a.vx.set({ chain: a.chainFor('Podcast').slice(1) })
 is.ok(a.vx.get().dirty)
-// A Clean Limiter without a stored Input is from an old song: still 0 dB. Only the page that adds an effect knows the louder start.
-is.deepEqual([a.link('Clean Limiter').vals, a.standard('Clean Limiter', 'Input'), a.START['Clean Limiter'].Input], [{}, 0, 9])
+// A new Clean Limiter starts at 0 dB as in BandLab. The effect itself is 8 dB louder.
+is.deepEqual([a.link('Clean Limiter').vals, a.standard('Clean Limiter', 'Input')], [{}, 0])
 await vite.close()
 console.log('styles and old songs ok')
 process.exit(0)

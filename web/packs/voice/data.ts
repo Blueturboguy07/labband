@@ -512,7 +512,10 @@ two('Spring Reverb', 'Type', 397, 'American', 'American', 'UK')
 two('Vocal Verb', 'Ducking', 1552, 'On', 'Off', 'On')
 two('Clean Limiter', 'Attack', 800, 'Fast', 'Fast', 'Slow')
 two('Clean Limiter', 'Release', 810, 'Slow', 'Fast', 'Slow')
-for (const d of FX['Clean Limiter'].drops) if (d.n === 'Mode') { d.y = 820; d.o = [['Original', 'Clean and fast.'], ['Smooth', 'Slow and soft.'], ['Loud', 'More level, more color.']] } else if (d.n === 'True Peak') { d.y = 830; d.show = 'switch' }
+for (const d of FX['Clean Limiter'].drops) if (d.n === 'Mode') { d.y = 820; d.o = [['Original', 'Disables side-chain filtering.'], ['Bright', 'Applies a high-pass filter to the side chain.'], ['Bassy', 'Applies a low-pass filter to the side chain.']] } else if (d.n === 'True Peak') { d.y = 830; d.show = 'switch' }
+/** The lists of an effect. A Clean Limiter from before version 0.1.18 (`old`) keeps its modes. */
+export const dropsOf = ({ name, old }: { name: string; old?: true }): Drop[] => old && name === 'Clean Limiter' ? FX[name].drops.map(d => d.n === 'Mode' ? { ...d, o: [['Original', 'Clean and fast.'], ['Smooth', 'Slow and soft.'], ['Loud', 'More level, more color.']] } : d) : FX[name].drops
+FX.Compander.drops[0].o[3][1] = 'Heavy, pumping compression.'
 FX['Bit Bandit'].drops[0].o = [['On', ''], ['Off', '']]
 FX['Vocal Verb'].drops.push({ n: 'Type', d: 'Small Room', o: ['Small Room', 'Large Room', 'Chamber', 'Hall'].map(x => [x, '']), y: 0, show: 'chips' })
 FX['Vocal Verb'].gap = 0
@@ -530,9 +533,6 @@ export const standard = (fx: string, k: string): number | string | undefined => 
   if (k === '1: Type') return 'Lowshelf'
   return f?.params.find(p => p.n === k)?.d ?? f?.drops.find(d => d.n === k)?.d
 }
-/** Settings of an effect that the user adds, where they differ from the start values. Songs do not store start values, so those never change.
- *  Clean Limiter: in the reference it makes a voice 8 dB louder at once. */
-export const START: Record<string, Record<string, number>> = { 'Clean Limiter': { Input: 9 } }
 export const ONE_KNOB = new Set(GROUPS['One Knobs'])
 /** Slider position 0..1 of a value, and back. */
 export const place = (p: Param, n: number) => Math.min(1, Math.max(0, p.log ? Math.log(n / p.min) / Math.log(p.max / p.min) : (n - p.min) / (p.max - p.min || 1)))

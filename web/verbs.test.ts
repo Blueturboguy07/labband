@@ -22,7 +22,7 @@ async function app() {
   const [keep, store, spec, state, data] = await Promise.all(['/keep.ts', '/store.ts', '/spec.ts', '/packs/voice/state.ts', '/packs/voice/data.ts'].map(f => vite.ssrLoadModule(f)))
   await keep.start()
   const chain = (i = 0) => store.project.get().tracks[i].chain
-  return { ...keep, ...store, ...state, FX: data.FX, chain, set: (c: unknown[], more = {}) => state.vx.set({ chain: c, ...more }),
+  return { ...keep, ...store, ...state, FX: data.FX, numbers: spec.numbers, chain, set: (c: unknown[], more = {}) => state.vx.set({ chain: c, ...more }),
     /** The names that the core gets. */ core: (i = 0): string[] => spec.specOf(store.project.get()).tracks[i].fx.map((f: { name: string }) => f.name), master: (): string[] => spec.specOf(store.project.get()).masterFx.map((f: { name: string }) => f.name) }
 }
 const SEVEN = ['Vocal Verb', 'Shimmer', 'Studio Reverb', 'Room', 'Space Maker', 'Spring Reverb', 'Univerb'], LOUD = SEVEN.map(n => `${n} 1`)
@@ -116,16 +116,31 @@ a.flush(); put('library', [saved('s16'), saved('s9'), saved('s0'), saved('s17')]
 for (const [id, verbs] of [['s16', 3], ['s9', 2], ['s0', undefined], ['s17', 4]] as const) put(`song-${id}1`, { ...song(...THREE, 'Room', 'Punchy'), verbs })
 put('shelf', { favs: [], presets: [{ name: 'Mine', tab: 'My Presets', text: '', mine: true, chain: [['DIGI Comp', { Ratio: 3 }], ['BL 1176', {}, false], ['Room', {}]] }], recentFx: [], favFx: [], extra: {}, verbs: 2 })
 a = await app()
-for (const [id, names] of [['s16', [...WERE, 'Room']], ['s9', [...WERE, 'Room']], ['s0', [...WERE, 'Room 1']], ['s17', [...THREE, 'Room']]] as const) { is.ok(await a.openProject(id)); is.deepEqual(a.core(), [...names, 'Punchy'], id) }
+for (const [id, names] of [['s16', [...WERE, 'Room']], ['s9', [...WERE, 'Room']], ['s0', [...WERE, 'Room 1']], ['s17', [...THREE, 'Room']]] as const) { is.ok(await a.openProject(id)); is.deepEqual(a.core(), [...names, 'Punchy 1'], id) }
 await a.openProject('s16')
 a.set(a.chain().map((l: { vals: object }) => ({ ...l, vals: { ...l.vals, Ratio: 5 } })))
-is.deepEqual(a.core(), [...WERE, 'Room', 'Punchy'])
+is.deepEqual(a.core(), [...WERE, 'Room', 'Punchy 1'])
 await a.saveProject('s16'); a.flush(); a = await app(); await a.openProject('s16')
-is.deepEqual(a.core(), [...WERE, 'Room', 'Punchy'], 'saved and opened again')
+is.deepEqual(a.core(), [...WERE, 'Room', 'Punchy 1'], 'saved and opened again')
 a.set(a.chainFor('my/Mine'), { preset: 'my/Mine' })
 is.deepEqual([a.core(), a.chain()[1].on, a.vx.get().dirty], [['DIGI Comp 1', 'BL 1176 1', 'Room'], false, false])
 a.set(a.chainFor('Podcast'), { preset: 'Podcast' })
 is.ok(!a.core().some((n: string) => / 1$/.test(n)), 'a preset of ours is new')
+
+// Since version 0.1.18 the other eight have it too. Those of 0.1.17 stay, also behind the switch "Custom" and in an own preset.
+const EIGHT = ['Clean Limiter', 'FBK Compressor', 'TecLab BA-2A', 'Vintage Limiter', 'Compander', 'Multi-Band Comp', 'Leveller', 'Punchy'], HAD = EIGHT.map(n => `${n} 1`)
+a.flush(); put('library', [saved('s17'), saved('s18')])
+const off = song(...EIGHT); Object.assign(off.tracks[0], { chain: [], aside: { chain: chainOf(...EIGHT, 'BL 1176'), preset: null } })
+put('song-s171', { ...off, verbs: 4 }); put('song-s181', { ...song(...EIGHT), verbs: 5 })
+put('shelf', { favs: [], presets: [{ name: 'Mine', tab: 'My Presets', text: '', mine: true, chain: [['Punchy', { amount: .4 }], ['BL 1176', {}]] }], recentFx: [], favFx: [], extra: {}, verbs: 4 })
+a = await app()
+await a.openProject('s17'); a.switchCustom()
+is.deepEqual(a.core(), [...HAD, 'BL 1176'])
+await a.openProject('s18')
+is.deepEqual(a.core(), EIGHT)
+is.deepEqual((a.set(a.chainFor('my/Mine'), { preset: 'my/Mine' }), a.core()), ['Punchy 1', 'BL 1176'])
+// The old limiter has the old names of its modes.
+is.deepEqual([undefined, true].map(old => ['Bassy', 'Loud'].map(Mode => a.numbers({ name: 'Clean Limiter', vals: { Mode }, old }, 120)[2])), [[2, 0], [0, 2]])
 
 // A phone without any file: all is new, also after the next start.
 box.clear()

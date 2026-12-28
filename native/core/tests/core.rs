@@ -486,8 +486,8 @@ fn effects_do_what_they_say() {
     assert!(level(run("Multi Filter", &[500.0, 1.0, 0.0, 0.0], &high, 48_000)) < 0.05);
     assert!(level(run("Noise Gate", &[5.0, 100.0, -5.0], &low, 96_000)) < 0.01);
     assert!((level(run("Noise Gate", &[5.0, 100.0, -40.0], &low, 96_000)) - 1.0).abs() < 0.05);
-    let hot = run("Clean Limiter", &[12.0, -6.0, 0.0, 0.0, 0.0, 0.0], &low, 48_000);
-    assert!(hot.iter().all(|s| s.abs() < 0.52), "limiter");
+    let hot = run("Clean Limiter", &[12.0, -10.0, 0.0, 0.0, 0.0, 0.0], &low, 48_000);
+    assert!(hot.iter().all(|s| s.abs() < 0.52), "limiter: its ceiling is 4 dB over Threshold");
     // An echo of one click: 0.25 s later, then again, softer.
     let click = |i: usize| if i < 48 { 0.5 } else { 0.0 };
     let e = run("Filter Echo +", &[50.0, 0.25, 50.0, 12_000.0], &click, 48_000);
@@ -617,6 +617,61 @@ fn three_compressors_have_the_level_of_bandlab_and_old_songs_keep_theirs() {
         let now = 20.0 * rms(&l).log10(); if k > 400 { far = far.max((now - last).abs()) } last = now;
     }
     assert!(far < 0.3, "{far} dB in 1 ms");
+}
+
+/// The other eight compressors and limiters: BandLab recorded Dec 28 2026, LabBand 0.1.17.
+const LIMITED: [(&str, &[f32], &[(f32, f32, f32)]); 21] = [
+    ("Clean Limiter", &[0.0, 0.0, 0.0, 0.0, 0.0, 1.0], &[(-40.0, -32.0, -40.00), (-10.0, -2.0, -10.00), (0.0, 1.6, -0.35)]),
+    ("Clean Limiter", &[0.0, -24.0, 0.0, 0.0, 0.0, 1.0], &[(-30.0, -22.0, -30.00), (0.0, -20.0, -23.89)]),
+    ("Clean Limiter", &[0.0, -12.0, 1.0, 0.0, 0.0, 1.0], &[(-20.0, -12.0, -20.00), (0.0, -9.0, -12.00)]),
+    ("Clean Limiter", &[0.0, -12.0, 2.0, 0.0, 0.0, 1.0], &[(-20.0, -12.0, -20.33), (0.0, -8.8, -13.79)]),
+    ("FBK Compressor", &[50.0, 400.0, 5.0, 6.0, 0.0], &[(-40.0, -35.5, -35.50), (-20.0, -22.2, -16.32), (0.0, -10.4, -12.15)]),
+    ("FBK Compressor", &[50.0, 400.0, 8.0, 6.0, 0.0], &[(-40.0, -41.8, -32.80), (0.0, -19.0, -19.45)]),
+    ("FBK Compressor", &[50.0, 400.0, 5.0, 19.9, 0.0], &[(-20.0, -22.8, -16.43), (0.0, -11.2, -14.47)]),
+    ("TecLab BA-2A", &[60.0, 70.0, 1.0], &[(-40.0, -35.4, -30.60), (-20.0, -23.0, -15.58), (0.0, -11.4, -9.88)]),
+    ("TecLab BA-2A", &[60.0, 0.0, 1.0], &[(-40.0, -40.0, -32.00), (0.0, 0.0, 3.72)]),
+    ("TecLab BA-2A", &[60.0, 70.0, 0.0], &[(-30.0, -31.0, -20.79), (0.0, -14.1, -16.24)]),
+    ("Vintage Limiter", &[0.0, 10.0, 4.74, -5.0, 0.0, 0.0], &[(-40.0, -40.0, -40.00), (-10.0, -10.0, -10.29), (0.0, -1.0, -7.80)]),
+    ("Vintage Limiter", &[17.92, 10.0, 4.74, -5.0, 0.0, 0.0], &[(-30.0, -12.1, -12.21), (0.0, 0.0, -6.64)]),
+    ("Vintage Limiter", &[0.0, 10.0, 4.74, -5.0, -8.0, 0.0], &[(-20.0, -20.0, -20.03), (0.0, -8.0, -7.79)]),
+    ("Compander", &[-18.0, -40.0, 3.0, 2.0], &[(-30.0, -27.0, -27.00), (-20.0, -17.0, -17.06), (-10.0, -11.3, -12.99)]),
+    ("Compander", &[-18.0, -40.0, 3.0, 0.0], &[(-20.0, -18.1, -17.09)]),
+    ("Compander", &[-18.0, -40.0, 3.0, 1.0], &[(-30.0, -27.1, -27.00), (-10.0, -12.5, -10.99)]),
+    ("Multi-Band Comp", &[0.0, 200.0, 50.0, 50.0, 2.0, 0.0, 0.0, 1000.0, 50.0, 50.0, 2.0, 0.0, 0.0, 5000.0, 50.0, 50.0, 2.0, 0.0, 0.0, 0.0, 50.0, 50.0, 2.0, 0.0, 0.0, 0.0], &[(-40.0, -41.8, -40.37), (-20.0, -21.8, -20.37), (0.0, -1.8, -0.37)]),
+    ("Leveller", &[0.0], &[(-40.0, -40.0, -40.00), (0.0, 0.0, -9.99)]),
+    ("Leveller", &[1.0], &[(-40.0, -32.0, -30.00), (-20.0, -12.0, -19.98), (0.0, -5.0, -16.66)]),
+    ("Punchy", &[0.0], &[(-40.0, -40.0, -40.00), (0.0, 0.0, -7.47)]),
+    ("Punchy", &[1.0], &[(-40.0, -28.8, -33.00), (-20.0, -12.5, -17.47), (0.0, -7.3, -12.47)]),
+];
+#[test]
+fn eight_limiters_have_the_level_of_bandlab_and_old_songs_keep_theirs() {
+    for (name, v, levels) in LIMITED {
+        for (at, bandlab, before) in levels {
+            let x = |i: usize| sine(1000.0)(i) * 2.5 * 10f32.powf(at / 20.0);
+            let out = |name: &str| { let [l, _] = through(name, v, &x, 96_000); 20.0 * rms(&l[72_000..]).log10() + 3.01 };
+            let (new, old) = (out(name), out(&format!("{name} 1")));
+            println!("{name} {v:?} {at} dBFS: {new:.2}, BandLab {bandlab}, before {old:.2}");
+            // The Compander is slow: in BandLab each level lasted only 0.5 s.
+            assert!((new - bandlab).abs() < if name == "Compander" { 1.2 } else { 0.7 }, "{name} {v:?} at {at} dBFS: {new}, BandLab {bandlab}");
+            assert!((old - before).abs() < 0.03, "{name} 1 {v:?} at {at} dBFS: {old}, in version 0.1.17 {before}");
+        }
+        assert_eq!(fx::numbers(name), fx::numbers(&format!("{name} 1")));
+    }
+    // Knobs that turn slowly make no jump.
+    let turns: [(&str, &[f32], &[f32]); 8] = [("Clean Limiter", &[-24.0, 0.0, 0.0, 0.0, 0.0, 1.0], &[24.0, -24.0, 0.0, 0.0, 0.0, 1.0]), ("FBK Compressor", &[1.0, 40.0, 0.0, 1.0, -15.0], &[200.0, 4000.0, 10.0, 20.0, 15.0]), ("TecLab BA-2A", &[40.0, 0.0, 1.0], &[80.0, 100.0, 1.0]),
+        ("Vintage Limiter", &[-18.0, 0.0, 0.0, -15.0, -8.0, -8.0], &[18.0, 100.0, 10.0, 0.0, 8.0, 8.0]), ("Compander", &[-30.0, -90.0, 0.0, 2.0], &[40.0, -30.0, 12.0, 2.0]), ("Leveller", &[0.0], &[1.0]), ("Punchy", &[0.0], &[1.0]),
+        ("Multi-Band Comp", &[-30.0, 60.0, 1.0, 40.0, 1.0, -12.0], &[0.0, 400.0, 200.0, 2000.0, 20.0, 12.0])];
+    for (name, a, b) in turns {
+        let mut f = fx::make(name).unwrap();
+        let (mut last, mut far) = (0.0f32, 0.0f32);
+        for k in 0..4000 {
+            let mut v = [0.0; fx::VALS]; for (i, x) in v.iter_mut().enumerate().take(a.len()) { *x = a[i] + (b[i] - a[i]) * k as f32 / 4000.0 } f.set(&v);
+            let mut l: [f32; 48] = std::array::from_fn(|i| sine(1000.0)(k * 48 + i) * 0.5); let mut r = l; f.run(&mut l, &mut r);
+            let now = 20.0 * rms(&l).log10(); if k > 400 { far = far.max((now - last).abs()) } last = now;
+        }
+        println!("{name}: {far:.2} dB in 1 ms");
+        assert!(far < 0.3, "{name}: {far} dB in 1 ms");
+    }
 }
 
 #[test]

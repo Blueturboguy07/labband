@@ -33,8 +33,8 @@ is.deepEqual([names(), shelf.get().favs], [['Haze (1)', 'Soul', 'Haze'], ['my/Ha
 is.equal(project.get(), steps, 'the song does not change')
 
 // A new effect has the settings of BandLab: the Noise Gate starts at -30 dB.
-const { START, standard } = await vite.ssrLoadModule('/packs/voice/data.ts')
-is.deepEqual([START['Noise Gate'], standard('Noise Gate', 'Threshold')], [undefined, -30])
+const { standard } = await vite.ssrLoadModule('/packs/voice/data.ts')
+is.deepEqual([standard('Noise Gate', 'Threshold'), standard('Clean Limiter', 'Input')], [-30, 0])
 
 // The tile "Custom" is a switch: off, and the same effects with the same Blend again. Undo knows both steps.
 const own = [s.link('Noise Gate', true, { Threshold: -40 }), s.link('Room', false)], track = () => s.current()
@@ -47,5 +47,9 @@ s.switchCustom(); is.deepEqual(track().chain, own, 'also after Undo and Redo')
 load('Haze'); s.vx.set({ chain: s.vx.get().chain.slice(1) }); s.switchCustom(); s.switchCustom()
 is.deepEqual([track().preset, s.vx.get().dirty, track().chain.length], ['Haze', true, s.chainFor('Haze').length - 1])
 s.switchCustom(); is.ok(s.vx.get().aside); load('Soul'); is.deepEqual([s.vx.get().aside, track().preset, track().blend], [undefined, 'Soul', .3])
+// "louder" is never softer: the limiter gets 3 dB more. "rap", "trap" and "punchy" made a loud voice 10 dB softer.
+const { fromWords, refine } = await vite.ssrLoadModule('/packs/voice/presets.ts'), one = (name: string, vals: object) => refine([s.link(name, true, vals)], 'louder', (n: string, v: object) => s.link(n, true, v)).find((l: { name: string }) => l.name === name).vals
+is.deepEqual([one('Clean Limiter', { Input: 4, Threshold: -7 }), one('Clean Limiter', { Input: 23 }).Input], [{ Input: 7, Threshold: -7 }, 24])
+is.deepEqual(['rap', 'trap', 'punchy', 'rap with space'].map(w => fromWords(w).find(([n]: [string]) => n === 'BL 1176')[1].Output), [-2.5, -2.5, -2.5, -.5])
 await vite.close()
 console.log('presets ok')

@@ -82,7 +82,7 @@ A♭ Minor
 A♯ Minor
 BETA
 BL 1176
-BL 1176:Input=12,Output=-12
+BL 1176:Input=8,Output=-2.5
 BL Driver
 BL Driver:Drive=4,Volume=4.6,Tone=5000
 BL-Watt 100
@@ -169,7 +169,7 @@ Classroom
 Clave
 Clean
 Clean Limiter
-Clean Limiter:Input=3,Threshold=-1
+Clean Limiter:Input=-5.5,Threshold=-5
 Clipper
 Closed Hat
 Coast_Muted_F#min_Guitar
@@ -239,7 +239,7 @@ E Minor
 EDM
 EQ
 EQ3-M
-EQ3-M:Low=-3,High=3; FBK Compressor:Threshold=4,Ratio=4; Studio Reverb:Mix=18
+EQ3-M:Low=-3,High=3; FBK Compressor:Threshold=4,Ratio=4,Gain=3; Studio Reverb:Mix=18
 EQ3-M:Low=-4,High=4
 EQ3-M:Low=2,High=-2
 EQ3-M:Low=3,High=-4
@@ -554,7 +554,7 @@ Tape Simulator
 Tape Simulator:Drive=52,Flutter=18,Volume=0
 Tape_Chord_Am_90
 TecLab BA-2A
-TecLab BA-2A:Gain=66,Squeeze=78
+TecLab BA-2A:Gain=84,Squeeze=78
 Techno
 Telephone
 Tenor_Sax_Rising_High_Ab

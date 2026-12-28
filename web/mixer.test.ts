@@ -40,6 +40,6 @@ const view = (selectedRegion: string, also: string[]) => { store.project.set({ t
 is.deepEqual([view('a1', ['b1', 'a2']), view('b1', ['a1']), view('a2', [])], [['a1', 'a2'], [null], ['a2']])
 // The core gets the gain in front of the limiter.
 const [gain, limiter] = spec.specOf(store.project.get()).masterFx.slice(-2)
-is.deepEqual([gain.name, gain.v.includes(4.5), limiter.name], ['Gain', true, 'Clean Limiter'])
+is.deepEqual([gain.name, gain.v.includes(4.5), limiter.name], ['Gain', true, 'Clean Limiter 1'])
 await vite.close()
 console.log('mixer ok')

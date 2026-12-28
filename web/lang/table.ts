@@ -1311,6 +1311,10 @@ More customisable delay with extra options. | Delay con más opciones. | Delay c
 Clean and fast. | Limpio y rápido. | Limpo e rápido.
 Slow and soft. | Lento y suave. | Lento e suave.
 More level, more color. | Más nivel, más color. | Mais nível, mais cor.
+Disables side-chain filtering. | Sin filtro en el side-chain. | Sem filtro no side-chain.
+Applies a high-pass filter to the side chain. | Aplica un filtro pasa altos al side-chain. | Aplica um filtro passa-altas ao side-chain.
+Applies a low-pass filter to the side chain. | Aplica un filtro pasa bajos al side-chain. | Aplica um filtro passa-baixas ao side-chain.
+Heavy, pumping compression. | Compresión fuerte que bombea. | Compressão forte que bombeia.
 One big knob, a finished sound. Fast and easy. | Una sola perilla y listo. Rápido y fácil. | Um só knob e pronto. Rápido e fácil.
 Take hiss, hum and sharp sounds away. | Quitan soplidos, zumbidos y sonidos duros. | Tiram chiados, zumbidos e sons ásperos.
 Play through a guitar amp or a speaker. | Toca por un ampli de guitarra o un parlante. | Toque por um amp de guitarra ou alto-falante.
