@@ -1,6 +1,8 @@
 // The photo picker of an Android emulator: closed, a film, and a film while the system closes the app behind the picker.
 //
 //   node scripts/pick-film-check.mjs app-debug.apk film.mp4 OUT      OUT gets pick.txt and pictures. Ends with 1 when a check failed
+//
+// The phone goes offline, and a file says that it is signed in: the test talks to nobody.
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -17,17 +19,23 @@ const adb = args => execFileSync('adb', args, { maxBuffer: 1e8, timeout: 120_000
 const sh = text => adb(['shell', text]).toString()
 const pid = () => sh(`pidof ${APP} || true`).trim()
 const shot = name => writeFileSync(join(out, `${name}.png`), adb(['exec-out', 'screencap', '-p']))
+const put = (name, data) => execFileSync('adb', ['shell', '-T', `run-as ${APP} sh -c 'mkdir -p "$(dirname ${name})" && cat > ${name}'`], { input: data, timeout: 60_000 })
 const top = () => sh('dumpsys activity activities').match(/topResumedActivity=.*/)?.[0] ?? ''
+const open = () => /photopicker|PhotoPicker|documentsui/i.test(top())
 let xml = ''
-/** Taps the first thing in the picker that is a film. */
-const choose = () => until('a film in the picker', () => {
+const press = test => {
   try { sh('uiautomator dump /sdcard/w.xml'); xml = sh('cat /sdcard/w.xml') } catch { return false }
-  const nodes = xml.match(/<node [^>]*>/g) ?? []
-  const at = nodes.find(n => /content-desc="[^"]*(Video|Media|taken)[^"]*"/.test(n) || n.includes('icon_thumbnail'))?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+  const at = xml.match(/<node [^>]*>/g)?.find(test)?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
   if (!at) return false
   sh(`input tap ${(+at[1] + +at[3]) >> 1} ${(+at[2] + +at[4]) >> 1}`)
   return true
-})
+}
+/** Taps the first film in the picker. Some pickers also want "Add" or "Done". */
+const choose = async () => {
+  await until('a film in the picker', () => press(n => /content-desc="[^"]*(Video|Media|taken)[^"]*"/.test(n) || n.includes('icon_thumbnail')))
+  await sleep(2000)
+  if (open()) press(n => /text="(Add|Done|Select)[^"]*"/.test(n))
+}
 
 let ws, n = 0
 const waiting = new Map()
@@ -58,11 +66,14 @@ async function run() {
   adb(['install', '-r', '-t', apk])
   adb(['push', film, PHONE])
   sh(`content call --uri content://media --method scan_file --arg ${PHONE} || am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://${PHONE}`)
-  sh(`pm clear ${APP}; input keyevent 82; am start -W -n ${APP}/.MainActivity`)
+  sh(`pm clear ${APP}; svc wifi disable; svc data disable; cmd connectivity airplane-mode enable; input keyevent 82`)
+  put('no_backup/publik/install', JSON.stringify({ key: 'pk_offline_test', installId: 'test', embedUrl: null, claimed: true }))
+  put('files/project/files/shelf.json', JSON.stringify({ favs: [], presets: [], recentFx: [], favFx: [], extra: { warned: 1, moved: 1 }, verbs: 4 }))
+  sh(`am start -W -n ${APP}/.MainActivity`)
   await connect()
 
   await ask()
-  await until('the picker', () => /photopicker|PhotoPicker|documentsui/i.test(top()))
+  await until('the picker', open)
   await sleep(2000)
   shot('20-picker')
   sh('input keyevent 4')
@@ -79,11 +90,18 @@ async function run() {
   await ask()
   await sleep(2500)
   const old = pid()
+  // The picker lets the app shine through. Android keeps the state of a page only when another app covers it, and it closes only such an app.
+  sh('am start -W -a android.settings.SETTINGS')
+  await sleep(4000)
   sh(`am kill ${APP}`)
   await sleep(1000)
   if (pid() === old) sh(`run-as ${APP} kill -9 ${old}`)
-  await sleep(1500)
-  check('the app is closed and the picker is open', pid() !== old && /photopicker|PhotoPicker|documentsui/i.test(top()), `${old} -> "${pid()}", ${top().trim()}`)
+  await sleep(1000)
+  const gone = pid()
+  sh('input keyevent 4')
+  await sleep(3000)
+  shot('21-picker-again')
+  check('the app is closed and the picker is open', gone !== old && open(), `${old} -> "${gone}", ${top().trim()}`)
   await choose()
   await connect()
   await sleep(12_000) // the page deletes old films 8 s after its start
