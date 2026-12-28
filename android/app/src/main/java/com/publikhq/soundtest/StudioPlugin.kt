@@ -2,6 +2,7 @@ package com.publikhq.soundtest
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -40,7 +41,8 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         studio.listener = this
         studio.setFront(true)
         bridge.webView.addJavascriptInterface(Fingers(), "studioFingers")
-        shared(activity.intent)
+        // After the answer of the file window: a song with a `late` sound has the files that once started the app.
+        bridge.executeOnMainThread { if (late == null) shared(activity.intent) }
         IconMenu.open = report
     }
 
@@ -156,11 +158,23 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         if (call.getBoolean("late") == true) return late.let { late = null; if (it == null) call.resolve(JSObject().put("cancelled", true)) else soundIn(call, it) }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
             .putExtra(Intent.EXTRA_MIME_TYPES, SOUNDS)
-        startActivityForResult(call, intent, "audioPicked")
+        window(call, intent, "audioPicked")
+    }
+
+    /** The file window is open. */
+    @Volatile private var asking = false
+    private fun window(call: PluginCall, intent: Intent, back: String) {
+        if (asking) return call.resolve(JSObject().put("cancelled", true)) // a second fast tap: one window is enough
+        asking = true
+        try { startActivityForResult(call, intent, back) } catch (e: ActivityNotFoundException) {
+            // The person switched off the app with the file window of Android. The error closed LabBand. Another app can have files too.
+            try { startActivityForResult(call, Intent(intent).setAction(Intent.ACTION_GET_CONTENT), back) } catch (e: ActivityNotFoundException) { asking = false; call.reject("no window", "no_files") }
+        }
     }
 
     @ActivityCallback
     private fun audioPicked(call: PluginCall?, result: ActivityResult) {
+        asking = false
         if (call == null) return
         val uri = result.data?.data
         if (result.resultCode != Activity.RESULT_OK || uri == null) return call.resolve(JSObject().put("cancelled", true))
@@ -189,11 +203,12 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             // Some file apps know no type for a ZIP or a MIDI file and call it octet-stream.
             .putExtra(Intent.EXTRA_MIME_TYPES, SOUNDS + arrayOf("application/zip", "application/x-zip-compressed", "application/x-midi", "application/octet-stream"))
-        startActivityForResult(call, intent, "filesPicked")
+        window(call, intent, "filesPicked")
     }
 
     @ActivityCallback
     private fun filesPicked(call: PluginCall?, result: ActivityResult) {
+        asking = false
         if (call == null) return
         val list = result.data?.clipData
         val uris = if (list != null) (0 until list.itemCount).mapNotNull { list.getItemAt(it).uri } else listOfNotNull(result.data?.data)

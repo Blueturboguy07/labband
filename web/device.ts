@@ -39,6 +39,7 @@ const TEXT: Record<string, string> = {
   file_long: 'This file is longer than 60 minutes. Cut it first',
   only_phone: 'This works in the app on a phone',
   busy: 'Another window is open',
+  no_files: 'This phone has no window for files. Turn on the app “Files” in the phone settings',
   recording: 'Stop the recording first',
   encode_failed: 'The file could not be made',
   no_notes: 'No notes found in this sound',
