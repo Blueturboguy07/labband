@@ -7,7 +7,7 @@ import { OUT, drag, hold, still, useBack, useMotion } from '../../feel'
 import type { SlotProps } from '../../routes'
 import { Late, Panel, closePanel, low } from '../../screens/Panel'
 import { freeName, presetName, ranked } from '../../rules'
-import { ABOUT, FX, GROUPS } from './data'
+import { ABOUT, FX, GROUPS, START } from './data'
 import { own as asIs, t } from '../../lang'
 import { bringSaved, chainFor, cover, current, drafts, dropPreset, idOf, kept, link, presetOf, renamePreset, savePreset, savedOf, titleOf, toggleFav, vx } from './state'
 import { B, Bar, Full, I, T, TrackHead, at } from './parts'
@@ -294,7 +294,7 @@ function Picker() {
     const now = vx.get()
     if (now.chain.length >= MOST) return ui.set({ toast: `You can add up to ${MOST} effects` })
     const i = now.chain.length ? Math.min(now.sel, now.chain.length - 1) + 1 : 0, c = [...now.chain]
-    c.splice(i, 0, link(n))
+    c.splice(i, 0, link(n, true, START[n]))
     shelf.set({ recentFx: [n, ...recentFx.filter(x => x !== n)].slice(0, 12) })
     set({ chain: c, sel: i, page: 'editor', query: '', group: '', searching: false })
   }

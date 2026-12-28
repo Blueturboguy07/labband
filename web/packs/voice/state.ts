@@ -3,7 +3,7 @@ import { editTrack, gesture, makeStore, project, shelf, ui, type Link, type OwnP
 import { art as drawn } from '../../ui/art'
 import { freeName } from '../../rules'
 import { FX, standard } from './data'
-import { PRESETS, SHARED, type Preset } from './presets'
+import { PRESETS, SHARED, WAS, type Preset } from './presets'
 export type { Link } from '../../store'
 
 type Screen = {
@@ -45,7 +45,7 @@ export const kept = (chain: Link[]): OwnPreset['chain'] => chain.map(l => l.old 
 export const cover = (name: string) => { const p = presetOf(name); return p?.photo ? `center / cover url(${p.photo})` : drawn(p?.tile ? 'tile' + p.tile : p?.from ?? titleOf(name)) }
 /** The chain without the ids of its parts: two chains with the same text have the same settings. Old reverbs count only in own presets, so an old song keeps the name of a preset of ours. */
 const text = (c: Link[], own: boolean) => JSON.stringify(c.map(l => [l.name, l.on, Object.entries(l.vals).filter(([k, v]) => v !== standard(l.name, k)).sort(), own && !!l.old]))
-const isPreset = (chain: Link[], name: string | null | undefined, own = !!name?.startsWith('my/')) => !!name && text(chain, own) === text(chainFor(name), own)
+const isPreset = (chain: Link[], name: string | null | undefined, own = !!name?.startsWith('my/')) => !!name && (text(chain, own) === text(chainFor(name), own) || !own && !!WAS[name] && text(chain, own) === text(WAS[name].map(([n, vals]) => link(n, true, vals)), own))
 
 export const current = (): Track | undefined => { const p = project.get(), id = ui.get().trackView ?? p.selectedTrack; return p.tracks.find(t => t.id === id) ?? p.tracks[0] }
 const view = (s: Screen, t?: Track): View => { const chain = t?.chain ?? [], preset = t?.preset && presetOf(t.preset) ? t.preset : null; return { ...s, ...pitch0, ...t?.pitch, preset, chain, blend: t?.blend ?? 1, dirty: !!preset && !isPreset(chain, preset) } }
