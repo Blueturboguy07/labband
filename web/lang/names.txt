@@ -632,3 +632,13 @@ x-x-x-x-x-x-x-x- x-x-xhxhx-x-x-x- x-x-x-x-x-x-x-x- x-x-x-x-xhhxhhxh
 · * regions
 −4.2st
 LabBand *-*-* *.*.*
+600 *px "Albert Sans", system-ui, sans-serif
+600 100px "Albert Sans"
+Aa
+NEW SONG
+OUT NOW
+ON REPEAT
+DEMO
+LIVE
+TURN IT UP
+SOUND ON

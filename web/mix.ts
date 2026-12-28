@@ -1,7 +1,8 @@
 // Video Mix without its pages: what follows what, and who deletes what. No phone and no React in it: web/mix.test.ts runs it with a made-up camera and sound.
 // The rules are in contracts/CONNECTOR.md, "Who starts first" and "When something happens".
 import { cut, type Film } from './film.ts'
-import type { CameraPlugin, Ended, Lens, Place } from './camera'
+import type { CameraPlugin, Ended, FilmSound, Lens, Overlay, Place } from './camera'
+import type { Item } from './overlay'
 
 /** The longest video, and the shortest take (s). */
 export const LONG = 180, SHORT = 1
@@ -13,11 +14,13 @@ export type Step = 'start' | 'denied' | 'deaf' | 'broken' | 'camera' | 'count' |
 /** All ways between the pages. A call that is not on this list does nothing: a late answer of the phone cannot open a wrong page. */
 const NEXT: Record<Step, Step[]> = {
   start: ['camera', 'denied', 'deaf', 'broken', 'closed'], denied: ['start', 'closed'], deaf: ['start', 'closed'], broken: ['start', 'closed'],
-  camera: ['count', 'start', 'broken', 'closed'], count: ['camera', 'record', 'closed'], record: ['ending', 'closed'], ending: ['edit', 'start', 'closed'],
+  camera: ['count', 'start', 'broken', 'edit', 'closed'], count: ['camera', 'record', 'closed'], record: ['ending', 'closed'], ending: ['edit', 'start', 'closed'],
   edit: ['making', 'start', 'closed'], making: ['edit', 'closed'], closed: [],
 }
 /** The track under the voice. `from`: where the video begins in it (s). */
 export type Backing = { name: string; clip: string; seconds: number; from: number }
+/** The latest second of a track at which a video can begin. After a take: the track still reaches its end, when it is long enough. Before a take nobody knows the length, so each second is allowed. */
+export const latest = (track: Backing, take: Mix['take']) => Math.max(0, take ? track.seconds - take.seconds : track.seconds - 1)
 export type Volume = { video: number; track: number }
 export type Mix = {
   step: Step
@@ -25,10 +28,12 @@ export type Mix = {
   /** 3, 2, 1 before the recording. */ count: number
   /** Whole seconds of the recording. */ time: number
   preset: string | null; track: Backing | null; volume: Volume
-  film: Film | null; take: { clip: string; seconds: number } | null
+  film: Film | null; /** `clip: null` = an imported film without sound. */ take: { clip: string | null; seconds: number } | null
   /** The place in the film (ms) for the first sample of the take. */ cutMs: number
   /** Part of the video that is made, 0..1. */ part: number
-  /** Part of a track that is loaded, or null = no track loads. */ adding: number | null
+  /** Texts and stickers on the film, the last one on top. */ items: Item[]
+  /** Part of a track or film that is loaded, or null = nothing loads. */ adding: number | null
+  /** The photo picker is open (`pick`), or the chosen film is made ready (`work`). */ importing: 'pick' | 'work' | null
 }
 /** The sound side (web/packs/video/sound.ts). */
 export type Voice = {
@@ -38,6 +43,7 @@ export type Voice = {
   stop(recording: boolean): Promise<{ clip?: string; seconds: number; firstMs?: number | null } | null>
   play(): void
   render(m: Mix, progress: (part: number) => void): Promise<string>
+  /** Makes a sound of the project from the sound of a film. */ bring(sound: FilmSound, name: string): Promise<{ clip: string }>
   /** Deletes sounds. */ forget(names: string[]): Promise<void>
   /** Delay of the microphone (ms), for a phone that does not know when it heard the take. */ delay(): number
   /** The Studio gets its song back. */ leave(): void
@@ -52,15 +58,16 @@ export const clockText = (s: number) => `${Math.floor(s / 60)}:${String(Math.flo
 export function frame(w: number, h: number, top: number, bottom: number) {
   // A notch higher than the 24 px of the reference moves the buttons down.
   const up = Math.max(0, top - 24), low = h - Math.max(24, bottom), high = Math.min(h, w * 16 / 9)
-  const y = Math.max(0, Math.min(up + 80, low - high - 55)), pill = Math.min(y + high - 15, low - 71)
-  return { up, /** The part of the lower strip that the reference has in its numbers. */ strip: Math.min(24, bottom), picture: { x: 0, y, w, h: high }, film: { x: 0, y: 0, w, h: high, radius: 24 }, record: pill - 95, pill }
+  // The film is always 9:16. On a tablet it stands in the middle.
+  const wide = Math.min(w, high * 9 / 16), y = Math.max(0, Math.min(up + 80, low - high - 55)), pill = Math.min(y + high - 15, low - 71)
+  return { up, /** The part of the lower strip that the reference has in its numbers. */ strip: Math.min(24, bottom), picture: { x: (w - wide) / 2, y, w: wide, h: high }, film: { x: 0, y: 0, w, h: high, radius: 24 }, record: pill - 95, pill }
 }
 
-const start: Mix = { step: 'start', lens: { facing: 'front', both: true, flash: false }, flash: false, count: 3, time: 0, preset: null, track: null, volume: { video: .5, track: .5 }, film: null, take: null, cutMs: 0, part: 0, adding: null }
-type Cam = Omit<CameraPlugin, 'addListener' | 'pickFilm'>
-type Options = { say: (e: unknown) => void; done?: (kind: 'save' | 'share') => void; wait?: (ms: number) => Promise<void>; name?: () => string }
+const start: Mix = { step: 'start', lens: { facing: 'front', both: true, flash: false }, flash: false, count: 3, time: 0, preset: null, track: null, volume: { video: .5, track: .5 }, film: null, take: null, cutMs: 0, part: 0, items: [], adding: null, importing: null }
+type Cam = Omit<CameraPlugin, 'addListener'>
+type Options = { say: (e: unknown) => void; done?: (kind: 'save' | 'share') => void; wait?: (ms: number) => Promise<void>; name?: () => string; /** The pictures for `join`: all texts and stickers. */ overlays?: (m: Mix) => Promise<Overlay[]> }
 
-export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = ms => new Promise(r => setTimeout(r, ms)), name = () => 'Video Mix' }: Options) {
+export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = ms => new Promise(r => setTimeout(r, ms)), name = () => 'Video Mix', overlays = async () => [] }: Options) {
   let m = start, spot: Place = { x: 0, y: 0, w: 1, h: 1 }, marked = 0
   /** Each action gets a number. An older one that wakes up sees another number and ends. */
   let turn = 0
@@ -71,6 +78,10 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
   let hidden = false
   /** The song of the edit page starts again after the phone stopped it. */
   let soon = false
+  /** The person chose Cancel in an import. */
+  let enough = false
+  /** The camera page plays a part of the track. */
+  let hearing = false
   const subs = new Set<() => void>(), quietly = (p: Promise<unknown> | undefined) => (p ?? Promise.resolve()).then(() => {}, () => {})
   const set = (patch: Partial<Mix>) => { m = { ...m, ...patch }; subs.forEach(f => f()) }
   const go = (step: Step, patch: Partial<Mix> = {}) => { if (!NEXT[m.step].includes(step)) return false; set({ ...patch, step }); return true }
@@ -155,11 +166,11 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
   }
   async function discard() {
     const { film, take } = m
-    if (!go('start', { film: null, take: null, cutMs: 0, time: 0 })) return
+    if (!go('start', { film: null, take: null, cutMs: 0, time: 0, items: [] })) return
     await quietly(voice.stop(false))
     voice.song(m)
     forgetVideo()
-    if (take) quietly(voice.forget([take.clip]))
+    if (take?.clip) quietly(voice.forget([take.clip]))
     if (film) quietly(cam.drop({ paths: [film.path] }))
     await look()
   }
@@ -172,7 +183,9 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
       if (!video) {
         sound = await voice.render(m, part => { if (my === turn) set({ part: part * .3 }) })
         if (my !== turn) return
-        const { path } = await cam.join({ film: m.film!.path, cutMs: m.cutMs, sound, name: name() })
+        const list = m.items.length ? await overlays(m) : []
+        if (my !== turn) return
+        const { path } = await cam.join({ film: m.film!.path, cutMs: m.cutMs, sound, name: name(), ...list.length && { overlays: list } })
         if (my !== turn) return void quietly(cam.drop({ paths: [path] }))
         video = path
       }
@@ -185,27 +198,64 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
     }
   }
   function cancel() {
+    if (m.importing === 'work') { enough = true; quietly(cam.cancel()) }
     if (m.step === 'count') backOff()
     if (m.step === 'making') { turn++; quietly(cam.cancel()); go('edit'); play() }
   }
   /** Another sound for the same film: the video that is ready is old. */
   function change(patch: Partial<Pick<Mix, 'preset' | 'volume' | 'track'>>) { forgetVideo(); set(patch); voice.song(m) }
   async function add(load: (progress: (part: number) => void) => Promise<Backing | null>) {
-    if (m.adding !== null || m.step !== 'camera' && m.step !== 'edit') return
+    if (m.adding !== null || m.step !== 'camera' && m.step !== 'edit') return false
     set({ adding: 0 })
     let track: Backing | null = null
-    try { await quietly(voice.stop(false)); track = await load(adding => { if (m.adding !== null) set({ adding }) }) } catch (e) { if (gone()) return; say(e) }
-    if (gone()) { if (track) await quietly(voice.forget([track.clip])); return }
+    try { await quietly(voice.stop(false)); track = await load(adding => { if (m.adding !== null) set({ adding }) }) } catch (e) { if (gone()) return false; say(e) }
+    if (gone()) { if (track) await quietly(voice.forget([track.clip])); return false }
     const old = m.track
     set({ adding: null })
     if (track) change({ track }); else voice.song(m)
     if (track && old) quietly(voice.forget([old.clip]))
     if (m.step === 'edit') play()
+    return !!track
   }
+  /** A film of the phone goes straight to the edit page. Its sound becomes the "Video" sound of the hidden song. */
+  async function bring() {
+    if (m.adding !== null || m.step !== 'camera') return
+    enough = false
+    set({ adding: 0, importing: 'pick' })
+    let film: Film | null = null, clip: string | null = null, fault: unknown = null, cut = false
+    try {
+      const got = await cam.pickFilm({ maxSeconds: LONG })
+      if (!got.cancelled) {
+        film = got.film; cut = got.cut
+        try { if (got.sound && film.seconds >= SHORT && !enough && !gone()) clip = (await voice.bring(got.sound, got.name)).clip } finally { if (got.sound) quietly(cam.drop({ paths: [got.sound.path] })) }
+        if (film.seconds < SHORT) fault = 'film_short'
+      }
+    } catch (e) { if (codeOf(e) !== 'cancelled') fault = e }
+    const none = { adding: null, importing: null }
+    if (film && !fault && !enough && !gone()) {
+      turn++
+      await quietly(cam.close())
+      if (!gone()) {
+        go('edit', { ...none, film, cutMs: 0, items: [], take: { clip, seconds: Math.min(LONG, film.seconds) } })
+        voice.song(m)
+        play()
+        if (cut) say('film_cut')
+        return
+      }
+    }
+    if (film) quietly(cam.drop({ paths: [film.path] }))
+    if (clip) quietly(voice.forget([clip]))
+    if (gone()) return
+    set(none)
+    if (fault) say(fault)
+  }
+  /** The camera page is silent again. */
+  const hush = () => { if (!hearing) return; hearing = false; if (m.step === 'camera') quietly(voice.stop(false)) }
   async function close() {
-    const { step, take, track, film } = m
-    if (!go('closed', { adding: null })) return
+    const { step, take, track, film, importing } = m
+    if (!go('closed', { adding: null, importing: null })) return
     turn++
+    if (importing) quietly(cam.cancel())
     const last = step === 'edit' || step === 'making' || step === 'camera' ? (await quietly(voice.stop(false)), null) : step === 'record' ? await voice.stop(true).catch(() => null) : null
     voice.leave()
     if (step === 'making') await quietly(cam.cancel())
@@ -220,7 +270,16 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
   return {
     get: () => m,
     on: (f: () => void) => { subs.add(f); return () => { subs.delete(f) } },
-    open, record, stop, cancel, discard, make, add, close,
+    open, record, stop, cancel, discard, make, add, bring, close, hush,
+    /** The photo picker gave a film. */ picked: () => { if (m.importing) set({ importing: 'work' }) },
+    items: (items: Item[]) => { forgetVideo(); set({ items }) },
+    /** The video begins at this second of the track, and the person hears it. */
+    trim: (from: number) => {
+      if (!m.track || m.adding !== null || m.step !== 'camera' && m.step !== 'edit') return
+      if (from !== m.track.from) change({ track: { ...m.track, from } })
+      if (m.step === 'camera') hearing = true
+      play()
+    },
     /** The person comes back from the settings of the phone or from another app. A take stays on its page, and a file window over the camera page is no reason to ask again. */
     again: async () => {
       if (!['denied', 'deaf', 'broken', 'camera'].includes(m.step) || m.adding !== null) return
@@ -235,7 +294,7 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
     removeTrack: () => { const old = m.track; if (!old) return; change({ track: null }); quietly(voice.forget([old.clip])) },
     /** The song is at `t`. */
     time: (t: number) => { if (m.step !== 'record') return; const time = Math.min(LONG, Math.floor(t)); if (time > m.time) set({ time }); if (t >= LONG) stop() },
-    progress: (part: number) => { if (m.step === 'making') set({ part: .3 + part * .7 }) },
+    progress: (part: number) => { if (m.importing) return set({ adding: part }); if (m.step === 'making') set({ part: .3 + part * .7 }) },
     /** The phone stopped the sound: a call, the headphones, the background. */
     quiet: () => { if (m.step === 'record') stop(); else playAgain() },
     ended: (reason: Ended) => {
@@ -244,7 +303,7 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
       if (reason === 'disk') say('disk_full'); else if (reason === 'heat') say('heat'); else if (reason === 'camera') say('camera_failed')
     },
     /** The app goes to the background, or comes back. */
-    away: (now: boolean) => { hidden = now; if (m.step !== 'edit' || m.adding !== null) return; if (hidden) quietly(voice.stop(false)); else play() },
+    away: (now: boolean) => { hidden = now; if (hidden) hush(); if (m.step !== 'edit' || m.adding !== null) return; if (hidden) quietly(voice.stop(false)); else play() },
   }
 }
 export type Director = ReturnType<typeof director>

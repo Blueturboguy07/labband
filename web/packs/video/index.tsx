@@ -5,10 +5,10 @@ import { address, camera } from '../../camera'
 import { device, say, toggleMonitor } from '../../device'
 import { engine } from '../../engine'
 import { useBack } from '../../feel'
-import { chase } from '../../film'
+import { chase, inside } from '../../film'
 import { library } from '../../keep'
 import { own } from '../../lang'
-import { clockText, director, frame, LONG, type Director, type Mix, type Volume } from '../../mix'
+import { clockText, director, frame, latest, LONG, type Director, type Mix, type Volume } from '../../mix'
 import type { SlotProps } from '../../routes'
 import { ago } from '../../screens/Create'
 import { Cover } from '../../screens/Crop'
@@ -16,7 +16,10 @@ import { project, shelf, ui } from '../../store'
 import { Ask, Icon, Sheet, Slider } from '../../ui'
 import { cover, idOf, titleOf } from '../voice/state'
 import { PRESETS } from '../voice/presets'
+import { added, Layer, overlays, Stickers, TextPage } from './layers'
 import { fromFile, fromProject, fromSong, voice } from './sound'
+import { Trim } from './trim'
+import { TEXT, type Item } from '../../overlay'
 import './video.css'
 
 const PATHS = {
@@ -24,6 +27,7 @@ const PATHS = {
   flash: 'M13 2.500 5.500 13.500h5L9.500 21.500 18.500 9.500h-6z', noflash: 'M9.800 7.200 13 2.500l-.6 7h6.100l-3 4 M13.200 16.600 9.500 21.500l1-8h-5l2.300-3.400 M3.500 3.500l17 17',
   turn: 'M4 10.500A8.300 8.300 0 0 1 18.800 7.500L20.500 9.500 M20.500 4.500v5h-5 M20 13.500A8.300 8.300 0 0 1 5.200 16.500L3.500 14.500 M3.500 19.500v-5h5',
   volume: 'M3 9.200h3.800L12 5v14l-5.200-4.200H3z M15.500 9.500v5 M18.500 8v8 M21.300 9.500v5', track: 'M10 17.500V7l10-2v10.500 M7.400 15a2.600 2.600 0 1 0 .01 0 M17.400 13a2.600 2.600 0 1 0 .01 0 M3 6h5 M5.500 3.500v5',
+  picture: 'M4.500 4.500h15v15h-15z M4.500 16l4.500-4.500 4 4 2.500-2.500 4 4 M14.800 8.200a.9.9 0 1 0 .01 0', sticker: 'M20 13.500V7.500A3.500 3.500 0 0 0 16.500 4h-9A3.500 3.500 0 0 0 4 7.500v9A3.500 3.500 0 0 0 7.500 20h6z M20 13.500h-3a3.500 3.500 0 0 0-3.500 3.500v3 M9 9v1 M15 9v1 M8.500 13c1.200 1.500 3 2 4.500 1.500',
 } as const
 const Ic = ({ n, s = 24 }: { n: keyof typeof PATHS; s?: number }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.700" strokeLinecap="round" strokeLinejoin="round"><path d={PATHS[n]} /></svg>
 const Fx = () => <i className="fx">FX</i>
@@ -34,7 +38,7 @@ const Round = ({ label, top, left, on, bare, run, children }: { label: string; t
 function useFrame(d: Director) {
   const probe = useRef<HTMLDivElement>(null), [f, setF] = useState(() => frame(innerWidth, innerHeight, 0, 0))
   useLayoutEffect(() => {
-    const look = () => { const css = getComputedStyle(probe.current!), next = frame(innerWidth, innerHeight, parseFloat(css.paddingTop) || 0, parseFloat(css.paddingBottom) || 0); d.place(next.picture); setF(next) }
+    const look = () => { if (document.activeElement?.tagName === 'TEXTAREA') return; /* the film stands still over the keyboard */ const css = getComputedStyle(probe.current!), next = frame(innerWidth, innerHeight, parseFloat(css.paddingTop) || 0, parseFloat(css.paddingBottom) || 0); d.place(next.picture); setF(next) }
     look()
     addEventListener('resize', look)
     return () => removeEventListener('resize', look)
@@ -51,19 +55,24 @@ export function VideoMix({ close }: SlotProps) {
       say: e => ui.set({ toast: say(typeof e === 'string' ? { code: e } : e) }),
       done: kind => { if (kind === 'save') ui.set({ toast: 'Video saved to your photos' }) },
       name: () => { const t = new Date(), two = (n: number) => String(n).padStart(2, '0'); return `LabBand ${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())} ${two(t.getHours())}.${two(t.getMinutes())}.${two(t.getSeconds())}` },
+      overlays,
     })
     return Object.assign(made, { enter: sound.enter })
   })
-  const m = useSyncExternalStore(d.on, d.get), [probe, f] = useFrame(d), [open, setOpen] = useState<'fx' | 'volume' | 'track' | 'discard' | 'first' | null>(null)
+  const m = useSyncExternalStore(d.on, d.get), [probe, f] = useFrame(d), [open, setOpen] = useState<'fx' | 'volume' | 'track' | 'discard' | 'first' | 'trim' | 'text' | 'stickers' | null>(null)
+  /** The text that is open, and the sticker that a screen reader wants to remove. */
+  const [item, setItem] = useState<Item | null>(null), [moving, setMoving] = useState(false)
+  /** After a track came: which part of it plays? */
+  const load: typeof d.add = async how => { const good = await d.add(how), { step, track, take } = d.get(); if (good && track && latest(track, take) > 0 && (step === 'camera' || step === 'edit')) setOpen(o => o ?? 'trim'); return good }
   const leave = () => { ui.set({ panel: null }); close() }
 
   useEffect(() => {
     let live = true
     const p = project.get(), mine = ui.get().panel === 'song' ? p : null
-    const calls = [camera.addListener('progress', e => d.progress(e.part)), camera.addListener('ended', e => d.ended(e.reason))]
+    const calls = [camera.addListener('progress', e => d.progress(e.part)), camera.addListener('ended', e => d.ended(e.reason)), camera.addListener('picked', d.picked)]
     const seen = () => { d.away(document.hidden); if (!document.hidden) d.again() }
     document.addEventListener('visibilitychange', seen)
-    d.enter().then(() => live && d.open()).then(() => { if (live && mine) d.add(part => fromSong(mine, mine.name ?? 'New Project', part)) })
+    d.enter().then(() => live && d.open()).then(() => { if (live && mine) load(part => fromSong(mine, mine.name ?? 'New Project', part)) })
     return () => { live = false; document.removeEventListener('visibilitychange', seen); calls.forEach(c => c.then(h => h.remove(), () => {})); d.close() }
   }, [])
   // The camera is behind the web page: only then the page under this one goes away.
@@ -74,14 +83,26 @@ export function VideoMix({ close }: SlotProps) {
 
   // The back button of Android. A sheet on top closes first. In a recording it stops the recording: the take stays.
   useBack(() => {
+    if (m.importing === 'work') return d.cancel()
     if (m.adding !== null || m.step === 'ending') return
     if (m.step === 'count' || m.step === 'making') d.cancel(); else if (m.step === 'record') d.stop(); else if (m.step === 'edit') setOpen('discard'); else leave()
   })
-  const shut = () => setOpen(null), bare = f.picture.y >= 60, add = <AddTrack m={m} top={f.pill} open={() => setOpen('track')} remove={d.removeTrack} />
-  const fx = (top: number) => <Round label="Open FX" top={f.up + top} on={!!m.preset} run={() => setOpen('fx')}><Fx /></Round>
+  const shut = () => setOpen(null), bare = f.picture.y >= 60, add = <AddTrack m={m} top={f.pill} open={() => setOpen(m.track ? 'trim' : 'track')} remove={d.removeTrack} />
   const text = (s: string) => <><Round label="Close" left bare top={f.up + 23} run={leave}><Ic n="close" /></Round><p className="vm-no">{s}</p></>
-  const under = { top: f.picture.y, height: f.picture.h } satisfies CSSProperties
-  return <div className="vm">
+  const under = { left: f.picture.x, top: f.picture.y, width: f.picture.w, height: f.picture.h } satisfies CSSProperties, film = m.film && inside(m.film, f.film)
+  // A film without sound has no effects, and a volume only when it has a track.
+  const loud = !!m.take?.clip, place = [23, 78, 132, 186, 241, 295], column = [
+    (top: number) => <Round key="share" label="Share" on top={top} run={() => d.make('share')}><Ic n="go" /></Round>,
+    (top: number) => <Round key="save" label="Download" top={top} run={() => d.make('save')}><Ic n="save" s={22} /></Round>,
+    loud && ((top: number) => <Round key="fx" label="Open FX" top={top} on={!!m.preset} run={() => setOpen('fx')}><Fx /></Round>),
+    (loud || m.track) && ((top: number) => <Round key="volume" label="Change Volume" on={open === 'volume'} top={top} run={() => setOpen('volume')}><Ic n="volume" s={22} /></Round>),
+    (top: number) => <Round key="text" label="Add Text" top={top} run={() => { setItem(null); setOpen('text') }}><b className="aa">Aa</b></Round>,
+    (top: number) => <Round key="stickers" label="Stickers" top={top} run={() => setOpen('stickers')}><Ic n="sticker" s={22} /></Round>,
+  ].filter(b => !!b)
+  const writes = open === 'text', still = writes || m.step === 'making' || m.adding !== null
+  // On a tablet the buttons stand on the film, not at the far edges of the page.
+  const inner = innerWidth < 620 ? 0 : filming || !film ? f.picture.x : film.x
+  return <div className="vm" style={{ '--in': `${inner}px` } as CSSProperties}>
     <div className="vm-safe" ref={probe} />
     {m.step === 'denied' && text('Video Mix needs access to your camera to record video.')}
     {m.step === 'deaf' && text('Video Mix needs access to your microphone to record audio.')}
@@ -94,7 +115,8 @@ export function VideoMix({ close }: SlotProps) {
       <Round label={m.flash ? 'Turn off Flash' : 'Turn on Flash'} bare={bare} top={f.up + 23} run={d.flash}><Ic n={m.flash ? 'flash' : 'noflash'} /></Round>
       <Round label="Change Camera" top={f.up + 78} run={d.flip}><Ic n="turn" s={22} /></Round>
       <Monitor top={f.up + 132} />
-      {fx(186)}
+      <Round label="Open FX" top={f.up + 186} on={!!m.preset} run={() => setOpen('fx')}><Fx /></Round>
+      <button className="vm-import" aria-label="Import" style={{ top: f.record + 8 }} onClick={d.bring}><span><Ic n="picture" s={22} /></span></button>
       {add}
     </>}
     {m.step === 'count' && <button className="vm-cancel" aria-label="Cancel" onClick={d.cancel} />}
@@ -103,21 +125,29 @@ export function VideoMix({ close }: SlotProps) {
     {(m.step === 'record' || m.step === 'ending') && <button className="vm-rec stop" aria-label="Stop" style={{ top: f.record }} onClick={d.stop}><i /></button>}
 
     {(m.step === 'edit' || m.step === 'making') && m.film && <>
-      <Film m={m} style={{ height: f.film.h, borderRadius: f.film.radius }} />
-      <Round label="Go Back" left top={f.up + 23} run={() => setOpen('discard')}><Ic n="back" /></Round>
-      <Round label="Share" on top={f.up + 23} run={() => d.make('share')}><Ic n="go" /></Round>
-      <Round label="Download" top={f.up + 78} run={() => d.make('save')}><Ic n="save" s={22} /></Round>
-      {fx(132)}
-      <Round label="Change Volume" on={open === 'volume'} top={f.up + 186} run={() => setOpen('volume')}><Ic n="volume" s={22} /></Round>
-      {add}
+      <Film m={m} style={{ left: film!.x, top: film!.y, width: film!.w, height: film!.h, borderRadius: f.film.radius }} />
+      <Layer items={m.items} box={film!} bin={{ x: innerWidth / 2, y: f.pill + 24 }} off={still} hidden={writes ? item?.id ?? null : null} change={d.items} write={i => { setItem(i); setOpen('text') }} moving={setMoving} remove={setItem} />
+      {!writes && !moving && <>
+        <Round label="Go Back" left top={f.up + 23} run={() => setOpen('discard')}><Ic n="back" /></Round>
+        {column.map((b, n) => b(f.up + place[n]))}
+        {add}
+      </>}
     </>}
-    {m.step === 'making' && <Bar text="Creating video..." part={m.part} />}
-    {m.adding !== null && <Bar text="Adding track..." part={m.adding} />}
+    {m.step === 'making' && <Bar text="Creating video..." part={m.part} cancel={d.cancel} />}
+    {m.adding !== null && m.importing !== 'pick' && (m.importing ? <Bar text="Importing..." part={m.adding} cancel={d.cancel} /> : <Bar text="Adding track..." part={m.adding} />)}
 
     {open === 'first' && <First strip={f.strip} close={seen} />}
     {open === 'fx' && <Effects strip={f.strip} preset={m.preset} pick={d.preset} close={shut} />}
     {open === 'volume' && <Volumes m={m} change={d.volume} close={shut} />}
-    {open === 'track' && <PickTrack add={load => { shut(); d.add(load) }} close={shut} />}
+    {open === 'track' && <PickTrack add={how => { shut(); load(how) }} close={shut} />}
+    {open === 'trim' && m.track && <Trim m={m} hear={d.trim} hush={d.hush} close={shut} />}
+    {open === 'stickers' && <Stickers strip={f.strip} close={shut} pick={name => { d.items(added(m.items, { name })); shut() }} />}
+    {writes && film && <TextPage item={item?.kind === 'text' ? item : null} size={film.w * TEXT} close={shut} done={(text, color) => {
+      const old = item && m.items.find(i => i.id === item.id)
+      if (old) d.items(text ? m.items.map(i => i === old ? { ...old, kind: 'text', text, color } : i) : m.items.filter(i => i !== old)); else if (text) d.items(added(m.items, { text, color }))
+      shut()
+    }} />}
+    {!writes && item?.kind === 'sticker' && <Ask text="Remove this sticker?" onClose={() => setItem(null)} buttons={[['Cancel', () => setItem(null)], ['Remove', () => { d.items(m.items.filter(i => i.id !== item.id)); setItem(null) }]]} />}
     {open === 'discard' && <Ask text="Discard your recording?" onClose={shut} buttons={[['Cancel', shut], ['Discard', () => { shut(); d.discard() }]]} />}
   </div>
 }
@@ -163,7 +193,7 @@ function Film({ m, style }: { m: Mix; style: CSSProperties }) {
   return <video ref={ref} className="vm-film" src={address(film)} style={style} muted playsInline preload="auto" />
 }
 
-const Bar = ({ text, part }: { text: string; part: number }) => <div className="vm-busy" role="progressbar" aria-label={text} aria-valuenow={Math.round(part * 100)}><span>{text}</span><div><i style={{ width: `${Math.max(3, part * 100)}%` }} /></div></div>
+const Bar = ({ text, part, cancel }: { text: string; part: number; cancel?: () => void }) => <div className="vm-busy" role="progressbar" aria-label={text} aria-valuenow={Math.round(part * 100)}><span>{text}</span><div><i style={{ width: `${Math.max(3, part * 100)}%` }} /></div>{cancel && <button onClick={cancel}>Cancel</button>}</div>
 
 function Effects({ preset, pick, close, strip }: { strip: number; preset: string | null; pick: (id: string | null) => void; close: () => void }) {
   const mine = shelf.use(s => s.presets), [ids] = useState(() => [...mine.map(idOf), ...PRESETS.map(p => p.name)]), row = useRef<HTMLDivElement>(null)
@@ -185,7 +215,7 @@ function Volumes({ m, change, close }: { m: Mix; change: (v: Volume) => void; cl
     <button className="vm-cancel" aria-label="Close" onClick={close} />
     <div className="vm-volume" role="dialog" aria-label="Volume Level">
       <h2><Ic n="volume" s={22} /><span className="t">Volume Level</span></h2>
-      {([['Video', 'video'], ...m.track ? [['Track', 'track']] : []] as [string, keyof Volume][]).map(([label, k]) => <label key={k}><span className="t">{label}</span><Slider label={label} value={m.volume[k]} tap start={.5} onChange={v => change({ ...m.volume, [k]: v })} /></label>)}
+      {([...m.take && !m.take.clip ? [] : [['Video', 'video']], ...m.track ? [['Track', 'track']] : []] as [string, keyof Volume][]).map(([label, k]) => <label key={k}><span className="t">{label}</span><Slider label={label} value={m.volume[k]} tap start={.5} onChange={v => change({ ...m.volume, [k]: v })} /></label>)}
       <div><button onClick={no}>Cancel</button><button className="main" onClick={close}>Done</button></div>
     </div>
   </>

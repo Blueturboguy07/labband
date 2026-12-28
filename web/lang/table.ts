@@ -1547,5 +1547,41 @@ Make your music more discoverable | Haz que descubran más tu música | Faça su
 Add your track to videos and share them, so listeners can explore it. | Agrega tu canción a videos y compártelos para que más gente la escuche. | Adicione sua música a vídeos e compartilhe para mais gente ouvir.
 Use Headphones | Usar auriculares | Usar fones
 Remove Track | Quitar pista | Remover faixa
+A video needs at least 1 second | Un video necesita al menos 1 segundo | Um vídeo precisa de pelo menos 1 segundo
+The video is longer than 3 minutes. LabBand uses its start | El video dura más de 3 minutos. LabBand usa el inicio | O vídeo tem mais de 3 minutos. O LabBand usa o começo
+Add Text | Agregar texto | Adicionar texto
+Text | Texto | Texto
+Stickers | = | Figurinhas
+Remove this sticker? | ¿Quitar este sticker? | Remover esta figurinha?
+Trim track section | Recortar la pista | Cortar a faixa
+Start of the track | Inicio de la pista | Início da faixa
+Start earlier | Empezar antes | Começar antes
+Start later | Empezar después | Começar depois
+White | Blanco | Branco
+Black | Negro | Preto
+Orange | Naranja | Laranja
+Red | Rojo | Vermelho
+Pink | Rosa | Rosa
+Violet | Violeta | Violeta
+Blue | Azul | Azul
+Cyan | Cian | Ciano
+Green | Verde | Verde
+Yellow | Amarillo | Amarelo
+Note | Nota | Nota
+Headphones | Auriculares | Fones
+Microphone | Micrófono | Microfone
+Drum | Tambor | Tambor
+Vinyl | Vinilo | Vinil
+Speaker | Parlante | Alto-falante
+Cassette | Casete | Fita cassete
+Sound Wave | Onda de sonido | Onda sonora
+Flame | Llama | Chama
+Piano Keys | Teclas de piano | Teclas de piano
+Heart | Corazón | Coração
+Star | Estrella | Estrela
+Lightning | Rayo | Raio
+Crown | Corona | Coroa
+Eyes | Ojos | Olhos
+Arrow | Flecha | Seta
 # Packs | # packs | # packs
 `

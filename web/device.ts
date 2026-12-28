@@ -50,6 +50,8 @@ const TEXT: Record<string, string> = {
   film_lost: 'The video did not work. Record it again',
   bad_time: 'The video did not work. Record it again',
   take_short: 'A recording needs at least 1 second',
+  film_short: 'A video needs at least 1 second',
+  film_cut: 'The video is longer than 3 minutes. LabBand uses its start',
   recording: 'Stop the recording first',
   encode_failed: 'The file could not be made',
   no_notes: 'No notes found in this sound',

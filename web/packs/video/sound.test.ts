@@ -27,6 +27,12 @@ live(true); is.equal(quiet, 1)
 live(false); is.equal(quiet, 2, 'the edit page hears that the sound stopped')
 v.leave()
 
+// The hidden song: the region of the track begins at the chosen second, and the take stays at 0. A silent film has an empty track with a cycle as long as the film.
+const mix = { ...m, take: { clip: 'take-1', seconds: 12 }, track: { name: 'song', clip: 'file-1', seconds: 60, from: 41.5 } }, regions = (x: object) => sounds.songOf(x, 'stopped').tracks.map((t: any) => t.regions.map((r: any) => [r.clip, r.start, r.offset, r.dur]))
+is.deepEqual(regions(mix), [[['take-1', 0, 0, 12]], [['file-1', 0, 41.5, 18.5]]])
+is.deepEqual(regions({ ...mix, take: null, track: { ...mix.track, seconds: 600, from: 200 } }), [[], [['file-1', 0, 200, 180]]], 'at most 3:00')
+const silent = { ...mix, take: { clip: null, seconds: 12 }, track: null }; is.deepEqual(regions(silent), [[]]); is.deepEqual([sounds.songOf(silent, 'stopped').cycle, sounds.songOf(silent, 'stopped').cycleTo], [true, 6])
+
 // The app closed on the edit page: the next start deletes its film and video. An open Video Mix keeps its new one.
 ui.set({ slot: 'videoMix' }); await tidy(); await wait(20); is.deepEqual(dropped, [])
 ui.set({ slot: null }); await tidy(); await wait(20); is.deepEqual(dropped, ['{}'], 'all films are gone')

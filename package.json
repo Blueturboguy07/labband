@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "sync": "npm run build && cap sync",
-    "test": "node web/packs/move/names.test.ts && node web/newer.test.ts && node web/look.test.ts && node web/verbs.test.ts && node web/styles.test.ts && node web/grid.test.ts && node web/taps.test.ts && node web/mixer.test.ts && node web/presets.test.ts && node web/turns.test.ts && node web/auto.test.ts && node web/merge.test.ts && node web/select.test.ts && node web/away.test.ts && node web/export.test.ts && node web/formats.test.ts && node web/import.test.ts && node web/film.test.ts && node web/mix.test.ts && node web/packs/video/sound.test.ts && node web/lang/lang.test.ts && node android/app/src/hostTest/touch.test.ts"
+    "test": "node web/packs/move/names.test.ts && node web/newer.test.ts && node web/look.test.ts && node web/verbs.test.ts && node web/styles.test.ts && node web/grid.test.ts && node web/taps.test.ts && node web/mixer.test.ts && node web/presets.test.ts && node web/turns.test.ts && node web/auto.test.ts && node web/merge.test.ts && node web/select.test.ts && node web/away.test.ts && node web/export.test.ts && node web/formats.test.ts && node web/import.test.ts && node web/film.test.ts && node web/overlay.test.ts && node web/mix.test.ts && node web/packs/video/sound.test.ts && node web/lang/lang.test.ts && node android/app/src/hostTest/touch.test.ts"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.1",

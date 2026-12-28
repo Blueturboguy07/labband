@@ -16,7 +16,7 @@ export function songOf(m: Mix, transport: Transport): Project {
   return {
     ...emptyProject, transport, selectedTrack: VOICE, cycle: !!m.take, cycleFrom: 0, cycleTo: (m.take?.seconds ?? 2) / 2,
     tracks: [
-      track(VOICE, 'Video', 1, m.take ? [region('video', m.take.clip, m.take.seconds)] : [], { vol: fader(m.volume.video), chain: chain.links }),
+      track(VOICE, 'Video', 1, m.take?.clip ? [region('video', m.take.clip, m.take.seconds)] : [], { vol: fader(m.volume.video), chain: chain.links }),
       ...m.track ? [track('video-track', 'Track', 2, [region('track', m.track.clip, m.track.seconds, m.track.from)], { vol: fader(m.volume.track) })] : [],
     ],
   }
@@ -55,6 +55,7 @@ export function voice(on: { time: (t: number) => void; quiet: () => void }): Voi
     async stop(recording) { if (!recording && !playing) return null; playing = false; return engine.stop(recording ? 'recording' : 'playing') },
     play: () => { playing = true; silent = -1; engine.play(0) },
     render: (m, progress) => { stage(songOf(m, 'stopped')); return engine.render(`video-mix-${++number}`, m.take!.seconds, progress) },
+    bring: (sound, name) => engine.bring(sound.path, name || 'Video', sound),
     forget: names => engine.forget(names),
     delay: () => device.get().latency.usedMs,
     leave() {
@@ -67,9 +68,9 @@ export function voice(on: { time: (t: number) => void; quiet: () => void }): Voi
   }
 }
 
-/** A song of LabBand as one sound: the first 3 minutes. */
+/** A song of LabBand as one sound: at most 15 minutes, because the person chooses the part that plays. */
 export async function fromSong(song: Project | null, name: string, progress: (part: number) => void): Promise<Backing> {
-  const end = song ? Math.min(LONG, songEnd(song)) : 0
+  const end = song ? Math.min(900, songEnd(song)) : 0
   if (!end) throw new Error('nothing_to_export')
   stage({ ...song!, transport: 'stopped', cycle: false, metronome: false })
   const file = await engine.render('video-mix-track', end, progress), { clip, seconds } = await engine.bring(file, name)

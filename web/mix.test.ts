@@ -1,6 +1,6 @@
 // Video Mix with a made-up camera, microphone and clock. From the main folder: node web/mix.test.ts
 import { strict as is } from 'node:assert'
-import { director, fader, frame, gain, clockText, type Mix } from './mix.ts'
+import { director, fader, frame, gain, clockText, latest, type Mix } from './mix.ts'
 
 // ---- the slider and the time ----
 is.equal(gain(.5), 1, 'the middle is the volume as recorded')
@@ -16,8 +16,10 @@ is.deepEqual(at(412, 915), [80, 732, 702, 797, 0])
 is.deepEqual(at(360, 640), [0, 640, 450, 545, 0], 'a low phone: the buttons stay on the picture')
 is.deepEqual(at(402, 874, 62, 34), [70, 715, 674, 769, 38], 'an iPhone with a notch')
 
+{ const f = frame(1180, 820, 24, 20); is.deepEqual([f.picture.x, f.picture.w, f.picture.h].map(Math.round), [359, 461, 820], 'a tablet on its side: the whole film in the middle') }
+
 // ---- a phone without a phone ----
-function phone(o: { camera?: 'granted' | 'denied'; mic?: boolean; seconds?: number; starts?: boolean; slowRecord?: number } = {}) {
+function phone(o: { camera?: 'granted' | 'denied'; mic?: boolean; seconds?: number; starts?: boolean; slowRecord?: number; pick?: any; bring?: string } = {}) {
   const log: string[] = [], said: unknown[] = [], files = new Set<string>(), sounds = new Set<string>()
   let now = 0, n = 0, film: { path: string; from: number } | null = null, last: any = null, isOpen = false, joinStops: ((e: unknown) => void) | null = null, stopped = false
   const timers: [number, () => void][] = [], wait = (ms: number) => new Promise<void>(r => timers.push([now + ms, r]))
@@ -36,7 +38,16 @@ function phone(o: { camera?: 'granted' | 'denied'; mic?: boolean; seconds?: numb
       return { film: last }
     },
     close: async () => { isOpen = false; if (film) { files.delete(film.path); film = null } },
-    join: async (x: any) => { log.push(`join ${x.film} ${Math.round(x.cutMs)}`); await new Promise<void>((ok, bad) => { joinStops = bad; wait(500).then(ok) }); const path = `video${++n}`; files.add(path); return { path, seconds: 1 } },
+    pickFilm: async (x: any) => {
+      if (!o.pick) return { cancelled: true }
+      d.picked(); d.progress(.5)
+      await new Promise<void>((ok, bad) => { joinStops = bad; wait(1000).then(ok) })
+      if (o.pick.code) throw no(o.pick.code)
+      const film = { path: `film${++n}`, seconds: Math.min(x.maxSeconds, o.pick.seconds), firstMs: null, width: 1280, height: 720 }, sound = o.pick.silent ? null : { path: `raw${n}`, rate: 44100, channels: 2 }
+      files.add(film.path); if (sound) files.add(sound.path)
+      return { film, sound, name: 'beach', cut: o.pick.seconds > x.maxSeconds }
+    },
+    join: async (x: any) => { log.push(`join ${x.film} ${Math.round(x.cutMs)}${x.overlays ? ' + ' + x.overlays[0].png : ''}`); await new Promise<void>((ok, bad) => { joinStops = bad; wait(500).then(ok) }); const path = `video${++n}`; files.add(path); return { path, seconds: 1 } },
     cancel: async () => { joinStops?.(no('cancelled')) },
     save: async (x: any) => { log.push(`save ${x.path}`) }, share: async (x: any) => { log.push(`share ${x.path}`) },
     drop: async ({ paths }: { paths?: string[] }) => { if (!paths) files.clear(); else paths.forEach(p => files.delete(p)) },
@@ -47,9 +58,10 @@ function phone(o: { camera?: 'granted' | 'denied'; mic?: boolean; seconds?: numb
     record: async () => { if (o.starts === false) return false; began = now; log.push('record'); return true },
     stop: async (recording: boolean) => { if (!recording) return null; const clip = `take${++n}`; sounds.add(clip); return { clip, seconds: o.seconds ?? (now - began) / 1000, firstMs: began + 5 } },
     render: async () => { sounds.add('mix'); await wait(300); return 'mix' },
+    bring: async (s: any) => { is.ok(files.has(s.path)); if (o.bring) throw no(o.bring); const clip = `file${++n}`; sounds.add(clip); return { clip } },
     forget: async (l: string[]) => { l.forEach(x => sounds.delete(x)) },
   }
-  const d = director(cam, voice, { say: e => { said.push(typeof e === 'string' ? e : (e as any).code ?? (e as Error).message) }, wait })
+  const d = director(cam, voice, { say: e => { said.push(typeof e === 'string' ? e : (e as any).code ?? (e as Error).message) }, wait, overlays: async m => [{ png: m.items.map(i => i.id).join(), x: .5, y: .5, w: 1, h: 1 }] })
   return { d, cam, log, said, files, sounds, pass, step: () => d.get().step, song: () => song!, isOpen: () => isOpen, clean: () => { is.deepEqual([...files, ...sounds], [], 'nothing stays on the disk'); is.equal(isOpen, false) } }
 }
 const ready = async (o = {}) => { const p = phone(o); p.d.open(); await p.pass(0); is.equal(p.step(), 'camera'); return p }
@@ -134,6 +146,33 @@ const other = async (p: Awaited<ReturnType<typeof ready>>, away = 5000) => { p.d
   for (let i = 0; i < 90; i++) { p.d.quiet(); await p.pass(33) } is.ok(plays() >= 4 && plays() <= 5, `${plays()} starts in 3 s`)
   await p.pass(3000); const n = plays(); p.d.away(true); p.d.quiet(); await p.pass(3000); is.equal(plays(), n)
   p.d.away(false); is.equal(plays(), n + 1); p.d.discard(); p.d.quiet(); await p.pass(3000); is.equal(plays(), n + 1, 'the camera page is silent')
+}
+{ // a film of the phone: straight to the edit page, with its sound, and longer than 3:00
+  const p = await ready({ pick: { seconds: 400 } }); p.d.bring(); await p.pass(500)
+  is.deepEqual([p.step(), p.d.get().importing, p.d.get().adding], ['camera', 'work', .5]); await other(p, 100); await p.pass(1000)
+  is.equal(p.step(), 'edit'); is.equal(p.isOpen(), false); is.deepEqual(p.said, ['film_cut'])
+  is.deepEqual([p.d.get().take!.seconds, p.d.get().cutMs, p.d.get().adding, p.d.get().importing], [180, 0, null, null]); is.equal(p.log.at(-1), 'play'); is.deepEqual([...p.files].map(f => f.slice(0, 4)), ['film'], 'the raw sound is gone'); is.equal(p.sounds.size, 1)
+  p.d.make('save'); await p.pass(2000); is.ok(p.log.some(l => /^join film\d+ 0$/.test(l)), 'no picture on it: no overlay')
+  // A sticker makes a new video, and the next film has none.
+  p.d.items([{ id: 7, kind: 'sticker', name: 'Star', x: .5, y: .5, size: .3, turn: 0 }]); p.d.make('save'); await p.pass(2000); is.ok(p.log.some(l => /^join film\d+ 0 \+ 7$/.test(l))); is.equal(p.files.size, 2)
+  p.d.discard(); await p.pass(0); is.equal(p.step(), 'camera'); is.equal(p.files.size + p.sounds.size, 0, 'the film and its sound are gone'); is.deepEqual(p.d.get().items, []); await p.d.close(); p.clean()
+}
+{ // no sound, too short, a file that does not open, a closed picker, Cancel, a full phone
+  const p = await ready({ pick: { seconds: 5, silent: true } }); p.d.bring(); await p.pass(1500); is.equal(p.step(), 'edit'); is.deepEqual(p.d.get().take, { clip: null, seconds: 5 }); p.d.make('share'); await p.pass(2000); is.equal(p.log.at(-2)!.startsWith('share'), true); await p.d.close(); p.clean()
+  for (const [o, said] of [[{ pick: { seconds: .4 } }, ['film_short']], [{ pick: { code: 'film_unread' } }, ['film_unread']], [{}, []], [{ pick: { seconds: 5 }, bring: 'disk_full' }, ['disk_full']]] as const) {
+    const q = await ready(o); q.d.bring(); await q.pass(1500); is.equal(q.step(), 'camera'); is.deepEqual(q.said, said); is.deepEqual([q.d.get().adding, q.d.get().importing], [null, null]); is.equal(q.files.size + q.sounds.size, 0); is.equal(q.isOpen(), true); await q.d.close(); q.clean()
+  }
+  const c = await ready({ pick: { seconds: 5 } }); c.d.bring(); await c.pass(300); c.d.cancel(); await c.pass(2000); is.equal(c.step(), 'camera'); is.deepEqual(c.said, []); is.equal(c.files.size, 0)
+  for (const ms of [0, 300, 1000, 1500]) { const x = await ready({ pick: { seconds: 5 } }); x.d.bring(); await x.pass(ms); x.d.close(); await x.pass(3000); x.clean() }
+}
+{ // the part of the track: only the track moves
+  const p = await ready(); await p.d.add(async () => { p.sounds.add('song'); return { name: 's', clip: 'song', seconds: 100, from: 0 } })
+  is.equal(latest(p.d.get().track!, null), 99); is.equal(latest(p.d.get().track!, { clip: 'x', seconds: 15 }), 85); is.equal(latest(p.d.get().track!, { clip: 'x', seconds: 120 }), 0)
+  p.d.trim(60); is.equal(p.song().track!.from, 60); is.equal(p.log.at(-1), 'play'); p.d.hush()
+  p.d.record(); await p.pass(7000); p.d.stop(); await p.pass(0); const { take, film, cutMs } = p.d.get()
+  p.d.make('save'); await p.pass(2000); p.d.trim(60); p.d.make('save'); await p.pass(2000); is.equal(p.log.filter(l => l.startsWith('join')).length, 1, 'the same part: the same video')
+  p.d.trim(30); is.equal(p.song().track!.from, 30); is.deepEqual([p.d.get().take, p.d.get().film, p.d.get().cutMs], [take, film, cutMs], 'voice and picture stay'); p.d.make('save'); await p.pass(2000); is.equal(p.log.filter(l => l.startsWith('join')).length, 2)
+  await p.d.close(); p.clean()
 }
 // The X, or the end of the app page, at each moment: nothing stays, and the Studio gets its song back.
 for (const ms of [0, 50, 900, 2999, 3000, 3500, 9000]) {
