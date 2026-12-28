@@ -20,12 +20,14 @@ export type Region = { id: string; start: number; dur: number; wave: Wave
   /** A merged sound: the first and the last part in it (as in spec.ts) when a region next to them goes on in the same recording. */
   edge?: { of: string; head?: object; tail?: object } }
 export type Point = [time: number, value: number]
-export type Link = { uid: number; name: string; on: boolean; vals: Record<string, number | string>; /** Points of its settings, by their names in `vals`. The value is the place of the slider 0..1. */ auto?: Record<string, Point[]>; /** A reverb from before version 0.1.9. It keeps its loud sound until the user takes it out. */ old?: true }
+export type Link = { uid: number; name: string; on: boolean; vals: Record<string, number | string>; /** Points of its settings, by their names in `vals`. The value is the place of the slider 0..1. */ auto?: Record<string, Point[]>; /** A reverb from before version 0.1.9 or one of three compressors from before 0.1.17 (keep.ts). It keeps its sound until the user takes it out. */ old?: true }
 /** AutoPitch of one track. When it is off, the effect and the knob keep their place. */
 export type Pitch = { tab: number; effect: string; on: boolean; knob: number; keyRoot: string; scale: string; harmony: number; algo: string; /** Custom scale: '1' = free to use, from C to B. */ notes?: string }
 export type Track = { id: string; name: string; kind: string; color: number; muted: boolean; solo: boolean; vol: number; pan: number; fx: string | null; collapsed: boolean; frozen: boolean; regions: Region[]; auto?: { volume?: Point[]; pan?: Point[]; blend?: Point[] }
   /** `preset` is the loaded effect preset, `fx` the name that the track shows ("Custom" after a change). */
   pitch?: Pitch; preset?: string | null; chain?: Link[]; blend?: number
+  /** Own effects that a tap on the tile "Custom" took off. The next tap brings them back; every other chain takes their place. */
+  aside?: { preset: string | null; chain: Link[] }
   /** Settings of an instrument, drum machine, sampler or looper track. */
   data?: Record<string, unknown> }
 /** The undoable part. */
@@ -99,8 +101,8 @@ export const emptyProject: Project = {
 export const emptyUI: UI = { screen: 'studio', mixer: false, mini: false, trackView: null, sheet: null, rename: null, menu: null, menuAt: null, target: null, slot: null, panel: null, clip: null, clips: null, also: [], pasteAt: null, tip: null, toast: null, warning: false, settingsScroll: 0, zoom: 1, createFilter: 'All', full: false, from: null }
 /** Things of the user that belong to no project: favorites, own presets, what was used last. Kept on the phone. */
 export type OwnPreset = { name: string; tab: string; text: string; chain: [name: string, vals: Link['vals'], on?: false | null, old?: true][]; mine?: boolean; tile?: number; photo?: string; /** The preset of another person of which this one is a copy. */ from?: string }
-export type Shelf = { favs: string[]; presets: OwnPreset[]; recentFx: string[]; favFx: string[]; extra: Record<string, unknown>; /** The sign of version 0.1.9 (keep.ts). */ verbs?: 2 }
-export const shelf = makeStore<Shelf>({ favs: [], presets: [], recentFx: [], favFx: [], extra: {}, verbs: 2 })
+export type Shelf = { favs: string[]; presets: OwnPreset[]; recentFx: string[]; favFx: string[]; extra: Record<string, unknown>; /** The sign of a song (keep.ts). */ verbs?: 2 | 4 }
+export const shelf = makeStore<Shelf>({ favs: [], presets: [], recentFx: [], favFx: [], extra: {}, verbs: 4 })
 export const project = makeStore<Project>(emptyProject)
 export const ui = makeStore<UI>(emptyUI)
 // The extra chosen regions belong to the main one.
@@ -153,7 +155,8 @@ export const gesture = { start() { held = true; stepped = false }, end() { held 
 /** The song counts in beats: with a new tempo every region keeps its bars, and sound is stretched to fit. */
 function retime(tracks: Track[], k: number): Track[] {
   const moved = (auto: Record<string, Point[] | undefined>) => Object.fromEntries(Object.entries(auto).map(([n, l]) => [n, l?.map(([t, v]): Point => [t * k, v]) ?? []]))
-  return tracks.map(t => ({ ...t, ...(t.auto ? { auto: moved(t.auto) } : {}), ...(t.chain?.some(l => l.auto) ? { chain: t.chain.map(l => l.auto ? { ...l, auto: moved(l.auto) } : l) } : {}),
+  const later = (chain: Link[]) => chain.map(l => l.auto ? { ...l, auto: moved(l.auto) } : l)
+  return tracks.map(t => ({ ...t, ...(t.auto ? { auto: moved(t.auto) } : {}), ...(t.chain?.some(l => l.auto) ? { chain: later(t.chain) } : {}), ...(t.aside ? { aside: { ...t.aside, chain: later(t.aside.chain) } } : {}),
     regions: t.regions.map(r => ({ ...r, start: r.start * k, dur: r.dur * k, ...(r.fadeIn ? { fadeIn: r.fadeIn * k } : {}), ...(r.fadeOut ? { fadeOut: r.fadeOut * k } : {}), ...(r.clip || r.len !== undefined ? { speed: (r.speed ?? 1) / k } : {}) })) }))
 }
 /** The playhead keeps its bar too. */

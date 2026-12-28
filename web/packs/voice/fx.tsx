@@ -9,7 +9,7 @@ import { Late, Panel, closePanel, low } from '../../screens/Panel'
 import { freeName, presetName, ranked } from '../../rules'
 import { ABOUT, FX, GROUPS, START } from './data'
 import { own as asIs, t } from '../../lang'
-import { bringSaved, chainFor, cover, current, drafts, dropPreset, idOf, kept, link, presetOf, renamePreset, savePreset, savedOf, titleOf, toggleFav, vx } from './state'
+import { bringSaved, chainFor, cover, current, drafts, dropPreset, idOf, kept, link, presetOf, renamePreset, savePreset, savedOf, switchCustom, titleOf, toggleFav, vx } from './state'
 import { B, Bar, Full, I, T, TrackHead, at } from './parts'
 import { MOST, PRESETS, PRESET_TABS, SHARED, fromWords, refine, titleFrom } from './presets'
 import { Blend, Editor, Items, gone } from './chain'
@@ -31,13 +31,13 @@ export function Effects(_: SlotProps) {
     if (still()) return
     bringSaved()
     const v = vx.get(), p = presetOf(v.preset)
-    set({ page: 'browser', presetMenu: false, tooltip: false, menu: false, drop: null, number: null, presetInfo: null, several: null, presetTab: !v.chain.length ? shelf.get().presets.length ? MINE : 'New' : v.dirty || !p ? MINE : shelf.get().favs.includes(v.preset!) ? FAV : p.mine ? MINE : p.tab })
+    set({ page: 'browser', presetMenu: false, tooltip: false, menu: false, drop: null, number: null, presetInfo: null, several: null, presetTab: !v.chain.length ? v.aside || shelf.get().presets.length ? MINE : 'New' : v.dirty || !p ? MINE : shelf.get().favs.includes(v.preset!) ? FAV : p.mine ? MINE : p.tab })
     setReady(true)
   }, [])
   return ready && <>
     <Browser /><Unsaved />
     {page === 'search' && <Search />}
-    {(page === 'editor' || page === 'picker' || (page === 'gen' || page === 'save') && vx.get().from === 'editor') && <Editor />}
+    {(page === 'editor' || (page === 'picker' || page === 'gen' || page === 'save') && vx.get().from === 'editor') && <Editor />}
     {page === 'picker' && <Picker />}
     {page === 'save' && <Save />}
     {page === 'gen' && <Generator />}
@@ -82,7 +82,7 @@ function Browser() {
 }
 function Presets() {
   const v = vx.use(), many = v.several, { favs, presets } = shelf.use(s => ({ favs: s.favs, presets: s.presets })), tabs = useRef<HTMLDivElement>(null), first = useRef(true), wide = useWide()
-  const loaded = v.chain.length > 0, custom = loaded && (!v.preset || v.dirty), own = custom || presets.length > 0, ids = [FAV, ...(own ? [MINE] : []), ...PRESET_TABS], tab = ids.includes(v.presetTab) ? v.presetTab : 'New'
+  const loaded = v.chain.length > 0, custom = loaded && (!v.preset || v.dirty), tile = custom || !!v.aside, own = tile || presets.length > 0, ids = [FAV, ...(own ? [MINE] : []), ...PRESET_TABS], tab = ids.includes(v.presetTab) ? v.presetTab : 'New'
   const [tipAt, setTipAt] = useState<string | null>(null)
   useLayoutEffect(() => {
     const row = tabs.current, el = row?.querySelector<HTMLElement>('.sel')
@@ -111,7 +111,7 @@ function Presets() {
         <T x={32} r={32} y={175} style={{ textAlign: 'center', whiteSpace: 'normal' }}>Presets that you have marked as “Favorite” will appear here</T>
         <B x="calc(50% - 79px)" y={229} w={158} h={38} cls="vx-light" onClick={() => set({ presetTab: 'Trending' })}>Explore Trending</B>
       </> : <div className="vx-grid">
-        {id === MINE && custom && !many && <button className="sel" onClick={dropCustom}><i style={{ background: cover('Custom') }} /><span>Custom</span></button>}
+        {id === MINE && tile && !many && <button className={custom ? 'sel' : ''} onClick={switchCustom}><i style={{ background: cover('Custom') }} /><span>Custom</span></button>}
         {list.map(n => <button key={n} className={(many ? many.includes(n) : loaded && !custom && v.preset === n) ? 'sel' : ''} onClick={() => pick(n)} onContextMenu={e => e.preventDefault()}
           onPointerDown={id === MINE && !many ? e => hold(e, () => { setTipAt(null); set({ several: [n] }) }, true) : undefined}>
           <i style={{ background: cover(n) }}>{id === 'New' && <b>New</b>}{many?.includes(n) && <em className="vx-tick"><Icon name="check" size={16} /></em>}</i><span>{favs.includes(n) && <I n="star" size={12} fill />}{asIs(titleOf(n))}</span>
@@ -121,7 +121,7 @@ function Presets() {
     </>
   }
   if (wide) return <>
-    <OneRow mine={presets.map(idOf)} favs={favs.filter(presetOf)} custom={custom} sel={loaded && !custom ? v.preset : null} pick={pick} />
+    <OneRow mine={presets.map(idOf)} favs={favs.filter(presetOf)} custom={custom ? 'on' : tile ? 'off' : null} sel={loaded && !custom ? v.preset : null} pick={pick} />
     {loaded && <PresetBar />}
     {tipAt && <B x={16} y={low(657)} h={38} cls="vx-tip" onClick={() => setTipAt(null)}>Select again to unselect the preset</B>}
   </>
@@ -134,7 +134,7 @@ function Presets() {
     {loaded && !many && <PresetBar />}
     <div className="vx-foot" inert={!!many} style={{ opacity: many ? .4 : 1 }}>
       <B x={8} r={169} y={5} h={38} cls="vx-chip2" onClick={() => guard(() => set({ page: 'gen', from: 'browser', refine: false, query: '' }))}><I n="spark" size={20} /><span className="vx-t">Generate</span><b className="badge">AI</b></B>
-      <B r={54} y={5} w={107} h={38} cls="vx-chip2" onClick={() => guard(() => set({ page: 'picker', from: 'editor', preset: null, chain: [], sel: 0, group: '', query: '', searching: false }))}><Icon name="plus" size={20} /><span className="vx-t">Create</span></B>
+      <B r={54} y={5} w={107} h={38} cls="vx-chip2" onClick={() => guard(() => set({ page: 'picker', from: 'browser', group: '', query: '', searching: false }))}><Icon name="plus" size={20} /><span className="vx-t">Create</span></B>
       <B r={8} y={5} w={38} h={38} label="Search" cls="vx-round" onClick={() => set({ page: 'search', group: '', query: '' })}><I n="search" size={20} /></B>
     </div>
   </>
@@ -157,7 +157,7 @@ function Gone() {
 }
 
 /** On a phone on its side, all presets stand in one row: the own ones and the favorites, a line, and then the others. */
-function OneRow({ mine, favs, custom, sel, pick }: { mine: string[]; favs: string[]; custom: boolean; sel: string | null; pick: (id: string) => void }) {
+function OneRow({ mine, favs, custom, sel, pick }: { mine: string[]; favs: string[]; custom: 'on' | 'off' | null; sel: string | null; pick: (id: string) => void }) {
   const row = useRef<HTMLDivElement>(null), own = [...new Set([...mine, ...favs])]
   // The chosen preset is in sight.
   useLayoutEffect(() => { const r = row.current!, el = r.querySelector<HTMLElement>('.sel'); if (el && (el.offsetLeft < r.scrollLeft || el.offsetLeft + 58 > r.scrollLeft + r.clientWidth)) r.scrollLeft = el.offsetLeft - 90 }, [sel, custom])
@@ -165,7 +165,7 @@ function OneRow({ mine, favs, custom, sel, pick }: { mine: string[]; favs: strin
     {isNew && <sup />}{id !== sel && <>{favs.includes(id) && <I n="star" size={12} fill />}<span>{asIs(titleOf(id))}</span></>}
   </button>
   return <div ref={row} className="vx-scroll-x vx-onerow">
-    {custom && <button aria-label="Custom" aria-pressed className="sel" style={{ background: cover('Custom') }} onClick={dropCustom} />}
+    {custom && <button aria-label="Custom" aria-pressed={custom === 'on'} className={custom === 'on' ? 'sel' : ''} style={{ background: cover('Custom') }} onClick={switchCustom}>{custom === 'off' && <span>Custom</span>}</button>}
     {own.map(id => card(id))}
     {(custom || own.length > 0) && <hr />}
     {PRESETS.map(p => ({ id: idOf(p), isNew: p.tab === 'New' })).filter(p => !own.includes(p.id)).map(p => card(p.id, p.isNew))}
@@ -174,16 +174,14 @@ function OneRow({ mine, favs, custom, sel, pick }: { mine: string[]; favs: strin
 
 /** A generated or changed chain that nobody saved would be lost: ask first. */
 const ask = makeStore<{ next: (() => void) | null }>({ next: null })
-const unsaved = () => { const v = vx.get(); return v.chain.length > 0 && (!v.preset || v.dirty || !!drafts.get()[v.preset]) }
+const unsaved = () => { const v = vx.get(); return !!v.aside || v.chain.length > 0 && (!v.preset || v.dirty || !!drafts.get()[v.preset]) }
 /** Forgets a generated preset. */
-const dropDraft = () => { const id = vx.get().preset; if (id && drafts.get()[id]) { drafts.set({ [id]: 0 }); shelf.set({ presets: shelf.get().presets.filter(p => idOf(p) !== id) }) } }
+const dropDraft = () => { const v = vx.get(), id = v.aside ? v.aside.preset : v.preset; if (id && drafts.get()[id]) { drafts.set({ [id]: 0 }); shelf.set({ presets: shelf.get().presets.filter(p => idOf(p) !== id) }) } }
 const guard = (next: () => void) => unsaved() ? ask.set({ next }) : next()
-/** A tap on the tile "Custom" takes the effects off. Nobody saved them, so it asks too. */
-export const dropCustom = () => guard(() => load(null))
 function Unsaved() {
   const { next } = ask.use(), shut = () => ask.set({ next: null })
   if (!next) return null
-  return <Ask title="Unsaved Preset" text="Would you like to save it before continuing?" onClose={shut} buttons={[['Discard', () => { shut(); gesture.start(); dropDraft(); load(null); next(); gesture.end() }], ['Save', () => { shut(); set({ page: 'save', from: 'browser' }) }]]} />
+  return <Ask title="Unsaved Preset" text="Would you like to save it before continuing?" onClose={shut} buttons={[['Discard', () => { shut(); gesture.start(); dropDraft(); load(null); next(); gesture.end() }], ['Save', () => { shut(); if (vx.get().aside) switchCustom(); set({ page: 'save', from: 'browser' }) }]]} />
 }
 
 /** The loaded preset with its actions. It comes up from the buttons below. */
@@ -274,7 +272,7 @@ function Search() {
     <Groups names={PRESET_TABS} dots={['New', 'Trending']} recent={recent.length > 0} />
     <Sections top={115} groups={groups}>{id => {
       const p = presetOf(id)!, shared = !p.mine && SHARED.has(p.tab), on = v.preset === id && v.chain.length > 0 && !v.dirty
-      return <div key={id} className="vx-card" onClick={() => load(on ? null : id)}>
+      return <div key={id} className="vx-card" onClick={() => on ? load(null) : guard(() => load(id))}>
         <i className={on ? 'sel' : ''} style={{ background: cover(id) }} />
         <div>
           <b>{asIs(p.name)}{p.tab === 'New' && <u>New</u>}</b>
@@ -293,12 +291,13 @@ function Search() {
 function Picker() {
   const v = vx.use(), { recentFx, favFx } = shelf.use(s => ({ recentFx: s.recentFx, favFx: s.favFx })), q = v.query.trim().toLowerCase()
   const add = (n: string) => {
-    const now = vx.get()
-    if (now.chain.length >= MOST) return ui.set({ toast: `You can add up to ${MOST} effects` })
-    const i = now.chain.length ? Math.min(now.sel, now.chain.length - 1) + 1 : 0, c = [...now.chain]
+    // "Create" starts a new chain with this effect.
+    const now = vx.get(), old = now.from === 'browser' ? [] : now.chain
+    if (old.length >= MOST) return ui.set({ toast: `You can add up to ${MOST} effects` })
+    const i = old.length ? Math.min(now.sel, old.length - 1) + 1 : 0, c = [...old]
     c.splice(i, 0, link(n, true, START[n]))
     shelf.set({ recentFx: [n, ...recentFx.filter(x => x !== n)].slice(0, 12) })
-    set({ chain: c, sel: i, page: 'editor', query: '', group: '', searching: false })
+    set({ ...now.from === 'browser' && { preset: null }, chain: c, sel: i, page: 'editor', query: '', group: '', searching: false })
   }
   const all = Object.entries(GROUPS).map(([name, items]) => ({ name, about: ABOUT[name], items })), names = [...(favFx.length ? ['Favorites'] : []), ...Object.keys(GROUPS)]
   const pool = v.group === 'Recent' ? [{ name: 'Recent', items: recentFx }] : v.group === 'Favorites' ? [{ name: 'Favorites', items: favFx }] : v.group ? all.filter(g => g.name === v.group) : all
@@ -306,7 +305,7 @@ function Picker() {
   const groups = q ? [{ name: 'Results', items: found.filter(n => pool.some(g => g.items.includes(n))) }] : pool
   // A search shows only the groups in which it finds something.
   const seen = q ? names.filter(n => some(n === 'Favorites' ? favFx : GROUPS[n])) : names
-  const back = () => v.searching ? set({ searching: false, query: '' }) : set({ page: 'editor', group: '', query: '' })
+  const back = () => v.searching ? set({ searching: false, query: '' }) : set({ page: v.from === 'browser' ? 'browser' : 'editor', group: '', query: '' })
   return <Full back={back}>
     {v.searching ? <><B x={4} y={4} w={48} h={48} label="Go Back" onClick={back}><I n="back" /></B><Input /></> : <Bar title="Effects" back={back}><B r={4} y={4} w={48} h={48} label="Search" onClick={() => set({ searching: true })}><I n="search" size={27} /></B></Bar>}
     <Groups names={seen} recent={q ? some(recentFx) : recentFx.length > 0} />

@@ -40,7 +40,7 @@ function lines(l: Omit<Link, 'uid'>) {
     return [{ i, min: p.min * part, max: p.max * part, ...(p.log ? { log: true } : {}), points }]
   })
 }
-/** The core knows the loud reverbs of version 0.1.8 as "Studio Reverb 1". */
+/** The core knows the effects with the sound of an older version as "Studio Reverb 1". */
 const chain = (list: Omit<Link, 'uid'>[] | undefined, tempo: number) => (list ?? []).filter(l => FX[l.name]).map(l => ({ name: l.old ? `${l.name} 1` : l.name, on: l.on, v: numbers(l, tempo), ...(l.auto ? { auto: lines(l) } : {}) }))
 
 const TRIG = { Gate: 0, 'One–Shot': 1, Loop: 2 }, GROUPS = ['None', '1', '2', '3', '4']

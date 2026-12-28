@@ -14,16 +14,17 @@ const parse = <T,>(s: string | null): T | null => { try { return s ? JSON.parse(
 /** Every save is a version with its own file. */
 export type Saved = { id: string; name: string; date: number; made: number; revs: { id: string; date: number }[]; tracks: number; seconds: number; tempo: number; key: string; genre?: string; about?: string; forks?: boolean; /** Date of the user's own cover picture. It has its own file. */ cover?: number; /** Date of the deletion. The files stay for 30 days. */ gone?: number }
 const KEEP = 20
-type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'> & { /** 2: written since version 0.1.9, when the reverbs became as soft as in BandLab. 3: since 0.1.16, when the mastering styles got the size of those in BandLab. */ verbs?: 2 | 3 }
+type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'> & { /** 2: written since version 0.1.9, when the reverbs became as soft as in BandLab. 3: since 0.1.16, when the mastering styles got the size of those in BandLab. 4: since 0.1.17, when three compressors got the level of those in BandLab. */ verbs?: 2 | 3 | 4 }
 type Session = { song: Song; changed: boolean; open: boolean; position: number; zoom: number; selected: string | null }
 type Prefs = Pick<Project, 'countInBars' | 'metronome' | 'metVol' | 'snap' | 'settings'>
-const songOf = (p: Project): Song => ({ verbs: 3, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
-const loud = (name: string) => FX[name]?.cat === 'Reverb' ? { old: true as const } : {}
+const songOf = (p: Project): Song => ({ verbs: 4, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
+const PRESSED = ['DIGI Comp', 'GTR Squeeze', 'BL 1176']
+/** Does this effect of a file with that sign keep the sound that it had? The reverbs without a sign do, the three compressors up to 3. */
+const aged = (name: string, sign?: number) => !sign && FX[name]?.cat === 'Reverb' || sign !== 4 && PRESSED.includes(name)
 /** The mastering of a song from before 0.1.16 keeps its sound. */
 const styled = (s: Song, now: boolean): Song => now || !s.mastering ? s : { ...s, masterMix: { eq: null, level: .5, ...s.masterMix, old: true } }
-/** A file without the sign is older: its reverbs keep the loud sound that they had. */
-const songFrom = (s: Song): Song => styled(s.verbs ? s : { ...s, tracks: s.tracks?.map(t => t.chain ? { ...t, chain: t.chain.map(l => ({ ...l, ...loud(l.name) })) } : t) }, s.verbs === 3)
-const shelfFrom = (s: Shelf): Shelf => s.verbs ? s : { ...s, presets: s.presets?.map(p => ({ ...p, chain: p.chain.map(c => loud(c[0]).old ? [c[0], c[1], c[2], true] : c) })) ?? [], verbs: 2 }
+const songFrom = (s: Song): Song => s.verbs === 4 ? s : styled({ ...s, tracks: s.tracks?.map(t => t.chain ? { ...t, chain: t.chain.map(l => aged(l.name, s.verbs) ? { ...l, old: true } : l) } : t) }, s.verbs === 3)
+const shelfFrom = (s: Shelf): Shelf => s.verbs === 4 ? s : { ...s, presets: s.presets?.map(p => ({ ...p, chain: p.chain.map(c => aged(c[0], s.verbs) ? [c[0], c[1], c[2], true] : c) })) ?? [], verbs: 4 }
 const prefsOf = (p: Project): Prefs => ({ countInBars: p.countInBars, metronome: p.metronome, metVol: p.metVol, snap: p.snap, settings: p.settings })
 
 let saved: Saved[] = []

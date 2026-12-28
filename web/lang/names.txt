@@ -82,6 +82,7 @@ A♭ Minor
 A♯ Minor
 BETA
 BL 1176
+BL 1176:Input=12,Output=-12
 BL Driver
 BL Driver:Drive=4,Volume=4.6,Tone=5000
 BL-Watt 100
@@ -195,7 +196,6 @@ D-Delay
 D-Delay +
 DECODE
 DIGI Comp
-DIGI Comp:Threshold=-22,Ratio=5
 Dance & EDM
 Dancehall
 Dark

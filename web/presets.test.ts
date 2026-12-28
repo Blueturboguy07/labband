@@ -12,7 +12,7 @@ const none = () => {}, events = { addEventListener: none, removeEventListener: n
 Object.assign(globalThis, events, { window: globalThis, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
 console.warn = none
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
-const [{ shelf, project, addTrack }, s] = await Promise.all(['/store.ts', '/packs/voice/state.ts'].map(f => vite.ssrLoadModule(f))), names = () => shelf.get().presets.map((p: { name: string }) => p.name)
+const [{ shelf, project, addTrack, undo, redo }, s] = await Promise.all(['/store.ts', '/packs/voice/state.ts'].map(f => vite.ssrLoadModule(f))), names = () => shelf.get().presets.map((p: { name: string }) => p.name)
 addTrack('Voice', 'voice')
 const load = (id: string) => s.vx.set({ preset: id, chain: s.chainFor(id) })
 
@@ -32,11 +32,20 @@ s.bringSaved(); s.bringSaved()
 is.deepEqual([names(), shelf.get().favs], [['Haze (1)', 'Soul', 'Haze'], ['my/Haze (1)', 'Clear Rap', 'my/Soul']])
 is.equal(project.get(), steps, 'the song does not change')
 
-// A new Noise Gate lets a quiet voice through. Songs and presets without a stored Threshold keep -30 dB.
-const { START, standard } = await vite.ssrLoadModule('/packs/voice/data.ts'), { dropCustom } = await vite.ssrLoadModule('/packs/voice/fx.tsx')
-is.deepEqual([START['Noise Gate']?.Threshold, standard('Noise Gate', 'Threshold')], [-44, -30])
-// A tap on the tile "Custom" must not take unsaved effects away without a question.
-s.vx.set({ preset: null, chain: [s.link('Noise Gate', true, START['Noise Gate'])] })
-dropCustom(); is.equal(s.vx.get().chain.length, 1, 'the effects stay until the user answers')
+// A new effect has the settings of BandLab: the Noise Gate starts at -30 dB.
+const { START, standard } = await vite.ssrLoadModule('/packs/voice/data.ts')
+is.deepEqual([START['Noise Gate'], standard('Noise Gate', 'Threshold')], [undefined, -30])
+
+// The tile "Custom" is a switch: off, and the same effects with the same Blend again. Undo knows both steps.
+const own = [s.link('Noise Gate', true, { Threshold: -40 }), s.link('Room', false)], track = () => s.current()
+s.vx.set({ preset: null, chain: own, blend: .3 })
+s.switchCustom(); is.deepEqual([track().chain, track().preset, track().blend, track().fx], [[], null, .3, null], 'the effects are off')
+s.switchCustom(); is.deepEqual([track().chain, track().blend, track().aside], [own, .3, undefined])
+undo(); is.equal(track().chain.length, 0); undo(); is.deepEqual(track().chain, own); redo(); is.equal(track().chain.length, 0)
+s.switchCustom(); is.deepEqual(track().chain, own, 'also after Undo and Redo')
+// A changed preset comes back as this changed preset. Another preset takes its place, and then nothing waits any more.
+load('Haze'); s.vx.set({ chain: s.vx.get().chain.slice(1) }); s.switchCustom(); s.switchCustom()
+is.deepEqual([track().preset, s.vx.get().dirty, track().chain.length], ['Haze', true, s.chainFor('Haze').length - 1])
+s.switchCustom(); is.ok(s.vx.get().aside); load('Soul'); is.deepEqual([s.vx.get().aside, track().preset, track().blend], [undefined, 'Soul', .3])
 await vite.close()
 console.log('presets ok')

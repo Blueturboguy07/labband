@@ -486,7 +486,6 @@ fn effects_do_what_they_say() {
     assert!(level(run("Multi Filter", &[500.0, 1.0, 0.0, 0.0], &high, 48_000)) < 0.05);
     assert!(level(run("Noise Gate", &[5.0, 100.0, -5.0], &low, 96_000)) < 0.01);
     assert!((level(run("Noise Gate", &[5.0, 100.0, -40.0], &low, 96_000)) - 1.0).abs() < 0.05);
-    assert!(level(run("DIGI Comp", &[1.0, 100.0, -30.0, 10.0, 0.0], &low, 96_000)) < 0.25);
     let hot = run("Clean Limiter", &[12.0, -6.0, 0.0, 0.0, 0.0, 0.0], &low, 48_000);
     assert!(hot.iter().all(|s| s.abs() < 0.52), "limiter");
     // An echo of one click: 0.25 s later, then again, softer.
@@ -580,6 +579,44 @@ fn an_old_song_keeps_its_loud_reverbs() {
         println!("{style}: {got:?}, in version 0.1.8 {want:?}");
         assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < b * 0.03), "{style}: {got:?}, in version 0.1.8 {want:?}");
     }
+}
+
+/// Level of a 1 kHz tone in dBFS: into the effect, out of BandLab (recorded Dec 27 2026), out of LabBand 0.1.16.
+const PRESSED: [(&str, &[f32], &[(f32, f32, f32)]); 11] = [
+    ("DIGI Comp", &[18.0, 222.0, -17.5, 12.1, 6.0], &[(-40.0, -31.6, -40.00), (-16.0, -7.9, -17.53), (0.0, -5.1, -16.03)]),
+    ("DIGI Comp", &[18.0, 222.0, -35.2, 12.1, 6.0], &[(-40.0, -21.8, -40.00), (-20.0, -13.3, -33.92)]),
+    ("DIGI Comp", &[18.0, 222.0, -17.5, 3.0, 6.0], &[(-40.0, -34.1, -40.00), (-10.0, -7.2, -14.98)]),
+    ("DIGI Comp", &[18.0, 222.0, -17.5, 12.1, 0.0], &[(-40.0, -30.4, -40.00), (-10.0, -7.0, -16.86)]),
+    ("GTR Squeeze", &[10.0, 5.0], &[(-40.0, -28.0, -27.07), (-10.0, -7.5, -22.19)]),
+    ("GTR Squeeze", &[0.0, 5.0], &[(-40.0, -52.1, -40.00), (0.0, -12.1, -7.19)]),
+    ("GTR Squeeze", &[10.0, 2.0], &[(-40.0, -35.3, -42.99), (0.0, -14.7, -37.11)]),
+    ("BL 1176", &[10.0, 0.0, 1.2, 5.0, 2.0], &[(-40.0, -30.0, -33.50), (-10.0, -6.9, -20.05), (0.0, -5.9, -19.21)]),
+    ("BL 1176", &[10.0, 0.0, 1.2, 5.0, 0.0], &[(-20.0, -10.0, -19.55), (-10.0, -7.2, -17.09)]),
+    ("BL 1176", &[10.0, 0.0, 1.2, 5.0, 4.0], &[(-20.0, -10.0, -21.13), (-10.0, -6.0, -20.64)]),
+    ("BL 1176", &[20.0, 0.0, 1.2, 5.0, 2.0], &[(-40.0, -20.0, -27.02), (-10.0, -5.9, -22.71)]),
+];
+#[test]
+fn three_compressors_have_the_level_of_bandlab_and_old_songs_keep_theirs() {
+    for (name, v, levels) in PRESSED {
+        for (at, bandlab, before) in levels {
+            let x = |i: usize| sine(1000.0)(i) * 2.5 * 10f32.powf(at / 20.0);
+            let out = |name: &str| { let [l, _] = through(name, v, &x, 96_000); 20.0 * rms(&l[72_000..]).log10() + 3.01 };
+            let (new, old) = (out(name), out(&format!("{name} 1")));
+            println!("{name} {v:?} {at} dBFS: {new:.2}, BandLab {bandlab}, before {old:.2}");
+            assert!((new - bandlab).abs() < 0.4, "{name} {v:?} at {at} dBFS: {new}, BandLab {bandlab}");
+            assert!((old - before).abs() < 0.03, "{name} 1 {v:?} at {at} dBFS: {old}, in version 0.1.16 {before}");
+        }
+        assert_eq!(fx::numbers(name), fx::numbers(&format!("{name} 1")));
+    }
+    // A knob that turns slowly makes no jump: the make-up follows it.
+    let mut f = fx::make("DIGI Comp").unwrap();
+    let (mut last, mut far) = (0.0f32, 0.0f32);
+    for k in 0..4000 {
+        let mut v = [0.0; fx::VALS]; v[..5].copy_from_slice(&[18.0, 222.0, -60.0 + k as f32 * 0.015, 1.0 + k as f32 / 250.0, k as f32 / 250.0]); f.set(&v);
+        let mut l: [f32; 48] = std::array::from_fn(|i| sine(1000.0)(k * 48 + i) * 0.01); let mut r = l; f.run(&mut l, &mut r);
+        let now = 20.0 * rms(&l).log10(); if k > 400 { far = far.max((now - last).abs()) } last = now;
+    }
+    assert!(far < 0.3, "{far} dB in 1 ms");
 }
 
 #[test]

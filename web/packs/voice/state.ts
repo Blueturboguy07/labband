@@ -17,7 +17,7 @@ type Screen = {
   /** Own presets that are chosen to delete them together. */
   several: string[] | null
 }
-type Sound = Pitch & { preset: string | null; chain: Link[]; blend: number }
+type Sound = Pitch & { preset: string | null; chain: Link[]; blend: number; aside?: Track['aside'] }
 export type View = Screen & Sound & { dirty: boolean }
 
 let uid = Date.now() % 1e9
@@ -40,15 +40,15 @@ export const idOf = (p: Preset) => p.mine ? `my/${p.name}` : p.name
 export const presetOf = (id: string | null) => id?.startsWith('my/') ? shelf.get().presets.find(p => p.name === id.slice(3)) : PRESETS.find(p => p.name === id)
 export const titleOf = (id: string) => id.replace(/^my\//, '')
 export const chainFor = (name: string) => presetOf(name)?.chain.map(([n, vals, on, old]) => link(n, on !== false, vals, old)) ?? []
-/** A chain as a preset keeps it. An effect that is off has the third value, an old reverb the fourth. */
+/** A chain as a preset keeps it. An effect that is off has the third value, one with the sound of an older version the fourth. */
 export const kept = (chain: Link[]): OwnPreset['chain'] => chain.map(l => l.old ? [l.name, l.vals, l.on ? null : false, true] : l.on ? [l.name, l.vals] : [l.name, l.vals, false])
 export const cover = (name: string) => { const p = presetOf(name); return p?.photo ? `center / cover url(${p.photo})` : drawn(p?.tile ? 'tile' + p.tile : p?.from ?? titleOf(name)) }
-/** The chain without the ids of its parts: two chains with the same text have the same settings. Old reverbs count only in own presets, so an old song keeps the name of a preset of ours. */
+/** The chain without the ids of its parts: two chains with the same text have the same settings. Old effects count only in own presets, so an old song keeps the name of a preset of ours. */
 const text = (c: Link[], own: boolean) => JSON.stringify(c.map(l => [l.name, l.on, Object.entries(l.vals).filter(([k, v]) => v !== standard(l.name, k)).sort(), own && !!l.old]))
-const isPreset = (chain: Link[], name: string | null | undefined, own = !!name?.startsWith('my/')) => !!name && (text(chain, own) === text(chainFor(name), own) || !own && !!WAS[name] && text(chain, own) === text(WAS[name].map(([n, vals]) => link(n, true, vals)), own))
+const isPreset = (chain: Link[], name: string | null | undefined, own = !!name?.startsWith('my/')) => !!name && (text(chain, own) === text(chainFor(name), own) || !own && !!WAS[name]?.some(old => text(chain, own) === text(old.map(([n, vals]) => link(n, true, vals)), own)))
 
 export const current = (): Track | undefined => { const p = project.get(), id = ui.get().trackView ?? p.selectedTrack; return p.tracks.find(t => t.id === id) ?? p.tracks[0] }
-const view = (s: Screen, t?: Track): View => { const chain = t?.chain ?? [], preset = t?.preset && presetOf(t.preset) ? t.preset : null; return { ...s, ...pitch0, ...t?.pitch, preset, chain, blend: t?.blend ?? 1, dirty: !!preset && !isPreset(chain, preset) } }
+const view = (s: Screen, t?: Track): View => { const chain = t?.chain ?? [], preset = t?.preset && presetOf(t.preset) ? t.preset : null; return { ...s, ...pitch0, ...t?.pitch, preset, chain, blend: t?.blend ?? 1, aside: chain.length ? undefined : t?.aside, dirty: !!preset && !isPreset(chain, preset) } }
 
 export const vx = {
   get: () => view(store.get(), current()),
@@ -56,9 +56,10 @@ export const vx = {
     const rest: Record<string, unknown> = {}, pitch: Record<string, unknown> = {}, t = current(), patch: Partial<Track> = {}
     for (const [k, v] of Object.entries(p)) {
       if ((PITCH as string[]).includes(k)) pitch[k] = v
-      else if (k === 'preset' || k === 'chain' || k === 'blend') (patch as Record<string, unknown>)[k] = v
+      else if (k === 'preset' || k === 'chain' || k === 'blend' || k === 'aside') (patch as Record<string, unknown>)[k] = v
       else if (k !== 'dirty') rest[k] = v
     }
+    if (patch.chain && t?.aside && !p.aside) patch.aside = undefined
     if (Object.keys(pitch).length) patch.pitch = { ...pitch0, ...t?.pitch, ...pitch }
     if (t && (patch.chain || 'preset' in patch)) {
       const chain = patch.chain ?? t.chain ?? [], preset = 'preset' in patch ? patch.preset : t.preset
@@ -75,6 +76,8 @@ export const vx = {
   /** For the reference pictures: the view part here, the sound part into the track. */
   reset: (p: Partial<View> = {}) => { const s = { ...screen0 } as Record<string, unknown>; for (const k in screen0) if (k in p) s[k] = p[k as keyof View]; store.set(s) },
 }
+/** The tile "Custom" is a switch: a tap takes the own effects off, the next one brings the same ones back. */
+export const switchCustom = () => { const { aside, preset, chain } = vx.get(); vx.set(aside ?? { preset: null, chain: [], aside: { preset, chain } }) }
 export const soundPart = (p: Partial<View>): Partial<Track> => {
   const s = { ...sound0, ...p }
   return { pitch: Object.fromEntries(PITCH.map(k => [k, s[k]])) as unknown as Pitch, preset: s.preset, fx: !s.chain.length ? null : s.preset && isPreset(s.chain, s.preset) ? titleOf(s.preset) : 'Custom', chain: s.chain, blend: s.blend }

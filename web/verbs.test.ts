@@ -110,6 +110,23 @@ is.deepEqual(['Copy', 'Fresh'].map(n => (a.set(a.chainFor(`my/${n}`), { preset: 
 a.set([a.link('Studio Reverb', true, { Mix: 20 }), a.link('Room', false, { amount: .4 }), a.link('Gain')], { preset: 'my/Mine' })
 is.ok(a.vx.get().dirty)
 
+// Since version 0.1.17 three compressors have the level of BandLab. A song and an own preset up to 0.1.16 keep the old ones, also with a new setting.
+const THREE = ['DIGI Comp', 'GTR Squeeze', 'BL 1176'], WERE = THREE.map(n => `${n} 1`)
+a.flush(); put('library', [saved('s16'), saved('s9'), saved('s0'), saved('s17')])
+for (const [id, verbs] of [['s16', 3], ['s9', 2], ['s0', undefined], ['s17', 4]] as const) put(`song-${id}1`, { ...song(...THREE, 'Room', 'Punchy'), verbs })
+put('shelf', { favs: [], presets: [{ name: 'Mine', tab: 'My Presets', text: '', mine: true, chain: [['DIGI Comp', { Ratio: 3 }], ['BL 1176', {}, false], ['Room', {}]] }], recentFx: [], favFx: [], extra: {}, verbs: 2 })
+a = await app()
+for (const [id, names] of [['s16', [...WERE, 'Room']], ['s9', [...WERE, 'Room']], ['s0', [...WERE, 'Room 1']], ['s17', [...THREE, 'Room']]] as const) { is.ok(await a.openProject(id)); is.deepEqual(a.core(), [...names, 'Punchy'], id) }
+await a.openProject('s16')
+a.set(a.chain().map((l: { vals: object }) => ({ ...l, vals: { ...l.vals, Ratio: 5 } })))
+is.deepEqual(a.core(), [...WERE, 'Room', 'Punchy'])
+await a.saveProject('s16'); a.flush(); a = await app(); await a.openProject('s16')
+is.deepEqual(a.core(), [...WERE, 'Room', 'Punchy'], 'saved and opened again')
+a.set(a.chainFor('my/Mine'), { preset: 'my/Mine' })
+is.deepEqual([a.core(), a.chain()[1].on, a.vx.get().dirty], [['DIGI Comp 1', 'BL 1176 1', 'Room'], false, false])
+a.set(a.chainFor('Podcast'), { preset: 'Podcast' })
+is.ok(!a.core().some((n: string) => / 1$/.test(n)), 'a preset of ours is new')
+
 // A phone without any file: all is new, also after the next start.
 box.clear()
 a = await app()

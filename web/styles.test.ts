@@ -55,16 +55,20 @@ for (const n of STYLES) { const [l, m, h] = [0, .5, 1].map(level => a.now(n, { e
 const own = { loud: -20, low: -22, mid: -20, high: -34, punch: 14, wide: .02, peak: -5 }
 is.deepEqual(STYLES.map(n => { const [low, high, loud, flat, wide] = a.LOOK[n].does; return a.match(own, { ...own, low: own.low + low, high: own.high + high, loud: own.loud + loud, punch: own.punch - flat, wide: own.wide + wide / 10 }).preset }), STYLES)
 
-// A preset with make-up: an old song keeps its chain and the name of the preset. Chosen again, it gets the make-up.
+// A preset with make-up: an old song keeps its chain and the name of the preset. Chosen again, it gets the make-up of today.
 const rap = [{ uid: 1, name: 'Noise Gate', on: true, vals: { Threshold: -42 } }, { uid: 2, name: 'EZ EQ', on: true, vals: { 'High Pass': 100, Frequency: 4200, Gain: 3, 'Low Pass': 10000 } }, { uid: 3, name: 'DIGI Comp', on: true, vals: { Threshold: -22, Ratio: 6 } }, { uid: 4, name: 'DeEsser', on: true, vals: { Threshold: -24 } }, { uid: 5, name: 'Clean Limiter', on: true, vals: { Input: 3, Threshold: -1 } }]
 const limiter = () => { const f = a.core().at(-1); return [a.core().length, f.name, f.v[0], a.vx.get().dirty] }
 a.flush(); put('session', { song: song({ verbs: 2 }, track(rap, { preset: 'Clear Rap', fx: 'Clear Rap' })), changed: true, open: true, position: 0, zoom: 1, selected: 't' })
 a = await app()
 is.deepEqual(limiter(), [5, 'Clean Limiter', 3, false])
+// The same preset from version 0.1.16: other make-up, same name.
+rap[4].vals.Input = 10; a.flush(); put('session', { song: song({ verbs: 3 }, track(rap, { preset: 'Clear Rap', fx: 'Clear Rap' })), changed: true, open: true, position: 0, zoom: 1, selected: 't' })
+a = await app()
+is.deepEqual([limiter(), a.core()[2].name], [[5, 'Clean Limiter', 10, false], 'DIGI Comp 1'])
 a.vx.set({ chain: a.chainFor('Clear Rap'), preset: 'Clear Rap' })
-is.deepEqual(limiter(), [5, 'Clean Limiter', 10, false])
+is.deepEqual(limiter(), [5, 'Clean Limiter', -2, false])
 a.vx.set({ chain: a.chainFor('Podcast'), preset: 'Podcast' })
-is.deepEqual(limiter(), [5, 'Clean Limiter', 11, false])
+is.deepEqual(limiter(), [5, 'Clean Limiter', -1, false])
 a.vx.set({ chain: a.chainFor('Podcast').slice(1) })
 is.ok(a.vx.get().dirty)
 // A Clean Limiter without a stored Input is from an old song: still 0 dB. Only the page that adds an effect knows the louder start.

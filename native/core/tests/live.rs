@@ -39,8 +39,9 @@ impl Deck {
 impl Drop for Deck { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.dir); } }
 
 fn rms(x: &[f32]) -> f32 { (x.iter().map(|s| s * s).sum::<f32>() / x.len().max(1) as f32).sqrt() }
+/// DIGI Comp has a make-up as in BandLab. At -25.3 dB its fast attack on a sound that fades in counts as a click here (the EQ lifts the highs by 20 dB), so its threshold is -18 dB.
 fn chain() -> Vec<(&'static str, Vec<f64>, Vec<f64>)> {
-    vec![("DIGI Comp", vec![1.0, 69.0, -25.3, 4.0, 6.0], vec![1.0, 69.0, -40.0, 8.0, 6.0]), ("Dimension B", vec![3.0], vec![0.0]), ("Noise Gate", vec![5.0, 200.0, -24.5], vec![5.0, 200.0, -10.0]), ("DeEsser", vec![14_000.0, -20.7], vec![3000.0, -40.0]),
+    vec![("DIGI Comp", vec![1.0, 69.0, -18.0, 4.0, 6.0], vec![1.0, 69.0, -40.0, 8.0, 6.0]), ("Dimension B", vec![3.0], vec![0.0]), ("Noise Gate", vec![5.0, 200.0, -24.5], vec![5.0, 200.0, -10.0]), ("DeEsser", vec![14_000.0, -20.7], vec![3000.0, -40.0]),
         ("EQ3-M", vec![0.0, 0.0, 19.9, 2000.0], vec![12.0, -12.0, 0.0, 400.0]), ("D-Delay", vec![0.011, 15.0, 500.0, 2000.0, 70.0, 13.0, 0.0], vec![0.011, 60.0, 100.0, 6000.0, 100.0, 50.0, 6.0]),
         ("Studio Reverb", vec![15.0, 50.0, 50.0], vec![80.0, 90.0, 100.0]), ("Graphic EQ", vec![0.0; 8], vec![6.0, 12.0, -12.0, 3.0, 0.0, 0.0, 0.0, 6.0])]
 }

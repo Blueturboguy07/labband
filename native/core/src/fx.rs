@@ -16,11 +16,14 @@ pub trait Fx: Send {
 fn knob(v: f32) -> f32 { (v / 5.0).max(0.0).powi(2) }
 
 /// Up to version 0.1.8 the seven reverbs were much louder than in BandLab. Songs of that time keep this sound: they ask for "Studio Reverb 1".
+/// The same for DIGI Comp, GTR Squeeze and BL 1176 up to version 0.1.16: they made a voice 7 to 14 dB quieter than those of BandLab.
 fn aged(name: &str) -> (&str, bool) { name.strip_suffix(" 1").map_or((name, false), |n| (n, true)) }
 pub fn make(name: &str) -> Option<Box<dyn Fx>> {
     let (n, old) = aged(name);
     Some(match n {
         "Visual EQ" | "EQ3-M" | "Graphic EQ" | "EZ EQ" | "Multi Filter" | "Brighter" | "Bassy" | "Guitar Cab" | "Multi Cab Pro" | "Gain" => Box::new(Eq::new(leak(n))),
+        "DIGI Comp" if !old => Box::new(Digi::new()),
+        "GTR Squeeze" | "BL 1176" if !old => Box::new(Pedal::new(n == "BL 1176")),
         "TecLab BA-2A" | "Punchy" | "Leveller" | "Clean Limiter" | "Feedback Killer" | "DeEsser" | "Noise Gate" | "Compander" | "DIGI Comp" | "FBK Compressor" | "GTR Squeeze" | "BL 1176" | "Vintage Limiter" => Box::new(Comp::new(leak(n))),
         "Multi-Band Comp" => Box::new(Multi::default()),
         "Shaper" => Box::new(Transient::default()),
@@ -178,6 +181,93 @@ impl Fx for Comp {
             if self.hard { p = clip(p, top, self.soft_clip); q = clip(q, top, self.soft_clip) }
             else if self.soft_clip { p = p.tanh(); q = q.tanh() }
             *a = p * self.post; *b = q * self.post;
+        }
+    }
+}
+/// GTR Squeeze and BL 1176: gain, a detector, gain, and a hard end at 0 dBFS. No automatic make-up. The numbers come from recordings of BandLab.
+/// The 1176 is a compressor with a threshold for each ratio. The pedal is a limiter at -7.5 dBFS for 1 kHz; it hears low tones louder and cuts the lowest ones.
+struct Pedal { fet: bool, pre: f32, post: f32, thr: f32, slope: f32, att: f32, rel: f32, /** Control of the gain; 0 = open. */ c: f32, side: f32, low: [f32; 2], cut: f32, z: [[f32; 2]; 2] }
+impl Pedal {
+    fn new(fet: bool) -> Self {
+        let pole = |hz: f32| slow(1.0 / (std::f32::consts::TAU * hz));
+        Self { fet, pre: 1.0, post: 1.0, thr: db(-26.77), slope: 0.0, att: slow(0.001), rel: slow(0.37), c: 0.0, side: if fet { 1.0 } else { pole(110.0) }, low: [0.0; 2], cut: 1.0 - pole(if fet { 7.0 } else { 64.0 }), z: [[0.0; 2]; 2] }
+    }
+}
+impl Fx for Pedal {
+    fn set(&mut self, v: &Vals) {
+        if !self.fet { (self.pre, self.post) = (db(2.4 * (v[0] - 5.0)), db(2.4 * (v[1] - 5.0))); return }
+        let ratio = (v[4] as usize).min(4);
+        (self.thr, self.slope) = ([-8.6, -8.1, -7.65, -6.65, -6.3][ratio], [0.84, 0.88, 0.9, 0.95, 0.957][ratio]);
+        (self.pre, self.post) = (db(v[0]), db(v[1]));
+        (self.att, self.rel) = (slow(0.000_09 * 8.9f32.powf(v[2] / 10.0)), slow(0.034 * 16.2f32.powf(v[3] / 10.0)));
+    }
+    fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
+        for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+            let x = [*a * self.pre, *b * self.pre];
+            for (s, x) in self.low.iter_mut().zip(x) { *s += (x - *s) * self.side }
+            let peak = self.low[0].abs().max(self.low[1].abs());
+            let want = if self.fet { db((to_db(peak) - self.thr).max(0.0) * self.slope) - 1.0 } else { 1.0 - (self.thr / peak).min(1.0) };
+            self.c += (want - self.c) * if want > self.c { self.att } else { self.rel };
+            let g = if self.fet { 1.0 / (1.0 + self.c) } else { 1.0 - self.c };
+            let mut out = [0.0; 2];
+            for ((o, x), [was, y]) in out.iter_mut().zip(x).zip(&mut self.z) { let x = x * g; *y = self.cut * (*y + x - *was); *was = x; *o = (*y * self.post).clamp(-1.0, 1.0) }
+            [*a, *b] = out;
+        }
+    }
+}
+/// DIGI Comp: the DynamicsCompressor of the browser (Web Audio, Chromium) without its delay. That is what BandLab uses, within 0.1 dB.
+/// The knee lies above the threshold, the make-up comes from threshold, ratio and knee, and the release is slower for a small reduction.
+struct Digi { v: [f32; 5], thr: f32, /** End of the knee in dB: input, output. */ end: (f32, f32), top: f32, k: f32, ratio: f32, make: f32, att: f32, rel: [f32; 5], det: f32, g: f32, most: f32, at: usize, want: f32, step: f32 }
+impl Digi {
+    const PART: usize = 32;
+    fn new() -> Self { Self { v: [f32::NAN; 5], thr: 1.0, end: (0.0, 0.0), top: 1.0, k: 1.0, ratio: 1.0, make: 1.0, att: 1.0, rel: [1.0; 5], det: 1.0, g: 1.0, most: -1.0, at: 0, want: 1.0, step: 1.0 } }
+    fn knee(&self, x: f32) -> f32 { if x < self.thr { x } else { self.thr - (-self.k * (x - self.thr)).exp_m1() / self.k } }
+    #[inline]
+    fn curve(&self, x: f32) -> f32 { if x < self.top { self.knee(x) } else { db(self.end.1 + (to_db(x) - self.end.0) / self.ratio) } }
+}
+impl Fx for Digi {
+    fn set(&mut self, v: &Vals) {
+        if self.v[..] == v[..5] { return }
+        self.v.copy_from_slice(&v[..5]);
+        let [att, rel, thr, ratio, knee] = self.v;
+        let log = |x: f32| 20.0 * x.log10();
+        self.thr = 10f32.powf(thr / 20.0); self.top = 10f32.powf((thr + knee) / 20.0); self.ratio = ratio.max(1.0);
+        // The knee must end with the slope of the ratio.
+        let (mut lo, mut hi) = (0.1f32, 10_000.0f32);
+        self.k = 5.0;
+        for _ in 0..15 {
+            // Slope of the curve in dB there. This is the exact form of the small step of the browser.
+            let d = self.k * (self.top - self.thr);
+            let slope = self.top * (-d).exp() / self.knee(self.top);
+            if slope < 1.0 / self.ratio { hi = self.k } else { lo = self.k }
+            self.k = (lo * hi).sqrt();
+        }
+        self.end = (thr + knee, log(self.knee(self.top)));
+        self.make = self.curve(1.0).powf(-0.6);
+        self.att = (att / 1000.0).max(0.001) * FS;
+        let y = [0.09, 0.16, 0.42, 0.98].map(|z| z * rel.max(1.0) / 1000.0 * FS);
+        self.rel = [[1.0, 0.0, 0.0, 0.0], [-1.578_832, 2.330_583_7, -0.914_119_4, 0.162_367_75], [0.533_414_3, -1.272_736_8, 0.925_885_6, -0.186_563_1], [0.087_834_63, -0.169_416_3, 0.085_880_58, -0.004_298_914], [-0.042_416_88, 0.111_569_38, -0.097_646_76, 0.028_494_263]]
+            .map(|c| c.iter().zip(&y).map(|(a, b)| a * b).sum());
+    }
+    fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
+        for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+            if self.at == 0 {
+                self.want = self.det.min(1.0).asin() * std::f32::consts::FRAC_2_PI;
+                let far = 20.0 * (self.g / self.want.max(1e-6)).max(1e-6).log10();
+                self.step = if far < 0.0 {
+                    self.most = -1.0;
+                    let (x, c) = (0.25 * (far.max(-12.0) + 12.0), self.rel);
+                    10f32.powf(0.25 / (c[0] + x * (c[1] + x * (c[2] + x * (c[3] + x * c[4])))))
+                } else { self.most = self.most.max(far); 1.0 - (0.25 / self.most.max(0.5)).powf(1.0 / self.att) };
+            }
+            self.at = (self.at + 1) % Self::PART;
+            let x = a.abs().max(b.abs()).max(0.0);
+            let to = if x < 1e-4 { 1.0 } else { self.curve(x) / x };
+            let rate = if to > self.det { ((-to_db(to)).max(2.0) * (std::f32::consts::LN_10 / 20.0 / (0.0025 * FS))).exp_m1() } else { 1.0 };
+            self.det = (self.det + (to - self.det) * rate).min(1.0);
+            self.g = if self.step < 1.0 { self.g + (self.want - self.g) * self.step } else { (self.g * self.step).min(1.0) };
+            let g = (self.g * std::f32::consts::FRAC_PI_2).sin() * self.make;
+            *a = (*a * g).clamp(-1.0, 1.0); *b = (*b * g).clamp(-1.0, 1.0);
         }
     }
 }
