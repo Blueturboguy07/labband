@@ -88,7 +88,11 @@ static float speaker[8192], sounded = 0, edge = 0;
 static void block(Duplex &d) {
     oboe::AudioStream &o = *d.out;
     double room = o.written + o.later - o.buffer;
-    if (phone.chip) room = (std::ceil((room + phone.burst) / phone.chip) - 1) * phone.chip;
+    if (phone.chip) {
+        const double turn = std::ceil((room + phone.burst) / phone.chip) - 1;
+        room = turn * phone.chip + phone.uneven * std::fmod(turn * .7548776662, 1.);
+    }
+    if (phone.bluetooth && o.written + phone.burst - o.filled <= o.buffer) room = 0; // the empty buffer fills at once
     phone.now = std::max(phone.now, room) + phone.jitter * std::uniform_real_distribution<>(0, 1)(dice);
     for (auto &s : phone.stop) if (phone.now >= s.from && phone.now < s.to) phone.now = s.to;
     if (phone.waits && phone.now > o.written + o.later) { o.later = phone.now - o.written; o.gaps++; }
@@ -104,7 +108,7 @@ static void block(Duplex &d) {
 /// Opens the sound, waits until `at` seconds, records `takes` takes of `seconds` with a pause of 3 s, and does what Studio.kt does.
 /// The numbers belong to the last take.
 static Told record(double at, double seconds, int takes) {
-    g_bursts = 2;
+    g_bursts = phone.bursts;
     g_taking = false;
 #ifndef NO_SHARED
     g_cushion = 0;
@@ -226,6 +230,49 @@ static void plain(int chip, int group) {
     phone.way = kSafe; phone.burst = 960; phone.space = chip * 2; phone.input = 16384; phone.chip = chip; phone.group = group; phone.load = .24;
 }
 
+/// Bluetooth on the fast way: Android gives the plain mixer, which takes `chip` frames at once.
+static void headset(int chip, int group, double uneven) {
+    phone.bluetooth = true; phone.waits = true; phone.burst = 960; phone.inner = 96; phone.space = 4800; phone.input = 4096;
+    phone.chip = chip; phone.group = group; phone.uneven = uneven * 48; phone.bursts = chip > 1920 ? 4 : 2; phone.load = .24;
+}
+/// Ten takes, and the user typed a delay of 430 ms before the first one. How far apart are their places, in ms?
+/// `fresh`: each take gets a new stream. The report of the phone jumps, the true delay of the headset stays.
+static double apart(bool fresh) {
+    g_bursts = phone.bursts; g_cushion = 0; g_taking = false; take = {}; moved = 0;
+    std::shared_ptr<Duplex> d;
+    double told = 0, first = 0, low = 1e9, high = -1e9;
+    // The rule of the core (`measured` in control.rs) for Bluetooth, and what it was.
+#ifndef BEFORE
+    auto ask = [&] { d->latency(); told = d->own(); };
+#else
+    auto ask = [&] { told = d->latency(); };
+#endif
+    auto until = [&](double end) { while (phone.now < end) block(*d); };
+    for (int k = 0; k < 10; k++) {
+        phone.told = (const double[]) {150, 800, 0, 400, 150, 0, 800, 400, 0, 150}[k];
+        if (k == 0 || fresh) {
+            phone.now += 777 * k;
+            d = std::make_shared<Duplex>(nullptr);
+            Duplex::open(d, true, phone.way, 0);
+            while (!d->steady) block(*d);
+            ask();
+        }
+        for (int i = 0; i < 6; i++) { until(phone.now + 24000); if (d->news() & 1) ask(); }
+        if (k == 0) first = told;
+        take = {};
+        take.skip = static_cast<int64_t>(std::max(0., 430 + told - first) * 48);
+        take.asked = g_taking = true;
+        until(phone.now + 4 * 48000);
+        take.on = g_taking = false;
+        std::vector<double> off;
+        for (size_t i = 0; i < take.sound.size(); i++) if (take.sound[i] && take.song[i] >= 0) off.push_back((take.sound[i] - 1 - d->in->heard(take.song[i])) / 48);
+        std::sort(off.begin(), off.end());
+        low = std::min(low, off[off.size() / 2]);
+        high = std::max(high, off[off.size() / 2]);
+    }
+    return high - low;
+}
+
 int main() {
     printf("%-46s |  gaps | buff. | holes | longest | silence  | cuts | off by  | delay  | later  | way\n", "ms; the take: 10 s");
     const Told good = phone_with("a good phone", 3, 10, [] {});
@@ -328,6 +375,26 @@ int main() {
         printf("%46s |  at the end the voice is %.1f ms too early, %.1f %% of the song sounds\n", "", r.end, r.song);
         check(drift || (r.holes == 0 && r.wrong < 1.5 && r.song == 100), "the take of 5 min is whole and in time");
         check(r.holes <= 1 && r.cuts == 0 && r.wrong < 35 && r.song > 99, "the take stays in time");
+    }
+    // Report 26ad6eab (Xiaomi, Android 16, Bluetooth): 6016 holes on way 0, and takes that were 0 to 800 ms beside the song.
+    for (int chip : {960, 1920, 3840}) for (int group : {96, 960, 1920, 4096}) for (double uneven : {0., 10., 20., 40.}) {
+        if (group == 96 && uneven > 20) continue;
+        char name[80];
+        std::snprintf(name, sizeof name, "Bluetooth %d, mic %d, %.0f ms uneven", chip, group, uneven);
+        if (group < 4096) { // no low latency microphone gives so much at once
+            for (bool fresh : {true, false}) {
+                phone = {};
+                phone.jitter = 20;
+                dice.seed(1);
+                headset(chip, group, uneven);
+                const double far = apart(fresh);
+                printf("%-46s |  10 takes with a typed delay, %s: %.1f ms apart\n", name, fresh ? "each in a new stream" : "all in one stream", far);
+                check(far < (uneven > 20 ? 12 : 10), "each take is at the same place");
+            }
+        }
+        r = phone_with(name, 3, 60, [&] { headset(chip, group, uneven); phone.bursts = 4; }, 2);
+        check(r.holes <= (group == 96 ? 15 : 0) && r.cuts == 0, "the voice is whole"); // with groups of 96 the cushion grows by 2 ms for each hole
+        check(r.wrong - r.usual < 11, "the voice stays in time"); // the phone does not tell the true delay here
     }
     return bad ? 1 : 0;
 }

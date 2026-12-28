@@ -19,6 +19,8 @@ internal object Native {
     /** The callback count of the stream, or -1 when the stream is dead or closed. */
     @JvmStatic external fun health(): Long
     @JvmStatic external fun latency(): Double
+    /** The part of the last [latency] that the app makes itself, or -1. It does not trust what the output reports. */
+    @JvmStatic external fun ownLatency(): Double
     /** The part of [latency] from the core to the loudspeaker. */
     @JvmStatic external fun playLatency(): Double
     /** 1: the delay is not the same as at the last [latency]. 2: the sound breaks again and again on this way. 3: both. */

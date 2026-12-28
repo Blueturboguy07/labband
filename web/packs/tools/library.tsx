@@ -7,6 +7,7 @@ import { ui } from '../../store'
 import { exportItems } from '../../formats'
 import { keepPicture, deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, library, newProject, openSaved, type Saved } from '../../keep'
 import { Nav, ago } from '../../screens/Create'
+import { UpdateCard } from '../../screens/Update'
 import { Account } from '../../screens/Account'
 import type { SlotProps } from '../../routes'
 import { at, B, Box, c, Head, Ic, Para, T, Tri, pc, tx, type P } from './parts'
@@ -96,7 +97,7 @@ function List({ open }: { open: (o: Opened) => void }) {
         <Para y={412} s={16} h={24}>{'Collaborate with bandmates, expand your\ncreativity, and grow your audience through a\ncombined fanbase.'}</Para>
         <B x={32} y={505} w={338} h={38} label="Create" run={() => say('Bands are not ready')} style={{ ...dark, borderRadius: 19, gap: 10, fontSize: 16, fontWeight: 600 }}><Plus s={16} />Create</B>
       </>}
-    </div></div>
+    </div><UpdateCard /></div>
     <Box x={0} y={-100} w={402} h={230} style={card} />
     {s.find !== null ? <Find /> : <>
       <T x={16} y={37} h={30} s={24} w={600}>Library</T>

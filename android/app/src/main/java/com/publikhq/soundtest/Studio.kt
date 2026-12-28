@@ -53,6 +53,10 @@ internal class Studio private constructor(private val context: Context) {
         @Volatile private var instance: Studio? = null
         fun get(context: Context): Studio =
             instance ?: synchronized(this) { instance ?: Studio(context.applicationContext).also { instance = it } }
+        /** The stream of LabBand is open, perhaps in silence. */
+        val sounds get() = instance?.running == true
+        /** Files of another app come in now. The page does not know them yet. */
+        val copies get() = instance?.let { File(it.projectDir, "import").list()?.isNotEmpty() } == true
     }
 
     val projectDir = File(context.filesDir, "project")
@@ -438,7 +442,7 @@ internal class Studio private constructor(private val context: Context) {
         send(
             // Another microphone has another delay, so a measured delay belongs to both.
             JSONObject().put("cmd", "route.set").put("name", route.name + (input?.let { ", ${it.key}" } ?: "")).put("headphones", route.headphones)
-                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).put("outMs", Native.playLatency()).put("input", mic).toString()
+                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).put("ownMs", Native.ownLatency()).put("outMs", Native.playLatency()).put("input", mic).toString()
         )
     }
 

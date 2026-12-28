@@ -133,6 +133,18 @@ fn records_in_time_with_count_in_and_delay() {
     assert!((r["result"]["seconds"].as_f64().unwrap() - take.len() as f64 / 48_000.0).abs() < 1e-9);
 }
 
+/// A Bluetooth headset can be later than 400 ms. The last words are still on their way when the user presses Stop.
+#[test]
+fn a_long_delay_does_not_cut_the_end_of_a_take() {
+    let p = Phone::new("longdelay", 43_200, 0.0, 1.0, silent());
+    p.cmd(json!({"cmd": "route.set", "name": "bluetooth", "headphones": true, "bluetooth": true, "latencyMs": 900.0}));
+    p.song(song_of(vec![track("voice", json!({}))], json!({"click": false, "armed": "voice"})));
+    p.cmd(json!({"cmd": "record.start", "track": "voice", "at": 0.0}));
+    p.wait(1.0);
+    let r = p.cmd(json!({"cmd": "record.stop"}));
+    assert!(r["result"]["seconds"].as_f64().unwrap() > 0.98, "{r}");
+}
+
 /// Reports 0ca9f173 and 6675adce: the input comes late in a take. The silence that fills the time is not in the take.
 #[test]
 fn late_input_makes_no_hole_in_a_take() {
@@ -1066,4 +1078,33 @@ fn another_instrument_uses_no_memory_in_the_callback() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(top > 0.05);
     assert_eq!(BAD_ALLOCS.load(Relaxed), 0, "the audio thread used the allocator");
+}
+
+/// Report 26ad6eab: with Bluetooth the phone tells 0, 150, 400 or 800 ms for one true delay, and each take went with that number.
+#[test]
+fn a_typed_delay_stays_with_bluetooth() {
+    let mut p = Phone::new("typed", 960, 0.7, 4.0, silent());
+    // What the core uses for the next take, and what the page shows.
+    let on = |p: &Phone, name: &str, ms: f64, own: f64| { p.cmd(json!({"cmd": "route.set", "name": name, "headphones": true, "bluetooth": name == "bluetooth", "latencyMs": ms, "ownMs": own})); let l = p.cmd(json!({"cmd": "state.get"}))["state"]["latency"].clone(); (l["usedMs"].as_f64().unwrap().round(), l["measuredMs"].as_f64().map(f64::round)) };
+    let set = |p: &Phone, ms: f64| p.cmd(json!({"cmd": "latency.set", "ms": ms}));
+    on(&p, "bluetooth", 400.0, 96.0);
+    set(&p, 430.0);
+    let used: Vec<f64> = [150.0, 800.0, 0.0, 400.0, 150.0, 0.0, 800.0, 400.0, 0.0, 150.0].map(|ms| on(&p, "bluetooth", ms, 96.0).0).into();
+    assert_eq!(used, [430.0; 10], "ten takes, the user typed 430 ms");
+    // The buffer of the app grew by 40 ms: that is a true delay. The page shows the number of the user.
+    assert_eq!(on(&p, "bluetooth", 150.0, 136.0), (470.0, Some(430.0)));
+    set(&p, 440.0);
+    assert_eq!(on(&p, "bluetooth", 150.0, 136.0), (480.0, Some(440.0)));
+    // The headset goes and comes back, also after the next start of the app.
+    assert_eq!(on(&p, "wired", 30.0, 20.0), (30.0, None));
+    set(&p, 25.0);
+    assert_eq!(on(&p, "bluetooth", 800.0, 96.0), (440.0, Some(440.0)));
+    p.halt();
+    let p = Phone::open(p.dir.clone(), 960, 0.0, 4.0, silent());
+    assert_eq!(on(&p, "wired", 30.0, 20.0), (25.0, Some(25.0)));
+    assert_eq!(on(&p, "bluetooth", 0.0, 96.0), (440.0, Some(440.0)));
+    // The user types the delay before the microphone is on: then the phone tells only the way to the loudspeaker.
+    p.cmd(json!({"cmd": "route.set", "name": "speaker", "latencyMs": 7.0, "input": false}));
+    set(&p, 20.0);
+    assert_eq!(on(&p, "speaker", 40.0, 30.0), (20.0, Some(20.0)));
 }
