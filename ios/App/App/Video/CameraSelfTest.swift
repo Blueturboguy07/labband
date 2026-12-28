@@ -253,6 +253,8 @@ final class PageTestController: StudioViewController {
                 if (plugin === 'CapacitorHttp') throw new Error('offline');
                 if (plugin === 'Publik' && (method === 'read' || method === 'write')) return o.name === 'install' ? {value: me} : {};
                 const r = await real(plugin, method, o);
+                if (plugin === 'Camera' && (method === 'record' || method === 'mark' || method === 'stop') || plugin === 'Studio' && r.reply?.includes('"clip"'))
+                  (window.replies ||= []).push(`${plugin}.${method} ${JSON.stringify(r.film ? {...r.film, path: undefined} : r).slice(0, 200)}`);
                 return plugin === 'Studio' && method === 'start' ? {...r, mic: true} : r;
               } }
             // Only a control that a finger can reach: a page behind the tool page can hold the same words.
@@ -269,6 +271,7 @@ final class PageTestController: StudioViewController {
         Task {
             do { try await run() } catch {
                 check("the test ran to its end", false, "\(error)")
+                await replies()
                 try? await picture("99-stopped")
             }
             try? FileManager.default.removeItem(at: folder)
@@ -285,6 +288,8 @@ final class PageTestController: StudioViewController {
         print("\(ok ? "ok  " : "FAIL") page: \(name)\(detail.isEmpty ? "" : ": \(detail)")")
         fflush(stdout)
     }
+    /// What the camera and the microphone said about the take.
+    private func replies() async { print("PAGETEST replies \((try? await js("return (window.replies || []).join(' | ')")) ?? "")") }
     private func js(_ body: String) async throws -> String { try await webView!.callAsyncJavaScript(body, arguments: [:], in: nil, contentWorld: .page) as? String ?? "" }
     private func until(_ what: String, _ test: String, _ seconds: Double = 60) async throws {
         let end = Date() + seconds
@@ -336,6 +341,7 @@ final class PageTestController: StudioViewController {
         try await until("5 s", "/0:(0[5-9]|[1-5][0-9]) \\/ 3:00/.test(document.body.innerText)")
         try await tap("Stop")
         try await sees("Download")
+        await replies()
         try await until("the film plays", "document.querySelector('video.vm-film')?.currentTime > 0.5 && !document.querySelector('video.vm-film').paused")
         // 12 looks, as on Android: a slow simulator seeks for more than a second, and `paused` is false in that time.
         let film = try await js("const v = document.querySelector('video.vm-film'), all = []; for (let i = 0; i < 12; i++) { all.push([v.currentTime.toFixed(2), +v.seeking, +v.paused, v.readyState]); await new Promise(r => setTimeout(r, 500)) } const moves = all.slice(1).filter((p, i) => p[0] !== all[i][0]).length; return `${v.videoWidth} x ${v.videoHeight}, ${moves > 6 ? 'moves' : 'stands'}, ${moves} of 11 (time/seeking/paused/ready ${all.map(p => p.join('/')).join(' ')}), ${v.error?.code ?? 'no error'}`")
