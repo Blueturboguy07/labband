@@ -148,8 +148,12 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     /** Android opens the sound of all these. */
     private val SOUNDS = arrayOf("audio/*", "application/ogg", "video/mp4", "video/quicktime", "video/3gpp", "video/webm", "video/x-matroska")
 
+    /** The file for a track, when Android closed the app behind the file window. The page opens the song again and then asks for it. */
+    @Volatile private var late: Uri? = null
+
     @PluginMethod
     fun pickAudio(call: PluginCall) {
+        if (call.getBoolean("late") == true) return late.let { late = null; if (it == null) call.resolve(JSObject().put("cancelled", true)) else soundIn(call, it) }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
             .putExtra(Intent.EXTRA_MIME_TYPES, SOUNDS)
         startActivityForResult(call, intent, "audioPicked")
@@ -160,6 +164,13 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         if (call == null) return
         val uri = result.data?.data
         if (result.resultCode != Activity.RESULT_OK || uri == null) return call.resolve(JSObject().put("cancelled", true))
+        if (call.callbackId != PluginCall.CALLBACK_ID_DANGLING) return soundIn(call, uri)
+        if (call.getBoolean("track") != true) return
+        late = uri
+        notifyListeners("late", JSObject(), true)
+    }
+
+    private fun soundIn(call: PluginCall, uri: Uri) {
         notifyListeners("picked", JSObject())
         thread(name = "studio-import") {
             studio.importAudio(uri) { answer ->

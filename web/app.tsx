@@ -206,6 +206,7 @@ async function boot() {
   if (!again && !still()) { if (!warned()) ui.set({ slot: 'hello' }); else if (!seen()) ui.set({ slot: 'move', panel: 'first' }) }
   await open()
   plugin.addListener('incoming', d => arrive(d.files))
+  plugin.addListener('late', () => ui.set({ slot: 'import', panel: 'late' }))
   if (again) rescue().catch(() => {})
   setTimeout(() => { if (ui.get().slot !== 'move') tidy().catch(() => {}) }, 8000)
 }

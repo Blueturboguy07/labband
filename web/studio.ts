@@ -27,7 +27,8 @@ export interface StudioPlugin {
   /** `mic: false` = only listen, no question for the microphone. `safe` = Audio Safe Mode. `fault` = why the microphone did not start; the song plays then too. */
   start(options: { mic: boolean; safe: boolean }): Promise<{ reply: string; mic?: boolean; fault?: string }>
   command(options: { json: string }): Promise<{ reply: string }>
-  pickAudio(): Promise<{ reply?: string; cancelled?: boolean }>
+  /** `track`: the sound becomes a track of the open song. `late`: no window, but the file of the event `late`. */
+  pickAudio(options?: { track?: true; late?: true }): Promise<{ reply?: string; cancelled?: boolean }>
   /** Many files at once (sound, MIDI, ZIP). They are now in the folder `import` of the core. */
   pickFiles(): Promise<{ files?: Incoming[]; cancelled?: boolean }>
   /** A file of the folder `import` that the core does not read: raw floats next to it. */
@@ -51,6 +52,8 @@ export interface StudioPlugin {
   addListener(event: 'stream', cb: (data: { running: boolean; reason: string; mic?: boolean }) => void): Promise<PluginListenerHandle>
   /** Another app sent files to LabBand. */
   addListener(event: 'incoming', cb: (data: { files: Incoming[] }) => void): Promise<PluginListenerHandle>
+  /** Android closed the app while the window of `pickAudio({ track })` was open. The person chose a file, and it waits. */
+  addListener(event: 'late', cb: () => void): Promise<PluginListenerHandle>
   /** The person chose "Report a Bug" in the menu of the app's icon. */
   addListener(event: 'report', cb: () => void): Promise<PluginListenerHandle>
   /** The file is chosen, its import starts. */

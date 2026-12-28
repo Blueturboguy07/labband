@@ -160,9 +160,11 @@ export function Import({ close }: SlotProps) {
   useEffect(() => {
     if (still()) return
     let live = true
+    // Android closed the app behind the file window and opened this song again: the chosen file waits.
+    const late = ui.get().panel === 'late'
     // A new project can also start from a ZIP or from many tracks.
     const work = (v: number) => { if (live) setPart(v) }
-    ;(isPhone && !project.get().tracks.length ? importFile(work, () => live) : engine.pick(work)).then(c => {
+    ;(isPhone && !late && !project.get().tracks.length ? importFile(work, () => live) : engine.pick(work, late ? { late } : { track: true })).then(c => {
       if (!live) return
       if (c === 'many') { leaveStudio(); ui.set({ screen: 'create', slot: 'move', panel: null }); return }
       close()
