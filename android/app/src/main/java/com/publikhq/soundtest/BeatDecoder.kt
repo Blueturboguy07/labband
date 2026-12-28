@@ -113,21 +113,21 @@ internal object BeatDecoder {
         var told = 0L
         var lastProgress = System.nanoTime()
         while (true) {
-            if (!inputDone) {
+            // All the input that the decoder takes now. With one piece for each turn, it has nothing to do until this thread wakes up again: 7700 times in 3 minutes of M4A.
+            while (!inputDone) {
                 val index = codec.dequeueInputBuffer(0)
-                if (index >= 0) {
-                    val size = codec.getInputBuffer(index)!!.let { if (big == null) extractor.readSampleData(it, 0) else piece(extractor, big, it) }
-                    if (size < 0) {
-                        codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        inputDone = true
-                    } else {
-                        val at = extractor.sampleTime
-                        codec.queueInputBuffer(index, 0, size, at, 0)
-                        if (big?.hasRemaining() != true) extractor.advance()
-                        if (long > 0 && at * 50 / long > told) { told = at * 50 / long; tell(minOf(1.0, at.toDouble() / long)) }
-                    }
-                    lastProgress = System.nanoTime()
+                if (index < 0) break
+                val size = codec.getInputBuffer(index)!!.let { if (big == null) extractor.readSampleData(it, 0) else piece(extractor, big, it) }
+                if (size < 0) {
+                    codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    inputDone = true
+                } else {
+                    val at = extractor.sampleTime
+                    codec.queueInputBuffer(index, 0, size, at, 0)
+                    if (big?.hasRemaining() != true) extractor.advance()
+                    if (long > 0 && at * 50 / long > told) { told = at * 50 / long; tell(minOf(1.0, at.toDouble() / long)) }
                 }
+                lastProgress = System.nanoTime()
             }
             val index = codec.dequeueOutputBuffer(info, 10_000)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
