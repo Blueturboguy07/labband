@@ -56,7 +56,7 @@ function phone(o: { camera?: 'granted' | 'denied'; mic?: boolean; seconds?: numb
   const voice = {
     ready: async () => o.mic ?? true, song: (m: Mix) => { song = m }, play: () => { log.push('play') }, delay: () => 40, leave: () => { log.push('leave') },
     record: async () => { if (o.starts === false) return false; began = now; log.push('record'); return true },
-    stop: async (recording: boolean) => { if (!recording) return null; const clip = `take${++n}`; sounds.add(clip); return { clip, seconds: o.seconds ?? (now - began) / 1000, firstMs: began + 5 } },
+    stop: async (recording: boolean) => { if (!recording) { log.push('silent'); return null } const clip = `take${++n}`; sounds.add(clip); return { clip, seconds: o.seconds ?? (now - began) / 1000, firstMs: began + 5 } },
     render: async () => { sounds.add('mix'); await wait(300); return 'mix' },
     bring: async (s: any) => { is.ok(files.has(s.path)); if (o.bring) throw no(o.bring); const clip = `file${++n}`; sounds.add(clip); return { clip } },
     forget: async (l: string[]) => { l.forEach(x => sounds.delete(x)) },
@@ -168,8 +168,8 @@ const other = async (p: Awaited<ReturnType<typeof ready>>, away = 5000) => { p.d
 { // the part of the track: only the track moves
   const p = await ready(); await p.d.add(async () => { p.sounds.add('song'); return { name: 's', clip: 'song', seconds: 100, from: 0 } })
   is.equal(latest(p.d.get().track!, null), 99); is.equal(latest(p.d.get().track!, { clip: 'x', seconds: 15 }), 85); is.equal(latest(p.d.get().track!, { clip: 'x', seconds: 120 }), 0)
-  p.d.trim(60); is.equal(p.song().track!.from, 60); is.equal(p.log.at(-1), 'play'); p.d.hush()
-  p.d.record(); await p.pass(7000); p.d.stop(); await p.pass(0); const { take, film, cutMs } = p.d.get()
+  p.d.trim(60); is.equal(p.song().track!.from, 60); is.equal(p.log.at(-1), 'play')
+  p.d.record(); is.equal(p.log.includes('silent', p.log.lastIndexOf('play')), true, 'the countdown is silent'); await p.pass(7000); p.d.stop(); await p.pass(0); const { take, film, cutMs } = p.d.get()
   p.d.make('save'); await p.pass(2000); p.d.trim(60); p.d.make('save'); await p.pass(2000); is.equal(p.log.filter(l => l.startsWith('join')).length, 1, 'the same part: the same video')
   p.d.trim(30); is.equal(p.song().track!.from, 30); is.deepEqual([p.d.get().take, p.d.get().film, p.d.get().cutMs], [take, film, cutMs], 'voice and picture stay'); p.d.make('save'); await p.pass(2000); is.equal(p.log.filter(l => l.startsWith('join')).length, 2)
   await p.d.close(); p.clean()

@@ -333,6 +333,7 @@ final class PageTestController: StudioViewController {
         try await tap("Add Track")
         try await picture("08-pick")
         try await tap("Night Drive")
+        try await tap("Done")
         try await sees("Remove Track")
         try await picture("09-track")
         try await tap("Record")

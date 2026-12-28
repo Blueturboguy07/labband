@@ -98,6 +98,9 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
   }
   const forgetVideo = () => { if (video) quietly(cam.drop({ paths: [video] })); video = null }
 
+  /** The camera page is silent again. */
+  const hush = () => { if (!hearing) return; hearing = false; if (m.step === 'camera') quietly(voice.stop(false)) }
+
   async function look() {
     const my = ++turn
     try {
@@ -124,6 +127,7 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
   /** Back to the camera page from the countdown. */
   const backOff = () => { turn++; dropFilm(); go('camera') }
   async function record() {
+    if (m.adding === null) hush()
     if (m.adding !== null || !go('count', { count: 3, time: 0 })) return
     const my = ++turn, first = free.then(() => my === turn ? cam.record({ maxSeconds: HANG }) : null)
     free = quietly(first)
@@ -249,8 +253,6 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
     set(none)
     if (fault) say(fault)
   }
-  /** The camera page is silent again. */
-  const hush = () => { if (!hearing) return; hearing = false; if (m.step === 'camera') quietly(voice.stop(false)) }
   async function close() {
     const { step, take, track, film, importing } = m
     if (!go('closed', { adding: null, importing: null })) return

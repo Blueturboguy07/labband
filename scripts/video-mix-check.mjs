@@ -162,6 +162,8 @@ async function run() {
   await tap('Add Track')
   await shot('08-pick')
   await tap('Night Drive')
+  await until('the part of the track', () => spot('Done'), 60)
+  await tap('Done')
   await until('the track on the button', () => spot('Remove Track'), 60)
   await sleep(500)
   await shot('09-track')
