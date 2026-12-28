@@ -7,28 +7,46 @@ derived="${DERIVED_DATA:-$root/ios/build-core/derived-sim}"
 out="$root/build/simulator"
 cd "$root"
 mkdir -p "$out" "$derived"
-[ -f dist/index.html ] || { echo "No dist/index.html. Run: npm run build" >&2; exit 1; }
-scripts/ios-core.sh aarch64-apple-ios-sim
-npx cap copy ios
-# Signed without an account ("-"). Without a signature the Keychain refuses the app (-34018), and the first page shows only that.
-xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath "$derived" CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO build >"$out/build.log" 2>&1 \
-  || { grep -E 'error: ' "$out/build.log" | sort -u >&2; exit 1; }
-app="$derived/Build/Products/Debug-iphonesimulator/App.app"
+# APP=<App.app>: tests this ready app and builds nothing. IOS=<16>: a simulator with this version, not the newest one.
+app="${APP:-}"
+if [ -z "$app" ]; then
+  [ -f dist/index.html ] || { echo "No dist/index.html. Run: npm run build" >&2; exit 1; }
+  scripts/ios-core.sh aarch64-apple-ios-sim
+  npx cap copy ios
+  # Signed without an account ("-"). Without a signature the Keychain refuses the app (-34018), and the first page shows only that.
+  xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath "$derived" CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO build >"$out/build.log" 2>&1 \
+    || { grep -E 'error: ' "$out/build.log" | sort -u >&2; exit 1; }
+  app="$derived/Build/Products/Debug-iphonesimulator/App.app"
+fi
 bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
 phone="$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
-print(next(d["udid"] for r, ds in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in r for d in ds if d["name"].startswith("iPhone")))')"
+import json, re, sys
+found = [(tuple(map(int, re.findall(r"\d+", r.split("iOS-")[1]))), d["udid"]) for r, ds in json.load(sys.stdin)["devices"].items() if "iOS-" in r for d in ds if d["name"].startswith("iPhone")]
+print(next(u for v, u in sorted(found, reverse=True, key=lambda f: f[0]) if sys.argv[1] in ("", str(v[0]))))' "${IOS:-}")"
 xcrun simctl boot "$phone" 2>/dev/null || true
 xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$app"
+xcrun simctl privacy "$phone" grant photos-add "$bundle"
 # The self test ends the app by itself. The timer stops a test that hangs.
-xcrun simctl launch --console "$phone" "$bundle" -selftest >"$out/selftest.txt" 2>&1 & test=$!
-( sleep 300; kill "$test" 2>/dev/null ) & timer=$!
+xcrun simctl launch --console "$phone" "$bundle" -selftest -photos >"$out/selftest.txt" 2>&1 & test=$!
+( sleep 600; kill "$test" 2>/dev/null ) & timer=$!
+# The self test waits 4 s at each line "PICTURE <name>".
+taken=" "
+while kill -0 "$test" 2>/dev/null; do
+  for name in $(sed -n 's/^PICTURE //p' "$out/selftest.txt"); do
+    case "$taken" in *" $name "*) ;; *) taken="$taken$name "; xcrun simctl io "$phone" screenshot "$out/$name.png" 2>/dev/null || true ;; esac
+  done
+  sleep 0.5
+done
 wait "$test" || true
 kill "$timer" 2>/dev/null || true
 cat "$out/selftest.txt"
 grep -q 'SELFTEST PASS' "$out/selftest.txt"
+# The saved video is in the photos of the simulator.
+size="$(sed -n 's/^SAVED //p' "$out/selftest.txt")"
+photos="$HOME/Library/Developer/CoreSimulator/Devices/$phone/data/Media/DCIM"
+find "$photos" -type f -exec stat -f '%z %N' {} \; | tee "$out/photos.txt" | grep -i "^$size .*\.mp4$" || { echo "The video is not in the photos" >&2; exit 1; }
 xcrun simctl launch "$phone" "$bundle"
 sleep 25 # a cold simulator is slow
 xcrun simctl io "$phone" screenshot "$out/first-page.png"
