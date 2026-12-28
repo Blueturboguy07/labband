@@ -5,7 +5,8 @@ import { createServer } from 'vite'
 const none = () => {}, events = { addEventListener: none, removeEventListener: none }, wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 const state = { recording: false, monitor: false, notice: null as string | null, route: { name: '', headphones: true, bluetooth: false }, latency: { outMs: 10, usedMs: 40 } }, reply = (result: unknown) => JSON.stringify({ ok: true, result, state })
 const dropped: string[] = [], asked: any[] = []
-const calls: Record<string, (o: any) => Promise<unknown>> = { command: async ({ json }: { json: string }) => { const v = JSON.parse(json); asked.push(v); return { reply: reply(v.cmd === 'file.read' ? { text: null } : v.cmd === 'clip.import' ? { clip: 'file-9', name: v.name, seconds: 5 } : null) } }, start: async () => ({ reply: reply(null), mic: true }), volume: async () => ({ volume: 1 }) }
+let take: object | null = null
+const calls: Record<string, (o: any) => Promise<unknown>> = { command: async ({ json }: { json: string }) => { const v = JSON.parse(json); asked.push(v); return { reply: reply(v.cmd === 'record.stop' || v.cmd === 'take.recovered' ? take : v.cmd === 'file.read' ? { text: null } : v.cmd === 'clip.import' ? { clip: 'file-9', name: v.name, seconds: 5 } : null) } }, start: async () => ({ reply: reply(null), mic: true }), volume: async () => ({ volume: 1 }) }
 Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform: { name: 'ios', plugins: {} }, Capacitor: {
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }] }, { name: 'Camera', methods: [{ name: 'drop', rtype: 'promise' }] }],
   nativePromise: async (plugin: string, name: string, o: unknown) => plugin === 'Camera' ? void dropped.push(JSON.stringify(o)) : calls[name](o), nativeCallback: () => '1' }, document: { ...events, hidden: false }, requestAnimationFrame: () => 0, cancelAnimationFrame: none, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none } })
@@ -41,6 +42,12 @@ is.deepEqual(asked.filter(a => a.cmd !== 'session.set'), [{ cmd: 'clip.import', 
 // The app closed on the edit page: the next start deletes its film and video. An open Video Mix keeps its new one.
 ui.set({ slot: 'videoMix' }); await tidy(); await wait(20); is.deepEqual(dropped, [])
 ui.set({ slot: null }); await tidy(); await wait(20); is.deepEqual(dropped, ['{}'], 'all films are gone')
+// The clean-up comes 8 s after the start. A take that just ended has no name in the song until the edit page: it stays. Without Video Mix, a take of Video Mix belongs to nobody.
+const gone = () => asked.filter(a => a.cmd === 'clip.drop').flatMap(a => a.clips)
+ui.set({ slot: 'videoMix' }); await v.enter(); await v.record(m); take = { clip: 'take-7', track: 'video-mix', at: 0, seconds: 3, firstMs: 1 }
+is.equal((await v.stop(true)).clip, 'take-7'); asked.length = 0
+await tidy(); is.deepEqual(gone(), [], 'the new take stays')
+v.leave(); ui.set({ slot: null }); asked.length = 0; await tidy(); is.deepEqual(gone(), ['take-7'], 'the take of a Video Mix that is gone')
 await vite.close()
 console.log('sound of video mix ok')
 process.exit(0)

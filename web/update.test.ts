@@ -20,7 +20,7 @@ const calls: Record<string, Record<string, (o: any) => Promise<unknown>>> = {
     command: async ({ json }) => {
       const v = JSON.parse(json)
       if (v.cmd === 'file.write') { if (slow) await wait(slow); if (full) return { reply: '{"ok":false,"error":"full"}' }; files.set(v.name, v.text); heard.push(`disk ${v.name}`) }
-      return { reply: JSON.stringify({ ok: true, result: v.cmd === 'file.read' ? { text: files.get(v.name) ?? null } : v.cmd === 'export.render' ? { path: 'a.wav' } : null, state }) }
+      return { reply: JSON.stringify({ ok: true, result: v.cmd === 'file.read' ? { text: files.get(v.name) ?? null } : v.cmd === 'export.render' ? { path: 'a.wav' } : v.cmd === 'bring.list' ? { zip: false, files: [] } : null, state }) }
     },
     share: async () => { await hold },
   },
@@ -116,6 +116,17 @@ await waits('an open Video Mix takes it itself', () => ui.set({ slot: 'videoMix'
 // Nothing is in the way: at once. The phone still makes the film ready: no update either.
 hears['Camera progress']({ part: .1 }); await wait(400); is.equal(free, false, 'the phone imports a film'); is.equal(slot(), null)
 hears['Camera brought'](film); is.equal(slot(), 'videoMix'); await done()
+
+// ---- another app sends songs while a video that nobody saved stands in Video Mix: its page deletes film and sound when it closes, so nothing closes it ----
+const [{ arrive }, { move, cancel }] = await Promise.all(['/packs/move/index.tsx', '/packs/move/bring.ts'].map(f => vite.ssrLoadModule(f)))
+ui.set({ slot: 'videoMix', toast: null })
+arrive([{ file: 'in/1.wav', name: 'drums.wav', size: 1 }]); arrive([{ file: 'in/2.wav', name: 'bass.wav', size: 1 }]); await wait(50)
+is.equal(slot(), 'videoMix', 'the video stays'); is.deepEqual([ui.get().toast, move.get().songs, move.get().busy], ['Close Video Mix to import your files', [], false], 'no work for the core beside the video')
+ui.set({ slot: null }); await wait(50)
+is.equal(slot(), 'move'); is.deepEqual(move.get().songs.flatMap((s: any) => s.rows.map((r: any) => r.name)), ['drums.wav', 'bass.wav'], 'both files come after the video')
+ui.set({ slot: null, toast: null }); cancel(); await wait(1100); is.equal(slot(), null, 'only once')
+// No Video Mix: at once.
+arrive([{ file: 'in/3.wav', name: 'keys.wav', size: 1 }]); is.deepEqual([slot(), ui.get().toast], ['move', null]); ui.set({ slot: null }); cancel(); await wait(1100); is.equal(free, true)
 
 // ---- the song is on the disk before the update starts ----
 slow = 250

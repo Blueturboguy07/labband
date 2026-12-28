@@ -15,6 +15,12 @@ const clear = () => {
 }
 const look = () => { if (late.get().film && clear()) ui.set({ slot: 'videoMix', panel: null }) }
 
+/** For a page that opens by itself. Video Mix deletes its film and its sound when it closes, so the page waits until the person leaves it. */
+export function afterVideo(open: () => void) {
+  if (ui.get().slot !== 'videoMix') return open()
+  const off = ui.on(() => { if (ui.get().slot !== 'videoMix') { off(); open() } })
+}
+
 /** Call it after the sign-in. The phone keeps the film for the first one who listens. */
 export function waitForFilm() {
   let timer = 0

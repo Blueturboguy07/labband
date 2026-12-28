@@ -1556,6 +1556,7 @@ The phone is too hot, so the recording stopped | El teléfono está muy caliente
 The video did not work. Record it again | El video no salió bien. Grábalo otra vez | O vídeo não deu certo. Grave de novo
 A recording needs at least 1 second | Una grabación necesita al menos 1 segundo | Uma gravação precisa de pelo menos 1 segundo
 Video saved to your photos | Video guardado en tus fotos | Vídeo salvo nas suas fotos
+Close Video Mix to import your files | Cierra Video Mix para importar tus archivos | Feche o Video Mix para importar seus arquivos
 Open FX | Abrir FX | Abrir FX
 Video Mix needs access to your microphone to record audio. | Video Mix necesita tu micrófono para grabar audio. | O Video Mix precisa do seu microfone para gravar áudio.
 Turn off Flash | Apagar el flash | Desligar o flash

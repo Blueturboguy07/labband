@@ -180,11 +180,12 @@ export async function start(): Promise<boolean> {
 }
 /** Sound files that no project uses any more. Runs once, a while after the start. */
 export async function tidy() {
-  // The app closed in Video Mix: its films belong to nobody. An open Video Mix has already done this, and it needs its new one.
-  if (ui.get().slot !== 'videoMix') camera.drop({}).catch(() => {})
-  // The app closed in Video Mix: its take belongs to no song.
-  const { result: take } = await run<{ clip: string; track: string } | null>('take.recovered')
-  if (take?.track === 'video-mix' && !JSON.stringify(source().tracks).includes(take.clip)) await engine.forget([take.clip])
+  // The app closed in Video Mix: its films and its take belong to nobody. An open Video Mix needs its new ones: a take has no name in the song before the edit page shows.
+  if (ui.get().slot !== 'videoMix') {
+    camera.drop({}).catch(() => {})
+    const { result: take } = await run<{ clip: string; track: string } | null>('take.recovered')
+    if (take?.track === 'video-mix' && ui.get().slot !== 'videoMix' && !JSON.stringify(source().tracks).includes(take.clip)) await engine.forget([take.clip])
+  }
   const texts = await Promise.all(['session.json', 'shelf.json', ...saved.flatMap(s => s.revs.map(r => `song-${r.id}.json`))].map(k => read(k)))
   // A file that does not open could name sounds that we do not know: then nothing is deleted.
   if (texts.slice(2).some(t => t === null)) return

@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core'
 import { Ask, Dialog, DialogButtons, Field, Icon, NumberDialog, type IconName } from '../../ui'
 import { useBack } from '../../feel'
 import { ui } from '../../store'
+import { afterVideo } from '../../late'
 import { closeReport } from '../../report'
 import type { SlotProps } from '../../routes'
 import { add, cancel, choose, dropRow, finish, lengthOf, markSeen, move, ready, room, setName, setTempo, toggleRow, working, type Row, type Song } from './bring'
@@ -118,9 +119,12 @@ export function Move({ close }: SlotProps) {
 
 /** Another app sent files to LabBand. */
 export function arrive(files: Parameters<typeof add>[0]) {
-  const u = ui.get()
-  closeReport()
-  ui.set({ slot: 'move', panel: u.slot === 'move' ? u.panel : null, menu: null, sheet: null, rename: null })
-  void add(files)
+  if (ui.get().slot === 'videoMix') ui.set({ toast: 'Close Video Mix to import your files' })
+  afterVideo(() => {
+    const u = ui.get()
+    void add(files)
+    closeReport()
+    ui.set({ slot: 'move', panel: u.slot === 'move' ? u.panel : null, menu: null, sheet: null, rename: null })
+  })
 }
 export const slots = { move: Move }
