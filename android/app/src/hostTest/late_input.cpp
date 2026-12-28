@@ -77,7 +77,7 @@ void sc_string_free(char *) {}
 struct Told {
     int gaps = 0, buffer = 0, cushion = 0, holes = 0, cuts = 0, way = 0;
     double longest = 0, silence = 0, wrong = 0, trip = 0, after = 0; // ms
-    double lost = 0, usual = 0, song = 0; // ms of the voice that the take does not have; the usual place of the voice; percent of the song that sounds
+    double lost = 0, usual = 0, song = 0, end = 0; // ms of the voice that the take does not have; the usual place of the voice; percent of the song that sounds; how far the voice is beside the song at the end (+ = too early)
     double edge = 0; // the hardest step that the app makes. The song is .5 all the time
 };
 
@@ -178,7 +178,7 @@ static Told record(double at, double seconds, int takes) {
         if (!last) first = s;
         last = s;
         // The singer heard this place of the song at `song[k]`. What the microphone heard then must be here.
-        if (take.song[k] >= 0) off.push_back(std::abs(s - 1 - microphone->heard(take.song[k])) / 48);
+        if (take.song[k] >= 0) off.push_back(std::abs(r.end = (s - 1 - microphone->heard(take.song[k])) / 48));
     }
     if (!off.empty()) {
         r.song = 100. * off.size() / take.sound.size();
@@ -219,6 +219,11 @@ static std::vector<oboe::Span> in_takes(int takes, double seconds, double every,
     std::vector<oboe::Span> all;
     for (int k = 0; k < takes; k++) for (auto &s : each(3 + k * (seconds + 3), 3 + k * (seconds + 3) + seconds, every, length)) all.push_back(s);
     return all;
+}
+
+/// The plain way of Android (way 1) on a phone that takes `chip` frames of the song at once and gives `group` frames of the voice at once.
+static void plain(int chip, int group) {
+    phone.way = kSafe; phone.burst = 960; phone.space = chip * 2; phone.input = 16384; phone.chip = chip; phone.group = group; phone.load = .24;
 }
 
 int main() {
@@ -287,6 +292,42 @@ int main() {
         std::snprintf(name, sizeof name, "moto g(10), microphone %d, %.0f ms uneven", group, shake);
         r = phone_with(name, 20, 60, [&] { phone.way = kSafe; phone.burst = 960; phone.space = 9152; phone.input = 16384; phone.chip = 4096; phone.group = group; phone.shake = shake * 48; phone.load = .34; }, 2);
         check(r.holes == 0 && r.cuts == 0 && r.wrong < 1.5, "the second take is whole and in time"); // the app may learn the phone in the first one
+    }
+
+    // Report 5d550c9b (vivo 1901, 0.1.14): the groups of the output and of the microphone beat against each other, so the
+    // input level goes up and down in 30 s. The app took that for lost input, and the voice had holes.
+    for (int chip : {4108, 4096}) for (int group : {960, 1920, 4096, 4108}) for (double shake : {0., 20., 40., 60., 90., 120., 160.}) for (int takes : {1, 2}) {
+        char name[80];
+        std::snprintf(name, sizeof name, "output %d, mic %d, %.0f ms uneven, take %d", chip, group, shake, takes);
+        r = phone_with(name, 3, 60, [&] { plain(chip, group); phone.shake = shake * 48; }, takes);
+        check(r.holes == 0 && r.cuts == 0, "the voice is whole");
+        check(r.wrong < 1.5, "the voice is in time");
+        check(r.song == 100, "the whole song sounds");
+    }
+    // The microphone really loses sound: silence must stand for it, or the voice is too early from there on.
+    for (int chip : {4108, 4096}) for (int group : {960, 1920, 4096}) for (int loss : {1920, 4096, 9600, 24000}) {
+        char name[80];
+        std::snprintf(name, sizeof name, "output %d, mic %d, %d ms are lost", chip, group, loss / 48);
+        r = phone_with(name, 3, 60, [&] { plain(chip, group); phone.loss = {{20 * 48000, loss}}; });
+        printf("%46s |  at the end the voice is %.1f ms too early\n", "", r.end);
+        // A loss that is not larger than one group looks like groups that meet at another time. So the voice is right to one group.
+        const double one = std::max(group, 1920) / 48. + 5;
+        check(std::abs(r.end) < one, "the voice is in time again");
+        check(r.silence < loss / 48. + one, "not more silence than lost voice");
+    }
+    r = phone_with("output 4108, mic 960, 40 ms are lost every 8 s", 3, 60, [&] { plain(4108, 960); for (int at = 8; at < 60; at += 8) phone.loss.push_back({at * 48000., 1920}); });
+    printf("%46s |  at the end the voice is %.1f ms too early\n", "", r.end);
+    check(std::abs(r.end) < 45, "many small losses do not add up");
+    // The low latency way on a slow phone: the voice comes in groups of 960, and the blocks of the song take 96. No voice is lost.
+    r = phone_with("blocks of 96, mic 960, load 110 %", 3, 60, [&] { phone.way = 0; phone.burst = 96; phone.group = 960; phone.heavy = 1.1; });
+    check(r.holes == 0, "a slow phone gets no false holes");
+    for (int chip : {4108, 4096}) for (int group : {960, 1920, 4096}) for (double drift : {0., -100., 100.}) {
+        char name[80];
+        std::snprintf(name, sizeof name, "output %d, mic %d, drift %+.2f %%, 5 min", chip, group, drift / 10000);
+        r = phone_with(name, 3, 300, [&] { plain(chip, group); phone.drift = drift; });
+        printf("%46s |  at the end the voice is %.1f ms too early, %.1f %% of the song sounds\n", "", r.end, r.song);
+        check(drift || (r.holes == 0 && r.wrong < 1.5 && r.song == 100), "the take of 5 min is whole and in time");
+        check(r.holes <= 1 && r.cuts == 0 && r.wrong < 35 && r.song > 99, "the take stays in time");
     }
     return bad ? 1 : 0;
 }

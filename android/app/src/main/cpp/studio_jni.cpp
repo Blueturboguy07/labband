@@ -350,10 +350,12 @@ private:
             std::memcpy(to, store_ + first_, sizeof(float) * static_cast<size_t>(n));
             first_ = (first_ + n) % kStore;
             stored_ -= n;
+            used_ += n;
             return n;
         }
         auto result = in->read(to, frames, 0);
         if (!result) { dead.store(true, std::memory_order_relaxed); return 0; }
+        used_ += result.value();
         return result.value();
     }
     /// A slow block of the song must not fill the input buffer of the phone: then the phone throws sound away.
@@ -375,7 +377,7 @@ private:
         const int32_t normal = normal_.load(std::memory_order_relaxed);
         const int32_t extra = available() - frames - normal - late_; // `fill` throws the late frames away
         if (!behind_) {
-            if (extra <= std::max(kBehind, top_ - normal + kBehind / 2)) return false; // some phones give the input in large groups
+            if (extra <= std::max(kBehind, top_ - normal + std::max(kBehind / 2, slack()))) return false; // some phones give the input in large groups
             behind_ = true;
             behind_at_ = begin;
             caught_ = 0;
@@ -507,7 +509,22 @@ private:
         late_windows_ = 0;
     }
 
+    /// So much can the level of a window be over or under normal, and nothing is lost. The plain mixer takes 4096 frames or
+    /// more at once. Some phones also give the voice in large groups. Both groups meet at another time again and again.
+    int32_t slack() const { return group_ == INT32_MAX ? input_burst_ : std::max(input_burst_, group_); }
+    /// How much does the microphone give at once? Two or more groups can come between two blocks, so the smallest
+    /// number and the smallest difference of two numbers count.
+    void measure() {
+        const int64_t given = used_ + available();
+        const auto came = static_cast<int32_t>(given_ > 0 ? given - given_ : 0);
+        given_ = given;
+        if (came <= 0) return;
+        for (const int32_t size : {came, std::abs(came - came_)}) if (size >= input_burst_) group_ = std::min(group_, size);
+        came_ = came;
+    }
+
     void watch(oboe::AudioStream *stream, std::chrono::steady_clock::time_point begin, int32_t frames) {
+        if (phase_ == Phase::Settle && (way_ == kSafe || way_ == kOld)) measure();
         if (skip_ > 0) { skip_--; turns_ = 0; lowest_ = INT32_MAX; highest_ = 0; return; }
         if (turns_ == 0) { window_ = begin; heard_ = 0; most_ = INT32_MIN; }
         heard_ += frames;
@@ -553,12 +570,12 @@ private:
         if (taking && extra > 0) extra = std::max(0, extra - std::max(0, roof_ - most_));
         // Input that comes in uneven groups makes only the lowest level low. Lost input makes the highest level low too.
         const int32_t lost = std::min(-extra, top_ - highest);
-        if (lost > input_burst_) { lost_ = std::min(lost_, lost); lost_windows_++; }
+        if (lost > slack()) { lost_ = std::min(lost_, lost); lost_windows_++; }
         else { lost_ = INT32_MAX; lost_windows_ = 0; }
         if (late_ > 0 && extra * 2 >= late_) { // the late frames came
             drop(late_); // counted when it was missing
             late_ = 0;
-        } else if (extra > input_burst_) {
+        } else if (extra > slack()) {
             if (taking) leap(extra); else drop(extra);
             late_ = 0;
             sc_add_xruns(engine_, 1);
@@ -597,6 +614,8 @@ private:
     std::chrono::steady_clock::time_point window_{};
     int64_t heard_ = 0;                            // frames of this window
     int32_t highest_ = 0, top_ = 0;                // the highest level of a window, and its normal value
+    int64_t used_ = 0, given_ = 0;                 // all input that the app read; and that the phone gave
+    int32_t group_ = INT32_MAX, came_ = 0;         // the microphone gives so much at once; what came last
     int32_t lost_ = INT32_MAX;
     int lost_windows_ = 0;
     int32_t late_ = 0;
