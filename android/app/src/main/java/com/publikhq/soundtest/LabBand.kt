@@ -38,6 +38,14 @@ internal class UpdatePlugin : Plugin() {
     override fun load() {
         free = false
         PublikUpdate.listen(tell)
+    }
+
+    private var hears = false
+
+    /** Not in load(): Capacitor calls that while it makes the Bridge, and replaces the list of listeners after it. */
+    override fun handleOnStart() {
+        if (hears) return
+        hears = true
         bridge.addWebViewListener(object : WebViewListener() {
             override fun onPageStarted(webView: WebView) { free = false }
             override fun onRenderProcessGone(webView: WebView, detail: RenderProcessGoneDetail): Boolean { free = false; return false }

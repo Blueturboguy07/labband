@@ -80,6 +80,8 @@ await stops('a report that is not sent', () => report.set({ text: 'The mixer' })
 ui.set({ slot: 'library' }); await wait(1100)
 is.equal(free, true, 'the list of songs is free')
 await stops('the name of a song', () => tx.set({ page: 'settings' }), () => tx.set({ page: '' }))
+// Sign out starts the page again. The phone must hear "not free" before that, or Android closes LabBand during the next sign-in.
+await stops('My Profile', () => tx.set({ page: 'me' }), () => tx.set({ page: '' }))
 ui.set({ slot: null }); await wait(1100)
 // An export goes on after the person left the Studio, until the share sheet has the file.
 let sent = none
@@ -117,7 +119,10 @@ const say = (s: Partial<typeof now>) => { now = { ...now, ...s }; hears['Update 
 const shown = (text: RegExp) => both().forEach(p => is.match(p, text)), silent = (why: string) => both().forEach(p => is.doesNotMatch(p, /upd/, why))
 silent('no version')
 say({ card: true, settings: true, step: 'ready', version: '0.1.99', detail: 'A better mixer.\nThe download uses 45 MB of mobile data.' })
-shown(/<div class="upd" role="status"><b>Version 0.1.99 is ready<\/b><p>A better mixer.<\/p><p>The download uses 45 MB of mobile data.<\/p><div><button>Later<\/button><button class="yes">Update<\/button>/)
+shown(/<div class="upd" role="status"><b>Version 0.1.99 is ready<\/b><p class="note">A better mixer.<\/p><p class="note">The download uses 45 MB of mobile data.<\/p><div><button>Later<\/button><button class="yes">Update<\/button>/)
+// Of long notes, the first line and the line about mobile data stay. Each one has two lines on the screen at most (screens.css).
+say({ detail: 'A better mixer.\nThree more effects are as loud as before.\nThe download uses 45 MB of mobile data.' })
+shown(/is ready<\/b><p class="note">A better mixer.<\/p><p class="note">The download uses 45 MB of mobile data.<\/p><div>/)
 // The old notice does not show beside it.
 shelf.set({ extra: { ...shelf.get().extra, version: { asked: 0, version: '9.0.0', later: '' } } })
 both().forEach(p => is.doesNotMatch(p, /is here/))
@@ -125,7 +130,7 @@ say({ step: 'allow' }); shown(/To update, Android must allow LabBand to install 
 say({ step: 'loading', detail: '', progress: 40 }); shown(/Downloading version 0.1.99<\/b><i class="upd-bar"><i style="width:40%"><\/i><\/i><\/div>/)
 say({ step: 'installing' }); shown(/Installing version 0.1.99.*LabBand closes for the update/)
 say({ step: 'failed' }); shown(/The update did not work. Nothing changed.<\/b><div><button>OK<\/button>/)
-say({ step: 'updated', version: null, detail: 'New pads.' }); shown(new RegExp(`Updated to ${APP_VERSION}</b><p>New pads.</p><div><button>OK</button>`))
+say({ step: 'updated', version: null, detail: 'New pads.' }); shown(new RegExp(`Updated to ${APP_VERSION}</b><p class="note">New pads.</p><div><button>OK</button>`))
 // It stays on the screen until OK, although the phone forgot it.
 now = { ...now, card: false, settings: false, step: 'none', detail: '' }
 heard.length = 0

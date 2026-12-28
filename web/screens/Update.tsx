@@ -4,6 +4,9 @@ import { ListRow, Toggle } from '../ui'
 import { APP_VERSION } from '../publik'
 import { automatic, check, later, news, ok, seen, shows, update } from '../update'
 
+/** Long notes would cover the page of a small phone: the first line stays, and the last one, which tells of mobile data. */
+const brief = (notes: string) => { const l = notes.split('\n').filter(Boolean); return l.length > 2 ? [l[0], l.at(-1)!] : l }
+
 /** It stands at the lower edge of the list and takes its place at the end of it, so nothing moves when it comes. */
 export function UpdateCard() {
   const n = news.use(), { step } = n, fresh = step === 'updated', done = fresh || n.done !== null, shown = shows(n)
@@ -13,14 +16,14 @@ export function UpdateCard() {
   const text = done ? n.done ?? n.detail : step === 'allow' ? 'To update, Android must allow LabBand to install apps. Turn it on, then come back.' : step === 'installing' ? 'LabBand closes for the update. Open it again after a few seconds.' : n.detail
   return <div className="upd" role="status">
     <b>{title}</b>
-    {text.split('\n').map((l, i) => l && <p key={i}>{l}</p>)}
+    {text === n.detail || done ? brief(text).map((l, i) => <p key={i} className="note">{l}</p>) : <p>{text}</p>}
     {!done && step === 'loading' && <i className="upd-bar"><i style={{ width: `${n.progress}%` }} /></i>}
     {done || step === 'failed' ? <div><button onClick={ok}>OK</button></div>
       : (step === 'ready' || step === 'allow') && <div><button onClick={later}>Later</button><button className="yes" onClick={update}>{step === 'allow' ? 'Open settings' : 'Update'}</button></div>}
   </div>
 }
 
-/** The Studio is open here, so an update cannot start. */
+/** In the settings of the open Studio and on My Profile. An update does not start from here. */
 export function UpdateRows() {
   const n = news.use(), waits = n.settings && (n.step === 'ready' || n.step === 'allow')
   useEffect(() => { if (waits) news.set({ told: true }) }, [waits])

@@ -31,10 +31,10 @@ export const news = makeStore<News & { told: boolean; done: string | null }>({ o
 /** Does the card show on Create and on Library? */
 export const shows = (n = news.get()) => n.offered && (n.done !== null || n.card || n.told && n.settings)
 
-/** Something runs or stands open that ends when Android closes the app. Only Create and the list of songs are free. */
+/** Something runs or stands open that ends when Android closes the app. Only Create and the list of songs are free. My Profile is not: Sign out starts the page again. */
 export const runs = () => {
   const u = ui.get(), r = report.get()
-  return u.screen !== 'create' || !!u.slot && u.slot !== 'library' || u.slot === 'library' && tx.get().page === 'settings'
+  return u.screen !== 'create' || !!u.slot && u.slot !== 'library' || u.slot === 'library' && (tx.get().page === 'settings' || tx.get().page === 'me')
     || project.get().transport !== 'stopped' || !!job.get().text || work.open() > 0
     || r.open || r.state === 'sending' || !!r.text.trim() || r.pictures.length > 0
 }
