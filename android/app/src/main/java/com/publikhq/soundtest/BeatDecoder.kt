@@ -6,6 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.Build
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -76,6 +77,7 @@ internal object BeatDecoder {
             if (mime == MediaFormat.MIMETYPE_AUDIO_FLAC) {
                 format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_FLOAT)
             }
+            if (Build.VERSION.SDK_INT < 29) trueDelay(format)
             try {
                 codec.configure(format, null, null, 0)
                 codec.start()
@@ -89,6 +91,16 @@ internal object BeatDecoder {
         } finally {
             extractor.release()
         }
+    }
+
+    /**
+     * Android 8 and 9 read the silent start of an M4A or MP4 in milliseconds and not in frames: 1024 becomes 49152.
+     * Then the first second of the sound is lost. No encoder needs 8000 frames.
+     */
+    private fun trueDelay(format: MediaFormat) {
+        if (!format.containsKey("encoder-delay")) return
+        val delay = format.getInteger("encoder-delay")
+        if (delay > 8000) format.setInteger("encoder-delay", Math.round(delay * 1000.0 / format.getInteger(MediaFormat.KEY_SAMPLE_RATE)).toInt())
     }
 
     private fun pump(extractor: MediaExtractor, codec: MediaCodec, out: FileChannel, pieces: Boolean): Result {
