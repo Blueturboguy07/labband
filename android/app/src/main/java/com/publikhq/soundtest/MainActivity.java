@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(StudioPlugin.class);
         registerPlugin(PublikPlugin.class);
         registerPlugin(CameraPlugin.class);
+        registerPlugin(UpdatePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // From version 150 on, the WebView vibrates at every hold, also on a place that does nothing. Only a hold in a text field keeps this vibration.

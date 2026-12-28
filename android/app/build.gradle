@@ -85,6 +85,8 @@ dependencies {
     implementation "com.google.oboe:oboe:1.11.2"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
+    // The real org.json for tests on the computer: android.jar has only stubs.
+    testImplementation "org.json:json:20240303"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test:rules:1.7.0"
 }

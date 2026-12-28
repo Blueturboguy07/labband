@@ -144,9 +144,31 @@ Export the songs that are important to you. Then you always have a copy. | Expor
 Got it | Entendido | Entendi
 Got It | Entendido | Entendi
 LabBand * is here. Iris installs the update. | Ya está LabBand *. Iris instala la actualización. | Chegou o LabBand *. O Iris instala a atualização.
-LabBand * is here | Ya está LabBand * | Chegou o LabBand *
 Later | Más tarde | Depois
 Update | Actualizar | Atualizar
+Version * is ready | La versión * está lista | A versão * está pronta
+Version * is ready. Update is on the Create page. | La versión * está lista. Actualiza en la página Crear. | A versão * está pronta. Atualize na página Criar.
+To update, Android must allow LabBand to install apps. Turn it on, then come back. | Para actualizar, Android debe permitir que LabBand instale apps. Actívalo y vuelve aquí. | Para atualizar, o Android precisa permitir que o LabBand instale apps. Ative e volte aqui.
+Open settings | Abrir ajustes | Abrir ajustes
+Downloading version * | Descargando la versión * | Baixando a versão *
+Installing version * | Instalando la versión * | Instalando a versão *
+LabBand closes for the update. Open it again after a few seconds. | LabBand se cierra para actualizarse. Ábrela de nuevo en unos segundos. | O LabBand fecha para atualizar. Abra de novo em alguns segundos.
+Updated to * | Actualizada a * | Atualizado para *
+The update did not work. Nothing changed. | La actualización no funcionó. Nada cambió. | A atualização não funcionou. Nada mudou.
+Check for updates | Buscar actualizaciones | Buscar atualizações
+Update automatically | Actualizar automáticamente | Atualizar automaticamente
+# Sentences of Android (publik_update.xml)
+The download did not work. Check your connection, then try again. | La descarga no funcionó. Revisa tu conexión y prueba de nuevo. | O download não funcionou. Verifique sua conexão e tente de novo.
+The download uses * of mobile data. | La descarga usa * de datos móviles. | O download usa * de dados móveis.
+Something in LabBand is not finished, for example a recording, a call or a report. Finish it first. Then press Update. | Algo en LabBand no ha terminado, por ejemplo una grabación, una llamada o un reporte. Termínalo primero. Luego toca Actualizar. | Algo no LabBand não terminou, por exemplo uma gravação, uma chamada ou um relato. Termine primeiro. Depois toque em Atualizar.
+Sound plays, or the microphone is in use. Stop it first. Then press Update. | Hay sonido, o el micrófono está en uso. Detenlo primero. Luego toca Actualizar. | Há som, ou o microfone está em uso. Pare primeiro. Depois toque em Atualizar.
+This phone does not have enough free storage. Make space, then press Update. | Este teléfono no tiene suficiente espacio libre. Libera espacio y toca Actualizar. | Este celular não tem espaço livre suficiente. Libere espaço e toque em Atualizar.
+Checking for updates… | Buscando actualizaciones… | Buscando atualizações…
+You have version *. | Tienes la versión *. | Você tem a versão *.
+Version * is the newest version. | La versión * es la más nueva. | A versão * é a mais nova.
+No update found. You have version *. | No hay actualización. Tienes la versión *. | Nenhuma atualização. Você tem a versão *.
+On Wi-Fi, LabBand downloads a new version. It installs the version when you leave the app. | Con Wi-Fi, LabBand descarga la versión nueva. La instala cuando sales de la app. | No Wi-Fi, o LabBand baixa a versão nova. Ele instala quando você sai do app.
+On Wi-Fi, LabBand downloads a new version. Then it asks you before it installs the version. | Con Wi-Fi, LabBand descarga la versión nueva. Te pregunta antes de instalarla. | No Wi-Fi, o LabBand baixa a versão nova. Ele pergunta antes de instalar.
 
 # Create, Home, Library
 Create | Crear | Criar

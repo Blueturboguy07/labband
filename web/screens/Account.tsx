@@ -6,6 +6,7 @@ import { shelf, ui } from '../store'
 import { still } from '../feel'
 import { languageName } from './Sheets'
 import { openReport } from '../report'
+import { UpdateRows } from './Update'
 
 /** The last card of Settings has only rows of LabBand. BandLab does not have it: the language, the theme, and on a phone old songs and the publik account. */
 export function Account() {
@@ -21,6 +22,7 @@ export function Account() {
     <ListRow title="Appearance" height={48} chevron onClick={() => ui.set({ sheet: 'appearance' })} />
     {phone && <><ListRow title="Bring songs from BandLab" height={48} chevron onClick={() => ui.set({ slot: 'move', panel: null })} />
     <ListRow title="Report a bug" height={48} chevron onClick={openReport} />
+    <UpdateRows />
     <ListRow title="Count app use" sub="publik counts how many people open the app. Your songs stay on this phone." height={77} right={<Toggle label="Count app use" checked={counts} onChange={count} />} />
     <ListRow title="Sign out of publik" height={48} onClick={() => { signOut().then(() => location.reload(), failed) }} /></>}
   </div>

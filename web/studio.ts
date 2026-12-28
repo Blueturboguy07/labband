@@ -71,7 +71,16 @@ export function read<T = unknown>(text: string): { result: T; state: State } {
   if (!reply.ok) throw new Error(reply.error)
   return reply
 }
+/** Work of the phone that has no answer yet: a command, an import, an export. An update waits for it (web/update.ts). */
+let open = 0
+const hear = new Set<() => void>()
+export const work = { open: () => open, on: (f: () => void) => { hear.add(f) } }
+export async function during<T>(answer: Promise<T>): Promise<T> {
+  open++
+  hear.forEach(f => f())
+  try { return await answer } finally { open--; hear.forEach(f => f()) }
+}
 export async function run<T = unknown>(cmd: string, args: object = {}) {
-  const { reply } = await plugin.command({ json: JSON.stringify({ cmd, ...args }) })
+  const { reply } = await during(plugin.command({ json: JSON.stringify({ cmd, ...args }) }))
   try { return read<T>(reply) } catch (e) { throw Object.assign(e as Error, { cmd }) }
 }

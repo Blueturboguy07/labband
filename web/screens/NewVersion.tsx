@@ -1,4 +1,4 @@
-// The notice on the Create page that a new version is there. publik is asked at most once a day, and without a connection nothing shows.
+// The notice on the Create page of an iPhone that a new version is there. Android has the card of Update.tsx. publik is asked at most once a day, and without a connection nothing shows.
 import { useEffect } from 'react'
 import { newer } from '../newer'
 import { APP_VERSION, newestVersion } from '../publik'
@@ -12,16 +12,15 @@ const keep = (s: Partial<Seen>) => shelf.set({ extra: { ...shelf.get().extra, ve
 export function NewVersion() {
   const s = shelf.use(x => x.extra.version as Seen | undefined)
   useEffect(() => {
+    if (!isIphone) return
     const { asked } = seen()
     if (Math.abs(Date.now() - asked) < 864e5) return
     keep({ asked: Date.now() })
     newestVersion().then(v => { if (v) keep({ version: v }) }, () => { /* offline */ })
   }, [])
-  if (!s?.version || s.later === s.version || !newer(s.version, APP_VERSION)) return null
+  if (!isIphone || !s?.version || s.later === s.version || !newer(s.version, APP_VERSION)) return null
   return <div className="toast dark update" role="status">
-    <span className="t">{isIphone ? `LabBand ${s.version} is here. Iris installs the update.` : `LabBand ${s.version} is here`}</span>
+    <span className="t">{`LabBand ${s.version} is here. Iris installs the update.`}</span>
     <button onClick={() => keep({ later: s.version })}>Later</button>
-    {/* An address outside of the app opens in the browser of the phone. */}
-    {!isIphone && <button onClick={() => window.open('https://publikhq.com/labband', '_blank')}>Update</button>}
   </div>
 }
