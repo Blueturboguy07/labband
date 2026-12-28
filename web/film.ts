@@ -25,23 +25,60 @@ export function inside(film: Pick<Film, 'width' | 'height'>, box: { x: number; y
   return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h }
 }
 
-/** What the film must do to stay with the sound, or null = it is right. `at`: where the film is, `heard`: the place of the sound that the person hears (s). */
-export function follow(at: number, heard: number, cutMs: number): { seek: number } | { rate: number } | null {
+/** What the film must do to stay with the sound, or null = it is right. `at`: where the film is, `heard`: the place of the sound that the person hears (s).
+ *  `far`: from here on it jumps, under it runs faster or slower. */
+export function follow(at: number, heard: number, cutMs: number, far = .25): { seek: number } | { rate: number } | null {
   const aim = Math.max(0, heard + cutMs / 1000), off = aim - at
-  if (Math.abs(off) > .25) return { seek: aim }
+  if (Math.abs(off) > far) return { seek: aim }
   if (Math.abs(off) < .015) return null
   return { rate: 1 + Math.max(-.1, Math.min(.1, off)) }
 }
 
 /** `follow` for a player in which a jump takes time. The sound goes on in that time, so a slow phone would jump again and again
- *  and never play: each jump aims ahead by the time of the jump before it. Call it only when no jump is in progress; `now` in s. */
-export function chase(cutMs: number) {
+ *  and never play: each jump aims ahead by the time of the jump before it. Call it only when no jump is in progress; `now` in s.
+ *  `seconds`: the sound starts again after so long, so a long jump ends in a later round. */
+export function chase(cutMs: number, seconds = Infinity) {
   let asked: number | null = null, lead = 0
   return (at: number, heard: number, now: number): ReturnType<typeof follow> => {
-    if (asked !== null) { lead = Math.min(2, now - asked); asked = null }
-    const todo = follow(at, heard, cutMs)
+    if (asked !== null) { lead = Math.min(30, now - asked); asked = null }
+    // Two slow jumps never take exactly the same time. A quarter of it beside the sound is no reason for one more. A new round always is.
+    const todo = follow(at, heard, cutMs, Math.max(.25, Math.min(lead, seconds) / 4))
     if (!todo || !('seek' in todo)) return todo
     asked = now
-    return { seek: todo.seek + lead }
+    return { seek: Math.max(0, (heard + lead) % seconds + cutMs / 1000) }
+  }
+}
+
+/** A `<video>`, as far as `pilot` needs it. */
+export type Player = { currentTime: number; playbackRate: number; readonly seeking: boolean; readonly paused: boolean; readonly readyState: number; play(): Promise<void>; load(): void }
+
+/** Keeps the film of the edit page at the sound. Call the answer for each picture of the screen: `heard` as in `follow`, `now` in s. It changes only the film, never the sound.
+ *  `seconds`: length of the take, which plays again and again. */
+export function pilot(v: Player, film: Film, cutMs: number, seconds: number) {
+  const end = film.seconds - .05
+  /** Start of the jump that runs, and how long it may take before the film gets help. */
+  let step = chase(cutMs, seconds), since: number | null = null, patience = 2, helped = false
+  const jump = (to: number, now: number) => { since = now; v.currentTime = Math.min(to, end) }
+  return (heard: number, now: number) => {
+    // A jump before the film has its length can hang for ever (iOS 16).
+    if (!v.readyState) return
+    if (v.seeking) {
+      if (since === null) since = now
+      if (now - since < patience) return
+      // First the same jump again, then the whole film again. Each help waits 3 times longer than the one before: a phone that needs so long gets its time, and a dead player costs nothing.
+      patience *= 3
+      helped = !helped
+      if (!helped) { step = chase(cutMs, seconds); since = null; v.load(); return }
+      const again = step(Infinity, heard, now)
+      if (again && 'seek' in again) jump(again.seek, now)
+      return
+    }
+    if (since !== null) { patience = Math.max(2, 1.5 * (now - since)); since = null; helped = false }
+    // The film can end a moment before the sound: its last picture stays.
+    if (heard + cutMs / 1000 > end) return
+    const todo = step(v.currentTime, heard, now)
+    v.playbackRate = todo && 'rate' in todo ? todo.rate : 1
+    if (todo && 'seek' in todo) jump(todo.seek, now)
+    if (v.paused) v.play().catch(() => {})
   }
 }

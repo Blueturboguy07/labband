@@ -5,7 +5,7 @@ import { address, camera } from '../../camera'
 import { device, say, toggleMonitor } from '../../device'
 import { engine } from '../../engine'
 import { useBack } from '../../feel'
-import { chase, inside } from '../../film'
+import { inside, pilot } from '../../film'
 import { library } from '../../keep'
 import { own } from '../../lang'
 import { clockText, director, frame, latest, LONG, type Director, type Mix, type Volume } from '../../mix'
@@ -166,30 +166,21 @@ function AddTrack({ m, top, open, remove }: { m: Mix; top: number; open: () => v
 
 /** The film has no sound: it follows the song of the core. */
 function Film({ m, style }: { m: Mix; style: CSSProperties }) {
-  const ref = useRef<HTMLVideoElement>(null), film = m.film!, cutMs = m.cutMs, still = m.step === 'making' || m.adding !== null
+  const ref = useRef<HTMLVideoElement>(null), film = m.film!, cutMs = m.cutMs, { seconds } = m.take!, still = m.step === 'making' || m.adding !== null
   useEffect(() => {
     const v = ref.current!
     if (still) { v.pause(); return }
     let frame = 0
-    const step = chase(cutMs)
-    const tick = () => {
-      frame = requestAnimationFrame(tick)
-      if (v.seeking || !v.readyState) return
-      const heard = engine.heardAt(performance.now()), todo = step(v.currentTime, heard, performance.now() / 1000)
-      // The film can end a moment before the sound: its last picture stays.
-      const over = heard + cutMs / 1000 > film.seconds - .05
-      v.playbackRate = todo && 'rate' in todo ? todo.rate : 1
-      if (todo && 'seek' in todo && !over) v.currentTime = Math.min(todo.seek, film.seconds - .05)
-      if (v.paused && !over) v.play().catch(() => {})
-    }
-    // An iPhone that saves power plays only after a touch.
+    const step = pilot(v, film, cutMs, seconds), look = () => step(engine.heardAt(performance.now()), performance.now() / 1000), tick = () => { frame = requestAnimationFrame(tick); look() }
+    // An iPhone that saves power plays only after a touch. `play` also makes a film load.
     const touch = () => { if (v.paused) v.play().catch(() => {}) }
-    v.currentTime = Math.max(0, cutMs / 1000)
     touch()
     tick()
+    // The first jump goes out with the length of the film, before the picture of the countdown shows.
+    v.addEventListener('loadedmetadata', look)
     addEventListener('click', touch, true)
-    return () => { cancelAnimationFrame(frame); removeEventListener('click', touch, true) }
-  }, [film.path, cutMs, still])
+    return () => { cancelAnimationFrame(frame); v.removeEventListener('loadedmetadata', look); removeEventListener('click', touch, true) }
+  }, [film.path, cutMs, seconds, still])
   return <video ref={ref} className="vm-film" src={address(film)} style={style} muted playsInline preload="auto" />
 }
 
