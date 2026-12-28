@@ -93,7 +93,7 @@ export function VideoMix({ close }: SlotProps) {
     if (m.adding !== null || m.step === 'ending') return
     if (m.step === 'count' || m.step === 'making') d.cancel(); else if (m.step === 'record') d.stop(); else if (m.step === 'edit') setOpen('discard'); else leave()
   })
-  const shut = () => setOpen(null), bare = f.picture.y >= 60, add = <AddTrack m={m} top={f.pill} open={() => setOpen(m.track ? 'trim' : 'track')} remove={d.removeTrack} />
+  const shut = () => setOpen(null), add = <AddTrack m={m} top={f.pill} open={() => setOpen(m.track ? 'trim' : 'track')} remove={d.removeTrack} />
   const text = (s: string) => <><Round label="Close" left bare top={f.up + 23} run={leave}><Ic n="close" /></Round><p className="vm-no">{s}</p></>
   const under = { left: f.picture.x, top: f.picture.y, width: f.picture.w, height: f.picture.h } satisfies CSSProperties, film = m.film && inside(m.film, f.film)
   // A film without sound has no effects, and a volume only when it has a track.
@@ -117,8 +117,8 @@ export function VideoMix({ close }: SlotProps) {
 
     {filming && <div className="vm-hole" style={under} />}
     {m.step === 'camera' && <>
-      <Round label="Close" left bare={bare} top={f.up + 23} run={leave}><Ic n="close" /></Round>
-      <Round label={m.flash ? 'Turn off Flash' : 'Turn on Flash'} bare={bare} top={f.up + 23} run={d.flash}><Ic n={m.flash ? 'flash' : 'noflash'} /></Round>
+      <Round label="Close" left bare={f.bare} top={f.up + 23} run={leave}><Ic n="close" /></Round>
+      <Round label={m.flash ? 'Turn off Flash' : 'Turn on Flash'} bare={f.bare} top={f.up + 23} run={d.flash}><Ic n={m.flash ? 'flash' : 'noflash'} /></Round>
       <Round label="Change Camera" top={f.up + 78} run={d.flip}><Ic n="turn" s={22} /></Round>
       <Monitor top={f.up + 132} />
       <Round label="Open FX" top={f.up + 186} on={!!m.preset} run={() => setOpen('fx')}><Fx /></Round>
