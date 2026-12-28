@@ -530,8 +530,9 @@ export const standard = (fx: string, k: string): number | string | undefined => 
   return f?.params.find(p => p.n === k)?.d ?? f?.drops.find(d => d.n === k)?.d
 }
 /** Settings of an effect that the user adds, where they differ from the start values. Songs do not store start values, so those never change.
- *  Clean Limiter: in the reference it makes a voice 8 dB louder at once. */
-export const START: Record<string, Record<string, number>> = { 'Clean Limiter': { Input: 9 } }
+ *  Clean Limiter: in the reference it makes a voice 8 dB louder at once.
+ *  Noise Gate: at -30 dB it made a voice with peaks under -30 dB silent. Our presets for a voice have -38 to -56 dB. */
+export const START: Record<string, Record<string, number>> = { 'Clean Limiter': { Input: 9 }, 'Noise Gate': { Threshold: -44 } }
 export const ONE_KNOB = new Set(GROUPS['One Knobs'])
 /** Slider position 0..1 of a value, and back. */
 export const place = (p: Param, n: number) => Math.min(1, Math.max(0, p.log ? Math.log(n / p.min) / Math.log(p.max / p.min) : (n - p.min) / (p.max - p.min || 1)))

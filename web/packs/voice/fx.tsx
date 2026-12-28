@@ -111,7 +111,7 @@ function Presets() {
         <T x={32} r={32} y={175} style={{ textAlign: 'center', whiteSpace: 'normal' }}>Presets that you have marked as “Favorite” will appear here</T>
         <B x="calc(50% - 79px)" y={229} w={158} h={38} cls="vx-light" onClick={() => set({ presetTab: 'Trending' })}>Explore Trending</B>
       </> : <div className="vx-grid">
-        {id === MINE && custom && !many && <button className="sel" onClick={() => load(null)}><i style={{ background: cover('Custom') }} /><span>Custom</span></button>}
+        {id === MINE && custom && !many && <button className="sel" onClick={dropCustom}><i style={{ background: cover('Custom') }} /><span>Custom</span></button>}
         {list.map(n => <button key={n} className={(many ? many.includes(n) : loaded && !custom && v.preset === n) ? 'sel' : ''} onClick={() => pick(n)} onContextMenu={e => e.preventDefault()}
           onPointerDown={id === MINE && !many ? e => hold(e, () => { setTipAt(null); set({ several: [n] }) }, true) : undefined}>
           <i style={{ background: cover(n) }}>{id === 'New' && <b>New</b>}{many?.includes(n) && <em className="vx-tick"><Icon name="check" size={16} /></em>}</i><span>{favs.includes(n) && <I n="star" size={12} fill />}{asIs(titleOf(n))}</span>
@@ -165,7 +165,7 @@ function OneRow({ mine, favs, custom, sel, pick }: { mine: string[]; favs: strin
     {isNew && <sup />}{id !== sel && <>{favs.includes(id) && <I n="star" size={12} fill />}<span>{asIs(titleOf(id))}</span></>}
   </button>
   return <div ref={row} className="vx-scroll-x vx-onerow">
-    {custom && <button aria-label="Custom" aria-pressed className="sel" style={{ background: cover('Custom') }} onClick={() => load(null)} />}
+    {custom && <button aria-label="Custom" aria-pressed className="sel" style={{ background: cover('Custom') }} onClick={dropCustom} />}
     {own.map(id => card(id))}
     {(custom || own.length > 0) && <hr />}
     {PRESETS.map(p => ({ id: idOf(p), isNew: p.tab === 'New' })).filter(p => !own.includes(p.id)).map(p => card(p.id, p.isNew))}
@@ -178,6 +178,8 @@ const unsaved = () => { const v = vx.get(); return v.chain.length > 0 && (!v.pre
 /** Forgets a generated preset. */
 const dropDraft = () => { const id = vx.get().preset; if (id && drafts.get()[id]) { drafts.set({ [id]: 0 }); shelf.set({ presets: shelf.get().presets.filter(p => idOf(p) !== id) }) } }
 const guard = (next: () => void) => unsaved() ? ask.set({ next }) : next()
+/** A tap on the tile "Custom" takes the effects off. Nobody saved them, so it asks too. */
+export const dropCustom = () => guard(() => load(null))
 function Unsaved() {
   const { next } = ask.use(), shut = () => ask.set({ next: null })
   if (!next) return null

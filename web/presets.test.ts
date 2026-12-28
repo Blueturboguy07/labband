@@ -31,5 +31,12 @@ const steps = project.get()
 s.bringSaved(); s.bringSaved()
 is.deepEqual([names(), shelf.get().favs], [['Haze (1)', 'Soul', 'Haze'], ['my/Haze (1)', 'Clear Rap', 'my/Soul']])
 is.equal(project.get(), steps, 'the song does not change')
+
+// A new Noise Gate lets a quiet voice through. Songs and presets without a stored Threshold keep -30 dB.
+const { START, standard } = await vite.ssrLoadModule('/packs/voice/data.ts'), { dropCustom } = await vite.ssrLoadModule('/packs/voice/fx.tsx')
+is.deepEqual([START['Noise Gate']?.Threshold, standard('Noise Gate', 'Threshold')], [-44, -30])
+// A tap on the tile "Custom" must not take unsaved effects away without a question.
+s.vx.set({ preset: null, chain: [s.link('Noise Gate', true, START['Noise Gate'])] })
+dropCustom(); is.equal(s.vx.get().chain.length, 1, 'the effects stay until the user answers')
 await vite.close()
 console.log('presets ok')

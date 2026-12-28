@@ -562,7 +562,9 @@ fn an_old_song_keeps_its_loud_reverbs() {
     for (name, v, want) in LOUD {
         let [l, r] = through(&format!("{name} 1"), v, &x, 72_064);
         let got = [rms(&l[..24_000]), rms(&r[..24_000]), rms(&l[24_000..]), rms(&r[24_000..])];
-        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < b * 1e-4), "{name} {v:?}: {got:?}, in version 0.1.8 {want:?}");
+        // 0.2 % = 0.02 dB: the octave of Shimmer has a low cut at 30 Hz, or a long tail made the track silent.
+        let far = if name == "Shimmer" { 2e-3 } else { 1e-4 };
+        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < b * far), "{name} {v:?}: {got:?}, in version 0.1.8 {want:?}");
         // A new one is not the same: the voice or the reverb is softer.
         let new = through(name, v, &x, 72_064);
         assert!(rms(&new[0]) < rms(&l) * 0.99, "{name} {v:?}");

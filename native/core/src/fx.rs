@@ -280,13 +280,13 @@ impl Fx for Echo {
     }
 }
 
-pub struct Verb { name: &'static str, /** The loud law of version 0.1.8. */ old: bool, d: Box<DattorroReverbDsp>, pre: Line, early: f32, dry: f32, wet: f32, tone: Bq, cut: Bq, disp: [Bq; 6], n: usize, up: Granular, up_mix: f32, duck: f32, env: f32, wide: f32, size: f32, /** The last 128 samples, for blocks of every size. */ last: [f32; CHUNK], at: usize }
+pub struct Verb { name: &'static str, /** The loud law of version 0.1.8. */ old: bool, d: Box<DattorroReverbDsp>, pre: Line, early: f32, dry: f32, wet: f32, tone: Bq, cut: Bq, disp: [Bq; 6], n: usize, up: Granular, up_mix: f32, /** The octave moves each tone up and away, but not 0 Hz: that grew with each round until the track was silent. */ still: Bq, duck: f32, env: f32, wide: f32, size: f32, /** The last 128 samples, for blocks of every size. */ last: [f32; CHUNK], at: usize }
 impl Verb {
     fn new(name: &'static str, old: bool) -> Self {
         // SAFETY: the type holds only numbers and arrays of numbers. Zero is valid. `init` sets the rest.
         let mut d: Box<DattorroReverbDsp> = unsafe { Box::<DattorroReverbDsp>::new_zeroed().assume_init() };
         d.init(FS);
-        Self { name, old, d, pre: Line::new(0.25), early: 0.0, dry: 1.0, wet: 0.0, tone: Bq::new(Shape::Low, 12_000.0, 0.7, 0.0), cut: Bq::new(Shape::High, 120.0, 0.7, 0.0), disp: [Bq::default(); 6], n: 0, up: Granular::new(), up_mix: 0.0, duck: 0.0, env: 0.0, wide: 1.0, size: 0.5, last: [0.0; CHUNK], at: 0 }
+        Self { name, old, d, pre: Line::new(0.25), early: 0.0, dry: 1.0, wet: 0.0, tone: Bq::new(Shape::Low, 12_000.0, 0.7, 0.0), cut: Bq::new(Shape::High, 120.0, 0.7, 0.0), disp: [Bq::default(); 6], n: 0, up: Granular::new(), up_mix: 0.0, still: Bq::new(Shape::High, 30.0, 0.7, 0.0), duck: 0.0, env: 0.0, wide: 1.0, size: 0.5, last: [0.0; CHUNK], at: 0 }
     }
     fn room(&mut self, size: f32, pre: f32, damp: f32, tone: f32, early: f32) {
         self.size = size;
@@ -326,7 +326,7 @@ impl Fx for Verb {
         for i in 0..n {
             let (mut a, mut b) = (self.cut.run(0, l[i]), self.cut.run(1, r[i]));
             for d in &mut self.disp[..self.n] { a = d.run(0, a); b = d.run(1, b) }
-            if self.up_mix > 0.0 { let u = self.up.next((a + b) * 0.35 + self.last[(self.at + i) % CHUNK] * 0.45) * self.up_mix; a += u; b += u }
+            if self.up_mix > 0.0 { let u = self.up.next((a + b) * 0.35 + self.still.run(0, self.last[(self.at + i) % CHUNK]) * 0.45) * self.up_mix; a += u; b += u }
             il[i] = a; ir[i] = b;
         }
         self.d.process(&il, &ir, &mut ol, &mut or, 0, n);
