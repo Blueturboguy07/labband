@@ -39,6 +39,8 @@ final class FilmWriter {
     var length: Double { first.isValid ? (last - first).seconds : 0 }
     var firstMs: Double? { first.isValid ? Clock.ms(first) : nil }
     var ready: Bool { input.isReadyForMoreMediaData }
+    /// How many pictures came while the encoder was busy. They are not in the film.
+    private(set) var lost = 0
 
     static func settings(_ width: Int, _ height: Int) -> [String: Any] {
         [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
@@ -62,7 +64,7 @@ final class FilmWriter {
     /// `time` is on the host clock. False: the file is broken, and no more picture can come in.
     func add(_ sample: CMSampleBuffer, at time: CMTime) -> Bool {
         if first.isValid, time <= last { return true }
-        if first.isValid, !input.isReadyForMoreMediaData { return writer.status == .writing } // a slow moment: this picture is lost, the times stay right
+        if first.isValid, !input.isReadyForMoreMediaData { lost += 1; return writer.status == .writing } // a slow moment: this picture is lost, the times stay right
         var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: time, decodeTimeStamp: .invalid), copy: CMSampleBuffer?
         CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: sample, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &copy)
         guard let copy else { return true }

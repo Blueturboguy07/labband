@@ -72,7 +72,7 @@ enum FilmTest {
         try file.write(from: buffer)
     }
 
-    struct Seen { var white = -1.0, click = -1.0, pictures = 0, first = -1.0, last = -1.0, end = 0.0, size = CGSize.zero, turned = false, tracks = "", kinds = "", codec = "" }
+    struct Seen { var white = -1.0, click = -1.0, pictures = 0, first = -1.0, last = -1.0, end = 0.0, size = CGSize.zero, turned = false, tracks = "", kinds = "", codec = "", times: [Double] = [] }
 
     /// Reads a video back like a player: the ms of the white picture and of the click.
     static func look(_ url: URL) throws -> Seen {
@@ -93,6 +93,7 @@ enum FilmTest {
             let ms = Clock.ms(next.presentationTimeStamp)
             if seen.pictures == 0 { seen.first = ms }
             seen.pictures += 1
+            seen.times.append(ms)
             seen.last = ms
             CVPixelBufferLockBaseAddress(picture, .readOnly)
             let row = CVPixelBufferGetBaseAddress(picture)! + CVPixelBufferGetBytesPerRow(picture) * (CVPixelBufferGetHeight(picture) / 2)

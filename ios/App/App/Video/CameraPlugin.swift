@@ -52,6 +52,8 @@ final class CameraPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     // `source.pictures` only
     private var writer: FilmWriter?, seconds = 0.0, count = 0
     private var firstPicture: (() -> Void)?
+    /// The pictures of the last film: how many the camera gave, and how many the encoder lost.
+    private(set) var came = (all: 0, lost: 0)
 
     // main thread only
     private var stage: CameraStage?
@@ -235,7 +237,7 @@ final class CameraPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     /// Ends the file of the film that runs.
     private func finish() -> Film? {
         guard let film else { return nil }
-        source?.pictures.sync { (writer, firstPicture) = (nil, nil) }
+        source?.pictures.sync { (writer, firstPicture, came) = (nil, nil, (count, film.lost)) }
         self.film = nil
         return film.finish()
     }
