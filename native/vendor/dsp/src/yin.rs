@@ -1,3 +1,6 @@
+/// `find` looks no further than a dip under this.
+const DEEP: f64 = 0.03;
+
 pub struct Yin<const LAGS: usize> {
     difference: [f64; LAGS],
     lag: usize,
@@ -45,7 +48,8 @@ impl<const LAGS: usize> Yin<LAGS> {
         work
     }
 
-    /// The same as `advance` over all lags and `estimate` up to `max_lag - 1`, but it stops at the first dip.
+    /// The same as `advance` over all lags and `estimate` up to `max_lag - 1`, but it stops at the first dip that is deep,
+    /// or takes the deepest one up to half a period after a dip that is not.
     pub fn find(&mut self, samples: &[f32], window: usize, min: usize, max_lag: usize, threshold: f64) -> (f64, f64) {
         self.reset();
         for lag in 1..=max_lag {
@@ -54,7 +58,18 @@ impl<const LAGS: usize> Yin<LAGS> {
             self.difference[lag] = if self.running > 0.0 { sum * lag as f64 / self.running } else { 1.0 };
             let d = &self.difference;
             if lag > min && d[lag - 1] < threshold && d[lag - 1] <= d[lag - 2] && d[lag - 1] <= d[lag] {
-                return self.exact(samples, window, lag - 1);
+                // LabBand: a strong high partial makes small dips beside the deep one, up to a whole tone away from the note. So a dip that
+                // is not deep is no answer yet: the deepest one before the next octave is the note.
+                let mut best = lag - 1;
+                let end = if d[best] < DEEP {lag} else {(best + best / 2).min(max_lag)};
+                for lag in lag + 1..=end {
+                    let sum = distance(&samples[..window], &samples[lag..lag + window]);
+                    self.running += sum;
+                    self.difference[lag] = sum * lag as f64 / self.running;
+                    let d = &self.difference;
+                    if d[lag - 1] < d[best] && d[lag - 1] <= d[lag - 2] && d[lag - 1] <= d[lag] {best = lag - 1;}
+                }
+                return self.exact(samples, window, best);
             }
         }
         let best = self.pick(min, max_lag - 1, threshold);
