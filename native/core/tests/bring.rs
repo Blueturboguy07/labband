@@ -232,8 +232,10 @@ fn opens_zip_archives() {
     let small = zip(&[("a.wav", &song[..2000]), ("b.mid", b"MThd")], true, true);
     let mut dice = Dice(11);
     for k in 0..600 { let mut b = small.clone(); if k < 300 { b.truncate(b.len() * k / 300) } else { for _ in 0..4 { let i = ((dice.next() + 1.0) * 0.5 * (b.len() - 1) as f32) as usize; b[i] = (dice.next() * 127.0) as i8 as u8 } } let p = d.dir.join("import/f.zip"); std::fs::write(&p, &b).unwrap(); if let Ok(l) = bring::zip_list(&p) { for e in &l { let _ = bring::zip_take(&p, e, &d.dir.join("import/out")); } } }
-    d.cmd(json!({"cmd": "bring.end"}));
-    assert!(!d.dir.join("import").exists());
+    let left = || std::fs::read_dir(d.dir.join("import")).unwrap().map(|e| format!("import/{}", e.unwrap().file_name().to_str().unwrap())).collect::<Vec<_>>();
+    assert!(left().contains(&"import/f.zip".to_string()));
+    d.cmd(json!({"cmd": "bring.end", "files": left()}));
+    assert_eq!(left(), Vec::<String>::new());
 }
 
 /// Report c74cc14d: a stopped import ends late, while the next one works. Before, its end took the whole folder and the sketches of all.
