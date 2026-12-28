@@ -237,7 +237,7 @@ function MySounds({ pick, close }: { pick?: (n: string, clip: string) => void; c
   const add = (n: string) => { const own = uploads.find(u => u.n === n); remember('sounds', n); if (own) { if (pick) pick(n, own.clip); else addSound(n, 0, undefined, own) } else if (pick) pick(n, libClip(n)); else addSound(n, barsOf(n)); if (pick) close() }
   const load = async () => {
     setBusy(true)
-    try { const c = await engine.pick(() => {}); if (c) { let n = c.name.replace(/\.[^.]*$/, ''); const base = n; for (let k = 2; known(n); k++) n = `${base} (${k})`; keep('uploads', [{ n, clip: c.clip, seconds: c.seconds }, ...extra<Upload>('uploads')]) } } catch { ui.set({ toast: 'This file does not open' }) }
+    try { const c = await engine.pick(() => {}); if (c) { let n = c.name.replace(/\.[^.]*$/, ''); const base = n; for (let k = 2; known(n); k++) n = `${base} (${k})`; keep('uploads', [{ n, clip: c.clip, seconds: c.seconds }, ...extra<Upload>('uploads')]) } } catch (e) { ui.set({ toast: say(e) }) }
     setBusy(false)
   }
   const drop = (n: string): [string, () => void] | undefined => tab === 'Uploads' ? ['Delete', () => keep('uploads', extra<Upload>('uploads').filter(u => u.n !== n))] : group ? ['Remove from Collection', () => keep('collections', extra<Group>('collections').map(g => g.name === open ? { ...g, items: g.items.filter(x => x !== n) } : g))] : undefined

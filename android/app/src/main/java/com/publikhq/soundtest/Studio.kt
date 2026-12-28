@@ -18,6 +18,7 @@ import android.provider.OpenableColumns
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -249,19 +250,53 @@ internal class Studio private constructor(private val context: Context) {
     /** Decodes on the thread of the caller. Returns the reply of `clip.import`. */
     fun importAudio(uri: Uri, done: (Result<String>) -> Unit) {
         // Not in the cache: a phone with little space empties it, also while the app is open. `bring.end` empties this folder.
-        val raw = File.createTempFile("beat", ".f32", File(projectDir, "import").apply { mkdirs() })
+        val folder = File(projectDir, "import").apply { mkdirs() }
+        val raw = File(folder, "beat-${UUID.randomUUID()}.f32")
+        val end = ending(fileName(uri))
+        val copy = File(folder, "beat-${UUID.randomUUID()}.$end")
         val format = try {
-            BeatDecoder.decode(context, uri, raw)
+            try {
+                BeatDecoder.decode(context, uri, raw)
+            } catch (e: BeatDecoder.Unknown) {
+                copyIn(uri, copy)
+                BeatDecoder.decode(context, Uri.fromFile(copy), raw)
+            }
         } catch (e: Exception) {
             raw.delete()
-            return done(Result.failure(e))
+            val fault = ImportFault.unheard(e, end, copy.takeIf { it.isFile })
+            if (e !is BeatDecoder.Unknown) { copy.delete(); return done(Result.failure(fault)) }
+            // The core reads some WAV files that Android does not know.
+            return post {
+                val answer = runCatching { wav(copy, displayName(uri)) }.getOrNull()
+                copy.delete()
+                done(if (answer != null) Result.success(answer) else Result.failure(fault))
+            }
         }
+        copy.delete()
         post {
             val result = runCatching { load(raw, format, displayName(uri)) }
             raw.delete()
             done(result)
         }
     }
+
+    /** Copies a file of another app. */
+    fun copyIn(uri: Uri, target: File) = try {
+        (context.contentResolver.openInputStream(uri) ?: throw IOException("no file")).use { from -> target.outputStream().use { from.copyTo(it, 1 shl 17) } }
+    } catch (e: Exception) {
+        target.delete()
+        throw ImportFault.unread(e, target.extension)
+    }
+
+    /** The reply of `clip.import` for a WAV file, or null when it is none. */
+    private fun wav(file: File, name: String): String? {
+        val answer = JSONObject(command(JSONObject().put("cmd", "bring.sound").put("file", "import/${file.name}").put("whole", true).toString()))
+        if (!answer.optBoolean("ok")) return if ("os error 28" in answer.optString("error")) answer.toString() else null
+        val part = answer.getJSONObject("result").getJSONArray("parts").getJSONObject(0)
+        return answer.put("result", JSONObject().put("clip", part["clip"]).put("name", name).put("seconds", part["seconds"])).toString()
+    }
+
+    fun ending(name: String): String = name.substringAfterLast('.', "").lowercase().takeIf { Regex("[a-z0-9]{1,5}").matches(it) } ?: "bin"
 
     private fun displayName(uri: Uri): String = fileName(uri).substringBeforeLast('.').ifBlank { "Audio" }
 

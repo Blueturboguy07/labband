@@ -34,7 +34,9 @@ const TEXT: Record<string, string> = {
   take_has_gaps: 'This recording has gaps. The phone was too slow',
   disk_error: 'The phone is full. A part of the recording is not saved',
   nothing_to_export: 'There is nothing to export yet',
-  decode_failed: 'This file does not open',
+  decode_failed: 'This file does not open. Change it to MP3, WAV or M4A and try again',
+  file_unread: 'LabBand cannot get this file from the other app. Save it on the phone first and try again',
+  file_long: 'This file is longer than 60 minutes. Cut it first',
   only_phone: 'This works in the app on a phone',
   busy: 'Another window is open',
   recording: 'Stop the recording first',
@@ -56,6 +58,7 @@ export const say = (e: unknown) => {
   // "No such file" says nothing without the command that looked for it.
   faults.push([/os error/.test(x?.message ?? '') && x.cmd, k, (x?.code || k === 'not_found') && x.message !== k && x.message, k === 'mic_failed' && device.get().fault].filter(Boolean).join(': ').slice(0, 160))
   if (faults.length > 5) faults.shift()
+  if (k === 'no_decoder') return `This phone cannot open ${x.message?.split(',')[0]} files. Change it to MP3, WAV or M4A first`
   return TEXT[k] ?? `Something went wrong (${k})`
 }
 /** The newest problems by their code, for a bug report. */

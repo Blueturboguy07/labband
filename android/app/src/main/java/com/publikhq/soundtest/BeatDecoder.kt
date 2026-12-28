@@ -7,12 +7,45 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.Buffer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
+
+/** `code` has a text in web/device.ts. The message is for a bug report: never the name of the file. */
+internal class ImportFault(val code: String, facts: String) : IOException(facts) {
+    companion object {
+        /** Endings of files that Android itself cannot read. */
+        private val STRANGE = setOf("wma", "aif", "aiff", "aifc", "caf", "avi", "ac3", "ape", "wv", "dsf", "dff", "wmv", "flv", "au")
+
+        private fun full(e: Throwable) = generateSequence(e) { it.cause }.take(4).any { Regex("ENOSPC|No space").containsMatchIn(it.message ?: "") }
+
+        /** The other app did not give the file. */
+        fun unread(e: Throwable, end: String) = when {
+            e is ImportFault -> e
+            full(e) -> ImportFault("phone_full", "$end, No space")
+            e is FileNotFoundException -> ImportFault("not_found", "$end, ${e.javaClass.simpleName}")
+            else -> ImportFault("file_unread", "$end, ${e.javaClass.simpleName}")
+        }
+
+        /** The file is here, but it did not become sound. */
+        fun unheard(e: Throwable, end: String, file: File?) = when {
+            full(e) -> ImportFault("phone_full", "$end, No space")
+            file?.length() == 0L -> ImportFault("empty_file", "$end, 0 bytes")
+            // no_decoder: the web side shows the first word.
+            e is ImportFault && e.code == "no_decoder" -> ImportFault(e.code, "${e.message}, $end")
+            e is BeatDecoder.Unknown && end in STRANGE -> ImportFault("no_decoder", "${end.uppercase()}, ${start(file)}")
+            e is ImportFault -> if (e.message!!.startsWith("$end, ")) e else ImportFault(e.code, "$end, ${e.message}")
+            else -> ImportFault("decode_failed", "$end, ${start(file)}, ${e.javaClass.simpleName} ${e.message?.take(80) ?: ""}".trim())
+        }
+
+        /** The first bytes tell the true type of a file. */
+        private fun start(file: File?) = runCatching { file!!.inputStream().use { s -> ByteArray(12).let { b -> (0 until s.read(b)).joinToString("") { "%02x".format(b[it]) } } } }.getOrDefault("no copy")
+    }
+}
 
 /** Decodes an audio file to raw interleaved float32 little-endian, piece by piece. */
 internal object BeatDecoder {
@@ -22,27 +55,33 @@ internal object BeatDecoder {
     private const val MAX_SECONDS = 60 * 60
     private const val STALL_MS = 10_000L
 
+    /** Android does not know the file, or it cannot jump in it: another app can give a stream and not a file. */
+    class Unknown(cause: Exception) : IOException("Android does not read it", cause)
+
     fun decode(context: Context, uri: Uri, target: File): Result {
         val extractor = MediaExtractor()
         try {
-            extractor.setDataSource(context, uri, null)
-            val track = (0 until extractor.trackCount).firstOrNull {
-                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: throw IOException("no audio track")
+            try { extractor.setDataSource(context, uri, null) } catch (e: Exception) { throw Unknown(e) }
+            val types = (0 until extractor.trackCount).map { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) ?: "" }
+            val sounds = types.indices.filter { types[it].startsWith("audio/") }
+            if (sounds.isEmpty()) throw if (types.isEmpty()) IOException("no tracks") else ImportFault("empty_file", "only ${types.joinToString("+")}")
+            // A film can have its first sound in a format without a decoder, and the next one in AAC.
+            val (track, codec) = sounds.firstNotNullOfOrNull { i ->
+                try { i to MediaCodec.createDecoderByType(types[i]) } catch (e: IllegalArgumentException) { null } catch (e: IOException) { null }
+            } ?: throw ImportFault("no_decoder", "${types[sounds[0]].substringAfter('/').uppercase()}, no decoder")
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
-            val mime = format.getString(MediaFormat.KEY_MIME)!!
+            val mime = types[track]
             // FLAC can hold 24 bits. Other formats lose nothing that matters in 16 bits.
             if (mime == MediaFormat.MIMETYPE_AUDIO_FLAC) {
                 format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_FLOAT)
             }
-            val codec = MediaCodec.createDecoderByType(mime)
             try {
                 codec.configure(format, null, null, 0)
                 codec.start()
                 return RandomAccessFile(target, "rw").use { file ->
                     file.setLength(0)
-                    pump(extractor, codec, file.channel)
+                    pump(extractor, codec, file.channel, mime.startsWith("audio/g711"))
                 }
             } finally {
                 codec.release()
@@ -52,22 +91,24 @@ internal object BeatDecoder {
         }
     }
 
-    private fun pump(extractor: MediaExtractor, codec: MediaCodec, out: FileChannel): Result {
+    private fun pump(extractor: MediaExtractor, codec: MediaCodec, out: FileChannel, pieces: Boolean): Result {
         val info = MediaCodec.BufferInfo()
         val writer = Writer(out)
+        // Android reads up to 64 KB of A-law or µ-law at once, but its decoder takes only 8 KB.
+        val big = if (pieces) ByteBuffer.allocateDirect(1 shl 17).apply { window(0, 0) } else null
         var inputDone = false
         var lastProgress = System.nanoTime()
         while (true) {
             if (!inputDone) {
                 val index = codec.dequeueInputBuffer(0)
                 if (index >= 0) {
-                    val size = extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
+                    val size = codec.getInputBuffer(index)!!.let { if (big == null) extractor.readSampleData(it, 0) else piece(extractor, big, it) }
                     if (size < 0) {
                         codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         inputDone = true
                     } else {
                         codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
-                        extractor.advance()
+                        if (big?.hasRemaining() != true) extractor.advance()
                     }
                     lastProgress = System.nanoTime()
                 }
@@ -92,6 +133,23 @@ internal object BeatDecoder {
         return writer.finish()
     }
 
+    /** The next part of `big` that `room` can hold. An empty `big` takes the next data of the file first. */
+    private fun piece(extractor: MediaExtractor, big: ByteBuffer, room: ByteBuffer): Int {
+        if (!big.hasRemaining()) {
+            big.window(0, big.capacity())
+            val size = extractor.readSampleData(big, 0)
+            big.window(0, maxOf(size, 0))
+            if (size < 0) return size
+        }
+        val from = big.position()
+        val end = big.limit()
+        val size = minOf(end - from, room.remaining())
+        big.window(from, from + size)
+        room.put(big)
+        big.window(from + size, end)
+        return size
+    }
+
     // Through the base class: Android 8 has no ByteBuffer.position that returns a ByteBuffer.
     private fun ByteBuffer.window(from: Int, to: Int) {
         val base: Buffer = this
@@ -100,9 +158,13 @@ internal object BeatDecoder {
         base.position(from)
     }
 
-    /** Turns PCM of the current format into float. The file keeps the rate and the channels of the first data. */
+    /** Turns PCM of the current format into float. The file keeps the rate and the channels of the first half second. */
     internal class Writer(private val out: FileChannel) {
         private var rate = 0
+        private var inRate = 0
+        /** Frames of the file at the last change of the rate, and frames that came in since then. */
+        private var base = 0L
+        private var fed = 0L
         private var channels = 0
         private var inChannels = 0
         private var encoding = AudioFormat.ENCODING_PCM_16BIT
@@ -116,12 +178,29 @@ internal object BeatDecoder {
             encoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) format.getInteger(MediaFormat.KEY_PCM_ENCODING)
                 else AudioFormat.ENCODING_PCM_16BIT
             if (inChannels < 1 || newRate < 1) throw IOException("bad format $format")
+            inRate = newRate
+            // HE-AAC can say the half rate and mono first.
             if (frames == 0L) {
                 rate = newRate
                 channels = inChannels
-            } else if (newRate != rate) {
-                throw IOException("the rate changes inside the file")
-            }
+            } else if (frames < rate / 2 && (newRate != rate || inChannels > channels)) again()
+            base = frames
+            fed = 0
+        }
+
+        /** Writes the short start once more, in the new format. */
+        private fun again() {
+            val old = ByteBuffer.allocate((frames * channels * 4).toInt())
+            out.position(0)
+            while (old.hasRemaining() && out.read(old) > 0) { /* more */ }
+            out.truncate(0)
+            old.window(0, old.capacity())
+            val next = Triple(inRate, inChannels, encoding)
+            inRate = rate; inChannels = channels; encoding = AudioFormat.ENCODING_PCM_FLOAT
+            rate = next.first; channels = next.second
+            frames = 0; base = 0; fed = 0
+            write(old.order(ByteOrder.LITTLE_ENDIAN))
+            inRate = next.first; inChannels = next.second; encoding = next.third
         }
 
         fun write(source: ByteBuffer) {
@@ -134,19 +213,28 @@ internal object BeatDecoder {
                 else -> throw IOException("unknown PCM encoding $encoding")
             }
             val count = source.remaining() / (width * inChannels)
-            val need = count * channels * 4
+            fed += count
+            val made = if (inRate == rate) count else (base + fed * rate / inRate - frames).toInt()
+            val need = made * channels * 4
             if (buffer.capacity() < need) buffer = ByteBuffer.allocateDirect(need).order(ByteOrder.LITTLE_ENDIAN)
             buffer.window(0, need)
             val start = source.position()
-            for (frame in 0 until count) {
-                val base = start + frame * inChannels * width
-                // After a change of the channels: mono goes to all, and extra channels fall away.
-                for (c in 0 until channels) buffer.putFloat(sample(source, base + (if (inChannels == 1) 0 else c % inChannels) * width))
+            // After a change of the channels: mono goes to all, and extra channels fall away.
+            fun at(frame: Int, c: Int) = sample(source, start + (frame * inChannels + (if (inChannels == 1) 0 else c % inChannels)) * width)
+            if (made == count) {
+                for (frame in 0 until count) for (c in 0 until channels) buffer.putFloat(at(frame, c))
+            } else {
+                // Another rate than the file: on a line between two samples.
+                for (frame in 0 until made) {
+                    val x = frame.toDouble() * count / made
+                    val i = x.toInt()
+                    for (c in 0 until channels) buffer.putFloat(at(i, c).let { it + (at(minOf(i + 1, count - 1), c) - it) * (x - i).toFloat() })
+                }
             }
             buffer.window(0, need)
             while (buffer.hasRemaining()) out.write(buffer)
-            frames += count
-            if (frames > MAX_SECONDS.toLong() * rate) throw IOException("longer than ${MAX_SECONDS / 60} minutes")
+            frames += made
+            if (frames > MAX_SECONDS.toLong() * rate) throw ImportFault("file_long", "longer than ${MAX_SECONDS / 60} minutes")
         }
 
         private fun sample(b: ByteBuffer, at: Int): Float = when (encoding) {
@@ -158,7 +246,7 @@ internal object BeatDecoder {
         }
 
         fun finish(): Result {
-            if (frames == 0L) throw IOException("no sound in the file")
+            if (frames == 0L) throw ImportFault("empty_file", "no sound")
             return Result(rate, channels, frames)
         }
     }
