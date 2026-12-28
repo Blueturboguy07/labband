@@ -30,7 +30,7 @@ xcrun simctl install "$phone" "$app"
 xcrun simctl privacy "$phone" grant photos-add "$bundle"
 # The self test ends the app by itself. The timer stops a test that hangs.
 xcrun simctl launch --console "$phone" "$bundle" -selftest -photos >"$out/selftest.txt" 2>&1 & test=$!
-( sleep 420; kill "$test" 2>/dev/null ) & timer=$!
+( sleep 600; kill "$test" 2>/dev/null ) & timer=$!
 # The self test waits 4 s at each line "PICTURE <name>".
 taken=" "
 while kill -0 "$test" 2>/dev/null; do

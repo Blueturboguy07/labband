@@ -185,20 +185,30 @@ extension SelfTest {
             window.v = document.querySelector('video'); v.src = Capacitor.convertFileSrc('\(path)'); v.currentTime = \(cut / 1000); window.played = 'waits';
             v.play().then(() => window.played = 'plays', e => window.played = String(e)); return '';
             """)
-        for _ in 0..<40 {
+        // A loaded runner needs more than 10 s for the first picture of the film (run 52270682820).
+        let asked = Date()
+        for _ in 0..<240 {
             if try await js("return v.currentTime > \(cut / 1000 + 0.5) ? 'yes' : ''") == "yes" { break }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
         let shown = try await js("return `${played}, ${v.videoWidth} x ${v.videoHeight}, at ${v.currentTime.toFixed(2)} s, error ${v.error && v.error.message}`")
         let moved = try await js("return v.currentTime > \(cut / 1000 + 0.5) ? 'yes' : ''")
-        check("the edit page plays the film", shown.hasPrefix("plays, 720 x 1280") && moved == "yes", shown)
+        check("the edit page plays the film", shown.hasPrefix("plays, 720 x 1280") && moved == "yes",
+              "\(shown), from \(String(format: "%.2f", cut / 1000)) s, after \(String(format: "%.1f", -asked.timeIntervalSinceNow)) s")
         _ = try await js("v.pause(); v.currentTime = \(cut / 1000 + 1); return ''")
+        // The picture of the simulator comes after the seek, and a loaded runner paints late.
+        for _ in 0..<40 {
+            if try await js("return v.seeking ? '' : 'yes'") == "yes" { break }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        try await Task.sleep(nanoseconds: 3_000_000_000)
         try await picture("edit")
         check("sound session after the film", session == before, session)
         check("the sound stream never stopped", try await count("stream") == streams + 2, try await js("return JSON.stringify(log.stream.slice(\(streams)))")) // our two notices of the background
 
         _ = try await js("window.shared = ''; t('share', {path: '\(video)'}).then(r => window.shared = r); return ''")
         check("share opens the sheet", try await sheet(UIActivityViewController.self) != nil, try await js("return shared"))
+        try await Task.sleep(nanoseconds: 3_000_000_000) // the sheet slides up late on a loaded runner
         try await picture("share")
         await dismiss()
         // The script gives the permission before the test, and it looks for the file in the photos.
