@@ -4,7 +4,7 @@ use crate::bits::CHUNK;
 use crate::fx::{make, Vals, VALS};
 use crate::pitch::{algo, mask, style, Tune};
 use crate::song::{Auto, Master, Now, Piece, Plan, Slot, Strip, Track};
-use crate::synth::{dialed, drum, patch, Clip, Hit, Pad, Sound, DRUMS};
+use crate::synth::{dialed, drum, patch, Clip, Hit, Pad, Sound, Tint, DRUMS};
 use crate::split::{stems, Splitter};
 use crate::disk::Samples;
 use crate::{bring, calibrate, clip, encode, lab, loops, wav, SR};
@@ -341,10 +341,14 @@ impl Control {
                         match self.clips.get_mut(&k) { Some(c) => { c.used = self.turn; c.clip.clone() } None => { let c = Arc::new(loops::pad(&kit, voice, key)); self.clips.insert(k, Cached { clip: c.clone(), used: self.turn }); c } }
                     };
                     let knob = |i: usize, d: f64| p["knobs"][i].as_f64().unwrap_or(d) as f32;
+                    // One bit for each dial with the way of BandLab. A pad from before 0.1.19 has none: its song keeps its sound.
+                    let law = or(p, "law", 0.0) as u8;
+                    let new = |i: usize| law >> i & 1 == 1;
+                    let (side, turn) = (knob(1, 0.5) * 2.0 - 1.0, knob(1, 0.5).clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2);
                     let (from, to) = (or(p, "from", 0.0).clamp(0.0, 1.0), or(p, "to", 1.0).clamp(0.0, 1.0));
                     let top = if p["loud"] == true { c.audio.iter().fold(0.01f32, |a, s| a.max(s.abs())) } else { 1.0 };
-                    Some(Pad { from, to: to.max(from + 0.001), trig: or(p, "trig", 1.0) as u8, group: or(p, "group", 0.0) as u8, gain: crate::song::fader(knob(0, 0.7)) / top, pan: knob(1, 0.5) * 2.0 - 1.0,
-                        rate: ((knob(2, 0.5) as f64 * 24.0 - 12.0) / 12.0).exp2(), attack: knob(3, 0.0).powi(2) * 2.0, release: 0.005 + knob(4, 0.22).powi(2) * 3.0, tone: knob(5, 0.5), back: p["back"] == true, clip: c })
+                    Some(Pad { from, to: to.max(from + 0.001), trig: or(p, "trig", 1.0) as u8, group: or(p, "group", 0.0) as u8, gain: crate::song::fader(knob(0, 0.7)) / top, pan: if new(1) { [turn.cos(), turn.sin()].map(|g| g.max(0.0) * std::f32::consts::SQRT_2) } else { [1.0 - side.max(0.0), 1.0 + side.min(0.0)] },
+                        rate: ((knob(2, 0.5) as f64 * 24.0 - 12.0) / 12.0).exp2(), attack: knob(3, 0.0).powi(2) * if new(3) { 1.0 } else { 2.0 }, release: if new(4) { knob(4, 0.22).powi(2) * 5.0 } else { 0.005 + knob(4, 0.22).powi(2) * 3.0 }, tone: Tint::new(knob(5, 0.5), !new(5)), back: p["back"] == true, clip: c })
                 }).collect())
             }
             _ => Sound::None,
@@ -510,8 +514,9 @@ impl Control {
                 let tempo = pcm.tempo;
                 let made = self.stem(&mut pcm, v["whole"] == true, shared)?;
                 let _ = fs::remove_file(path);
-                self.sketches.push(Some(made.sketch));
-                return Ok(json!({"n": self.sketches.len() - 1, "seconds": made.seconds, "stereo": made.stereo, "peak": made.peak, "rate": pcm.rate, "tempo": tempo,
+                // Only the page with many files looks for the finished mix.
+                let n = (v["whole"] != true).then(|| { self.sketches.push(Some(made.sketch)); self.sketches.len() - 1 });
+                return Ok(json!({"n": n, "seconds": made.seconds, "stereo": made.stereo, "peak": made.peak, "rate": pcm.rate, "tempo": tempo,
                     "parts": made.parts.iter().map(|(c, at, s)| json!({"clip": c, "at": at, "seconds": s})).collect::<Vec<_>>()}));
             }
             "bring.notes" => {
@@ -529,11 +534,16 @@ impl Control {
             "clip.drop" => {
                 for n in list(&v["clips"]).iter().filter_map(Value::as_str) { if n.starts_with("file-") || n.starts_with("take-") { self.unmark(&format!("\"{n}\"")); self.clips.remove(n); let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", safe(n)?))); } }
             }
-            // The import is over. `drop`: sounds that the user does not want.
+            // An import is over. `files`: what it left in the folder `import`. `of`: its numbers from `bring.sound`. `drop`: sounds that the user does not want.
+            // Another import can be at work, so nothing else goes. The connector empties the folder when the app starts.
             "bring.end" => {
-                self.sketches.clear();
+                match v["of"].as_array() {
+                    Some(of) => for n in of.iter().filter_map(Value::as_u64) { if let Some(s) = self.sketches.get_mut(n as usize) { *s = None } },
+                    None => self.sketches.clear(),
+                }
+                while let Some(None) = self.sketches.last() { self.sketches.pop(); }
                 for n in list(&v["drop"]).iter().filter_map(Value::as_str) { if n.starts_with("file-") { self.clips.remove(n); let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", safe(n)?))); } }
-                let _ = fs::remove_dir_all(self.dir.join("import"));
+                for f in list(&v["files"]).iter().filter_map(Value::as_str) { if f.starts_with("import/") { let _ = fs::remove_file(self.dir.join(safe(f)?)); } }
             }
             // A part of a sound with work on it, as a new file: cleaner, other voice.
             "clip.print" => {

@@ -202,6 +202,7 @@ final class SelfTest {
         check("importAudio", Self.ok(Self.object(imported)), Self.text(Self.object(imported)))
         let left = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasSuffix(".raw") }
         check("no temp file stays", left.isEmpty)
+        try await imports(beat)
 
         let asked = Date()
         let take = try await js("return JSON.stringify(await cmd({cmd: 'record.start', track: 'a', at: 0, lead: 0}))")
@@ -242,6 +243,27 @@ final class SelfTest {
         try await sheets(beat)
         print("     state: \(Self.object(restarted)["state"] ?? "")")
         print("     streams: \(try await js("return JSON.stringify(window.log.stream)"))")
+    }
+
+    /// Report c74cc14d: the end of one import took the file of the next one.
+    private func imports(_ beat: URL) async throws {
+        let folder = plugin.audio.projectURL.appendingPathComponent("import")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["one.m4a", "two.m4a"] { try FileManager.default.copyItem(at: beat, to: folder.appendingPathComponent(name)) }
+        let text = try await js("""
+            const parts = []; await Capacitor.Plugins.Studio.addListener('decoding', d => parts.push(d));
+            const raw = await Capacitor.Plugins.Studio.decode({file: 'import/two.m4a'});
+            await cmd({cmd: 'bring.end', files: ['import/one.m4a'], of: [], drop: []});
+            return JSON.stringify([await cmd({cmd: 'bring.sound', whole: true, ...raw}), parts.length, parts[0]]);
+            """)
+        check("the end of an import leaves the file of another one", text.contains(#""ok":true"#), String(text.prefix(300)))
+        check("the decoder tells its place", text.contains(#""file":"import\/two.m4a""#) || text.contains(#""file":"import/two.m4a""#))
+        check("no imported file stays", try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+        let old = self.folder.appendingPathComponent("stopped/import/left.f32")
+        try FileManager.default.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("left".utf8).write(to: old)
+        _ = StudioAudio(projectURL: self.folder.appendingPathComponent("stopped"))
+        check("a stopped app leaves no files", !FileManager.default.fileExists(atPath: old.path))
     }
 
     /// The system sheets open. The test then answers in place of the user.

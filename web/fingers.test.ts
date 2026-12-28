@@ -1,0 +1,153 @@
+// The sampler under real fingers: two fingers on one pad, Play during a pad recording, two fingers on the waveform, Back during a drag, and own kits.
+// There is no page here: a component runs with small hooks, and its handlers get the events of the fingers.
+import { strict as is } from 'node:assert'
+import * as React from 'react'
+import { createServer } from 'vite'
+
+const none = () => {}, page = new EventTarget(), box = new Map<string, string>()
+/** The page finds the pad at x: 100 px for each pad. */
+const padAt = (x: number) => ({ closest: (s: string) => s === '[data-pad]' && x >= 0 ? { dataset: { pad: String(Math.floor(x / 100)) } } : null })
+const on = { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), dispatchEvent: page.dispatchEvent.bind(page) }
+Object.assign(globalThis, on, { window: globalThis, innerWidth: 411, innerHeight: 800, location: { hash: '' }, document: { ...on, hidden: false, elementFromPoint: padAt, querySelector: () => ({ getBoundingClientRect: () => ({ width: 411 }) }) }, matchMedia: () => ({ matches: false, ...on }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
+const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
+console.warn = none
+const [store, { engine }, song, view, pads] = await Promise.all(['/store.ts', '/engine.ts', '/packs/beats/song.ts', '/packs/beats/state.tsx', '/packs/beats/pads.tsx'].map(f => vite.ssrLoadModule(f))), { project, ui, shelf, undo } = store, { bx } = view
+
+/** Draws a component. `close` = it goes away. */
+function open(draw: () => any) {
+  const cells: any[] = [], after: (() => void)[] = [], inside = (React as any).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
+  let n = 0
+  const cell = (make: () => any) => { const i = n++; return cells[i] ??= make() }
+  const effect = (run: () => any) => { cell(() => { const end = run(); if (end) after.push(end); return true }) }
+  const hooks = { useRef: (v: any) => cell(() => ({ current: v })), useState: (v: any) => { const c = cell(() => ({ v: typeof v === 'function' ? v() : v })); return [c.v, (x: any) => { c.v = typeof x === 'function' ? x(c.v) : x }] }, useMemo: (f: () => any) => f(), useCallback: (f: any) => f, useEffect: effect, useLayoutEffect: effect, useSyncExternalStore: (_: any, get: () => any) => get() }
+  return { draw: () => { const was = inside.H; n = 0; inside.H = hooks; try { return draw() } finally { inside.H = was } }, close: () => after.forEach(f => f()) }
+}
+/** All elements below one. */
+const all = (e: any): any[] => Array.isArray(e) ? e.flatMap(all) : e?.props ? [e, ...all(e.props.children)] : []
+const finger = (type: string, pointerId: number, x: number, time: number, more = {}) => Object.defineProperties(new Event(type), Object.fromEntries(Object.entries({ timeStamp: time, pointerId, button: 0, clientX: x, clientY: 0, ...more }).map(([k, value]) => [k, { value }])))
+const send = (type: string, id: number, x: number, time = 0) => { page.dispatchEvent(finger(`pointer${type}`, id, x, time)) }
+const grid = { querySelector: () => null, style: { setProperty: none } }
+const press = (el: any, id: number, x: number, time = 0) => el.props.onPointerDown(finger('pointerdown', id, x, time, { stopPropagation: none, currentTarget: { parentElement: grid } }))
+
+const track = () => project.get().tracks.at(-1), padsNow = () => song.sampler(track()).pads
+/** A new song with a sampler. */
+function start(...own: any[]) {
+  project.set({ tracks: [], past: [], future: [], transport: 'stopped', tempo: 120 }); bx.reset(); ui.set({ toast: null })
+  song.newSampler(); song.setData(track().id, { pads: [...own, ...Array(16 - own.length).fill(null)] }, true); project.set({ past: [] })
+}
+let red = 0
+const check = async (name: string, run: () => unknown) => { try { await run(); console.log(`  ok ${name}`) } catch (e) { red++; console.log(`  RED ${name}: ${(e as Error).message}`) } }
+
+await check('two fingers on one pad during a recording', () => {
+  start(song.newPad('One'), song.newPad('Two'))
+  const t = track(), sent: [number, number][] = [], { lastTake } = store, touch = engine.touch, heard = engine.heardAt
+  engine.touch = (_: string, m: number, v: number) => { sent.push([m, v]) }; engine.heardAt = (when: number) => when / 1000
+  Object.assign(lastTake, { start: 0, track: t.id, notes: [] }); project.set({ transport: 'recording' })
+  const pad = (i: number) => open(() => pads.PadButton({ t, i, pad: padsNow()[i], sel: false })).draw()
+  press(pad(0), 1, 50, 0); press(pad(1), 2, 150, 100); send('move', 2, 50, 250); send('up', 2, 50, 400)
+  is.deepEqual(sent, [[36, .8], [37, .8], [37, 0], [36, .8]], 'the pad goes on while one finger is down')
+  send('up', 1, 50, 600)
+  is.deepEqual(sent.at(-1), [36, 0])
+  is.deepEqual(lastTake.notes.map((n: any) => [n.m, n.t, +n.d.toFixed(3)]), [[36, 0, .5], [37, .2, .3], [36, .5, .7]], 'each note has its end')
+  Object.assign(engine, { touch, heardAt: heard }); project.set({ transport: 'stopped' })
+})
+
+await check('Play during a pad recording', async () => {
+  start(null)
+  const was = { ...engine }
+  // As the core: Play is refused, and each stop ends the recording and gives the take.
+  let runs = false
+  const end = () => { const take = runs ? { clip: 'take-1', seconds: 2 } : null; runs = false; return take }
+  Object.assign(engine, { sample: async (go: boolean) => { if (go) { runs = true; return null } return end() }, play: () => { if (runs) Promise.resolve().then(() => { ui.set({ toast: 'Stop the recording first' }); engine.tell().stopped() }) }, stop: async () => end() })
+  await pads.tape(track(), 0, true); store.play(); await new Promise(r => setTimeout(r, 5))
+  is.deepEqual([ui.get().toast, project.get().transport], ['Stop the recording first', 'stopped'])
+  await pads.tapeEnd(track().id, 0)
+  is.equal(padsNow()[0]?.clip, 'take-1', 'the take is on its pad')
+  store.play(); is.equal(project.get().transport, 'playing', 'then the song plays'); await store.stop()
+  Object.assign(engine, was)
+})
+
+await check('two fingers on the waveform', () => {
+  start(song.newPad('One', { start: .25, end: .75 }))
+  const c = open(() => pads.WaveBox({ i: 0, pad: padsNow()[0] })), now = () => [padsNow()[0].start, padsNow()[0].end].map(x => +x.toFixed(4))
+  const draw = () => { const el = c.draw(); el.props.ref.current = { clientWidth: 360, getBoundingClientRect: () => ({ left: 0, width: 360 }) }; const m = all(el).filter(e => e.props.role === 'slider'); return { el, a: m[0], z: m[1] } }
+  // One finger moves one marker, in one step. A tap on a marker does nothing.
+  let d = draw(); press(d.a, 1, 90); send('move', 1, 126); send('move', 1, 108); send('up', 1, 108)
+  is.deepEqual([now(), project.get().past.length], [[.3, .75], 1]); undo(); is.deepEqual(now(), [.25, .75])
+  d = draw(); press(d.z, 1, 275); send('up', 1, 275); is.deepEqual(now(), [.25, .75])
+  // Both fingers come from the edges and take both markers.
+  project.set({ past: [] }); d = draw(); press(d.a, 1, 90); send('move', 1, 100); press(d.z, 2, 270)
+  is.deepEqual([now(), project.get().past.length], [[.25, .75], 0], 'the second finger puts the marker back')
+  send('move', 1, 150); send('move', 2, 200); send('up', 1, 150); send('up', 2, 200)
+  is.deepEqual([now(), project.get().past.length], [[.25, .75], 0], 'the sound is not cut')
+  // The first finger on a marker, the second one beside it: twice as far apart is twice as wide. The tap after it shows the zoom.
+  d = draw(); press(d.a, 1, 90); send('move', 1, 100); press(d.el, 2, 190); send('move', 2, 280); send('up', 2, 280); send('up', 1, 100)
+  is.deepEqual(now(), [.25, .75]); d = draw(); press(d.el, 3, 0); send('up', 3, 0)
+  is.deepEqual(now(), [.1389, .75], 'the zoom works')
+})
+
+await check('Back while a pad is on the finger', () => {
+  for (const how of ['stays open', 'closes during the drag', 'closes before the drag']) {
+    start(song.newPad('One')); bx.set({ editing: true })
+    const p = open(() => pads.Pads({ t: track(), small: true })), carried = () => all(p.draw())[0].props.className.includes('carry'), pad = open(() => pads.PadButton({ t: track(), i: 0, pad: padsNow()[0], small: true, sel: true })).draw()
+    p.draw(); press(pad, 1, 50)
+    if (how === 'closes before the drag') p.close()
+    send('move', 1, 150); is.equal(carried(), how !== 'closes before the drag', how)
+    if (how === 'closes during the drag') { p.close(); is.equal(carried(), false, 'nothing is on the finger') }
+    send('move', 1, 160); send('up', 1, 160)
+    is.equal(padsNow()[1]?.name, how === 'stays open' ? 'One' : undefined, how)
+    is.equal(carried(), false)
+  }
+})
+
+await check('the page closes under a finger', () => {
+  for (const small of [false, true]) {
+    start(song.newPad('One', { trig: 'Loop' }), song.newPad('Two'))
+    const t = track(), sent: [number, number][] = [], touch = engine.touch
+    engine.touch = (_: string, m: number, v: number) => { sent.push([m, v]) }
+    const page = open(() => pads.Pads({ t, small })), pad = (i: number) => open(() => pads.PadButton({ t, i, pad: padsNow()[i], small, sel: false })).draw()
+    page.draw(); press(pad(0), 1, 50); page.close()
+    is.deepEqual(sent, [[36, .8], [36, 0]], 'the pad stops with its page')
+    // The finger goes on: it plays nothing, and its end is not a second end.
+    send('move', 1, 150); send('up', 1, 150); is.equal(sent.length, 2, 'the old finger plays nothing')
+    // A finger with a lost end does not count for the next one.
+    press(pad(0), 2, 50); send('up', 2, 50); is.deepEqual(sent.slice(2), [[36, .8], [36, 0]], 'the next finger stops the pad')
+    engine.touch = touch
+  }
+})
+
+await check('own kits', () => {
+  start(song.newPad('One')); shelf.set({ extra: {} })
+  const s = open(() => pads.Sampler()), part = (name: string) => all(s.draw()).find(e => e.type?.name === name)
+  const head = () => part('Head').props.sub, menu = () => { bx.set({ pop: 'menu' }); return part('Menu').props.items }, labels = () => menu().map((m: any) => m.label).join()
+  const volume = (v: number) => song.setPad(track(), 0, { knobs: [v, .5, .5, 0, .2, .5] }), kits = () => shelf.get().extra.kits.map((k: any) => [k.name, k.pads[0].name, k.pads[0].knobs[0]])
+  /** Save as: gives the question, if there is one. */
+  const saveAs = (name: string) => {
+    bx.set({ pop: 'save' })
+    const el = part('SaveKit'), d = open(() => el.type(el.props))
+    all(d.draw()).find(e => e.type?.name === 'Field').props.onChange(name)
+    all(d.draw()).find(e => e.type?.name === 'DialogButtons').props.onYes()
+    const ask = d.draw(); return ask.type.name === 'Ask' ? ask : null
+  }
+  const load = (name: string, own?: any[]) => { bx.set({ view: 'kits', pop: '' }); part('KitPage').props.pick(name, own) }
+  saveAs('My Kit'); is.deepEqual([head(), labels()], ['My Kit', 'Save as,Clear'])
+  volume(.1); is.deepEqual([head(), labels()], ['My Kit (edited)', 'Save as,Save,Clear'])
+  menu().find((m: any) => m.label === 'Save').run(); is.deepEqual([head(), labels(), kits()], ['My Kit', 'Save as,Clear', [['My Kit', 'One', .1]]])
+  // One step back is the same sound, the next one is another sound than the saved kit.
+  undo(); is.deepEqual([head(), labels()], ['My Kit', 'Save as,Clear'])
+  undo(); is.deepEqual([head(), labels()], ['My Kit (edited)', 'Save as,Save,Clear'], 'after Undo')
+  menu().find((m: any) => m.label === 'Save').run(); is.deepEqual([head(), kits()], ['My Kit', [['My Kit', 'One', .7]]])
+  // A ready kit with the name of an own kit never writes over it without a question.
+  is.equal(saveAs('Festival'), null); load('Festival'); is.deepEqual([head(), labels()], ['Festival', 'Save as,Clear'])
+  volume(.2); is.deepEqual([head(), labels()], ['Festival (edited)', 'Save as,Clear'], 'no Save for a ready kit')
+  const ask = saveAs('Festival'), first = () => kits().find((k: any) => k[0] === 'Festival')
+  is.deepEqual(first(), ['Festival', 'One', .7], 'the own kit stays'); is.ok(ask, 'a question comes')
+  ask.props.buttons.find((b: any) => b[0] === 'Overwrite')[1](); is.deepEqual([first(), head(), kits().length], [['Festival', 'Kick', .2], 'Festival', 2])
+  // The own kit from the list has Save again.
+  load('My Kit', shelf.get().extra.kits.find((k: any) => k.name === 'My Kit').pads); is.equal(head(), 'My Kit'); volume(.3); is.equal(labels(), 'Save as,Save,Clear')
+})
+
+await vite.close()
+is.equal(red, 0, `${red} red`)
+console.log('fingers: ok')
+process.exit()

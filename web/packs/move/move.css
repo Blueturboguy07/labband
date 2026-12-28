@@ -35,7 +35,7 @@
 .mv-row { display: flex; align-items: center; min-height: 56px; padding-left: 14px; } .mv-row + .mv-row { border-top: 1px solid var(--line); }
 .mv-row .kind { flex: none; width: 32px; display: flex; color: var(--muted); } .mv-row[data-state=ok] .kind { color: var(--text); } .mv-row[data-state=bad] .kind, .mv-row[data-state=bad] small { color: var(--warn); } .mv-row[data-state=wait] { opacity: .5; }
 .mv-row .what { position: relative; flex: 1; min-width: 0; padding: 8px 0; } .mv-row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 20px; font-weight: 620; } .mv-row small { display: block; font-size: 12px; line-height: 16px; color: var(--muted); }
-.mv-row em { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--brand); transition: width .1s linear; }
+.mv-row em { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--brand); }
 .mv-row button { flex: none; width: 44px; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--text); } .mv-row button[aria-pressed=true] { color: var(--faint); } .mv-row button:last-child { color: var(--muted); }
 .mv-wait { display: flex; align-items: center; gap: 12px; min-height: 56px; } .mv-wait i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--text); animation: gate-turn .8s linear infinite; }
 .mv-more { padding: 0 2px; }

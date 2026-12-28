@@ -124,16 +124,18 @@ export function Slider({ label, value, onChange, style, tip, showTip, tap, start
 }
 
 /** value is 0..1. Drag up or down: 100 px is the full way. A double tap goes back to `start`. `ticks` draws a ring of marks around the dial. */
+/** `way`: a slower dial. That many px are the full way, the first 10 px do nothing, and then the value goes on from its place without a jump. */
 /** `arc`: a line of this color goes from the middle to the value. `dots`: seven dots above the dial, and the hand has this color. */
-export function Knob({ label, value, start = .5, size = 24, ticks = 0, arc, dots, tip, showTip, onChange }: { label: string; value: number; start?: number; size?: number; ticks?: number; arc?: string; dots?: string; tip?: string; showTip?: boolean; onChange: (v: number) => void }) {
+export function Knob({ label, value, start = .5, size = 24, ticks = 0, arc, dots, tip, showTip, way, onChange }: { label: string; value: number; start?: number; size?: number; ticks?: number; arc?: string; dots?: string; tip?: string; showTip?: boolean; way?: number; onChange: (v: number) => void }) {
   const [held, setHeld] = useState(false), twice = useTwice()
   const down = (e: PointerEvent<SVGSVGElement>) => {
     e.stopPropagation()
-    const from = value
+    const from = value, y = e.clientY
+    let lost = 0
     twice.down(e)
     drag(e, {
-      axis: 'y', start: () => { gesture.start(); setHeld(true) },
-      move: (_, dy) => onChange(Math.min(1, Math.max(0, from - dy / 100))),
+      axis: 'y', slop: way && 10, start: m => { if (way) lost = m.clientY - y; gesture.start(); setHeld(true) },
+      move: (_, dy) => onChange(Math.min(1, Math.max(0, from - (dy - lost) / (way ?? 100)))),
       end: () => { gesture.end(); setHeld(false) },
     })
   }

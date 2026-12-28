@@ -145,6 +145,27 @@ class BadPhoneTest {
         }
     }
 
+    /** Report 9726ed78: the phone left the fast way with an older core, and its delay stays high. A better core tries it one time again. A phone that is still too slow goes back and stays there. */
+    @Test fun aBetterCoreTriesTheFastWayAgain() {
+        val saved = InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("sound", 0)
+        fun opens(name: String): Int { on(name) { studio.setInput("") }; log("$name: ${studio.facts()}"); return way() }
+        phone {
+            on("start") { studio.start(true) }
+            saved.edit().putInt("way", 1).putString("android", Build.FINGERPRINT).putInt("core", Studio.CORE).commit()
+            assertEquals("the same core", 1, opens("the same core"))
+            saved.edit().remove("core").commit() // up to version 0.1.18
+            assertEquals("a better core", 0, opens("a better core"))
+            Faults.late(0, true)
+            for (i in 1..50) if (JSONObject(studio.describe()).optInt("way") == 0) Thread.sleep(500)
+            on(studio.facts()) {}
+            assertEquals("the phone is still too slow", 1, way())
+            Faults.none()
+            assertEquals("the phone tries it only one time", 1, opens("the next start"))
+            assertEquals(Studio.CORE, saved.getInt("core", 0))
+            fast()
+        }
+    }
+
     /** The stream opens without an error, but Android never asks for sound. */
     @Test fun aWayWithoutCallbacksIsLeft() {
         for (withMic in listOf(false, true)) {

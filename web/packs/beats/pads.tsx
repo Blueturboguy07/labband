@@ -1,8 +1,8 @@
 // Sampler (16 pads, pad editor) and looper (24 loops, live effects).
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointer } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointer } from 'react'
 import { Ask, Dialog, DialogButtons, Field, Icon, Knob, Menu, Sheet } from '../../ui'
-import { drag, haptic, hold, muteClick } from '../../feel'
-import { edit, gesture, makeStore, project, shelf, stop, ui, type Track } from '../../store'
+import { SLOP, drag, haptic, muteClick } from '../../feel'
+import { edit, gesture, makeStore, project, shelf, stop, taping, ui, type Track } from '../../store'
 import { engine } from '../../engine'
 import { say } from '../../device'
 import { openReport } from '../../report'
@@ -12,6 +12,7 @@ import { selected, useTrack } from '../../screens/tracks'
 import { KNOBS, kitPads, loopPack, newPad, newLooper, sampler, setData, setPad, touchNote, type Pad } from './song'
 import { Head, I, T, at, bx, pop } from './state'
 import { Browser, KitPage } from './browse'
+import { FINE, WAY, dialText, notch, pinched, zoomed, type Zoom } from './dials'
 import { packInfo } from './library'
 import { NoteEditor } from './notes'
 import { appBox, useWide } from '../../wide'
@@ -39,17 +40,15 @@ function PadWave({ pad, n = 60, whole }: { pad: Pad; n?: number; whole?: boolean
   return <svg className="bx-pwave" viewBox={`0 -1.05 ${n - 1} 2.1`} preserveAspectRatio="none" aria-hidden><path d={outline(v)} /></svg>
 }
 
-/** The pad that records now. With the lock closed it goes on without the finger. */
-const taping = makeStore<{ pad: number; from: number; locked: boolean; near: boolean } | { pad: -1 }>({ pad: -1 })
 const PULL = 44
 let begun: Promise<unknown> = Promise.resolve()
-async function tape(t: Track, i: number) {
+export async function tape(t: Track, i: number, locked = false) {
   if (project.get().transport !== 'stopped') await stop()
-  taping.set({ pad: i, from: 0, locked: false, near: false })
+  taping.set({ pad: i, from: 0, locked, near: false })
   haptic('hold')
   begun = engine.sample(true).then(() => { taping.set({ from: performance.now() }); return true }, e => { taping.set({ pad: -1 }); ui.set({ toast: say(e) }); return false })
 }
-async function tapeEnd(id: string, i: number) {
+export async function tapeEnd(id: string, i: number) {
   const ok = await begun
   if (taping.get().pad !== i) return
   taping.set({ pad: -1 })
@@ -83,7 +82,7 @@ function ArmedPad({ t, i }: { t: Track; i: number }) {
     }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
   }
-  return <div className={['bx-pad sel armed', on && 'tape', locked && 'locked'].filter(Boolean).join(' ')}>
+  return <div data-pad={i} className={['bx-pad sel armed', on && 'tape', locked && 'locked'].filter(Boolean).join(' ')}>
     {on ? <button className="whole" aria-label={`Stop recording on pad ${i + 1}`} onClick={() => { if (locked) tapeEnd(t.id, i) }}>{locked ? <i className="stop" /> : <Icon name="mic" size={24} />}<TapeTime from={from} /></button>
       : <><b>{i + 1}</b><button aria-label={`Add a sound to pad ${i + 1}`} onClick={() => bx.set({ pop: 'add' })}><Icon name="addsample" size={24} /></button><i className="line" /></>}
     <button className="mic" aria-label={`Hold to record on pad ${i + 1}`} style={on ? { opacity: 0, pointerEvents: 'none' } : undefined} onPointerDown={down}><Icon name="mic" size={24} /></button>
@@ -105,42 +104,83 @@ async function fill(track: string, pad: number) {
   } catch { if (!stopped()) ui.set({ toast: { text: 'Unable to import file. Please check that your file is not corrupted.', label: 'Report', run: openReport } }) }
   drop(mine)
 }
-const FillingPad = ({ i, f }: { i: number; f: Filling }) => <div className="bx-pad sel fill"><b>{i + 1}</b>
+const FillingPad = ({ i, f }: { i: number; f: Filling }) => <div data-pad={i} className="bx-pad sel fill"><b>{i + 1}</b>
   <button aria-label="Cancel" onClick={() => drop(f)}><svg className="arc" width="42" height="42" viewBox="-21 -21 42 42"><circle r="19.2" pathLength="360" /></svg><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1.300 1.300l9.400 9.400M10.700 1.300l-9.400 9.400" /></svg></button></div>
-/** The pad that lies on the finger and the pad below it. */
-const carry = makeStore<{ from: number; to: number }>({ from: -1, to: -1 })
-function PadButton({ t, i, pad, small, sel }: { t: Track; i: number; pad: Pad | null; small?: boolean; sel: boolean }) {
-  const ref = useRef<HTMLButtonElement>(null), armed = bx.use(s => !pad && (s.pop === 'add' || s.pop === 'arm') && s.pad === i), taped = taping.use().pad, dim = taped >= 0 && taped !== i, lifted = carry.use(c => c.from === i ? 1 : c.to === i ? 2 : 0), filled = filling.use(f => f.list.find(x => x.track === t.id && x.pad === i))
-  /** In the editor: hold a pad, then pull it to another pad. That pad gets a copy. */
-  const lift = (e: ReactPointer) => {
-    const node = ref.current!, id = e.pointerId, { clientX: x, clientY: y } = e, over = (m: PointerEvent) => { const el = document.elementsFromPoint(m.clientX, m.clientY).find(n => n !== node && n instanceof HTMLElement && n.dataset.pad) as HTMLElement | undefined; return el ? Number(el.dataset.pad) : -1 }
-    hold(e, () => {
-      muteClick(); touchNote(t, NOTE + i, 0); node.classList.remove('lit'); carry.set({ from: i, to: -1 })
-      const move = (m: PointerEvent) => { if (m.pointerId !== id) return; node.style.transform = `translate(${m.clientX - x}px, ${m.clientY - y}px) scale(1.06)`; const to = over(m); if (to !== carry.get().to) { carry.set({ to }); if (to >= 0) haptic('switch') } }
-      const up = (m: PointerEvent) => {
-        if (m.pointerId !== id) return
-        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
-        const { to } = carry.get(), now = sampler(selected()).pads[i]
-        node.style.transform = ''; carry.set({ from: -1, to: -1 })
-        if (m.type === 'pointerup' && to >= 0 && now) { setPad(selected(), to, { ...now }); bx.set({ pad: to }) }
-      }
-      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
-    })
+/** The pads of a track now. A finger can stay down while they change. */
+const padsOf = (t: Track) => sampler(project.get().tracks.find(x => x.id === t.id) ?? t).pads
+/** The pad under the finger, or null between the pads. */
+const under = (m: PointerEvent) => { const el = document.elementFromPoint(m.clientX, m.clientY)?.closest<HTMLElement>('[data-pad]'); return el ? Number(el.dataset.pad) : null }
+const dark: number[] = []
+/** The fingers on each pad: the pad stops when the last one goes. */
+const held = new Map<string, number>()
+/** Ends each finger that plays now. A page that closes calls them, because the end of its fingers can get lost. */
+const playing = new Set<() => void>()
+/** One finger plays the pad under it: the pad that it leaves stops, the pad that it reaches begins. On an empty pad nothing sounds. `stay`: only the first pad, because in the editor a drag makes a copy. Gives a function that ends the note. */
+function playPads(t: Track, first: number, e: ReactPointer<HTMLElement>, stay = false) {
+  const id = e.pointerId, grid = e.currentTarget.parentElement!, light = (k: number, on: boolean) => grid.querySelector(`[data-pad="${k}"]`)?.toggleAttribute('data-lit', on)
+  let at = -1, stopIt = (_: number) => {}
+  const to = (k: number, when: number) => {
+    if (k === at) return
+    stopIt(when); at = k; stopIt = () => {}
+    const pad = padsOf(t)[k]
+    if (!pad) return
+    const key = `${t.id}:${k}`
+    held.set(key, (held.get(key) ?? 0) + 1)
+    clearTimeout(dark[k]); light(k, true); touchNote(t, NOTE + k, .8, when)
+    stopIt = end => { const left = held.get(key)! - 1; held.set(key, left); if (left) return; touchNote(t, NOTE + k, 0, end); dark[k] = window.setTimeout(() => light(k, false), pad.trig === 'Gate' ? 0 : 350) }
   }
-  const down = (e: ReactPointer) => {
+  const move = (m: PointerEvent) => { if (m.pointerId !== id) return; const k = under(m); if (k !== null && k !== at) { muteClick(); to(k, m.timeStamp) } }
+  const end = (when = performance.now()) => { to(-1, when); playing.delete(end); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
+  const up = (m: PointerEvent) => { if (m.pointerId === id) end(m.timeStamp) }
+  playing.add(end); to(first, e.timeStamp)
+  if (!stay) window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
+  return end
+}
+/** In the editor, one drag takes a copy of a pad along (`from`). `to`: the pad under the finger, BIN = the box that deletes, -1 = nothing. */
+const BIN = 16
+const carry = makeStore<{ from: number; to: number }>({ from: -1, to: -1 })
+/** Counts the closed pages: a drag ends with its page. */
+let closed = 0
+function carryPad(t: Track, i: number, e: ReactPointer<HTMLElement>, quiet: () => void) {
+  const grid = e.currentTarget.parentElement!
+  const page = closed
+  let mine = false
+  drag(e, {
+    slop: 10, start: () => { if (page !== closed || carry.get().from >= 0) return; mine = true; quiet(); carry.set({ from: i, to: -1 }) },
+    move: (dx, dy, m) => {
+      if (!mine || page !== closed) return
+      grid.style.setProperty('--dx', `${dx}px`); grid.style.setProperty('--dy', `${dy}px`)
+      const k = document.elementFromPoint(m.clientX, m.clientY)?.closest('[data-bin]') ? BIN : under(m) ?? -1, to = k === i ? -1 : k
+      if (to !== carry.get().to) { carry.set({ to }); if (to >= 0) haptic('switch') }
+    },
+    end: ({ ok }) => {
+      if (!mine || page !== closed) return
+      const { to } = carry.get(), pad = padsOf(t)[i], now = project.get().tracks.find(x => x.id === t.id)
+      carry.set({ from: -1, to: -1 })
+      if (!ok || to < 0 || !pad || !now) return
+      if (to === BIN) return setPad(now, i, null)
+      setPad(now, to, { ...pad }); bx.set({ pad: to })
+    },
+  })
+}
+/** The copy that follows the finger. It stands on its pad and moves with `--dx` and `--dy`. */
+function Carried({ t }: { t: Track }) {
+  const i = carry.use(c => c.from), pad = sampler(t).pads[i]
+  return pad ? <div className="bx-pad full carried" style={{ '--p': `var(${COLORS[pad.color]})`, gridArea: `${4 - (i >> 2)} / ${i % 4 + 1} / span 1 / span 1` } as CSSProperties} aria-hidden><b>{i + 1}</b><PadWave pad={pad} /></div> : null
+}
+export function PadButton({ t, i, pad, small, sel }: { t: Track; i: number; pad: Pad | null; small?: boolean; sel: boolean }) {
+  const armed = bx.use(s => !small && !pad && (s.pop === 'add' || s.pop === 'arm') && s.pad === i), taped = taping.use().pad, dim = taped >= 0 && taped !== i, aim = carry.use(c => c.to === i), filled = filling.use(f => f.list.find(x => x.track === t.id && x.pad === i))
+  const down = (e: ReactPointer<HTMLElement>) => {
     if (e.button || !pad || dim) return
-    const id = e.pointerId
-    ref.current!.classList.add('lit')
-    touchNote(t, NOTE + i, .8, e.timeStamp)
-    const up = (m: PointerEvent) => { if (m.pointerId !== id) return; touchNote(t, NOTE + i, 0, m.timeStamp); setTimeout(() => ref.current?.classList.remove('lit'), pad.trig === 'Gate' ? 0 : 350); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
-    window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
-    if (small) lift(e)
+    const quiet = playPads(t, i, e, small)
+    if (small) { bx.set({ pad: i, pop: '' }); carryPad(t, i, e, quiet) }
   }
   if (filled) return <FillingPad i={i} f={filled} />
   if (armed) return <ArmedPad t={t} i={i} />
-  return <button ref={ref} data-pad={i} className={['bx-pad', pad && 'full', sel && 'sel', (small && !sel || dim) && !lifted && 'dim', lifted && (lifted === 1 ? 'up' : 'aim')].filter(Boolean).join(' ')} style={pad ? { '--p': `var(${COLORS[pad.color]})` } as CSSProperties : undefined} aria-label={`Pad ${i + 1}${pad ? `, ${pad.name}` : ''}`} aria-pressed={sel}
-    onPointerDown={down} onClick={() => { if (!dim) bx.set({ pad: i, pop: pad ? '' : 'arm' }) }}>
-    <b>{i + 1}</b>{pad && <PadWave pad={pad} />}</button>
+  return <button data-pad={i} className={['bx-pad', pad && 'full', sel && 'sel', (small && !sel || dim) && !aim && 'dim', aim && 'aim'].filter(Boolean).join(' ')} style={pad ? { '--p': `var(${COLORS[pad.color]})` } as CSSProperties : undefined} aria-label={`Pad ${i + 1}${pad ? `, ${pad.name}` : ''}`} aria-pressed={sel}
+    onPointerDown={down} onClick={() => { if (!dim) bx.set({ pad: i, pop: pad || small ? '' : 'arm' }) }}>
+    <b>{i + 1}</b>{pad && <PadWave pad={pad} />}{aim && <i className="sign">{pad ? <I n="swap" s={16} w={2} /> : <Icon name="addsample" size={16} />}</i>}</button>
 }
 /** White bubble at the top edge: pull up to close the lock. */
 function Bubble() {
@@ -149,20 +189,86 @@ function Bubble() {
   const col = s.pad % 4, row = 3 - Math.floor(s.pad / 4)
   return <span className={s.near ? 'bx-bubble shut' : 'bx-bubble'} aria-label={s.near ? 'Lock closed' : 'Pull up to lock'} style={{ left: `calc(${(col + .5) * 25}% - 22px)`, top: `calc(${row * 25}% - 26px)` }}>{!s.near && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M12 21V4M5 11l7-7 7 7" /></svg>}<Lock shut={s.near} /></span>
 }
-const Pads = ({ t, small, style }: { t: Track; small?: boolean; style?: CSSProperties }) => {
-  const pads = sampler(t).pads, s = bx.use(s => ({ pad: s.pad, pop: s.pop, editing: s.editing }))
-  return <div className={small ? 'bx-pads small' : 'bx-pads'} style={style}>{[3, 2, 1, 0].flatMap(r => [0, 1, 2, 3].map(c => r * 4 + c)).map(i => <PadButton key={i} t={t} i={i} pad={pads[i]} small={small} sel={s.pad === i && (s.editing || s.pop === 'starter')} />)}<Bubble /></div>
+export const Pads = ({ t, small, style }: { t: Track; small?: boolean; style?: CSSProperties }) => {
+  const pads = sampler(t).pads, s = bx.use(s => ({ pad: s.pad, pop: s.pop, editing: s.editing })), carried = carry.use(c => c.from >= 0)
+  useEffect(() => () => { closed++; carry.set({ from: -1, to: -1 }); playing.forEach(end => end()) }, [])
+  return <div className={['bx-pads', small && 'small', carried && 'carry'].filter(Boolean).join(' ')} style={style}>{[3, 2, 1, 0].flatMap(r => [0, 1, 2, 3].map(c => r * 4 + c)).map(i => <PadButton key={i} t={t} i={i} pad={pads[i]} small={small} sel={s.pad === i && (s.editing || s.pop === 'starter')} />)}{small && <Carried t={t} />}<Bubble /></div>
 }
 
 const Seg = ({ list, value, pick, style }: { list: string[]; value: string; pick: (v: string) => void; style: CSSProperties }) =>
   <div className="bx-seg" style={{ position: 'absolute', left: 16, right: 16, height: 31, ...style }}>{list.map(l => <button key={l} aria-pressed={value === l} className={value === l ? 'on' : ''} onClick={() => pick(l)}>{l}</button>)}</div>
 
+/** The sound of the pad. Two fingers make it up to 8 times wider, one finger moves it, and a tap puts the start marker there. A marker goes with one finger: the second finger puts it back. */
+export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
+  const box = useRef<HTMLDivElement>(null), [see, setSee] = useState<Zoom>({ z: 1, x: 0 }), now = useRef(see), fingers = useRef(new Map<number, number>()), base = useRef({ z: 1, x: 0, d: 1, mid: 0 }), tap = useRef(true), marker = useRef<(() => void) | null>(null)
+  const set = (p: Partial<Pad>) => setPad(selected(), i, p), show = (v: Zoom) => { now.current = v; setSee(v) }
+  const pull = (e: ReactPointer, end: 'start' | 'end') => {
+    e.stopPropagation()
+    if (e.button) return
+    const w = box.current!.clientWidth * see.z, from = pad[end]
+    if (!fingers.current.size) marker.current = drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set({ [end]: end === 'start' ? Math.max(0, Math.min(pad.end - .02, from + dx / w)) : Math.min(1, Math.max(pad.start + .02, from + dx / w)) }), end: gesture.end })
+    down(e)
+  }
+  const down = (e: ReactPointer) => {
+    if (e.button) return
+    const id = e.pointerId, { clientX: x0, clientY: y0 } = e, b = box.current!.getBoundingClientRect(), f = fingers.current, at = (x: number) => (x - b.left) / b.width
+    const two = () => { const [p, q = p] = [...f.values()]; return { d: Math.max(20 / b.width, Math.abs(p - q)), mid: (p + q) / 2 } }, hold = () => { base.current = { ...now.current, ...two() } }
+    const move = (m: PointerEvent) => {
+      if (m.pointerId !== id) return
+      f.set(id, at(m.clientX))
+      if (marker.current) return
+      if (f.size === 1 && tap.current) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < SLOP) return; tap.current = false; muteClick(); hold() }
+      const { d, mid } = two()
+      if (f.size === 2) show(pinched(base.current, d, mid)); else if (f.size === 1) show(zoomed(base.current.z, base.current.x + base.current.mid - mid))
+    }
+    const up = (m: PointerEvent) => {
+      if (m.pointerId !== id) return
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
+      f.delete(id)
+      if (f.size) return hold()
+      if (marker.current) { marker.current = null; return }
+      const pad = sampler(selected()).pads[i]
+      if (tap.current && m.type === 'pointerup' && pad) set({ start: Math.max(0, Math.min(pad.end - .02, (at(m.clientX) + now.current.x) / now.current.z)) })
+    }
+    if (f.size && marker.current) { marker.current(); gesture.drop(); marker.current = null }
+    f.set(id, at(x0)); tap.current = f.size === 1; hold()
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
+  }
+  const n = 220 * 2 ** Math.ceil(Math.log2(see.z)), wave = useMemo(() => <PadWave pad={pad} n={n} whole />, [pad, n])
+  return <div ref={box} className={see.z > 1 ? 'bx-wavebox wider' : 'bx-wavebox'} style={{ '--p': `var(${COLORS[pad.color]})` } as CSSProperties} onPointerDown={down}><div className="all" style={{ left: `${-see.x * 100}%`, width: `${see.z * 100}%` }}>{wave}
+    <u style={{ left: 0, width: `${pad.start * 100}%` }} /><u style={{ right: 0, width: `${(1 - pad.end) * 100}%` }} />
+    <i className="a" role="slider" aria-label="Sample start" aria-valuenow={Math.round(pad.start * 100)} style={{ left: `${pad.start * 100}%` }} onPointerDown={e => pull(e, 'start')} />
+    <i className="z" role="slider" aria-label="Sample end" aria-valuenow={Math.round(pad.end * 100)} style={{ left: `${pad.end * 100}%` }} onPointerDown={e => pull(e, 'end')} /></div></div>
+}
+/** The box in place of the editor while a pad is on the finger. */
+const Bin = () => { const over = carry.use(c => c.to === BIN); return <div data-bin className={over ? 'bx-waste hot' : 'bx-waste'}><Icon name="trash" size={26} /><span className="t">{over ? 'Release to delete' : 'Drag here to delete'}</span></div> }
+/** The editor of an empty pad. */
+function EmptyEditor({ t, i }: { t: Track; i: number }) {
+  const s = taping.use(), on = s.pad === i, from = 'from' in s ? s.from : 0
+  useEffect(() => () => { if (taping.get().pad === i) tapeEnd(t.id, i) }, [t.id, i])
+  return <div className="bx-edit bx-none">
+    <button className={on ? 'tape on' : 'tape'} onClick={() => on ? tapeEnd(t.id, i) : tape(t, i, true)} aria-label={on ? `Stop recording on pad ${i + 1}` : 'Start recording'}>{on ? <><i className="stop" /><TapeTime from={from} /></> : <><Icon name="mic" size={26} /><span className="t">Start recording</span></>}</button>
+    <button className="find" disabled={on} onClick={() => bx.set({ view: 'samples' })}><Icon name="addsample" size={24} /><span className="t">Browse Samples</span></button>
+    <button className="load" disabled={on} onClick={() => fill(t.id, i)}><Icon name="plus" size={24} /><span className="t">Import File</span></button>
+  </div>
+}
+/** Below the editor: delete, the three pages, done. An empty pad has only "done". */
+function EditBar({ t, i, none }: { t: Track; i: number; none: boolean }) {
+  const tab = bx.use(s => s.edit), off = none ? { opacity: .4 } : undefined
+  return <div className="bx-edcol">
+    <button style={{ ...at(2, 474, 48, 48), ...off }} aria-label="Delete" disabled={none} onClick={() => setPad(t, i, null)}><Icon name="trash" size={20} /></button>
+    {([['wave', 'wave', 'Sample'], ['knobs', 'dials', 'Sound'], ['color', 'roller', 'Group and color']] as const).map(([id, ic, label], k) => <button key={id} className={tab === id && !none ? 'bx-etab on' : 'bx-etab'} style={{ position: 'absolute', left: `calc(50% - 62px + ${k * 44}px)`, top: 480, width: 36, height: 36, ...off }} aria-label={label} aria-pressed={tab === id && !none} disabled={none} onClick={() => bx.set({ edit: id })}><I n={ic} s={20} /></button>)}
+    <button style={{ position: 'absolute', right: 2, top: 474, width: 48, height: 48 }} aria-label="Done" onClick={() => bx.set({ editing: false })}><Icon name="check" size={20} /></button>
+  </div>
+}
 function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
   const [ask, setAsk] = useState<null | 'slice' | number[]>(null)
-  const wide = useWide(), tab = bx.use(s => s.edit), box = useRef<HTMLDivElement>(null), set = (p: Partial<Pad>) => setPad(selected(), i, p)
-  const pull = (e: ReactPointer, end: 'start' | 'end') => {
-    const w = box.current!.clientWidth, from = pad[end]
-    drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set({ [end]: end === 'start' ? Math.max(0, Math.min(pad.end - .02, from + dx / w)) : Math.min(1, Math.max(pad.start + .02, from + dx / w)) }), end: gesture.end })
+  const wide = useWide(), tab = bx.use(s => s.edit), [fine, setFine] = useState(false), carried = carry.use(c => c.from >= 0), set = (p: Partial<Pad>) => setPad(selected(), i, p)
+  const turn = (k: number, v: number) => {
+    const now = sampler(selected()).pads[i]
+    if (!now) return
+    if (k === 2) { v = notch(v, fine); if (v === now.knobs[k]) return; if (!fine) haptic('switch') }
+    set({ knobs: now.knobs.map((x, j) => j === k ? v : x), law: (now.law ?? 0) | 1 << k })
   }
   /** AutoSlice: cuts the part between the markers at its hits. This pad keeps the first slice, the next ones go on the empty pads. */
   const slice = async () => {
@@ -186,30 +292,22 @@ function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
   return <>
     {ask === 'slice' && <Ask title="AutoSlice" text="Automatically slice the sample and assign to other pads in the Sampler." onClose={() => setAsk(null)} buttons={[['Cancel', () => setAsk(null)], ['Slice Now', slice]]} />}
     {Array.isArray(ask) && <Ask title="Overwrite Existing Pads?" text="There are more slices than empty pads in the Sampler. Would you like to fill in only empty pads or overwrite?" onClose={() => setAsk(null)} buttons={[['Fill In Pads', () => put(ask, false)], ['Overwrite', () => put(ask, true)]]} />}
-    <div key={tab} className="bx-edit">
+    {carried ? <div className="bx-edit"><Bin /></div> : <div key={tab} className="bx-edit">
     {tab === 'wave' && <>
       <Seg list={['Gate', 'One–Shot', 'Loop']} value={pad.trig} pick={v => set({ trig: v as Pad['trig'] })} style={wide ? { top: 0, left: 8, right: 8 } : { top: 161 }} />
-      <div ref={box} className="bx-wavebox" style={{ '--p': `var(${COLORS[pad.color]})` } as CSSProperties}><PadWave pad={pad} n={220} whole />
-        <u style={{ left: 0, width: `${pad.start * 100}%` }} /><u style={{ right: 0, width: `${(1 - pad.end) * 100}%` }} />
-        <i className="a" role="slider" aria-label="Sample start" aria-valuenow={Math.round(pad.start * 100)} style={{ left: `${pad.start * 100}%` }} onPointerDown={e => pull(e, 'start')} />
-        <i className="z" role="slider" aria-label="Sample end" aria-valuenow={Math.round(pad.end * 100)} style={{ left: `${pad.end * 100}%` }} onPointerDown={e => pull(e, 'end')} /></div>
+      <WaveBox key={i} i={i} pad={pad} />
       <div className="bx-tools4">{([['norm', 'Normalize', () => set({ loud: true })], ['crop', 'Crop', () => set({ start: 0, end: 1, range: cut(pad) })], ['rev', 'Reverse', () => set({ reversed: !pad.reversed })], ['cut', 'AutoSlice', () => setAsk('slice')]] as const).map(([n, label, run]) => <button key={n} aria-label={label} onClick={run}><I n={n} s={22} /></button>)}</div>
     </>}
     {tab === 'knobs' && ['Volume', 'Pan', 'Pitch', 'Attack', 'Release', 'Tone'].map((l, k) => <div key={l} className="bx-padknob" style={wide ? { left: `${(k % 3 * 2 + 1) / .06}%`, top: k < 3 ? 36 : 128 } : { left: `${(72 + (k % 3) * 129) / 4.02}%`, top: k < 3 ? 227 : 381 }}>
-      <Knob label={l} size={58} ticks={11} value={pad.knobs[k]} start={KNOBS[k]} onChange={v => set({ knobs: (sampler(selected()).pads[i]?.knobs ?? KNOBS).map((x, j) => j === k ? v : x) })} />
-      <span className="t">{l}</span></div>)}
+      <Knob label={l} size={58} ticks={11} value={pad.knobs[k]} start={KNOBS[k]} way={k === 2 && fine ? FINE : WAY} tip={dialText(k, pad.knobs[k])} onChange={v => turn(k, v)} />
+      {k === 2 ? <button className="t" onClick={() => setFine(!fine)}>{fine ? 'Pitch (Fine)' : l}<Icon name="chevron" size={11} /></button> : <span className="t">{l}</span>}</div>)}
     {tab === 'color' && <>
       <Seg list={['None', '1', '2', '3', '4']} value={pad.group} pick={group => set({ group })} style={wide ? { top: 12, left: 8, right: 8 } : { top: 173 }} />
       <p className="bx-sub" style={{ position: 'absolute', left: 16, right: 16, ...(wide ? { bottom: 72 } : { top: 219 }), fontSize: 12 }}>One sample per group can be heard at a time.</p>
       {COLORS.map((c, k) => <button key={c} aria-label={`Color ${k + 1}`} aria-pressed={pad.color === k} className={pad.color === k ? 'bx-dot on' : 'bx-dot'} style={{ position: 'absolute', ...(wide ? sideDot(k, pad.color === k) : { left: `calc(50% - 133px + ${k * 78}px)`, top: 268, width: 32, height: 32 }), background: `var(${c})` }} onClick={() => set({ color: k })} />)}
       <p className="bx-sub" style={{ position: 'absolute', left: 16, right: 16, top: wide ? 'calc(100% + 4px)' : 318, fontSize: 12 }}>Organize your sampler with colors.</p>
     </>}
-    </div>
-    <div className="bx-edcol">
-    <button style={at(2, 474, 48, 48)} aria-label="Delete" onClick={() => { setPad(t, i, null); bx.set({ editing: false }) }}><Icon name="trash" size={20} /></button>
-    {([['wave', 'wave', 'Sample'], ['knobs', 'dials', 'Sound'], ['color', 'roller', 'Group and color']] as const).map(([id, ic, label], k) => <button key={id} className={tab === id ? 'bx-etab on' : 'bx-etab'} style={{ position: 'absolute', left: `calc(50% - 62px + ${k * 44}px)`, top: 480, width: 36, height: 36 }} aria-label={label} aria-pressed={tab === id} onClick={() => bx.set({ edit: id })}><I n={ic} s={20} /></button>)}
-    <button style={{ position: 'absolute', right: 2, top: 474, width: 48, height: 48 }} aria-label="Done" onClick={() => bx.set({ editing: false })}><Icon name="check" size={20} /></button>
-    </div>
+    </div>}
   </>
 }
 /** A color on a phone on its side: 28 px, the chosen one 35 px. */
@@ -226,19 +324,19 @@ export function editPads() {
 }
 
 export function Sampler() {
-  const wide = useWide(), t = useTrack('sampler'), s = bx.use(s => ({ pop: s.pop, view: s.view, pad: s.pad, editing: s.editing, mode: s.mode })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin')
+  const wide = useWide(), t = useTrack('sampler'), kits = shelf.use(s => s.extra.kits) as MyKit[] | undefined, s = bx.use(s => ({ pop: s.pop, view: s.view, pad: s.pad, editing: s.editing, mode: s.mode })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin')
   if (!t) return null
-  const d = sampler(t), none = d.pads.every(p => !p), close = () => bx.set({ pop: '' }), pad = d.pads[s.pad], editing = s.editing && pad && s.mode === 'keys'
+  const d = sampler(t), none = d.pads.every(p => !p), close = () => bx.set({ pop: '' }), pad = d.pads[s.pad], editing = s.editing && s.mode === 'keys', kept = d.own && kits?.find(k => k.name === d.kit), changed = kept ? JSON.stringify(kept.pads) !== JSON.stringify(d.pads) : d.edited
   const col = s.pad % 4, row = 3 - Math.floor(s.pad / 4)
   const load = () => { bx.set({ pop: 'arm' }); fill(t.id, s.pad) }
   return <>
     <Panel><div style={colorVar(t)}>
-      <Head t={t} sub={`${d.kit ?? 'Browse Sampler Kits'}${d.kit && d.edited ? ' (edited)' : ''}`} accent={!d.kit} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>
+      <Head t={t} sub={`${d.kit ?? 'Browse Sampler Kits'}${d.kit && changed ? ' (edited)' : ''}`} accent={!d.kit} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>
         <button style={{ position: 'absolute', right: wide ? 42 : 41, top: 99, width: 48, height: 48, opacity: none ? .3 : 1 }} aria-label="View More" disabled={none} onClick={() => pop('menu')}><Icon name="dots" size={22} /></button>
       </Head>
       {s.mode === 'midi' ? <NoteEditor key={t.id} t={t} low={NOTE} high={NOTE + 15} names={m => String(m - NOTE + 1)} />
-        : editing ? <><PadEditor t={t} i={s.pad} pad={pad} /><Pads t={t} small style={wide ? undefined : { top: 530, bottom: 6, gap: 4 }} /></> : <Pads t={t} style={wide ? undefined : { top: 167, bottom: 6, gap: 4 }} />}
-      {s.pop === 'menu' && <Menu left={appBox().width - 214} top={143} onClose={close} items={[{ label: 'Save as', run: () => bx.set({ pop: 'save' }) }, { label: 'Clear', danger: true, run: () => { setData(t.id, { kit: null, edited: false, pads: Array(16).fill(null) }); bx.set({ editing: false }) } }]} />}
+        : editing ? <>{pad ? <PadEditor t={t} i={s.pad} pad={pad} /> : <EmptyEditor t={t} i={s.pad} />}<EditBar t={t} i={s.pad} none={!pad} /><Pads t={t} small style={wide ? undefined : { top: 530, bottom: 6, gap: 4 }} /></> : <Pads t={t} style={wide ? undefined : { top: 167, bottom: 6, gap: 4 }} />}
+      {s.pop === 'menu' && <Menu left={appBox().width - 214} top={143} onClose={close} items={[{ label: 'Save as', run: () => bx.set({ pop: 'save' }) }, ...(kept && changed ? [{ label: 'Save', run: () => keepKit(t, d.kit!, kits!.map(k => k === kept ? { ...k, pads: d.pads } : k)) }] : []), { label: 'Clear', danger: true, run: () => { setData(t.id, { kit: null, edited: false, pads: Array(16).fill(null) }); bx.set({ editing: false }) } }]} />}
       {/* On its side the menu stands next to the pad: there is no space over or under it. */}
       {s.pop === 'add' && <Menu left={wide ? 6 + (col < 3 ? (col + 1) * (appBox().width - 7) / 4 : 3 * (appBox().width - 7) / 4 - 166) : Math.min(appBox().width - 168, 6 + col * appBox().width / 4.09)} top={wide ? `calc(100% - ${143 - row * 35}px)` : `min(calc(167px + (100% - 173px) * ${row / 4} + 70px), calc(100% - 77px))`} origin="top left" onClose={close} items={[{ label: 'Import File', run: load }, { label: 'Browse Samples', run: () => bx.set({ view: 'samples' }) }]} />}
     </div></Panel>
@@ -250,15 +348,18 @@ export function Sampler() {
     </Sheet>}
     {s.pop === 'dialog' && <PackDialog pack={d.kit ?? ''} />}
     {s.pop === 'save' && <SaveKit t={t} close={close} />}
-    {(s.view === 'kits' || s.view === 'mine') && <KitPage back={() => bx.set({ view: '' })} pick={(kit, pads) => { setData(t.id, { kit, edited: false, pads: pads ?? kitPads() }); bx.set({ view: '', pop: pads ? '' : 'dialog', editing: false }) }} />}
+    {(s.view === 'kits' || s.view === 'mine') && <KitPage back={() => bx.set({ view: '' })} pick={(kit, pads) => { setData(t.id, { kit, own: !!pads, edited: false, pads: pads ?? kitPads() }); bx.set({ view: '', pop: pads ? '' : 'dialog', editing: false }) }} />}
     {s.view === 'samples' && <Browser start="Samples" close={() => bx.set({ view: '' })} pick={(name, clip) => { setPad(t, s.pad, newPad(name, { clip })); bx.set({ view: '' }) }} />}
   </>
 }
 
 export type MyKit = { name: string; pads: (Pad | null)[] }
+const keepKit = (t: Track, kit: string, kits: MyKit[]) => { shelf.set({ extra: { ...shelf.get().extra, kits } }); setData(t.id, { kit, own: true, edited: false }); ui.set({ toast: 'Kit saved' }) }
 function SaveKit({ t, close }: { t: Track; close: () => void }) {
-  const [name, set] = useState(sampler(t).kit ?? 'My Kit')
-  const save = () => { const n = name.trim(); if (!n) return; const mine = (shelf.get().extra.kits ?? []) as MyKit[]; shelf.set({ extra: { ...shelf.get().extra, kits: [{ name: n, pads: sampler(t).pads }, ...mine.filter(k => k.name !== n)] } }); setData(t.id, { kit: n, edited: false }); close(); ui.set({ toast: 'Kit saved' }) }
+  const d = sampler(t), [name, set] = useState(d.kit ?? 'My Kit'), [ask, setAsk] = useState(false), n = name.trim(), mine = (shelf.get().extra.kits ?? []) as MyKit[]
+  const put = () => { keepKit(t, n, [{ name: n, pads: d.pads }, ...mine.filter(k => k.name !== n)]); close() }
+  const save = () => { if (!n) return; if (mine.some(k => k.name === n) && !(d.own && d.kit === n)) setAsk(true); else put() }
+  if (ask) return <Ask title="Overwrite Existing Kit?" text="You already have a kit with this name." onClose={() => setAsk(false)} buttons={[['Cancel', () => setAsk(false)], ['Overwrite', put]]} />
   return <Dialog title="Save as" onClose={close}><Field label="Name" value={name} onChange={set} onEnter={save} /><DialogButtons yes="Save" onYes={save} onNo={close} /></Dialog>
 }
 

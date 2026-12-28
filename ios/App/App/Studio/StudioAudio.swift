@@ -43,6 +43,8 @@ final class StudioAudio {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let folder = projectURL ?? support.appendingPathComponent("project")
         self.projectURL = URL(fileURLWithPath: folder.path, isDirectory: true)
+        // Imports that the end of the app stopped. No new file is there yet: the plugin takes files only when it has this object.
+        try? FileManager.default.removeItem(at: self.projectURL.appendingPathComponent("import"))
         observe()
     }
 

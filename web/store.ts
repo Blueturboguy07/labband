@@ -151,7 +151,9 @@ export function loopSeconds(p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>,
 const doc = ({ tracks, tempo, beats, note, key }: Doc): Doc => ({ tracks, tempo, beats, note, key })
 // One drag is one undo step: while a finger is down, only the first change adds a step.
 let held = false, stepped = false
-export const gesture = { start() { held = true; stepped = false }, end() { held = false }, /** The next change belongs to the last step. */ join() { held = stepped = true } }
+export const gesture = { start() { held = true; stepped = false }, end() { held = false }, /** The next change belongs to the last step. */ join() { held = stepped = true },
+  /** Takes back what the finger changed, as if it never came down. */
+  drop() { const { past } = project.get(); if (held && stepped) project.set({ ...past.at(-1), past: past.slice(0, -1) }); held = false } }
 /** The song counts in beats: with a new tempo every region keeps its bars, and sound is stretched to fit. */
 function retime(tracks: Track[], k: number): Track[] {
   const moved = (auto: Record<string, Point[] | undefined>) => Object.fromEntries(Object.entries(auto).map(([n, l]) => [n, l?.map(([t, v]): Point => [t * k, v]) ?? []]))
@@ -339,9 +341,13 @@ export const unmark = () => { playFrom = 0; tapped = -1e9 }
 export const lastTake = { start: 0, track: null as string | null, notes: [] as Note[] }
 /** These tracks record notes, not sound. */
 const NOTES: Record<string, string> = { instrument: 'virtualInstruments', sampler: 'sampler', looper: 'looper' }
+/** The pad that records now. With the lock closed it goes on without the finger. */
+export const taping = makeStore<{ pad: number; from: number; locked: boolean; near: boolean } | { pad: -1 }>({ pad: -1 })
 export function play() {
   const p = project.get()
   if (p.transport !== 'stopped') return
+  // The core refuses to play now, and the stop after that would take the sound away from the pad.
+  if (taping.get().pad >= 0) return ui.set({ toast: 'Stop the recording first' })
   playFrom = now
   tapped = -1e9
   // The tools of a region go away. The region stays chosen. An open panel (volume, pitch) stays: you hear its change.

@@ -465,3 +465,51 @@ fn fingers_and_the_beat_go_on_in_a_left_out_part() {
         println!("{fx}: {far:.3} beside the right sound"); assert!(far < 0.05, "{fx} {far}");
     }
 }
+
+/// Reports of Dec 28: right of its middle the dial Tone of a pad changed nothing, and a pad got quieter at the ends of Pan. The numbers are from BandLab 11.39.
+/// `law` has one bit for each dial: a pad of an old song has none and keeps its sound.
+#[test]
+fn the_dials_of_a_pad_do_what_bandlab_does() {
+    let d = Deck::new("pad-dials");
+    const HZ: [f32; 4] = [200.0, 1000.0, 4000.0, 12_000.0];
+    let raw = d.dir.join("tones.f32");
+    std::fs::write(&raw, (0..48_000 * 5).flat_map(|i| (HZ.iter().map(|hz| (i as f32 / 48_000.0 * hz * std::f32::consts::TAU).sin()).sum::<f32>() * 0.05).to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+    let clip = d.say(json!({"cmd": "clip.import", "path": raw, "rate": 48_000, "channels": 1, "name": "Tones"}))["clip"].clone();
+    // Dial `k` at `v`. The note is 0.5 s long and starts at 0. Gives the left and the right side of 2 s.
+    let play = |law: u8, trig: u8, k: usize, v: f64| {
+        let mut knobs = [0.7, 0.5, 0.5, 0.0, 0.2, 0.5]; knobs[k] = v;
+        let mut t = d.track("a", &json!([])); t["audio"] = json!([]); t["hits"] = json!([[0.0, 0.5, 36, 0.8]]);
+        t["sound"] = json!({"k": "pads", "kit": "", "key": "", "pads": [{"clip": clip, "from": 0, "to": 1, "trig": trig, "law": law, "knobs": knobs}]});
+        d.song(&[t], json!({}));
+        d.say(json!({"cmd": "transport.play", "at": 0}));
+        let mut x = [vec![], vec![]];
+        for _ in 0..500 { let mut out = [0.0f32; 384]; d.engine.process(None, &mut out); for c in 0..2 { x[c].extend(out.iter().skip(c).step_by(2)) } }
+        d.say(json!({"cmd": "transport.stop"})); d.hear(1.0);
+        x
+    };
+    let db = |a: f32, b: f32| 20.0 * (a.max(1e-7) / b.max(1e-7)).log10();
+    let one = |x: &[f32], hz: f32| { let (mut a, mut b) = (0.0, 0.0); for (i, s) in x.iter().enumerate() { let p = i as f32 / 48_000.0 * hz * std::f32::consts::TAU; a += s * p.sin(); b += s * p.cos() } (a * a + b * b).sqrt() / x.len() as f32 };
+    let part = 24_000..72_000;
+    let mut bad = vec![];
+    let mut is = |what: String, got: f32, want: f32, near: f32| { println!("{what:44} {got:7.1}  want {want:6.1}"); if (got - want).abs() > near { bad.push(what) } };
+
+    // Tone: low pass 100 + 23900 (1 - x)² Hz on the left, high pass 20 + 7980 x² Hz on the right, 12 dB for each octave.
+    let flat = play(63, 1, 5, 0.5);
+    for (law, v, want) in [(63, 1.0, [-68.0, -37.8, -13.5, -0.5]), (63, 0.75, [-40.2, -12.7, -0.3, 0.0]), (63, 0.25, [0.0, 0.0, -0.7, -15.1]), (63, 0.0, [-12.3, -40.0, -64.5, -80.0]), (0, 1.0, [0.0; 4]), (0, 0.75, [0.0; 4])] {
+        let x = play(law, 1, 5, v);
+        for (hz, want) in HZ.into_iter().zip(want) { if want > -60.0 { is(format!("law {law}, tone {v}, {hz} Hz"), db(one(&x[0][part.clone()], hz), one(&flat[0][part.clone()], hz)), want, 1.5) } }
+    }
+    // Pan: the side of the sound gets 3 dB louder, the other one is silent.
+    let level = |x: &[f32]| rms(&x[part.clone()]);
+    for (law, v, left, right) in [(63, 0.0, 3.0, -100.0), (63, 1.0, -100.0, 3.0), (63, 0.75, -5.3, 2.3), (0, 0.0, 0.0, -100.0), (0, 0.75, -6.0, 0.0)] {
+        let x = play(law, 1, 1, v);
+        for (c, want) in [left, right].into_iter().enumerate() { is(format!("law {law}, pan {v}, {}", ["left", "right"][c]), db(level(&x[c]), level(&flat[c])).max(-100.0), want, 0.5) }
+    }
+    // Attack 0 to 1 s and release 0 to 5 s: in the middle of the way the level is half as high.
+    let at = |x: &[Vec<f32>; 2], s: f64| rms(&x[0][((s - 0.05) * 48e3) as usize..((s + 0.05) * 48e3) as usize]) / level(&flat[0]);
+    is("law 63, attack 1.0, level at 0.5 s".into(), at(&play(63, 1, 3, 1.0), 0.5) * 100.0, 50.0, 4.0);
+    is("law 0, attack 1.0, level at 0.5 s".into(), at(&play(0, 1, 3, 1.0), 0.5) * 100.0, 25.0, 4.0);
+    is("law 63, release 0.5, level 0.625 s later".into(), at(&play(63, 0, 4, 0.5), 1.125) * 100.0, 50.0, 4.0);
+    is("law 0, release 0.5, level 0.625 s later".into(), at(&play(0, 0, 4, 0.5), 1.125) * 100.0, 17.0, 4.0);
+    assert!(bad.is_empty(), "{bad:#?}");
+}
