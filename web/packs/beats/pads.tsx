@@ -159,7 +159,7 @@ function carryPad(t: Track, i: number, e: ReactPointer<HTMLElement>, quiet: () =
 /** The copy that follows the finger. It stands on its pad and moves with `--dx` and `--dy`. */
 function Carried({ t }: { t: Track }) {
   const i = carry.use(c => c.from), pad = sampler(t).pads[i]
-  return pad ? <div className="bx-pad full carried" style={{ '--p': `var(${COLORS[pad.color]})`, gridArea: `${4 - (i >> 2)} / ${i % 4 + 1}` } as CSSProperties} aria-hidden><b>{i + 1}</b><PadWave pad={pad} /></div> : null
+  return pad ? <div className="bx-pad full carried" style={{ '--p': `var(${COLORS[pad.color]})`, gridArea: `${4 - (i >> 2)} / ${i % 4 + 1} / span 1 / span 1` } as CSSProperties} aria-hidden><b>{i + 1}</b><PadWave pad={pad} /></div> : null
 }
 function PadButton({ t, i, pad, small, sel }: { t: Track; i: number; pad: Pad | null; small?: boolean; sel: boolean }) {
   const armed = bx.use(s => !small && !pad && (s.pop === 'add' || s.pop === 'arm') && s.pad === i), taped = taping.use().pad, dim = taped >= 0 && taped !== i, aim = carry.use(c => c.to === i), filled = filling.use(f => f.list.find(x => x.track === t.id && x.pad === i))
@@ -227,7 +227,7 @@ function WaveBox({ i, pad }: { i: number; pad: Pad }) {
     <i className="z" role="slider" aria-label="Sample end" aria-valuenow={Math.round(pad.end * 100)} style={{ left: `${pad.end * 100}%` }} onPointerDown={e => pull(e, 'end')} /></div></div>
 }
 /** The box in place of the editor while a pad is on the finger. */
-const Bin = () => { const over = carry.use(c => c.to === BIN); return <div data-bin className={over ? 'bx-bin over' : 'bx-bin'}><Icon name="trash" size={26} /><span className="t">{over ? 'Release to delete' : 'Drag here to delete'}</span></div> }
+const Bin = () => { const over = carry.use(c => c.to === BIN); return <div data-bin className={over ? 'bx-waste hot' : 'bx-waste'}><Icon name="trash" size={26} /><span className="t">{over ? 'Release to delete' : 'Drag here to delete'}</span></div> }
 /** The editor of an empty pad. */
 function EmptyEditor({ t, i }: { t: Track; i: number }) {
   const s = taping.use(), on = s.pad === i, from = 'from' in s ? s.from : 0
