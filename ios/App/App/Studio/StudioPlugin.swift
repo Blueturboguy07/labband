@@ -115,7 +115,7 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
             do {
                 let raw = try BeatDecoder.decode(source, to: target)
                 call.resolve(["file": "import/\(target.lastPathComponent)", "rate": raw.rate, "channels": raw.channels])
-            } catch { call.reject("decode_failed", "decode_failed", error) }
+            } catch { call.reject("\(source.pathExtension), \((error as NSError).domain) \((error as NSError).code)", "decode_failed", error) }
         }
     }
 
@@ -232,7 +232,7 @@ extension StudioPlugin: UIDocumentPickerDelegate, UIAdaptivePresentationControll
             try? FileManager.default.removeItem(at: file) // our own copy
             switch result {
             case .success(let reply): call.resolve(["reply": reply])
-            case .failure(let error): call.reject("decode_failed", "decode_failed", error)
+            case .failure(let error): call.reject("\(file.pathExtension), \((error as NSError).domain) \((error as NSError).code)", "decode_failed", error)
             }
         }
     }

@@ -28,7 +28,6 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
 import java.io.File
-import java.io.IOException
 import java.util.UUID
 import kotlin.concurrent.thread
 
@@ -75,14 +74,8 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     /** Copies a file into the folder `import`. Returns what the web side needs to know about it. */
     private fun takeIn(uri: Uri): JSObject {
         val name = studio.fileName(uri)
-        val end = name.substringAfterLast('.', "").lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.take(5).ifEmpty { "bin" }
-        val target = File(File(studio.projectDir, "import").apply { mkdirs() }, "${UUID.randomUUID()}.$end")
-        try {
-            (context.contentResolver.openInputStream(uri) ?: throw IOException("no file")).use { from -> target.outputStream().use { from.copyTo(it, 1 shl 17) } }
-        } catch (e: Exception) {
-            target.delete()
-            throw e
-        }
+        val target = File(File(studio.projectDir, "import").apply { mkdirs() }, "${UUID.randomUUID()}.${studio.ending(name)}")
+        studio.copyIn(uri, target)
         return JSObject().put("file", "import/${target.name}").put("name", name)
     }
 
@@ -147,10 +140,13 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         return JSObject().put("list", list).put("chosen", chosen)
     }
 
+    /** Android opens the sound of all these. */
+    private val SOUNDS = arrayOf("audio/*", "application/ogg", "video/mp4", "video/quicktime", "video/3gpp", "video/webm", "video/x-matroska")
+
     @PluginMethod
     fun pickAudio(call: PluginCall) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/ogg", "video/mp4", "video/quicktime"))
+            .putExtra(Intent.EXTRA_MIME_TYPES, SOUNDS)
         startActivityForResult(call, intent, "audioPicked")
     }
 
@@ -164,7 +160,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
             studio.importAudio(uri) { answer ->
                 answer.fold(
                     { call.resolve(reply(it)) },
-                    { call.reject("The file does not decode: ${it.message}", "decode_failed") },
+                    { call.reject(it.message, (it as? ImportFault)?.code ?: "decode_failed") },
                 )
             }
         }
@@ -176,7 +172,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             // Some file apps know no type for a ZIP or a MIDI file and call it octet-stream.
-            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/ogg", "video/mp4", "video/quicktime", "application/zip", "application/x-zip-compressed", "application/x-midi", "application/octet-stream"))
+            .putExtra(Intent.EXTRA_MIME_TYPES, SOUNDS + arrayOf("application/zip", "application/x-zip-compressed", "application/x-midi", "application/octet-stream"))
         startActivityForResult(call, intent, "filesPicked")
     }
 
@@ -193,7 +189,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
                 for (uri in uris) files.put(takeIn(uri))
                 call.resolve(JSObject().put("files", files))
             } catch (e: Exception) {
-                call.reject(e.message ?: "The files do not copy", "disk_error", e)
+                ImportFault.unread(e, "file").let { call.reject(it.message, it.code) }
             }
         }
     }
@@ -210,7 +206,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
                 call.resolve(JSObject().put("file", "import/${target.name}").put("rate", raw.rate).put("channels", raw.channels))
             } catch (e: Exception) {
                 target.delete()
-                call.reject("The file does not decode: ${e.message}", "decode_failed", e)
+                ImportFault.unheard(e, source.extension, source).let { call.reject(it.message, it.code) }
             } finally {
                 source.delete()
             }

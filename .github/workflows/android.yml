@@ -95,8 +95,8 @@ jobs:
         include:
           - { android: 14, api: 34, classes: '', release: apk/app-release.apk }
           # The web views of these images are too old for the page. So only the sound runs here.
-          - { android: 9, api: 28, classes: SoundTest BadPhoneTest SilentTest, release: '' }
-          - { android: 10, api: 29, classes: SoundTest BadPhoneTest SilentTest, release: '' }
+          - { android: 9, api: 28, classes: SoundTest ImportTest BadPhoneTest SilentTest, release: '' }
+          - { android: 10, api: 29, classes: SoundTest ImportTest BadPhoneTest SilentTest, release: '' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

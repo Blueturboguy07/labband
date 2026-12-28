@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Another app that gives files, in its own process: see TestFiles. -->
+        <provider android:name="com.publikhq.soundtest.TestFiles" android:authorities="com.publikhq.soundtest.testfiles" android:exported="true" />
+    </application>
+</manifest>

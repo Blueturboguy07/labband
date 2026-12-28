@@ -67,7 +67,10 @@ The results were not steady. Find a quiet place | Los resultados no fueron estab
 This recording has gaps. The phone was too slow | Esta grabación tiene cortes. El teléfono iba muy lento | Esta gravação tem falhas. O celular estava lento demais
 The phone is full. A part of the recording is not saved | El teléfono está lleno. Una parte de la grabación no se guardó | O celular está cheio. Uma parte da gravação não foi salva
 There is nothing to export yet | Todavía no hay nada para exportar | Ainda não há nada para exportar
-This file does not open | Este archivo no se abre | Este arquivo não abre
+This file does not open. Change it to MP3, WAV or M4A and try again | Este archivo no se abre. Conviértelo a MP3, WAV o M4A y prueba otra vez | Este arquivo não abre. Converta para MP3, WAV ou M4A e tente de novo
+This phone cannot open * files. Change it to MP3, WAV or M4A first | Este teléfono no puede abrir archivos *. Conviértelo primero a MP3, WAV o M4A | Este celular não consegue abrir arquivos *. Converta antes para MP3, WAV ou M4A
+LabBand cannot get this file from the other app. Save it on the phone first and try again | LabBand no puede obtener este archivo de la otra app. Guárdalo primero en el teléfono y prueba otra vez | O LabBand não consegue pegar este arquivo do outro app. Salve no celular primeiro e tente de novo
+This file is longer than 60 minutes. Cut it first | Este archivo dura más de 60 minutos. Córtalo primero | Este arquivo tem mais de 60 minutos. Corte antes
 Unable to import file. Please check that your file is not corrupted. | No se pudo importar el archivo. Revisa que no esté dañado. | Não deu para importar o arquivo. Veja se ele não está corrompido.
 Report | Reportar | Relatar
 This works in the app on a phone | Esto funciona en la app del teléfono | Isto funciona no app do celular

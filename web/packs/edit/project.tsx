@@ -166,7 +166,7 @@ export function Import({ close }: SlotProps) {
       edit({ tracks: [...p.tracks, track(id, c.name.replace(/\.[^.]*$/, ''), nextColor(), [{ id: region, start: 0, dur: c.seconds, len: c.seconds, offset: 0, clip: c.clip || undefined, wave: c.clip ? 'silent' : 'beat' }])] })
       project.set({ selectedTrack: id, selectedRegion: region })
       ui.set({ screen: 'studio', mixer: false, trackView: null })
-    }, () => { if (live) { close(); ui.set({ toast: 'This file does not open' }) } })
+    }, e => { const toast = say(e); if (live) { close(); ui.set({ toast }) } })
     return () => { live = false }
   }, [])
   if (part < 0) return null

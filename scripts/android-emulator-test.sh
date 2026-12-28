@@ -4,7 +4,7 @@
 # Usage: android-emulator-test.sh app-debug.apk app-debug-androidTest.apk [app-release.apk]
 set -eu
 # CLASSES="SoundTest" = only these tests.
-CLASSES=${CLASSES:-StudioTest BadPhoneTest SoundTest SilentTest}
+CLASSES=${CLASSES:-StudioTest BadPhoneTest ImportTest SoundTest SilentTest}
 adb install -r -t "$1"
 adb install -r -t "$2"
 adb logcat -c
