@@ -3,14 +3,14 @@ import AVFoundation
 /// Error codes of the plugin `Camera` (contracts/CONNECTOR.md).
 enum CameraFault: String, Error {
     case cameraDenied = "camera_denied", photosDenied = "photos_denied", noCamera = "no_camera", cameraFailed = "camera_failed", notOpen = "not_open"
-    case busy, diskFull = "disk_full", diskError = "disk_error", encodeFailed = "encode_failed", decodeFailed = "decode_failed", badTime = "bad_time"
+    case busy, diskFull = "disk_full", diskError = "disk_error", encodeFailed = "encode_failed", decodeFailed = "decode_failed", filmUnread = "film_unread", badTime = "bad_time"
     case notFound = "not_found", cancelled
 }
 
-/// A film without sound. `firstMs` is the time of its first picture on the host clock.
+/// A film without sound. `firstMs` is the time of its first picture on the host clock. An imported film has none.
 struct Film {
-    let url: URL, seconds: Double, firstMs: Double, width: Int, height: Int
-    var json: [String: Any] { ["path": url.path, "seconds": seconds, "firstMs": firstMs, "width": width, "height": height] }
+    let url: URL, seconds: Double, firstMs: Double?, width: Int, height: Int
+    var json: [String: Any] { ["path": url.path, "seconds": seconds, "firstMs": firstMs ?? NSNull(), "width": width, "height": height] }
     func remove() { try? FileManager.default.removeItem(at: url) }
 }
 
@@ -39,16 +39,19 @@ final class FilmWriter {
     var length: Double { first.isValid ? (last - first).seconds : 0 }
     var firstMs: Double? { first.isValid ? Clock.ms(first) : nil }
 
+    static func settings(_ width: Int, _ height: Int) -> [String: Any] {
+        [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+         AVVideoCompressionPropertiesKey: [
+             AVVideoAverageBitRateKey: 4_000_000, AVVideoProfileLevelKey: AVVideoProfileLevelH264MainAutoLevel, AVVideoExpectedSourceFrameRateKey: 30,
+             AVVideoMaxKeyFrameIntervalKey: 30, AVVideoMaxKeyFrameIntervalDurationKey: 1, AVVideoAllowFrameReorderingKey: false,
+         ] as [String: Any]]
+    }
+
     init(_ url: URL) throws {
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Self.width, AVVideoHeightKey: Self.height,
-            AVVideoScalingModeKey: AVVideoScalingModeResizeAspectFill, // a camera without 720p
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: 4_000_000, AVVideoProfileLevelKey: AVVideoProfileLevelH264MainAutoLevel, AVVideoExpectedSourceFrameRateKey: 30,
-                AVVideoMaxKeyFrameIntervalKey: 30, AVVideoMaxKeyFrameIntervalDurationKey: 1, AVVideoAllowFrameReorderingKey: false,
-            ],
-        ])
+        var settings = Self.settings(Self.width, Self.height)
+        settings[AVVideoScalingModeKey] = AVVideoScalingModeResizeAspectFill // a camera without 720p
+        input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = true
         input.mediaTimeScale = 90_000 // the default (600) moves a picture by up to 0.8 ms
         writer.add(input)
@@ -87,17 +90,18 @@ final class FilmWriter {
     }
 }
 
-/// Puts a film and a sound file into one MP4. The pictures are copied, not encoded again.
+/// Puts a film and a sound file into one MP4. The pictures are copied, not encoded again, when nothing lies on them.
 enum FilmJoin {
     /// The place `cutMs` of the film and the first sample of the sound are the start of the video. The sound gives the length. Returns the seconds.
-    static func run(film: URL, cutMs: Double, sound: URL, to target: URL, stopped: () -> Bool, progress: (Double) -> Void) throws -> Double {
+    /// `overlay`: a transparent PNG as large as the film.
+    static func run(film: URL, cutMs: Double, sound: URL, overlay: Data? = nil, to target: URL, stopped: () -> Bool, progress: (Double) -> Void) throws -> Double {
         let pictures = AVURLAsset(url: film, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]), voice = AVURLAsset(url: sound)
         guard let track = pictures.tracks(withMediaType: .video).first, let format = track.formatDescriptions.first,
               let tone = voice.tracks(withMediaType: .audio).first, let wav = try? AVAudioFile(forReading: sound), wav.length > 0 else { throw CameraFault.decodeFailed }
         let seconds = Double(wav.length) / wav.fileFormat.sampleRate
         guard cutMs >= -1000, cutMs < track.timeRange.end.seconds * 1000 else { throw CameraFault.badTime }
         let size = (try? film.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { $0 } ?? 0
-        guard Disk.free(at: target.deletingLastPathComponent()) > Int64(size) + 50_000_000 else { throw CameraFault.diskFull }
+        guard Disk.free(at: target.deletingLastPathComponent()) > Int64(size) * (overlay == nil ? 1 : 2) + 50_000_000 else { throw CameraFault.diskFull }
 
         // The new file counts in the time of the film, 10 s later, so no time is under 0.
         let shift = CMTime(value: 10, timescale: 1)
@@ -105,7 +109,8 @@ enum FilmJoin {
         let end = start + CMTime(value: wav.length, timescale: CMTimeScale(wav.fileFormat.sampleRate))
 
         let filmReader = try AVAssetReader(asset: pictures), soundReader = try AVAssetReader(asset: voice)
-        let copied = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        let painter = try overlay.map { try FilmPainter(track, cover: $0) }
+        let copied = painter?.output(track) ?? AVAssetReaderTrackOutput(track: track, outputSettings: nil)
         let samples = AVAssetReaderTrackOutput(track: tone, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
                                                                              AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false])
         copied.alwaysCopiesSampleData = false
@@ -119,8 +124,8 @@ enum FilmJoin {
         let work = desk.appendingPathComponent("video.mp4")
         let writer = try AVAssetWriter(outputURL: work, fileType: .mp4)
         writer.shouldOptimizeForNetworkUse = true
-        let video = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: (format as! CMFormatDescription))
-        video.transform = track.preferredTransform
+        let video = painter?.input ?? AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: (format as! CMFormatDescription))
+        if painter == nil { video.transform = track.preferredTransform }
         video.mediaTimeScale = 90_000
         let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
                                                                            AVEncoderBitRateKey: 192_000])
@@ -133,8 +138,8 @@ enum FilmJoin {
         }
         writer.startSession(atSourceTime: start) // hides the pictures between the key frame and the start
 
-        var waiting = try head(copied, start - shift)[...], began = false
-        var filmEnds = false, soundEnds = false, told = 0.0
+        var waiting = try head(copied, start - shift, decoded: painter != nil)[...], began = false
+        var filmEnds = false, soundEnds = false, filmAt = 0.0, soundAt = 0.0, told = 0.0
         while !filmEnds || !soundEnds {
             if stopped() { throw CameraFault.cancelled }
             var idle = true
@@ -144,13 +149,21 @@ enum FilmJoin {
                 if waiting.count < 2, let next = picture(copied), next.presentationTimeStamp + shift < end { waiting.append(next) }
                 guard let now = waiting.popFirst() else { throw CameraFault.decodeFailed }
                 let own = now.presentationTimeStamp + shift
-                let begins = !began && own > start ? start : own // the film starts later than the sound: its first picture stands from the start on
+                // The film starts later than the sound: its first picture stands from the start on. A new picture has no key frame before the start.
+                let begins = !began && (own > start || painter != nil) ? start : own
+                // A new last picture: once more at the end, so that it stays.
+                if painter != nil, waiting.isEmpty, (end - begins).seconds > 0.1, let tail = moved(now, to: end - shift - CMTime(value: 1, timescale: 30), lasts: nil) { waiting.append(tail) }
                 let next = waiting.first.map { $0.presentationTimeStamp + shift }
-                // Pictures in another order (a film from another app) keep their own length.
-                let lasts = (next ?? end) - begins
-                guard let sample = moved(now, to: begins, lasts: lasts > .zero ? lasts : nil) else { throw CameraFault.encodeFailed }
-                guard video.append(sample) else { throw fault(writer.error) }
+                if let painter {
+                    guard painter.add(now, at: begins) else { throw fault(writer.error) }
+                } else {
+                    // Pictures in another order (a film from another app) keep their own length.
+                    let lasts = (next ?? end) - begins
+                    guard let sample = moved(now, to: begins, lasts: lasts > .zero ? lasts : nil) else { throw CameraFault.encodeFailed }
+                    guard video.append(sample) else { throw fault(writer.error) }
+                }
                 began = true
+                filmAt = next == nil ? seconds : (begins - start).seconds
                 if next == nil {
                     guard filmReader.status != .failed else { throw CameraFault.decodeFailed }
                     filmEnds = true
@@ -164,14 +177,16 @@ enum FilmJoin {
                     let at = block.presentationTimeStamp
                     guard let sample = moved(block, to: start + at, lasts: nil) else { throw CameraFault.encodeFailed }
                     guard audio.append(sample) else { throw fault(writer.error) }
-                    let now = ProcessInfo.processInfo.systemUptime
-                    if now - told >= 0.1 { told = now; progress(min(1, at.seconds / seconds)) }
+                    soundAt = at.seconds
                 } else {
                     guard soundReader.status != .failed else { throw CameraFault.decodeFailed }
                     soundEnds = true
+                    soundAt = seconds
                     audio.markAsFinished()
                 }
             }
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - told >= 0.1 { told = now; progress(max(0, min(1, min(filmAt, soundAt) / seconds))) }
             if idle {
                 guard writer.status == .writing else { throw fault(writer.error) }
                 Thread.sleep(forTimeInterval: 0.002)
@@ -196,11 +211,12 @@ enum FilmJoin {
     }
 
     /// The pictures from the last key frame at or before `start` to the first one after `start`.
-    private static func head(_ output: AVAssetReaderTrackOutput, _ start: CMTime) throws -> [CMSampleBuffer] {
+    /// Decoded pictures need no key frame: from the last one at or before `start`.
+    private static func head(_ output: AVAssetReaderTrackOutput, _ start: CMTime, decoded: Bool) throws -> [CMSampleBuffer] {
         var list: [CMSampleBuffer] = []
         while let next = picture(output) {
             let late = next.presentationTimeStamp > start
-            if !late, isKey(next) { list = [] }
+            if !late, decoded || isKey(next) { list = [] }
             list.append(next)
             if late { break }
         }
@@ -214,7 +230,7 @@ enum FilmJoin {
     }
 
     /// The same data at another time. `lasts` nil: as long as before.
-    private static func moved(_ sample: CMSampleBuffer, to time: CMTime, lasts: CMTime?) -> CMSampleBuffer? {
+    static func moved(_ sample: CMSampleBuffer, to time: CMTime, lasts: CMTime?) -> CMSampleBuffer? {
         var timing = CMSampleTimingInfo(), copy: CMSampleBuffer?
         guard CMSampleBufferGetSampleTimingInfo(sample, at: 0, timingInfoOut: &timing) == noErr else { return nil }
         // A film with pictures in another order (from another app) keeps the way between the two times.

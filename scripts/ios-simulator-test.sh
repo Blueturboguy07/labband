@@ -33,7 +33,7 @@ test_app() {
   local text="$out/$1" taken=" " test timer name
   shift
   xcrun simctl launch --console "$phone" "$bundle" "$@" >"$text" 2>&1 & test=$!
-  ( sleep 600; kill "$test" 2>/dev/null ) & timer=$!
+  ( sleep 1200; kill "$test" 2>/dev/null ) & timer=$!
   # The test waits at each line "PICTURE <name>".
   while kill -0 "$test" 2>/dev/null; do
     for name in $(sed -n 's/^PICTURE //p' "$text"); do

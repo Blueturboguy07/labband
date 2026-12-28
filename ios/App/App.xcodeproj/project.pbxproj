@@ -27,7 +27,9 @@
 		5D0B00412F00000000000001 /* PhoneCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00412F00000000000001 /* PhoneCamera.swift */; };
 		5D0B00422F00000000000001 /* CameraPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00422F00000000000001 /* CameraPlugin.swift */; };
 		5D0B00432F00000000000001 /* CameraTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00432F00000000000001 /* CameraTest.swift */; };
+		5D0B00452F00000000000001 /* CameraImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00452F00000000000001 /* CameraImport.swift */; };
 		5D0B00442F00000000000001 /* CameraSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00442F00000000000001 /* CameraSelfTest.swift */; };
+		5D0B00462F00000000000001 /* CameraImportTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00462F00000000000001 /* CameraImportTest.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -55,7 +57,9 @@
 		5D0A00412F00000000000001 /* PhoneCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCamera.swift; sourceTree = "<group>"; };
 		5D0A00422F00000000000001 /* CameraPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPlugin.swift; sourceTree = "<group>"; };
 		5D0A00432F00000000000001 /* CameraTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTest.swift; sourceTree = "<group>"; };
+		5D0A00452F00000000000001 /* CameraImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraImport.swift; sourceTree = "<group>"; };
 		5D0A00442F00000000000001 /* CameraSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSelfTest.swift; sourceTree = "<group>"; };
+		5D0A00462F00000000000001 /* CameraImportTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraImportTest.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -127,7 +131,9 @@
 				5D0A00412F00000000000001 /* PhoneCamera.swift */,
 				5D0A00422F00000000000001 /* CameraPlugin.swift */,
 				5D0A00432F00000000000001 /* CameraTest.swift */,
+				5D0A00452F00000000000001 /* CameraImport.swift */,
 				5D0A00442F00000000000001 /* CameraSelfTest.swift */,
+				5D0A00462F00000000000001 /* CameraImportTest.swift */,
 			);
 			path = Video;
 			sourceTree = "<group>";
@@ -228,7 +234,9 @@
 				5D0B00412F00000000000001 /* PhoneCamera.swift in Sources */,
 				5D0B00422F00000000000001 /* CameraPlugin.swift in Sources */,
 				5D0B00432F00000000000001 /* CameraTest.swift in Sources */,
+				5D0B00452F00000000000001 /* CameraImport.swift in Sources */,
 				5D0B00442F00000000000001 /* CameraSelfTest.swift in Sources */,
+				5D0B00462F00000000000001 /* CameraImportTest.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
