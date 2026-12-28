@@ -31,6 +31,13 @@ is.equal(project.get().transport, 'stopped')
 // The take of the phone is used only once.
 await go(); quiet(); await wait(20)
 is.deepEqual(clips(), ['one', 'two'])
+// Report 6242933d: a singer reads the lyrics during the take. From the other pages, a recording opens its track. An instrument opens its own page.
+const page = async (kind: string, from: object) => { store.ui.set({ trackView: null, slot: null, ...from }); project.set({ tracks: project.get().tracks.map((t: object) => ({ ...t, kind })) }); await go(); const { screen, slot, trackView } = store.ui.get(); quiet(); await wait(20); return [screen, slot, !!trackView] }
+is.deepEqual(await page('voice', { screen: 'lyrics' }), ['lyrics', null, false])
+is.deepEqual(await page('voice', { screen: 'studio', slot: 'lyrics' }), ['studio', 'lyrics', false])
+is.deepEqual(await page('voice', { screen: 'studio' }), ['studio', null, true])
+is.deepEqual(await page('sampler', { screen: 'lyrics' }), ['studio', 'sampler', false])
+project.set({ tracks: project.get().tracks.map((t: object) => ({ ...t, kind: 'voice' })) })
 
 // The app closed during a recording over old sound: the same song as after a normal stop, also with the cycle on.
 const old = { id: 'r', start: 0, dur: 10, len: 10, offset: 0, wave: 'silent', clip: 'take-a-1' }, id = project.get().tracks[0].id

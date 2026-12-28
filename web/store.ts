@@ -381,7 +381,9 @@ export async function record() {
   }
   Object.assign(lastTake, { start: now, track: id, notes: [] })
   playFrom = now
-  ui.set({ trackView: panel ? null : id, slot: panel, screen: 'studio', mixer: false })
+  // A singer reads the lyrics during the take (report 6242933d). An instrument needs its own page.
+  const reads = !panel && [ui.get().screen, ui.get().slot].includes('lyrics')
+  ui.set(reads ? { trackView: null, mixer: false } : { trackView: panel ? null : id, slot: panel, screen: 'studio', mixer: false })
   project.set({ transport: lead ? 'countin' : 'recording', selectedTrack: id, selectedRegion: null })
   await engine.record(id, now, lead)
 }
