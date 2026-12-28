@@ -211,6 +211,7 @@
 .upd-bar, .upd-bar i { display: block; height: 4px; border-radius: 2px; background: var(--light-fill); }
 .upd-bar { margin: 14px 0 8px; } .upd-bar i { background: var(--light-text); }
 .upd-row { min-height: 64px; padding-block: 6px; } .upd-row .sub { display: block; }
+.upd-row .title, .upd-row + .row .title { width: auto; white-space: normal; overflow-wrap: anywhere; }
 .nav { position: absolute; left: 0; right: 0; bottom: 0; height: 50px; background: var(--light-card); color: var(--light-text); box-shadow: 0 40px 0 var(--light-card), 0 -1px 0 var(--light-rule); z-index: 3; }
 .nav.dark { background: var(--bg); color: var(--text); box-shadow: 0 40px 0 var(--bg), 0 -1px 0 var(--line); }
 .nav button { top: 0; height: 50px; }
