@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { Icon } from '../../ui'
 import type { SlotProps } from '../../routes'
-import { drag, fling, useBack } from '../../feel'
+import { drag, fling, muteClick, rolling, useBack } from '../../feel'
 import { barSeconds, clock, editTrack, gesture, project, ui, type Point, type Track } from '../../store'
 import { laneHeight, rowSize } from '../../screens/Arrange'
 import { colorVar, timeline, usePps, useSong } from '../../screens/Timeline'
@@ -14,9 +14,10 @@ import { anyPoints, find, knobOf, laneIn, laneName, laneOf, laneText, pointsOf, 
 import { Face } from '../voice/faces'
 import { FX } from '../voice/data'
 
-/** The lanes of this layer lie over the track list. A drag to the side moves the song, a drag up or down scrolls the list under them, like in the reference. */
+/** The lanes of this layer lie over the track list. A drag to the side moves the song, a drag up or down scrolls the list under them, like in the reference. The empty place around the lanes does the same. A touch that stops the rolling song makes no point. */
 let stopList = () => {}
 const lane = { ...timeline, onPointerDown(e: PointerEvent<HTMLElement>) {
+  if (rolling()) muteClick()
   stopList()
   timeline.onPointerDown(e)
   const list = document.querySelector<HTMLElement>('.lanes')
@@ -67,8 +68,9 @@ export function Automation({ close }: SlotProps) {
   // Each point of the selected track shows its value. The reference shows it only under the finger; people asked for it. Points that stand close together: the first one has the room, the chosen one goes before all.
   const chosen = pointsOf(p.tracks[sel], param), labels = labelsOf(chosen.map(([s]) => s * px), mark ? mark.k : -1).filter(k => !(mark?.held && k === mark.k))
   return <><div className="ed ed-auto" style={{ top: 80, bottom: 'calc(var(--bar) + 52px)' }}>
+    <div className="ed-lane" style={{ inset: 0 }} {...lane} />
     {/* As high as all tracks: a part of the page would cut the lines of the lower tracks after a scroll. */}
-    <div ref={inner} style={{ position: 'absolute', inset: 0, height: `calc(100% + ${tops.at(-1)}px)` }}>
+    <div ref={inner} style={{ position: 'absolute', inset: 0, height: `calc(100% + ${tops.at(-1)}px)`, pointerEvents: 'none' }}>
       {p.tracks.map((t, i) => <div key={t.id} className="ed-lane" aria-label={`Automation lane, ${own(t.name)}`} style={{ top: tops[i], height: laneHeight(t) }} {...lane}
         onClick={e => { if (i !== sel) return project.set({ selectedTrack: t.id }); const s = clock.get() + (e.clientX - middle()) / px; if (s >= 0 && e.clientX - appBox().left > 56) setMark(null), save(t, [...pointsOf(t, param), read(e, e.currentTarget.getBoundingClientRect().top, laneHeight(t))]) }} />)}
       <div className="clip" style={{ pointerEvents: 'none' }}><div ref={song} className="song">

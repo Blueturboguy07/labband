@@ -114,10 +114,14 @@ export function repeat(run: () => void) {
   window.addEventListener('pointercancel', stop)
 }
 
+let rolls = 0
+/** Something still slides on after a fast drag. */
+export const rolling = () => rolls > 0
 /** Slides on after a fast drag, like a system list. `step` returns false at the end of the road. `done` runs once, at the end or at a stop. */
 export function fling(v: number, step: (dx: number) => boolean | void, done: () => void) {
   let last = performance.now(), frame = 0, over = false
-  const stop = () => { if (over) return; over = true; cancelAnimationFrame(frame); done() }
+  rolls++
+  const stop = () => { if (over) return; over = true; rolls--; cancelAnimationFrame(frame); done() }
   const tick = (now: number) => {
     const dt = Math.min(40, now - last), next = v * .998 ** dt
     last = now
