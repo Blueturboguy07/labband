@@ -163,7 +163,9 @@ final class SelfTest {
             r = await send(["cmd": "export.render", "name": "voice", "title": "voice", "format": format])
             let url = URL(fileURLWithPath: (r["result"] as? [String: Any])?["path"] as? String ?? "")
             check("export.render, \(format)", Self.ok(r) && url.lastPathComponent == "voice.\(format)", Self.text(r))
-            check("the share sheet knows \(format)", UTType(filenameExtension: format)?.preferredMIMEType == type, UTType(filenameExtension: format)?.preferredMIMEType ?? "no type")
+            let known = UTType(filenameExtension: format)?.preferredMIMEType
+            // iOS 16 has no type for OGG: the share sheet then gives it as a plain file.
+            check("the share sheet knows \(format)", known == type || (known == nil && format == "ogg" && ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 17), known ?? "no type")
             // Another program opens it: the decoder of the iPhone. Old systems do not play OGG.
             do {
                 let raw = try BeatDecoder.decode(url)
