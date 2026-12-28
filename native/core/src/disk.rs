@@ -57,8 +57,8 @@ impl Samples {
         v
     }
     pub fn on_disk(&self) -> bool { matches!(self.owner, Owner::File { .. }) }
-    /// Bytes of memory that this sound holds.
-    pub fn room(&self) -> usize { if self.on_disk() { 1 << 12 } else { self.len * 4 } }
+    /// Bytes of memory that this sound holds. With 32 bits the app has only 3 GB of addresses, and a sound on the disk takes them too.
+    pub fn room(&self) -> usize { if self.on_disk() && cfg!(target_pointer_width = "64") { 1 << 12 } else { self.len * 4 } }
     /// Brings a part from the disk, so the audio thread does not wait for it.
     pub fn touch(&self, from: usize, to: usize) {
         if !self.on_disk() { return }

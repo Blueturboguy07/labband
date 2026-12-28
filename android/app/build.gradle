@@ -10,7 +10,7 @@ def coreDir = file('../../native/core').absolutePath
 
 // The Rust sound core. Cargo decides what is out of date.
 def buildRust = tasks.register('buildRust', Exec) {
-    commandLine file('../../scripts/android-rust.sh').absolutePath, 'aarch64-linux-android', 'x86_64-linux-android'
+    commandLine file('../../scripts/android-rust.sh').absolutePath, 'aarch64-linux-android', 'thumbv7neon-linux-androideabi', 'x86_64-linux-android'
 }
 tasks.matching { it.name.startsWith('configureCMake') || it.name.startsWith('buildCMake') }.configureEach {
     dependsOn buildRust
@@ -30,13 +30,15 @@ android {
         versionName version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            abiFilters 'arm64-v8a', 'x86_64'
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
         }
         externalNativeBuild {
             cmake {
                 arguments "-DANDROID_STL=c++_shared",
                     "-DCORE_DIR=${coreDir}",
                     "-DRUST_TARGET_arm64-v8a=aarch64-linux-android",
+                    // The C++ compiler of the NDK uses NEON for these phones too.
+                    "-DRUST_TARGET_armeabi-v7a=thumbv7neon-linux-androideabi",
                     "-DRUST_TARGET_x86_64=x86_64-linux-android"
             }
         }

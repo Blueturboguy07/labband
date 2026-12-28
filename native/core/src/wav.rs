@@ -88,7 +88,12 @@ pub fn read_float(path: &Path) -> io::Result<(Vec<f32>, u16)> {
 
 pub fn read_raw(file: &mut File) -> io::Result<Vec<f32>> {
     let left = file.metadata()?.len().saturating_sub(file.stream_position()?);
-    let mut out = Vec::with_capacity((left / 4) as usize);
+    // With 32 bits a long sound can find no room. That is an error of this sound and not the end of the app.
+    let mut out = if cfg!(target_pointer_width = "32") {
+        let mut v = Vec::new();
+        v.try_reserve_exact(usize::try_from(left / 4).unwrap_or(usize::MAX)).map_err(|_| io::ErrorKind::OutOfMemory)?;
+        v
+    } else { Vec::with_capacity((left / 4) as usize) };
     let mut buf = vec![0u8; 1 << 16];
     let mut held = 0;
     loop {

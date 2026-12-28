@@ -3,9 +3,12 @@
 # Then it opens the release APK and checks that the first screen shows.
 # Usage: android-emulator-test.sh app-debug.apk app-debug-androidTest.apk [app-release.apk]
 set -eu
+# ABI=armeabi-v7a = the library for phones with 32 bits. The emulator must be able to translate it.
+[ -z "${ABI:-}" ] || adb shell getprop ro.product.cpu.abilist
 # CLASSES="SoundTest" = only these tests.
 CLASSES=${CLASSES:-StudioTest BadPhoneTest SoundTest SilentTest}
-adb install -r -t "$1"
+adb install ${ABI:+--abi "$ABI"} -r -t "$1"
+adb shell dumpsys package com.publikhq.soundtest | grep primaryCpuAbi
 adb install -r -t "$2"
 adb logcat -c
 # Each class in its own process: the bad-phone tests leave the sound switched on, and then the next test misses its first start.
@@ -21,7 +24,7 @@ grep -E "StudioTest|Studio  |FATAL|F DEBUG" logcat.txt || true
 for class in $CLASSES; do grep -q "^OK (" instrument-$class.txt; done
 [ -f "${3:-}" ] || exit 0
 adb uninstall com.publikhq.soundtest
-adb install "$3"
+adb install ${ABI:+--abi "$ABI"} "$3"
 adb logcat -c
 adb shell am start -W -n com.publikhq.soundtest/.MainActivity
 sleep 15
