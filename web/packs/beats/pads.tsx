@@ -137,19 +137,22 @@ function playPads(t: Track, first: number, e: ReactPointer<HTMLElement>, stay = 
 /** In the editor, one drag takes a copy of a pad along (`from`). `to`: the pad under the finger, BIN = the box that deletes, -1 = nothing. */
 const BIN = 16
 const carry = makeStore<{ from: number; to: number }>({ from: -1, to: -1 })
+/** Counts the closed pages: a drag ends with its page. */
+let closed = 0
 function carryPad(t: Track, i: number, e: ReactPointer<HTMLElement>, quiet: () => void) {
   const grid = e.currentTarget.parentElement!
+  const page = closed
   let mine = false
   drag(e, {
-    slop: 10, start: () => { if (carry.get().from >= 0) return; mine = true; quiet(); carry.set({ from: i, to: -1 }) },
+    slop: 10, start: () => { if (page !== closed || carry.get().from >= 0) return; mine = true; quiet(); carry.set({ from: i, to: -1 }) },
     move: (dx, dy, m) => {
-      if (!mine) return
+      if (!mine || page !== closed) return
       grid.style.setProperty('--dx', `${dx}px`); grid.style.setProperty('--dy', `${dy}px`)
       const k = document.elementFromPoint(m.clientX, m.clientY)?.closest('[data-bin]') ? BIN : under(m) ?? -1, to = k === i ? -1 : k
       if (to !== carry.get().to) { carry.set({ to }); if (to >= 0) haptic('switch') }
     },
     end: ({ ok }) => {
-      if (!mine) return
+      if (!mine || page !== closed) return
       const { to } = carry.get(), pad = padsOf(t)[i], now = project.get().tracks.find(x => x.id === t.id)
       carry.set({ from: -1, to: -1 })
       if (!ok || to < 0 || !pad || !now) return
@@ -185,6 +188,7 @@ function Bubble() {
 }
 export const Pads = ({ t, small, style }: { t: Track; small?: boolean; style?: CSSProperties }) => {
   const pads = sampler(t).pads, s = bx.use(s => ({ pad: s.pad, pop: s.pop, editing: s.editing })), carried = carry.use(c => c.from >= 0)
+  useEffect(() => () => { closed++; carry.set({ from: -1, to: -1 }) }, [])
   return <div className={['bx-pads', small && 'small', carried && 'carry'].filter(Boolean).join(' ')} style={style}>{[3, 2, 1, 0].flatMap(r => [0, 1, 2, 3].map(c => r * 4 + c)).map(i => <PadButton key={i} t={t} i={i} pad={pads[i]} small={small} sel={s.pad === i && (s.editing || s.pop === 'starter')} />)}{small && <Carried t={t} />}<Bubble /></div>
 }
 

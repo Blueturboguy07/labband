@@ -86,6 +86,20 @@ await check('two fingers on the waveform', () => {
   is.deepEqual(now(), [.1389, .75], 'the zoom works')
 })
 
+await check('Back while a pad is on the finger', () => {
+  for (const how of ['stays open', 'closes during the drag', 'closes before the drag']) {
+    start(song.newPad('One')); bx.set({ editing: true })
+    const p = open(() => pads.Pads({ t: track(), small: true })), carried = () => all(p.draw())[0].props.className.includes('carry'), pad = open(() => pads.PadButton({ t: track(), i: 0, pad: padsNow()[0], small: true, sel: true })).draw()
+    p.draw(); press(pad, 1, 50)
+    if (how === 'closes before the drag') p.close()
+    send('move', 1, 150); is.equal(carried(), how !== 'closes before the drag', how)
+    if (how === 'closes during the drag') { p.close(); is.equal(carried(), false, 'nothing is on the finger') }
+    send('move', 1, 160); send('up', 1, 160)
+    is.equal(padsNow()[1]?.name, how === 'stays open' ? 'One' : undefined, how)
+    is.equal(carried(), false)
+  }
+})
+
 await vite.close()
 is.equal(red, 0, `${red} red`)
 console.log('fingers: ok')
