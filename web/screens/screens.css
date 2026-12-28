@@ -18,7 +18,7 @@
 .clock { left: 0; top: 0; min-width: 56px; height: 24px; padding: 4px 0 0 4px; font-size: 12px; line-height: 16px; letter-spacing: 0; z-index: 3; background: var(--bg); font-variant-numeric: tabular-nums; will-change: transform; }
 .clock em { font-style: normal; color: #808080; }
 .ruler { left: 0; right: 0; top: 0; height: 24px; overflow: hidden; touch-action: none; }
-.ruler i { position: absolute; bottom: 0; width: 1px; height: 8px; background: #5e6875; }
+.ruler i { position: absolute; bottom: 0; width: 1px; height: 8px; background: #5e6875; pointer-events: none; } /* a mark is so small that Android would give it the taps on the top of the first lane */
 .ruler i.part { height: 3px; }
 .ruler i.bar { height: 24px; background: var(--tick-bar); }
 .ruler i.bar small { position: absolute; left: 2px; top: 1px; font: 620 9px/11px 'Albert Sans'; color: var(--muted); }

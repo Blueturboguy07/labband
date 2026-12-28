@@ -5,7 +5,7 @@ import { afterPicture, drag, hold, letGo, still } from '../feel'
 import { SPRING, spring } from '../spring'
 import { LETTERS } from '../packs/beats/song'
 import { edit, loopSeconds, project, ui, useClock, type Region, type Track } from '../store'
-import { LiveTake, MoveMark, Waveform, colorVar, dragRegion, regionLabel, spanOf, toggle, usePps, useSong, useWidth, useWindow } from './Timeline'
+import { LiveTake, MoveMark, Waveform, colorVar, dragRegion, fits, regionLabel, spanOf, toggle, usePps, useSong, useWidth, useWindow } from './Timeline'
 import { boxed, boxing } from './Box'
 import { TAKE, TakeLane, TakeNumbers, TakesBar, showTakes, takeLanes, takeRows } from './Takes'
 import { Card, MixTools, trackPress, useLift } from './Mixer'
@@ -63,10 +63,10 @@ export const RegionBox = memo(function RegionBox({ r, t, px, sel, more, shown, r
     e.stopPropagation()
     under.click()
   }
-  // Half of a dot lies over the next region. A hold there is for that region, a drag moves the end.
+  // Half of a dot lies over the next region. A hold there is for that region, a drag moves the end. On the rest of the dot, a hold takes its own region away, also the only chosen one.
   const grip = (e: React.PointerEvent, end: 'start' | 'end' | 'loop') => {
-    const other = below(e)?.dataset.id
-    if (!e.button && other && other !== r.id) hold(e, () => { letGo(e.pointerId); toggle(other) }, page)
+    const id = below(e)?.dataset.id ?? r.id
+    if (!e.button) hold(e, () => { letGo(e.pointerId); toggle(id) }, page)
     dragRegion(e, r.id, end)
   }
   // A hold adds the region to the chosen ones, or takes it away. The only chosen region goes away only on the page of the track.
@@ -167,12 +167,12 @@ export function Arrange() {
     return () => node.removeEventListener('touchmove', stop)
   }, [])
 
-  /** A tap on an empty place takes the choice away. In a lane it also opens a small box with Paste and Add Sample. Only when the bar of one region shows, the box waits for the next tap. */
+  /** A tap on an empty place takes the choice away. In a lane it also opens a small box with Paste and Add Sample. Only when the bar of one region shows, the box waits for the next tap. A track of notes has only Paste, so without a copy that fits it gets no box. */
   const laneTap = (e: React.MouseEvent) => {
-    const id = rowAt(e.clientY), open = slot === 'regionToolbar', one = open && !ui.get().also.length, was = !!p.selectedRegion || open
+    const id = rowAt(e.clientY), lane = p.tracks.find(t => t.id === id), open = ui.get().slot === 'regionToolbar', one = open && !ui.get().also.length, was = !!p.selectedRegion || open
     if (id) project.set({ selectedTrack: id })
     if (was) { project.set({ selectedRegion: null }); if (open) ui.set({ slot: null, panel: null }) }
-    if (project.get().transport === 'stopped' && (!was || id && !one)) {
+    if (project.get().transport === 'stopped' && (!was || id && !one) && (lane?.kind !== 'instrument' || fits(lane))) {
       const b = box.current!.getBoundingClientRect()
       ui.set({ slot: 'regionToolbar', panel: 'paste', pasteAt: { track: id ?? null, x: e.clientX - b.left, y: e.clientY - b.top } })
     }

@@ -152,7 +152,8 @@ export function Ruler({ automation, touch = timeline }: { automation?: boolean; 
   const first = Math.max(0, Math.floor(a / bar)), count = Math.ceil((b - a) / bar) + 1
   return <>
     <Clock />
-    <div className="abs ruler" {...touch}>
+    {/* Android gives a touch to the nearest element that takes a tap. The empty tap keeps the low part of the ruler from going to the region under it. */}
+    <div className="abs ruler" {...touch} onClick={() => {}}>
       <div ref={ref} className="song">
         <button className={p.cycle ? 'band on' : 'band'} aria-label="Cycle" aria-pressed={p.cycle} style={{ left: p.cycleFrom * bar, width: (p.cycleTo - p.cycleFrom) * bar }} onPointerDown={e => e.stopPropagation()} onClick={() => project.set({ cycle: !p.cycle })}>
           {p.cycle && (['cycleFrom', 'cycleTo'] as const).map(k => <span key={k} className="grab" aria-label={k === 'cycleFrom' ? 'Cycle start' : 'Cycle end'} style={k === 'cycleFrom' ? { left: -10 } : { right: -10 }} onPointerDown={e => pullBand(e, k, bar)} />)}
@@ -248,6 +249,8 @@ export function regionLabel(p: Project, t: Track, r: Region) {
 
 const AUDIO = new Set(['voice', 'guitar', 'bass'])
 export const alike = (a: Pick<Track, 'kind'>, b: Pick<Track, 'kind'>) => a.kind === b.kind || AUDIO.has(a.kind) && AUDIO.has(b.kind)
+/** A track of this kind can have the copied regions. */
+export const fits = (t?: Track) => { const { clip, clips } = ui.get(); return !!clip && !!t && (!clips || clips.some(c => !c.kind || alike({ kind: c.kind }, t))) }
 /** The chosen regions: the main one and the ones that a hold added. */
 export const picked = () => { const m = project.get().selectedRegion; return m ? [m, ...ui.get().also] : [] }
 /** A hold on a region adds it to the chosen ones, or takes it away. */
