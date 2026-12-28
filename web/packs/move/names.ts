@@ -13,6 +13,18 @@ const letters = (s: string) => /\p{L}/u.test(s)
 /** "My Song (stems) (1).zip" is the song "My Song". */
 export const songName = (zip: string) => bare(zip).replace(/_+/g, ' ').replace(/\s*\(\d+\)$/, '').replace(/[\s\-–]*\(?\b(all ?)?(stems?|tracks|multi ?tracks?)\)?$/i, '').trim()
 
+/** Words of a folder with a part of one song: "Lead Vocals", "Drums 2", "Final Mix". */
+const PART = /^(\d+|leads?|back(ing|up|ground)?|main|final|full|acoustic|electric|drums?|kicks?|snares?|(hi)?hats?|claps?|cymbals?|perc(ussion)?|beats?|loops?|samples?|sampler|looper|machine|bass|808s?|guitars?|piano|keys|keyboards?|synths?|pads?|strings?|brass|horns?|sax|choir|vocals?|vox|voices?|verse|chorus|ad|libs?|adlibs?|harmon(y|ies)|doubles?|s?fx|effects?|instruments?|instrumentals?|music|audio|midi|wavs?|mp3s?|m4a|stems?|(multi)?tracks?|mix(es|down)?|master(s|ed)?|files?|exports?|bounces?|takes?|recordings?|voz|voces|vozes|bater[ií]a|bajo|baixo|guitarras?|teclados?|percus[a-zãóõ]+|coros?|pistas?|faixas?|mezcla|mixagem)$/i
+/** The song of each file in a ZIP: its folder, when the ZIP has one folder for each song. '' = all files are one song. */
+export function songFolders(paths: string[]): string[] {
+  const of = (p: string) => p.split(/[/\\]/).slice(0, -1).join('/'), all = paths.map(of), alone = all.filter(d => d && all.indexOf(d) === all.lastIndexOf(d))
+  // "Rain/Rain.wav" is the finished song of "Rain/Stems".
+  const home = all.map(d => alone.find(x => d.startsWith(`${x}/`)) ?? d), songs = [...new Set(home)]
+  // One file alone in its folder is a song with one track, but not in the folder "Drums".
+  const song = (d: string) => home.filter(h => h === d).length > 1 || !!d && !last(d).split(/[^\p{L}\p{N}]+/u).filter(Boolean).every(w => PART.test(w))
+  return songs.length > 1 && songs.every(song) ? home : paths.map(() => '')
+}
+
 /** Names without the part that all of them share: "My Song - Vocals", "My_Song_Bass" in the ZIP "My Song". `song`: the shared part. */
 export function shortNames(names: string[], song = ''): { names: string[]; song: string } {
   let out = names.map(n => n.trim()), found = ''
