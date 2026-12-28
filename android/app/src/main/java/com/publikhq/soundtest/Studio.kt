@@ -15,6 +15,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import java.io.File
 import java.io.IOException
@@ -256,6 +259,7 @@ internal class Studio private constructor(private val context: Context) {
         val copy = File(folder, "beat-${UUID.randomUUID()}.$end")
         val format = try {
             try {
+                if (stream(uri)) throw BeatDecoder.Unknown(IOException("a stream"))
                 BeatDecoder.decode(context, uri, raw)
             } catch (e: BeatDecoder.Unknown) {
                 copyIn(uri, copy)
@@ -279,6 +283,12 @@ internal class Studio private constructor(private val context: Context) {
             done(result)
         }
     }
+
+    /** True when nobody can jump in the data. Android 9 opens such a file and then loses its end without an error. */
+    private fun stream(uri: Uri) = try {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { Os.lseek(it.fileDescriptor, 0, OsConstants.SEEK_CUR) }
+        false
+    } catch (e: ErrnoException) { true } catch (e: Exception) { false }
 
     /** Copies a file of another app. */
     fun copyIn(uri: Uri, target: File) = try {
