@@ -42,6 +42,7 @@ export const host = new Host() as unknown as StudioPlugin
 // ---- the camera ----
 type Fakes = { /** What the person answers. */ allow?: Allowed; /** The phone has only this camera. */ only?: Facing; /** The next call of this method fails with this code. */ fail?: { method: string; code: CameraFault }
   /** What the next photo pickers give, or null = the person closes the picker. A film takes as long as it is. */ pick?: { width?: number; height?: number; seconds?: number; /** false = a silent film. */ sound?: boolean; /** The film was longer than 3:00. */ cut?: boolean; name?: string } | null
+  /** Android closed the app behind the picker: a film like `pick` comes without a question. */ bring?: () => void
   /** The film ends by itself: `window.__camera.end('disk')`. */ end?: (reason: Ended) => void; /** The files that went out. */ saved?: string[]; shared?: string[]; /** The last `join`. `overlays` has the PNG that lies on the film. */ joined?: Join }
 const fakes = () => ((window as { __camera?: Fakes }).__camera ??= {})
 /** The clock of the program native/core/examples/host.rs. */
@@ -71,6 +72,7 @@ const FILM = () => ['video/mp4;codecs=avc1.42E01F', 'video/webm;codecs=vp8'].fin
 const pngSize = (base64: string) => { const b = Uint8Array.from(atob(base64.slice(0, 32)), c => c.charCodeAt(0)), v = new DataView(b.buffer); return v.getUint32(0) === 0x89504e47 ? `${v.getUint32(16)} x ${v.getUint32(20)}` : '' }
 
 class Lens extends WebPlugin {
+  constructor() { super(); fakes().bring = () => { this.pickFilm().then(r => this.notifyListeners('brought', r)) } }
   private canvas: HTMLCanvasElement | null = null
   private facing: Facing = 'front'
   private light = false

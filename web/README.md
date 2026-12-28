@@ -15,6 +15,7 @@ Run `npm run dev` for the look only. The sound needs a phone or `scripts/drive.m
 | `engine.ts` | The sound for the screens. `native.ts` is the phone version. `source()` = the song that sounds now |
 | `studio.ts` | The Capacitor plugin (`contracts/CONNECTOR.md`). `host.ts` = the same plugin for tests in a browser |
 | `camera.ts`, `film.ts` | The plugin `Camera` for Video Mix, and the time of picture and sound. `host.ts` has a drawn camera |
+| `late.ts` | A film that Android brings after it closed LabBand behind the photo picker. It waits until Video Mix can open |
 | `overlay.ts` | Texts and stickers on the film of Video Mix: one function draws them for the page and for the video |
 | `device.ts` | Headphones, monitoring, delay and the texts of all sound errors |
 | `keep.ts` | Saves the open song and the project list on the phone |

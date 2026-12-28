@@ -282,6 +282,7 @@ The screen stays on: `turn {free: false, awake: true}` in the camera page.
 |---|---|
 | `allow`, `only`, `fail: {method, code}`, `end(reason)` | The answer about the camera, a phone with one camera, the next error of a method, the film ends by itself |
 | `pick: {width, height, seconds, sound, cut, name}` | What `pickFilm` gives. All are optional: 720 x 1280, 3 s, with sound, not cut, "beach". `null` = the person closes the picker. It needs as long as the film is, sends `picked` and `progress`, and `cancel` stops it |
+| `bring()` | A film like `pick` comes as the event `brought`: Android closed the app behind the picker |
 | `joined` | The last order of `join`. `joined.overlays[0].png` is the PNG to compare with the edit page. A PNG that is not as large as the film rejects with `encode_failed` |
 | `saved`, `shared` | The videos that went out |
 

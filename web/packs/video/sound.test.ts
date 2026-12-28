@@ -4,8 +4,8 @@ import { createServer } from 'vite'
 
 const none = () => {}, events = { addEventListener: none, removeEventListener: none }, wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 const state = { recording: false, monitor: false, notice: null as string | null, route: { name: '', headphones: true, bluetooth: false }, latency: { outMs: 10, usedMs: 40 } }, reply = (result: unknown) => JSON.stringify({ ok: true, result, state })
-const dropped: string[] = []
-const calls: Record<string, (o: any) => Promise<unknown>> = { command: async ({ json }: { json: string }) => ({ reply: reply(JSON.parse(json).cmd === 'file.read' ? { text: null } : null) }), start: async () => ({ reply: reply(null), mic: true }), volume: async () => ({ volume: 1 }) }
+const dropped: string[] = [], asked: any[] = []
+const calls: Record<string, (o: any) => Promise<unknown>> = { command: async ({ json }: { json: string }) => { const v = JSON.parse(json); asked.push(v); return { reply: reply(v.cmd === 'file.read' ? { text: null } : v.cmd === 'clip.import' ? { clip: 'file-9', name: v.name, seconds: 5 } : null) } }, start: async () => ({ reply: reply(null), mic: true }), volume: async () => ({ volume: 1 }) }
 Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform: { name: 'ios', plugins: {} }, Capacitor: {
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }] }, { name: 'Camera', methods: [{ name: 'drop', rtype: 'promise' }] }],
   nativePromise: async (plugin: string, name: string, o: unknown) => plugin === 'Camera' ? void dropped.push(JSON.stringify(o)) : calls[name](o), nativeCallback: () => '1' }, document: { ...events, hidden: false }, requestAnimationFrame: () => 0, cancelAnimationFrame: none, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none } })
@@ -32,6 +32,11 @@ const mix = { ...m, take: { clip: 'take-1', seconds: 12 }, track: { name: 'song'
 is.deepEqual(regions(mix), [[['take-1', 0, 0, 12]], [['file-1', 0, 41.5, 18.5]]])
 is.deepEqual(regions({ ...mix, take: null, track: { ...mix.track, seconds: 600, from: 200 } }), [[], [['file-1', 0, 200, 180]]], 'at most 3:00')
 const silent = { ...mix, take: { clip: null, seconds: 12 }, track: null }; is.deepEqual(regions(silent), [[]]); is.deepEqual([sounds.songOf(silent, 'stopped').cycle, sounds.songOf(silent, 'stopped').cycleTo], [true, 6])
+
+// The sound of a film comes in from the folder of the films, and at the end only this sound goes, by its name. The folder `import` and `bring.end` belong to the import of songs, which can be at work at the same time.
+asked.length = 0
+const { clip } = await v.bring({ path: '/project/video/a.f32', rate: 44100, channels: 2 }, 'beach'); await v.forget([clip])
+is.deepEqual(asked.filter(a => a.cmd !== 'session.set'), [{ cmd: 'clip.import', path: '/project/video/a.f32', name: 'beach', rate: 44100, channels: 2 }, { cmd: 'clip.drop', clips: ['file-9'] }])
 
 // The app closed on the edit page: the next start deletes its film and video. An open Video Mix keeps its new one.
 ui.set({ slot: 'videoMix' }); await tidy(); await wait(20); is.deepEqual(dropped, [])
