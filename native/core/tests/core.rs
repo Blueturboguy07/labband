@@ -440,6 +440,49 @@ fn autopitch_keeps_the_consonants_of_a_deep_voice_in_time() {
     }
 }
 
+/// A voice cracked at a light setting (vivo 1901, 0.1.14): short wrong notes. A strong high partial has small dips beside the true period, and the detector took the first one.
+#[test]
+fn autopitch_hears_the_note_under_a_strong_high_partial() {
+    use studio_core::pitch::{mask, Pitch, Tune};
+    let mut worst = 0.0f32;
+    for (hz, partial) in [110.0f32, 160.0, 220.0, 300.0].into_iter().flat_map(|hz| [8.0f32, 10.0, 12.0].map(|p| (hz, p))) {
+        let mut p = Pitch::new(&Tune { key: 0, mask: mask("Chromatic"), amount: 0.25, style: 0, harmony: 1.0, algo: 0 });
+        let x: Vec<f32> = (0..24_000).map(|i| { let t = i as f32 / 48_000.0 * std::f32::consts::TAU * hz; (t.sin() + (t * partial).sin()) * 0.2 }).collect();
+        for c in x.chunks(96) { p.run(c, &mut [0.0; 96], &mut [0.0; 96]) }
+        let (sung, _, voiced) = p.reading();
+        let off = sung - (69.0 + 12.0 * (hz / 440.0).log2());
+        println!("{hz} Hz with partial {partial}: {off:+.2} semitones, {voiced}");
+        worst = worst.max(off.abs());
+        assert!(voiced);
+    }
+    assert!(worst < 0.2, "{worst} semitones beside the note");
+}
+
+/// The same report: a crack at the start of a word. The marks from before the note were a guess, and the first tuned grain jumped up to
+/// half a period away from the sound before it.
+#[test]
+fn autopitch_starts_a_word_without_a_crack() {
+    use studio_core::pitch::{mask, Pitch, Tune};
+    for algo in 0..3 {
+        let mut p = Pitch::new(&Tune { key: 0, mask: mask("Chromatic"), amount: 0.25, style: 0, harmony: 1.0, algo });
+        // 24 words of 0.25 s and 0.25 s of silence, 105 to 161 Hz.
+        let hz = |word: usize| 105.0 + (word * 7 % 24) as f32 * 2.43;
+        let x: Vec<f32> = (0..24 * 24_000).map(|i| { let (word, at) = (i / 24_000, i % 24_000); let t = at as f32 / 48_000.0; if at < 12_000 { (1..12).map(|k| (t * hz(word) * k as f32 * std::f32::consts::TAU).sin() / k as f32).sum::<f32>() * 0.15 * (at.min(12_000 - at) as f32 / 480.0).min(1.0) } else { 0.0 } }).collect();
+        let mut y = vec![];
+        for c in x.chunks(96) { let mut l = [0.0; 96]; p.run(c, &mut l, &mut [0.0; 96]); y.extend_from_slice(&l) }
+        // The smallest agreement of a period with the next one, in the first 0.12 s of each word. A steady voice has almost 1.
+        let agree: Vec<f32> = (0..23).map(|word| {
+            let (from, len) = (word * 24_000 + p.delay() as usize + 960, (48_000.0 / hz(word)) as usize);
+            (from..from + 4800).step_by(96).map(|at| {
+                let a = &y[at..at + len];
+                (len - len / 16..len + len / 16).map(|d| { let b = &y[at + d..at + d + len]; a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>() / (a.iter().map(|a| a * a).sum::<f32>() * b.iter().map(|b| b * b).sum::<f32>()).sqrt() }).fold(-1.0f32, f32::max)
+            }).fold(1.0f32, f32::min)
+        }).collect();
+        println!("algorithm {algo}: {agree:.2?}");
+        assert!(agree.iter().all(|a| *a > 0.95), "{algo}: {agree:.2?}");
+    }
+}
+
 /// Low-Latency made every voice under 100 Hz sing 100 Hz.
 #[test]
 fn low_latency_tunes_a_deep_voice() {
@@ -575,9 +618,10 @@ fn an_old_song_keeps_its_loud_reverbs() {
         let (mut l, mut r) = (vec![], vec![]);
         for b in 0..750 { let v: [f32; 128] = std::array::from_fn(|i| voice(b * 128 + i)); let (mut a, mut c) = ([0.0; 128], [0.0; 128]); p.run(&v, &mut a, &mut c); l.extend(a); r.extend(c) }
         let got = [rms(&l), rms(&r)];
-        // 3 % = 0.26 dB: the voice itself got cleaner on Dec 27. Another reverb would be 17 dB away.
+        // 5 % = 0.4 dB: the voice itself got cleaner on Dec 27 and 28. The voices of a harmony add up by chance: the same song that starts
+        // a few ms later moved Halo by up to 9 % in version 0.1.17 too. Another reverb would be 17 dB away.
         println!("{style}: {got:?}, in version 0.1.8 {want:?}");
-        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < b * 0.03), "{style}: {got:?}, in version 0.1.8 {want:?}");
+        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < b * 0.05), "{style}: {got:?}, in version 0.1.8 {want:?}");
     }
 }
 
