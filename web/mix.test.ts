@@ -19,7 +19,7 @@ is.deepEqual(at(402, 874, 62, 34), [70, 715, 674, 769, 38], 'an iPhone with a no
 { const f = frame(1180, 820, 24, 20); is.deepEqual([f.picture.x, f.picture.w, f.picture.h].map(Math.round), [359, 461, 820], 'a tablet on its side: the whole film in the middle') }
 
 // ---- a phone without a phone ----
-function phone(o: { camera?: 'granted' | 'denied'; mic?: boolean; seconds?: number; starts?: boolean; slowRecord?: number; pick?: any; bring?: string } = {}) {
+function phone(o: { camera?: 'granted' | 'denied'; mic?: boolean; seconds?: number; starts?: boolean; slowRecord?: number; pick?: any; bring?: string; /** `drop` without paths leaves these files (`brought`). */ kept?: string[] } = {}) {
   const log: string[] = [], said: unknown[] = [], files = new Set<string>(), sounds = new Set<string>()
   let now = 0, n = 0, film: { path: string; from: number } | null = null, last: any = null, isOpen = false, joinStops: ((e: unknown) => void) | null = null, stopped = false
   const timers: [number, () => void][] = [], wait = (ms: number) => new Promise<void>(r => timers.push([now + ms, r]))
@@ -27,7 +27,7 @@ function phone(o: { camera?: 'granted' | 'denied'; mic?: boolean; seconds?: numb
   const pass = async (ms: number) => { const end = now + ms; for (;;) { await settle(); const t = timers.filter(t => t[0] <= end).sort((a, b) => a[0] - b[0])[0]; if (!t) break; timers.splice(timers.indexOf(t), 1); now = t[0]; t[1]() } now = end; await settle() }
   const no = (code: string) => Object.assign(new Error(code), { code })
   const cam: any = {
-    permission: async () => ({ camera: o.camera ?? 'granted' }),
+    permission: async () => { log.push('ask'); return { camera: o.camera ?? 'granted' } },
     open: async () => { isOpen = true; log.push('open'); return { facing: 'front', both: true, flash: false } },
     place: async () => {}, flip: async () => ({ facing: 'back', both: true, flash: true }), flash: async (x: { on: boolean }) => x, mark: async () => ({ nowMs: now }),
     record: async () => { if (film) throw no('busy'); if (o.slowRecord) await wait(o.slowRecord); film = { path: `film${++n}`, from: now + 100 }; files.add(film.path); stopped = false; log.push('film'); return { firstMs: film.from } },
@@ -50,7 +50,7 @@ function phone(o: { camera?: 'granted' | 'denied'; mic?: boolean; seconds?: numb
     join: async (x: any) => { log.push(`join ${x.film} ${Math.round(x.cutMs)}${x.overlays ? ' + ' + x.overlays[0].png : ''}`); await new Promise<void>((ok, bad) => { joinStops = bad; wait(500).then(ok) }); const path = `video${++n}`; files.add(path); return { path, seconds: 1 } },
     cancel: async () => { joinStops?.(no('cancelled')) },
     save: async (x: any) => { log.push(`save ${x.path}`) }, share: async (x: any) => { log.push(`share ${x.path}`) },
-    drop: async ({ paths }: { paths?: string[] }) => { if (!paths) files.clear(); else paths.forEach(p => files.delete(p)) },
+    drop: async ({ paths }: { paths?: string[] }) => { if (!paths) files.forEach(f => o.kept?.includes(f) || files.delete(f)); else paths.forEach(p => files.delete(p)) },
   }
   let began = 0, song: Mix | null = null
   const voice = {
@@ -164,6 +164,23 @@ const other = async (p: Awaited<ReturnType<typeof ready>>, away = 5000) => { p.d
   }
   const c = await ready({ pick: { seconds: 5 } }); c.d.bring(); await c.pass(300); c.d.cancel(); await c.pass(2000); is.equal(c.step(), 'camera'); is.deepEqual(c.said, []); is.equal(c.files.size, 0)
   for (const ms of [0, 300, 1000, 1500]) { const x = await ready({ pick: { seconds: 5 } }); x.d.bring(); await x.pass(ms); x.d.close(); await x.pass(3000); x.clean() }
+}
+{ // Android closed LabBand behind the photo picker. The film comes to the new page, and only its path deletes it.
+  const kept = ['late.mp4', 'late.f32'], late = (seconds: number, o: any = {}, cut = false) => {
+    const p = phone({ kept, ...o }); kept.forEach(f => p.files.add(f))
+    return { ...p, film: { film: { path: 'late.mp4', seconds, firstMs: null, width: 640, height: 360 }, sound: { path: 'late.f32', rate: 48000, channels: 2 }, name: 'beach', cut } }
+  }
+  const p = late(180, {}, true); p.d.open(p.film); await p.pass(0)
+  is.equal(p.step(), 'edit'); is.deepEqual(p.log, ['play'], 'no question and no camera before the edit page'); is.deepEqual([p.d.get().take!.seconds, p.d.get().cutMs, p.d.get().adding, p.d.get().importing], [180, 0, null, null])
+  is.deepEqual([...p.files], ['late.mp4'], 'the raw sound is gone'); is.equal(p.sounds.size, 1); is.deepEqual(p.said, ['film_cut'])
+  // Android takes back a "only this time" when it closes the app: after Discard the page asks for the camera again.
+  p.d.discard(); await p.pass(0); is.equal(p.step(), 'camera'); is.equal(p.log.includes('ask'), true); is.equal(p.files.size + p.sounds.size, 0, 'Discard deletes the film by its path'); await p.d.close(); p.clean()
+  const no = late(5, { camera: 'denied' }); no.d.open(no.film); await no.pass(0); is.equal(no.step(), 'edit'); no.d.discard(); await no.pass(0); is.equal(no.step(), 'denied'); await no.d.close(); no.clean()
+  // The same rules as for the picker: then the camera page opens.
+  for (const [seconds, o, said] of [[.4, {}, ['film_short']], [5, { bring: 'disk_full' }, ['disk_full']]] as const) { const q = late(seconds, o); q.d.open(q.film); await q.pass(0); is.equal(q.step(), 'camera'); is.equal(q.isOpen(), true); is.deepEqual(q.said, said); is.equal(q.files.size + q.sounds.size, 0); await q.d.close(); q.clean() }
+  // The person opened Video Mix by hand before the film was ready. The X at once leaves nothing.
+  const c = late(5); c.d.open(); await c.pass(0); is.equal(c.step(), 'camera'); is.equal(c.files.size, 2); c.d.bring(c.film); await c.pass(0); is.equal(c.step(), 'edit'); is.equal(c.isOpen(), false); await c.d.close(); c.clean()
+  const x = late(5); x.d.open(x.film); x.d.close(); await x.pass(0); x.clean()
 }
 { // the part of the track: only the track moves
   const p = await ready(); await p.d.add(async () => { p.sounds.add('song'); return { name: 's', clip: 'song', seconds: 100, from: 0 } })

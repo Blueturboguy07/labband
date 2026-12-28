@@ -1,7 +1,7 @@
 // Video Mix without its pages: what follows what, and who deletes what. No phone and no React in it: web/mix.test.ts runs it with a made-up camera and sound.
 // The rules are in contracts/CONNECTOR.md, "Who starts first" and "When something happens".
 import { cut, type Film } from './film.ts'
-import type { CameraPlugin, Ended, FilmSound, Lens, Overlay, Place } from './camera'
+import type { Brought, CameraPlugin, Ended, FilmSound, Lens, Overlay, Place } from './camera'
 import type { Item } from './overlay'
 
 /** The longest video, and the shortest take (s). */
@@ -13,7 +13,7 @@ const HANG = 190
 export type Step = 'start' | 'denied' | 'deaf' | 'broken' | 'camera' | 'count' | 'record' | 'ending' | 'edit' | 'making' | 'closed'
 /** All ways between the pages. A call that is not on this list does nothing: a late answer of the phone cannot open a wrong page. */
 const NEXT: Record<Step, Step[]> = {
-  start: ['camera', 'denied', 'deaf', 'broken', 'closed'], denied: ['start', 'closed'], deaf: ['start', 'closed'], broken: ['start', 'closed'],
+  start: ['camera', 'denied', 'deaf', 'broken', 'edit', 'closed'], denied: ['start', 'closed'], deaf: ['start', 'closed'], broken: ['start', 'closed'],
   camera: ['count', 'start', 'broken', 'edit', 'closed'], count: ['camera', 'record', 'closed'], record: ['ending', 'closed'], ending: ['edit', 'start', 'closed'],
   edit: ['making', 'start', 'closed'], making: ['edit', 'closed'], closed: [],
 }
@@ -82,6 +82,8 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
   let enough = false
   /** The camera page plays a part of the track. */
   let hearing = false
+  /** The phone was asked for the camera and the microphone. */
+  let asked = false
   const subs = new Set<() => void>(), quietly = (p: Promise<unknown> | undefined) => (p ?? Promise.resolve()).then(() => {}, () => {})
   const set = (patch: Partial<Mix>) => { m = { ...m, ...patch }; subs.forEach(f => f()) }
   const go = (step: Step, patch: Partial<Mix> = {}) => { if (!NEXT[m.step].includes(step)) return false; set({ ...patch, step }); return true }
@@ -111,8 +113,12 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
       if (go('camera', { lens, flash: false })) voice.song(m)
     } catch (e) { if (my === turn) go(codeOf(e) === 'camera_denied' ? 'denied' : 'broken') }
   }
-  async function open() {
+  /** `late`: this film goes to the edit page first, without a camera. */
+  async function open(late?: Brought) {
+    if (late) await bring(late)
+    if (m.step !== 'start') return
     const my = ++turn
+    asked = true
     await quietly(cam.drop({}))
     const { camera } = await cam.permission({ ask: true }).catch(() => ({ camera: 'denied' }))
     if (my !== turn) return
@@ -176,7 +182,7 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
     forgetVideo()
     if (take?.clip) quietly(voice.forget([take.clip]))
     if (film) quietly(cam.drop({ paths: [film.path] }))
-    await look()
+    await (asked ? look() : open())
   }
   async function make(kind: 'save' | 'share') {
     if (m.adding !== null || !go('making', { part: video ? 1 : 0 })) return
@@ -221,14 +227,15 @@ export function director(cam: Cam, voice: Voice, { say, done = () => {}, wait = 
     if (m.step === 'edit') play()
     return !!track
   }
-  /** A film of the phone goes straight to the edit page. Its sound becomes the "Video" sound of the hidden song. */
-  async function bring() {
-    if (m.adding !== null || m.step !== 'camera') return
+  /** A film of the phone goes straight to the edit page. Its sound becomes the "Video" sound of the hidden song.
+   *  `late`: Android closed the app behind the picker, and the film is already here. */
+  async function bring(late?: Brought) {
+    if (m.adding !== null || m.step !== 'camera' && !(late && m.step === 'start')) return
     enough = false
-    set({ adding: 0, importing: 'pick' })
+    set({ adding: 0, importing: late ? 'work' : 'pick' })
     let film: Film | null = null, clip: string | null = null, fault: unknown = null, cut = false
     try {
-      const got = await cam.pickFilm({ maxSeconds: LONG })
+      const got: Brought & { cancelled?: undefined } | { cancelled: true } = late ?? await cam.pickFilm({ maxSeconds: LONG })
       if (!got.cancelled) {
         film = got.film; cut = got.cut
         try { if (got.sound && film.seconds >= SHORT && !enough && !gone()) clip = (await voice.bring(got.sound, got.name)).clip } finally { if (got.sound) quietly(cam.drop({ paths: [got.sound.path] })) }

@@ -27,6 +27,8 @@ export type Join = {
 }
 /** Raw interleaved float32 for `engine.bring`. Its first sample belongs to the first picture, and it is as long as the film. */
 export type FilmSound = { path: string; rate: number; channels: number }
+/** A film of the phone, ready for the edit page. `sound: null` = a silent film. `cut` = the film was longer than `maxSeconds`, and only its start is here. */
+export type Brought = { film: Film; sound: FilmSound | null; name: string; cut: boolean }
 /** `code` of an error. */
 export type CameraFault = 'camera_denied' | 'photos_denied' | 'no_camera' | 'camera_failed' | 'not_open' | 'busy' | 'disk_full' | 'disk_error' | 'encode_failed' | 'decode_failed' | 'film_unread' | 'bad_time' | 'not_found' | 'cancelled'
 
@@ -44,8 +46,7 @@ export interface CameraPlugin {
   /** Also after the event `ended`: then it gives the same film. */
   stop(options: { discard: boolean }): Promise<{ film: Film | null }>
   close(): Promise<void>
-  /** `sound: null` = a silent film. `cut` = the film was longer than `maxSeconds`, and only its start is here. */
-  pickFilm(options: { maxSeconds: number }): Promise<{ film: Film; sound: FilmSound | null; name: string; cut: boolean; cancelled?: undefined } | { cancelled: true }>
+  pickFilm(options: { maxSeconds: number }): Promise<Brought & { cancelled?: undefined } | { cancelled: true }>
   join(options: Join): Promise<{ path: string; seconds: number }>
   /** Stops `join`, or the import of `pickFilm`: it rejects with `cancelled`. */
   cancel(): Promise<void>
@@ -58,6 +59,8 @@ export interface CameraPlugin {
   addListener(event: 'ended', cb: (data: { reason: Ended; film: Film | null }) => void): Promise<PluginListenerHandle>
   /** The person chose a film, and its import starts. */
   addListener(event: 'picked', cb: () => void): Promise<PluginListenerHandle>
+  /** Android closed the app behind the picker, and this is the film for the new page (late.ts). */
+  addListener(event: 'brought', cb: (data: Brought) => void): Promise<PluginListenerHandle>
 }
 
 export const camera = registerPlugin<CameraPlugin>('Camera', { web: () => import('./host').then(m => m.camera) })

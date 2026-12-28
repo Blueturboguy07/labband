@@ -37,6 +37,7 @@ import { followTheme } from './look'
 import { appBox, useWide, view, watchKeys, watchTurn } from './wide'
 import { bx } from './packs/beats/state'
 import { watch } from './update'
+import { waitForFilm } from './late'
 
 const TABS = [{ id: 'studio', label: 'Studio', icon: 'wave' }, { id: 'lyrics', label: 'Lyrics', icon: 'pen' }, { id: 'settings', label: 'Settings', icon: 'gear' }] as const
 
@@ -208,6 +209,7 @@ async function boot() {
   void watch()
   await open()
   plugin.addListener('incoming', d => arrive(d.files))
+  waitForFilm()
   if (again) rescue().catch(() => {})
   setTimeout(() => { if (ui.get().slot !== 'move') tidy().catch(() => {}) }, 8000)
 }

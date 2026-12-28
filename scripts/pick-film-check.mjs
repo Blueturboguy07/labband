@@ -106,10 +106,20 @@ async function run() {
   check('the app is closed and the picker is open', gone !== old && open(), `${old} -> "${gone}", ${top().trim()}`)
   await choose()
   await connect()
+  // Nobody asked for the film on this page: it opens Video Mix by itself, and the raw sound of the film goes away.
+  const film = () => js(`(() => { const v = document.querySelector('.vm video.vm-film'); return v && v.readyState > 1 && document.querySelector('.vm [aria-label="Share"]') ? { width: v.videoWidth, height: v.videoHeight, seconds: v.duration, at: v.currentTime } : null })()`)
+  const late = await until('the edit page with the film', film, 60)
+  check('the film opens on the edit page when the system closes the app', late.width === 640 && late.height === 360 && Math.abs(late.seconds - 3) < .1, `${JSON.stringify(late)} ${files()}`)
   await sleep(12_000) // the page deletes old films 8 s after its start
-  await js(`window.brought = null; Capacitor.nativeCallback('Camera', 'addListener', { eventName: 'brought' }, r => { window.brought = r }); 1`)
-  const late = await until('the event brought', () => js('window.brought'))
-  check('the film survives when the system closes the app', good(late), `${JSON.stringify(late)} ${files()}`)
+  const places = []
+  for (let i = 0; i < 8; i++) { places.push((await film())?.at); await sleep(400) }
+  shot('22-edit')
+  check('it stays there and plays', files().length === 1 && new Set(places).size > 4 && !places.includes(undefined), `${places.map(p => p?.toFixed(2))} ${files()}`)
+  const tap = label => js(`(() => { const b = [...document.querySelectorAll('.app button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === '${label}'); b?.click(); return !!b })()`)
+  await tap('Go Back')
+  await until('the question', () => tap('Discard'))
+  check('Discard deletes it', await until('no file', () => !files().length).catch(() => false), `${files()}`)
+  sh(`am force-stop ${APP}`) // the system asks for the camera now
 }
 await run().catch(e => { check('the test ran to its end', false, e.message); try { shot('29-pick-stopped') } catch { /* no phone */ } writeFileSync(join(out, 'pick.xml'), xml); writeFileSync(join(out, 'pick-logcat.txt'), adb(['logcat', '-d'])) })
 sh(`rm -f ${PHONE}; content call --uri content://media --method scan_file --arg ${PHONE} || true`)

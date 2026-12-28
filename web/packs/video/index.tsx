@@ -7,6 +7,7 @@ import { engine } from '../../engine'
 import { useBack } from '../../feel'
 import { inside, pilot } from '../../film'
 import { library } from '../../keep'
+import { late } from '../../late'
 import { own } from '../../lang'
 import { clockText, director, frame, latest, LONG, type Director, type Mix, type Volume } from '../../mix'
 import type { SlotProps } from '../../routes'
@@ -47,6 +48,8 @@ function useFrame(d: Director) {
 }
 
 const first = () => !shelf.get().extra.videoMix
+/** The film that Android brought after it closed LabBand. It comes once. */
+const takeLate = () => { const { film } = late.get(); if (film) late.set({ film: null }); return film ?? undefined }
 export function VideoMix({ close }: SlotProps) {
   const [d] = useState(() => {
     // The page of the sound asks the director, and the director the sound: one of them comes first.
@@ -72,9 +75,12 @@ export function VideoMix({ close }: SlotProps) {
     const calls = [camera.addListener('progress', e => d.progress(e.part)), camera.addListener('ended', e => d.ended(e.reason)), camera.addListener('picked', d.picked)]
     const seen = () => { d.away(document.hidden); if (!document.hidden) d.again() }
     document.addEventListener('visibilitychange', seen)
-    d.enter().then(() => live && d.open()).then(() => { if (live && mine) load(part => fromSong(mine, mine.name ?? 'New Project', part)) })
+    d.enter().then(() => live && d.open(takeLate())).then(() => { if (live && mine) load(part => fromSong(mine, mine.name ?? 'New Project', part)) })
     return () => { live = false; document.removeEventListener('visibilitychange', seen); calls.forEach(c => c.then(h => h.remove(), () => {})); d.close() }
   }, [])
+  // The film came while this page was open.
+  const waiting = late.use(l => !!l.film)
+  useEffect(() => { if (waiting && m.step === 'camera' && m.adding === null) d.bring(takeLate()) }, [waiting, m.step, m.adding])
   // The camera is behind the web page: only then the page under this one goes away.
   const filming = ['camera', 'count', 'record', 'ending'].includes(m.step)
   useLayoutEffect(() => { document.documentElement.classList.toggle('film', filming); return () => document.documentElement.classList.remove('film') }, [filming])
@@ -116,7 +122,7 @@ export function VideoMix({ close }: SlotProps) {
       <Round label="Change Camera" top={f.up + 78} run={d.flip}><Ic n="turn" s={22} /></Round>
       <Monitor top={f.up + 132} />
       <Round label="Open FX" top={f.up + 186} on={!!m.preset} run={() => setOpen('fx')}><Fx /></Round>
-      <button className="vm-import" aria-label="Import" style={{ top: f.record + 8 }} onClick={d.bring}><span><Ic n="picture" s={22} /></span></button>
+      <button className="vm-import" aria-label="Import" style={{ top: f.record + 8 }} onClick={() => d.bring()}><span><Ic n="picture" s={22} /></span></button>
       {add}
     </>}
     {m.step === 'count' && <button className="vm-cancel" aria-label="Cancel" onClick={d.cancel} />}
