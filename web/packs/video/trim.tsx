@@ -36,7 +36,7 @@ export function Trim({ m, hear, hush, close }: { m: Mix; hear: (from: number) =>
     let next = at < from || at > from + long ? go(at - long / 2) : from
     const start = next
     if (start !== from) { clearTimeout(timer.current); timer.current = window.setTimeout(() => hear(start), 250) }
-    drag(e, { axis: 'x', slop: 3, start: () => clearTimeout(timer.current), move: dx => { next = go(start + dx / b.width * total) }, end: () => hear(next) })
+    drag(e, { axis: 'x', slop: 3, start: () => clearTimeout(timer.current), move: dx => { next = go(start + dx / b.width * total) }, end: ({ dx, ok }) => hear(ok ? go(start + dx / b.width * total) : next) }) // a slow phone gives the last piece of the way only with the end of the touch
   }
   const nudge = (by: number) => { const next = go(from + by); clearTimeout(timer.current); timer.current = window.setTimeout(() => hear(next), 350) }
   return <>
