@@ -334,6 +334,7 @@ final class PageTestController: StudioViewController {
               Capacitor.nativePromise = async (plugin, method, o) => {
                 if (plugin === 'CapacitorHttp') throw new Error('offline');
                 if (plugin === 'Publik' && (method === 'read' || method === 'write')) return o.name === 'install' ? {value: me} : {};
+                if (method === 'join') window.cut = o.cutMs;
                 const r = await real(plugin, method, o);
                 if (plugin === 'Camera' && (method === 'record' || method === 'mark' || method === 'stop') || plugin === 'Studio' && r.reply?.includes('"clip"'))
                   (window.replies ||= []).push(`${plugin}.${method} ${JSON.stringify(r.film ? {...r.film, path: undefined} : r).slice(0, 200)}`);
@@ -455,7 +456,12 @@ final class PageTestController: StudioViewController {
         try await tap("Done")
         if let video = try await download("13-saved") {
             let seen = try FilmTest.look(video)
-            check("the video", seen.size == CGSize(width: 720, height: 1280) && seen.kinds == "AAC 48000 Hz 2 ch" && seen.codec == "H.264" && seen.end > 4.8 && seen.pictures > 60, "\(video.lastPathComponent): \(seen.pictures) pictures, \(seen.end) s, \(seen.tracks), \(seen.codec), \(seen.kinds)")
+            // A slow simulator draws fewer pictures, and its encoder loses some (45 of 157 were left). No other picture may be missing, in the film or in the video.
+            let film = try files().first { $0.hasPrefix("film-") }.map { try FilmTest.look(videos.appendingPathComponent($0)).times } ?? []
+            let came = (bridge?.plugin(withName: "Camera") as? CameraPlugin)?.came ?? (all: 0, lost: 0), cut = Double(try await js("return String(window.cut)")) ?? -1
+            let from = film.last { $0 <= cut } ?? 0, part = film.filter { $0 >= from && $0 < cut + seen.end * 1000 }.count
+            check("the film has each picture that the encoder took", film.count > 20 && film.count + came.lost == came.all, "\(came.all) came, \(came.lost) lost by the encoder, \(film.count) in the film")
+            check("the video", seen.size == CGSize(width: 720, height: 1280) && seen.kinds == "AAC 48000 Hz 2 ch" && seen.codec == "H.264" && seen.end > 4.8 && seen.pictures > 20 && abs(seen.pictures - part) <= 1, "\(video.lastPathComponent): \(seen.pictures) pictures (\(part) in this part of the film), \(seen.end) s, \(seen.tracks), \(seen.codec), \(seen.kinds)")
             let raw = try BeatDecoder.decode(video)
             let bytes = try Data(contentsOf: raw.url), second = Int(raw.rate) * raw.channels
             try? FileManager.default.removeItem(at: raw.url)
