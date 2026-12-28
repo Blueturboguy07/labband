@@ -349,14 +349,30 @@ pub fn drum(name: &str, which: usize) -> Clip {
 }
 
 // ---- what a track plays ----
-pub struct Pad { pub clip: Arc<Clip>, pub from: f64, pub to: f64, pub trig: u8, pub group: u8, pub gain: f32, pub pan: f32, pub rate: f64, pub attack: f32, pub release: f32, pub tone: f32, pub back: bool }
+pub struct Pad { pub clip: Arc<Clip>, pub from: f64, pub to: f64, pub trig: u8, pub group: u8, pub gain: f32, /** Left and right. */ pub pan: [f32; 2], pub rate: f64, pub attack: f32, pub release: f32, pub tone: Tint, pub back: bool }
+/// The dial Tone of a pad. `Old` = the low pass with 6 dB for each octave, for songs from before 0.1.19.
+#[derive(Clone, Copy)]
+pub enum Tint { Off, Old(f32), Low([f32; 3]), High([f32; 3]) }
+impl Tint {
+    /// The dial goes from 0 to 1 and 0.5 changes nothing. The laws are fits of BandLab: 24 kHz to 100 Hz on the left, 20 Hz to 8 kHz on the right, 12 dB for each octave. web/packs/beats/dials.ts shows the same numbers.
+    pub fn new(v: f32, old: bool) -> Self {
+        let x = (v * 2.0 - 1.0).abs().min(1.0);
+        match (old, v < 0.5) {
+            (true, true) => Tint::Old(slow(1.0 / (std::f32::consts::TAU * 200.0 * 80f32.powf(v * 2.0)))),
+            (true, false) => Tint::Off,
+            _ if x < 0.006 => Tint::Off,
+            (_, true) => Tint::Low(Svf::knobs(100.0 + 23_900.0 * (1.0 - x) * (1.0 - x), std::f32::consts::FRAC_1_SQRT_2)),
+            _ => Tint::High(Svf::knobs(20.0 + 7980.0 * x * x, std::f32::consts::FRAC_1_SQRT_2)),
+        }
+    }
+}
 pub enum Sound { None, Keys(Patch), /** Notes 0..11. */ Drums(Vec<Arc<Clip>>), /** Notes 36..51. */ Pads(Vec<Option<Pad>>), /** Notes 36..59: loops that follow the song position. */ Loops(Vec<Arc<Clip>>) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Hit { pub at: i64, pub len: i64, pub note: i32, pub vel: f32 }
 
 /// A sample that sounds.
 #[derive(Clone, Copy)]
-struct Shot { on: bool, was: bool, note: i32, vel: f32, wait: usize, left: i64, freed: bool, live: bool, x: f64, env: f32, lp: [f32; 2] }
+struct Shot { on: bool, was: bool, note: i32, vel: f32, wait: usize, left: i64, freed: bool, live: bool, x: f64, env: f32, lp: [f32; 2], f: Svf }
 impl Shot {
     /// `run` for `n` samples that nobody hears.
     fn skip(&mut self, sound: &Sound, n: usize) {
@@ -388,7 +404,7 @@ const SHOTS: usize = 24;
 const FADE: usize = 240;
 pub struct Voices { tones: Vec<Tone>, shots: [Shot; SHOTS], next: usize, last: Option<f32>, /** The place in the song after the last block. */ song: i64, /** What the old sound plays after a change, and how much of it is left. */ tail: [[f32; FADE]; 2], fade: usize }
 impl Voices {
-    pub fn new(keys: bool) -> Self { Self { tones: if keys { (0..TONES).map(|_| Tone::new()).collect() } else { vec![] }, shots: [Shot { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, x: 0.0, env: 0.0, lp: [0.0; 2] }; SHOTS], next: 0, last: None, song: 0, tail: [[0.0; FADE]; 2], fade: 0 } }
+    pub fn new(keys: bool) -> Self { Self { tones: if keys { (0..TONES).map(|_| Tone::new()).collect() } else { vec![] }, shots: [Shot { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, x: 0.0, env: 0.0, lp: [0.0; 2], f: Svf::default() }; SHOTS], next: 0, last: None, song: 0, tail: [[0.0; FADE]; 2], fade: 0 } }
     pub fn busy(&self) -> bool { self.fade > 0 || self.tones.iter().any(|t| t.on) || self.shots.iter().any(|s| s.on) }
     /// `left` = length in samples. `live` notes stay until `off`.
     pub fn on(&mut self, sound: &Sound, note: i32, vel: f32, wait: usize, left: i64, live: bool) {
@@ -409,7 +425,7 @@ impl Voices {
                 for s in self.shots.iter_mut().filter(|s| s.on && (s.note == note && !matches!(sound, Sound::Drums(_)) || g > 0 && group(s.note) == g)) { s.freed = true; s.live = false; s.env = s.env.min(0.6) }
                 self.next = (self.next + 1) % SHOTS;
                 let i = self.shots.iter().position(|s| !s.on).unwrap_or(self.next);
-                self.shots[i] = Shot { on: true, was: false, note, vel, wait, left, freed: false, live, x: 0.0, env: 0.0, lp: [0.0; 2] };
+                self.shots[i] = Shot { on: true, was: false, note, vel, wait, left, freed: false, live, x: 0.0, env: 0.0, lp: [0.0; 2], f: Svf::default() };
             }
         }
     }
@@ -499,7 +515,6 @@ impl Voices {
                     let (a, len) = (p.from * size, (p.to - p.from) * size);
                     let up = 1.0 / (p.attack.max(0.001) * FS);
                     let down = 1.0 / (p.release.max(0.004) * FS);
-                    let k = if p.tone < 0.5 { slow(1.0 / (std::f32::consts::TAU * 200.0 * 80f32.powf(p.tone * 2.0))) } else { 1.0 };
                     let g = s.vel * 1.2 * p.gain;
                     for i in 0..n {
                         if s.wait > 0 { s.wait -= 1; continue }
@@ -511,8 +526,8 @@ impl Voices {
                         // Short fades at the ends of the cut.
                         let e = ((len - s.x) / 96.0).min(1.0) as f32 * s.env * g;
                         s.x += p.rate;
-                        for c in 0..2 { s.lp[c] += (y[c] - s.lp[c]) * k }
-                        l[i] += s.lp[0] * e * (1.0 - p.pan.max(0.0)); r[i] += s.lp[1] * e * (1.0 + p.pan.min(0.0));
+                        for c in 0..2 { s.lp[c] = match p.tone { Tint::Off => y[c], Tint::Old(k) => s.lp[c] + (y[c] - s.lp[c]) * k, Tint::Low(k) => s.f.run(c, y[c], k)[0], Tint::High(k) => s.f.run(c, y[c], k)[2] } }
+                        l[i] += s.lp[0] * e * p.pan[0]; r[i] += s.lp[1] * e * p.pan[1];
                     }
                 }
                 Sound::Loops(list) => {

@@ -936,6 +936,10 @@ There are more slices than empty pads in the Sampler. Would you like to fill in 
 Fill In Pads | Llenar vacíos | Preencher vazios
 Overwrite | Reemplazar | Substituir
 Gate | = | =
+Start recording | Empezar a grabar | Começar a gravar
+Drag here to delete | Arrastra aquí para eliminar | Arraste aqui para excluir
+Release to delete | Suelta para eliminar | Solte para excluir
+Pitch (Fine) | Tono (fino) | Tom (fino)
 Sample start | Inicio del sample | Início do sample
 Sample end | Fin del sample | Fim do sample
 Normalize | Normalizar | Normalizar

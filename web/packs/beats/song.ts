@@ -128,15 +128,15 @@ export const keysData = (inst: string): Keys => ({ ...KEYS, ...instData(inst) })
 export const newKeys = (inst: string) => { addTrack('Instrument', 'instrument', { data: keysData(inst) }); ui.set({ screen: 'studio', slot: 'virtualInstruments', trackView: null, mixer: false }) }
 
 // Sampler
-export type Pad = { name: string; clip?: string; voice?: number; start: number; end: number; trig: 'Gate' | 'One–Shot' | 'Loop'; group: string; color: number; knobs: number[]; reversed?: boolean; loud?: boolean; range?: [number, number] }
+export type Pad = { name: string; clip?: string; voice?: number; start: number; end: number; trig: 'Gate' | 'One–Shot' | 'Loop'; group: string; color: number; knobs: number[]; /** One bit for each knob that has the way of BandLab (dials.ts). A pad from before 0.1.19 has none, so its song keeps its sound; a knob gets its bit when somebody turns it. */ law?: number; reversed?: boolean; loud?: boolean; range?: [number, number] }
 export type Sampler = { kit: string | null; edited: boolean; pads: (Pad | null)[] }
 /** Knobs: volume, pan, pitch, attack, release, tone. */
-export const KNOBS = [.7, .5, .5, 0, .22, .5]
-export const newPad = (name: string, more: Partial<Pad> = {}): Pad => ({ name, start: 0, end: 1, trig: 'One–Shot', group: 'None', color: 0, knobs: KNOBS, ...more })
+export const KNOBS = [.7, .5, .5, 0, .195, .5]
+export const newPad = (name: string, more: Partial<Pad> = {}): Pad => ({ name, start: 0, end: 1, trig: 'Gate', group: 'None', color: 0, knobs: KNOBS, law: 63, ...more })
 export const sampler = (t: Track): Sampler => data(t, { kit: null, edited: false, pads: Array(16).fill(null) } as Sampler)
 const KIT_COLORS = [2, 2, 2, 2, 1, 1, 1, 2, 3, 3, 0, 0, 1, 1, 1, 1]
 /** The pads of a ready kit play drum and synth voices of our own sound code. */
-export const kitPads = (): Pad[] => KIT_COLORS.map((color, i) => newPad(['Kick', 'Rim', 'Snare', 'Clap', 'Chop 1', 'Chop 2', 'Chop 3', 'Bell', 'Closed Hat', 'Open Hat', 'Cymbal', 'Percussion', 'Stab C', 'Stab F', 'Stab G', 'Stab A'][i], { voice: i, color }))
+export const kitPads = (): Pad[] => KIT_COLORS.map((color, i) => newPad(['Kick', 'Rim', 'Snare', 'Clap', 'Chop 1', 'Chop 2', 'Chop 3', 'Bell', 'Closed Hat', 'Open Hat', 'Cymbal', 'Percussion', 'Stab C', 'Stab F', 'Stab G', 'Stab A'][i], { voice: i, color, trig: 'One–Shot' }))
 export const newSampler = () => { addTrack('Sampler', 'sampler', { data: {} }); ui.set({ screen: 'studio', slot: 'sampler', trackView: null, mixer: false }) }
 /** A changed kit shows "(edited)". */
 export const setPad = (t: Track, i: number, patch: Partial<Pad> | null) => { const s = sampler(t); setData(t.id, { edited: !!s.kit, pads: s.pads.map((p, k) => k !== i ? p : patch && { ...(p ?? newPad('Sample')), ...patch }) }) }
