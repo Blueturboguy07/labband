@@ -42,6 +42,7 @@ const TEXT: Record<string, string> = {
   file_long: 'This file is longer than 60 minutes. Cut it first',
   only_phone: 'This works in the app on a phone',
   busy: 'Another window is open',
+  no_files: 'This phone has no window for files. Turn on the app “Files” in the phone settings',
   camera_failed: 'The camera did not start. Close other apps that use it and try again',
   no_camera: 'This phone has no other camera',
   photos_denied: 'Allow photos in the phone settings to save the video',

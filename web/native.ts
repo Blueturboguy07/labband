@@ -155,11 +155,11 @@ class Phone implements Sound {
   }
 
   // ---- files ----
-  async pick(progress: (part: number) => void): Promise<Clip | null> {
+  async pick(progress: (part: number) => void, how?: { track?: true; late?: true }): Promise<Clip | null> {
     // The import has no real progress: the bar gets slower and slower and ends with the file.
     let timer = 0
     const heard = await plugin.addListener('picked', () => { const from = performance.now(); progress(0); timer = window.setInterval(() => progress(1 - Math.exp((from - performance.now()) / 1500)), 60) })
-    try { const r = await during(plugin.pickAudio()); return r.cancelled || !r.reply ? null : read<Clip>(r.reply).result } finally { clearInterval(timer); heard.remove() }
+    try { const r = await during(plugin.pickAudio(how)); return r.cancelled || !r.reply ? null : read<Clip>(r.reply).result } finally { clearInterval(timer); heard.remove() }
   }
   async peaks(clip: string) {
     const { result } = await run<{ rate: number; base64: string }>('clip.peaks', { clip, rate: 50 })

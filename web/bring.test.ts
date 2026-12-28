@@ -8,9 +8,11 @@ const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), GONE = 'No suc
 const files = new Set<string>(), clips = new Set<string>(), ends: number[][] = [], took = { copy: 5, decode: 40, sound: 20 }
 /** The number of the core stays at 100 until its next work. */
 let done = 0, made = 0, picked = 'song.mp3', now = '', last: Promise<unknown> = Promise.resolve()
+const zips: Record<string, string[]> = {}
 const there = (file: string) => { if (!files.has(file)) throw GONE }
 const core: Record<string, (v: any) => unknown> = {
-  'bring.list': ({ file }) => { there(file); return { zip: false, files: [] } },
+  'bring.list': ({ file }) => { there(file); const names = zips[file]; return { zip: !!names, files: names?.map((name, i) => ({ i, name, size: 1 })) ?? [] } },
+  'bring.take': ({ file, i }) => { there(file); const one = `import/one-${++made}-${i}.wav`; files.add(one); return { file: one } },
   'bring.sound': async ({ file, rate, whole }) => {
     there(file)
     if (!rate && !file.endsWith('.wav')) throw 'not_wav'
@@ -39,7 +41,7 @@ Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform:
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'callback' }] }],
   nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: (_: string, _name: string, o: { eventName: string }, cb: (d: unknown) => void) => { hears[o.eventName] = cb; return '1' } }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
-const [{ importFile, choose, cancel, finish, dropRow, move, working }, { say, faults }, { project }, { levels }] = await Promise.all(['/packs/move/bring.ts', '/device.ts', '/store.ts', '/engine.ts'].map(f => vite.ssrLoadModule(f)))
+const [{ importFile, add, choose, cancel, finish, dropRow, move, working }, { say, faults }, { project }, { levels }] = await Promise.all(['/packs/move/bring.ts', '/device.ts', '/store.ts', '/engine.ts'].map(f => vite.ssrLoadModule(f)))
 const until = async (what: string, f: () => unknown) => { for (let i = 0; i < 400; i++) { if (f()) return; await wait(5) } throw new Error(`never: ${what}`) }
 const live = setInterval(() => { levels.done = done }, 5) // 30 times a second on a phone
 const rows = () => move.get().songs.flatMap((s: { rows: { state: string; error?: string }[] }) => s.rows.map(r => r.error ?? r.state))
@@ -93,6 +95,20 @@ await check('the bar goes on and shows no end before the end', async () => {
   is.ok(c && seen.every(([, p], i) => !i || p >= seen[i - 1][1]), text)
   is.ok(of('decode').length > 3 && of('decode')[1] > 0 && Math.max(...of('decode')) < .7 && Math.max(...of('bring.sound raw')) > .7, text)
 })
+// Report 46a9297e: "it would not have transferred everything into one project".
+const songs = async (what: string, zip: Record<string, string[]>, want: string[]) => check(what, async () => {
+  cancel(); await wait(50); took.sound = took.decode = 4
+  for (const [name, names] of Object.entries(zip)) { files.add(`import/${name}`); zips[`import/${name}`] = names }
+  await add(Object.keys(zip).map(name => ({ file: `import/${name}`, name })))
+  is.deepEqual(move.get().songs.map((s: { name: string; rows: unknown[] }) => `${s.name} ${s.rows.length}`), want)
+})
+await songs('three ZIP files are three songs', { 'Rain.zip': ['Rain - Vocals.wav', 'Rain - Bass.wav'], 'Bus.zip': ['Vocals.wav'], 'Teeth.zip': ['Teeth.wav', 'Beat.wav'] }, ['Rain 2', 'Bus 1', 'Teeth 2'])
+await songs('a folder for each song', { 'BandLab.zip': ['Rain/Vocals.wav', 'Rain/Bass.wav', 'Bus/Vocals.wav', 'Bus/Beat.wav'] }, ['Rain 2', 'Bus 2'])
+await songs('one of these songs has one track', { 'BandLab.zip': ['My/Rain/Vocals.wav', 'My/Rain/Bass.wav', 'My/Night Bus/Night Bus - Vocals.wav', 'My/My first beat/My first beat.wav'] }, ['Rain 2', 'Night Bus 1', 'My first beat 1'])
+await songs('one song with a folder for each kind of track', { 'Rain.zip': ['Rain/Lead Vocals/a.wav', 'Rain/Lead Vocals/b.wav', 'Rain/Drums 2/Drums.wav', 'Rain/Final Mix/Rain.wav'] }, ['Rain 4'])
+await songs('each song has its finished sound beside the folder of its tracks', { 'BandLab.zip': ['Rain/Rain.wav', 'Rain/Stems/Vocals.wav', 'Rain/Stems/Bass.wav', 'Bus/Bus.wav', 'Bus/Bus stems/Vocals.wav'] }, ['Rain 3', 'Bus 2'])
+await songs('one song with its finished sound beside the folder of its tracks', { 'Rain.zip': ['Rain/Rain.wav', 'Rain/Stems/Vocals.wav', 'Rain/Stems/Bass.wav'] }, ['Rain 3'])
+cancel(); await wait(50)
 clearInterval(live)
 await vite.close()
 is.deepEqual(missed, [])

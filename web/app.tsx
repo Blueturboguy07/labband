@@ -209,6 +209,7 @@ async function boot() {
   void watch()
   await open()
   plugin.addListener('incoming', d => arrive(d.files))
+  plugin.addListener('late', () => ui.set({ slot: 'import', panel: 'late' }))
   waitForFilm()
   if (again) rescue().catch(() => {})
   setTimeout(() => { if (ui.get().slot !== 'move') tidy().catch(() => {}) }, 8000)

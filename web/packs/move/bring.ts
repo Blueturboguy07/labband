@@ -7,7 +7,7 @@ import { plugin, run, type Incoming } from '../../studio'
 import { say } from '../../device'
 import { keysData, kitPads } from '../beats/song'
 import { tempoOf } from '../tools/split'
-import { bare, doneSong, DRUMS, last, level, numbers, pairs, plain, shortNames, songName, tempoIn, unnumbered } from './names'
+import { bare, doneSong, DRUMS, last, level, numbers, pairs, plain, shortNames, songFolders, songName, tempoIn, unnumbered } from './names'
 
 type Part = { clip: string; at: number; seconds: number }
 type Line = { name: string; channel: number; program: number; notes: [at: number, len: number, m: number, v: number][] }
@@ -81,11 +81,11 @@ async function take(files: Incoming[], o: Own) {
     const good = result.files.filter(e => SOUND.test(e.name) || NOTES.test(e.name))
     if (!good.length) { ui.set({ toast: `${last(f.name)} has no tracks` }); continue }
     // An archive with one folder for each song gives one project for each folder.
-    const folder = (n: string) => n.split(/[/\\]/).slice(0, -1).join('/'), folders = [...new Set(good.map(e => folder(e.name)))], many = folders.length > 1 && folders.every(d => good.filter(e => folder(e.name) === d).length > 1)
-    for (const d of many ? folders : ['']) {
-      const s = newSong(songName(many ? `${last(d)}.zip` : f.name) || 'Imported Song', true)
+    const home = songFolders(good.map(e => e.name))
+    for (const d of new Set(home)) {
+      const s = newSong(songName(d ? `${last(d)}.zip` : f.name) || 'Imported Song', true)
       move.set({ songs: [...move.get().songs, s] })
-      for (const e of good) if (!many || folder(e.name) === d) put(s.id, e.name, async () => { const { file } = (await run<{ file: string }>('bring.take', { file: f.file, i: e.i })).result; o.files.push(file); return file })
+      for (const [k, e] of good.entries()) if (home[k] === d) put(s.id, e.name, async () => { const { file } = (await run<{ file: string }>('bring.take', { file: f.file, i: e.i })).result; o.files.push(file); return file })
     }
   }
   touched.forEach(rename)

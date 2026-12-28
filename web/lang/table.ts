@@ -81,6 +81,7 @@ Unable to import file. Please check that your file is not corrupted. | No se pud
 Report | Reportar | Relatar
 This works in the app on a phone | Esto funciona en la app del teléfono | Isto funciona no app do celular
 Another window is open | Hay otra ventana abierta | Há outra janela aberta
+This phone has no window for files. Turn on the app “Files” in the phone settings | Este teléfono no tiene una ventana de archivos. Activa la app “Archivos” en los ajustes del teléfono | Este telefone não tem uma janela de arquivos. Ative o app “Arquivos” nos ajustes do telefone
 Stop the recording first | Primero detén la grabación | Pare a gravação primeiro
 The file could not be made | No se pudo crear el archivo | Não deu para criar o arquivo
 No notes found in this sound | No hay notas en este sonido | Nenhuma nota neste som
