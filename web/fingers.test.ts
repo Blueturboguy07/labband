@@ -184,6 +184,21 @@ await check('a sticker stays where the finger leaves it', async () => {
   is.equal(at(() => { send('move', 1, 203); send('up', 1, 204) }), .5, 'a tap')
 })
 
+await check('the part of the track begins where the finger leaves it', async () => {
+  const { Trim } = await vite.ssrLoadModule('/packs/video/trim.tsx'), wave = { style: {}, getBoundingClientRect: () => ({ x: 0, y: 0, width: 400, height: 60 }) }, { peaks } = engine, heard: number[] = []
+  engine.peaks = async () => null; Object.assign(globalThis, { requestAnimationFrame: () => 0, cancelAnimationFrame: none })
+  /** A track of 20 s on a wave of 400 px. The finger lands in the window. */
+  const at = (run: () => void) => {
+    const part = open(() => Trim({ m: { track: { clip: 'c', name: 'Song', seconds: 20, from: 0 }, take: { seconds: 8 } }, hear: (s: number) => { heard.push(s) }, hush: none, close: none }), wave), slider = () => all(part.draw()).find(e => e.props.role === 'slider').props
+    slider().onPointerDown(finger('pointerdown', 1, 80, 0))
+    run(); const from = slider()['aria-valuenow']; part.close()
+    return [from, heard.at(-1)]
+  }
+  is.deepEqual(at(() => { send('move', 1, 140); send('move', 1, 190); send('up', 1, 200) }), [6, 6], 'the last piece comes with the end of the touch')
+  is.deepEqual(at(() => { send('move', 1, 160); send('cancel', 1, 0) }), [4, 4], 'the system took the finger')
+  engine.peaks = peaks
+})
+
 await vite.close()
 is.equal(red, 0, `${red} red`)
 console.log('fingers: ok')

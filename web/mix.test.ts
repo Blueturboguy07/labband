@@ -16,6 +16,7 @@ is.deepEqual(at(412, 915), [80, 732, 702, 797, 0])
 is.deepEqual(at(360, 640), [0, 640, 450, 545, 0], 'a low phone: the buttons stay on the picture')
 is.deepEqual(at(402, 874, 62, 34), [70, 715, 674, 769, 38], 'an iPhone with a notch')
 
+is.deepEqual([frame(402, 874, 24, 24), frame(402, 874, 62, 34), frame(393, 852, 59, 34), frame(360, 740, 24, 48)].map(f => f.bare), [true, false, false, false], 'Close has a circle where it stands on the camera picture: a white cross is not visible on a white wall')
 { const f = frame(1180, 820, 24, 20); is.deepEqual([f.picture.x, f.picture.w, f.picture.h].map(Math.round), [359, 461, 820], 'a tablet on its side: the whole film in the middle') }
 
 // ---- a phone without a phone ----

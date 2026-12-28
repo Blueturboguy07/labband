@@ -60,7 +60,7 @@ export function frame(w: number, h: number, top: number, bottom: number) {
   const up = Math.max(0, top - 24), low = h - Math.max(24, bottom), high = Math.min(h, w * 16 / 9)
   // The film is always 9:16. On a tablet it stands in the middle.
   const wide = Math.min(w, high * 9 / 16), y = Math.max(0, Math.min(up + 80, low - high - 55)), pill = Math.min(y + high - 15, low - 71)
-  return { up, /** The part of the lower strip that the reference has in its numbers. */ strip: Math.min(24, bottom), picture: { x: (w - wide) / 2, y, w: wide, h: high }, film: { x: 0, y: 0, w, h: high, radius: 24 }, record: pill - 95, pill }
+  return { up, /** The part of the lower strip that the reference has in its numbers. */ strip: Math.min(24, bottom), picture: { x: (w - wide) / 2, y, w: wide, h: high }, film: { x: 0, y: 0, w, h: high, radius: 24 }, record: pill - 95, pill, /** Close and Flash stand on black above the camera picture, so they need no circle. */ bare: y >= up + 60 }
 }
 
 const start: Mix = { step: 'start', lens: { facing: 'front', both: true, flash: false }, flash: false, count: 3, time: 0, preset: null, track: null, volume: { video: .5, track: .5 }, film: null, take: null, cutMs: 0, part: 0, items: [], adding: null, importing: null }
