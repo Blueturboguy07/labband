@@ -132,7 +132,7 @@ extension SelfTest {
         check("stop, two times", film["firstMs"] as? Double == first && film["width"] as? Int == 720 && film["height"] as? Int == 1280
               && (film["seconds"] as? Double ?? 0) > 7.5 && (again["film"] as? [String: Any])?["path"] as? String == path, "\(film)")
         let source = plugin.camera?.source as? DrawnCamera
-        let flash = source?.pictures.sync { source?.flashes.first { $0 > zero + 500 } } ?? 0
+        let flash = source?.pictures.sync { source?.flashes.first { $0 >= zero } } ?? 0
         check("sound session with an open camera", session == before, session)
 
         let wav = plugin.audio.projectURL.appendingPathComponent("mix.wav"), cut = zero - first
@@ -342,7 +342,7 @@ final class PageTestController: StudioViewController {
         try await tap("Stop")
         try await sees("Download")
         await replies()
-        try await until("the film plays", "document.querySelector('video.vm-film')?.currentTime > 0.5 && !document.querySelector('video.vm-film').paused")
+        try await until("the film plays", "document.querySelector('video.vm-film')?.currentTime > 0.5 && !document.querySelector('video.vm-film').paused && !document.querySelector('video.vm-film').seeking", 90)
         // 12 looks, as on Android: a slow simulator seeks for more than a second, and `paused` is false in that time.
         let film = try await js("const v = document.querySelector('video.vm-film'), all = []; for (let i = 0; i < 12; i++) { all.push([v.currentTime.toFixed(2), +v.seeking, +v.paused, v.readyState]); await new Promise(r => setTimeout(r, 500)) } const moves = all.slice(1).filter((p, i) => p[0] !== all[i][0]).length; return `${v.videoWidth} x ${v.videoHeight}, ${moves > 6 ? 'moves' : 'stands'}, ${moves} of 11 (time/seeking/paused/ready ${all.map(p => p.join('/')).join(' ')}), ${v.error?.code ?? 'no error'}`")
         check("the film plays on the edit page", film.hasPrefix("720 x 1280, moves"), film)

@@ -5,7 +5,7 @@ import { address, camera } from '../../camera'
 import { device, say, toggleMonitor } from '../../device'
 import { engine } from '../../engine'
 import { useBack } from '../../feel'
-import { follow } from '../../film'
+import { chase } from '../../film'
 import { library } from '../../keep'
 import { own } from '../../lang'
 import { clockText, director, frame, LONG, type Director, type Mix, type Volume } from '../../mix'
@@ -141,14 +141,15 @@ function Film({ m, style }: { m: Mix; style: CSSProperties }) {
     const v = ref.current!
     if (still) { v.pause(); return }
     let frame = 0
+    const step = chase(cutMs)
     const tick = () => {
       frame = requestAnimationFrame(tick)
       if (v.seeking || !v.readyState) return
-      const heard = engine.heardAt(performance.now()), todo = follow(v.currentTime, heard, cutMs)
+      const heard = engine.heardAt(performance.now()), todo = step(v.currentTime, heard, performance.now() / 1000)
       // The film can end a moment before the sound: its last picture stays.
       const over = heard + cutMs / 1000 > film.seconds - .05
       v.playbackRate = todo && 'rate' in todo ? todo.rate : 1
-      if (todo && 'seek' in todo && !over) v.currentTime = todo.seek
+      if (todo && 'seek' in todo && !over) v.currentTime = Math.min(todo.seek, film.seconds - .05)
       if (v.paused && !over) v.play().catch(() => {})
     }
     // An iPhone that saves power plays only after a touch.

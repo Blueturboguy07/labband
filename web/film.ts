@@ -25,3 +25,16 @@ export function follow(at: number, heard: number, cutMs: number): { seek: number
   if (Math.abs(off) < .015) return null
   return { rate: 1 + Math.max(-.1, Math.min(.1, off)) }
 }
+
+/** `follow` for a player in which a jump takes time. The sound goes on in that time, so a slow phone would jump again and again
+ *  and never play: each jump aims ahead by the time of the jump before it. Call it only when no jump is in progress; `now` in s. */
+export function chase(cutMs: number) {
+  let asked: number | null = null, lead = 0
+  return (at: number, heard: number, now: number): ReturnType<typeof follow> => {
+    if (asked !== null) { lead = Math.min(2, now - asked); asked = null }
+    const todo = follow(at, heard, cutMs)
+    if (!todo || !('seek' in todo)) return todo
+    asked = now
+    return { seek: todo.seek + lead }
+  }
+}
