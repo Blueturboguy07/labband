@@ -217,7 +217,7 @@ function Row({ d, value, pick, info }: { d: Drop; value: string; pick: (o: strin
   return <div className="vx-row" style={{ height: info ? 83 : 64 }}>
     <T x={24} y={19} h={19} cls="vx-m">{d.n}</T>
     {d.show === 'two' ? <span className="vx-two" style={at({ r: 24, y: 12 })}>{d.o.map(([o]) => <button key={o} aria-pressed={o === value} onClick={() => pick(o)}><span className="vx-t">{o}</span></button>)}</span>
-      : d.show === 'switch' ? <span className="vx-solo" style={at({ r: 13, y: 4 })}><Toggle label={d.n} checked={value === 'On'} onChange={on => pick(on ? 'On' : 'Off')} /></span>
+      : d.show === 'switch' ? <span className="vx-solo" style={at({ r: 17, y: 4 })}><Toggle label={d.n} checked={value === 'On'} onChange={on => pick(on ? 'On' : 'Off')} /></span>
       : <button className="vx-select" aria-label={d.n} style={at({ r: 24, y: 10, w: 132, h: 32 })} onClick={() => set({ drop: d.n })}><span className="vx-t">{value}</span><I n="down" size={16} /></button>}
     {info && <T x={24} y={50} h={15} cls="vx-help">{help(d.n)}</T>}
   </div>
