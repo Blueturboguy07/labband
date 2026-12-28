@@ -106,15 +106,15 @@ is.deepEqual(['Copy', 'Fresh'].map(n => (a.set(a.chainFor(`my/${n}`), { preset: 
 a.set([a.link('Studio Reverb', true, { Mix: 20 }), a.link('Room', false, { amount: .4 }), a.link('Gain')], { preset: 'my/Mine' })
 is.ok(a.vx.get().dirty)
 
-// A phone without any file: all is new, also after the next start. Only the mastering Cinematic keeps its sound.
+// A phone without any file: all is new, also after the next start.
 box.clear()
 a = await app()
 a.newProject()
 a.addTrack('Voice', 'voice')
 a.set([a.link('Shimmer')])
 own('First', a.chain())
-a.project.set({ mastering: 'Cinematic' })
-is.deepEqual([a.core(), a.master()[1]], [['Shimmer'], 'Studio Reverb 1'])
+a.project.set({ mastering: 'Fire' })
+is.deepEqual([a.core(), a.master()[2]], [['Shimmer'], 'Studio Reverb'])
 a.flush()
 a = await app()
 is.deepEqual([a.core(), a.chainFor('my/First').map((l: { old?: true }) => !!l.old)], [['Shimmer'], [false]])

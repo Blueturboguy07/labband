@@ -11,12 +11,13 @@ import { Reference, TINT, tint } from './reference'
 
 const PRESETS: [string, IconName][] = [['Universal', 'mNote'], ['Fire', 'mFlame'], ['Clarity', 'mGem'], ['Tape', 'mTape'], ['Natural', 'mLotus'], ['Spatial', 'mSpiral'], ['Cinematic', 'mReel'], ['Punch', 'mBurst']]
 
-/** Eleven steps from light to heavy. */
-const Level = ({ value, dim, onChange }: { value: number; dim?: boolean; onChange: (v: number) => void }) => <div className={dim ? 'ed-level dim' : 'ed-level'} role="slider" aria-label="Intensity" aria-valuenow={Math.round(value * 100)} onPointerDown={e => {
-  const box = e.currentTarget.getBoundingClientRect()
-  drag(e, { axis: 'x', move: (_, __, m) => onChange(Math.round(Math.min(1, Math.max(0, (m.clientX - box.left) / box.width)) * 10) / 10) })
-}}>
-  {Array.from({ length: 11 }, (_, i) => <i key={i} style={{ left: `${i * 10}%` }} />)}<b style={{ left: `${value * 100}%` }} /></div>
+/** Eleven steps from light to heavy. A tap on the line goes to its place, like in the reference. */
+const Level = ({ value, dim, onChange }: { value: number; dim?: boolean; onChange: (v: number) => void }) => { const to = (node: HTMLElement, x: number) => { const box = node.getBoundingClientRect(); onChange(Math.round(Math.min(1, Math.max(0, (x - box.left) / box.width)) * 10) / 10) }
+return <div className={dim ? 'ed-level dim' : 'ed-level'} role="slider" aria-label="Intensity" aria-valuenow={Math.round(value * 100)} onPointerDown={e => {
+  const node = e.currentTarget
+  drag(e, { axis: 'x', move: (_, __, m) => to(node, m.clientX) })
+}} onClick={e => to(e.currentTarget, e.clientX)}>
+  {Array.from({ length: 11 }, (_, i) => <i key={i} style={{ left: `${i * 10}%` }} />)}<b style={{ left: `${value * 100}%` }} /></div> }
 
 /** The gain before the mastering: -20 dB at the bottom, +20 dB at the top. A double tap sets 0 dB. */
 function InputGain({ value, onChange, auto, close }: { value: number; onChange: (v: number) => void; auto: () => void; close: () => void }) {
@@ -36,15 +37,15 @@ export function Mastering({ close }: SlotProps) {
   const ready = !!panel && ['eq', 'light', 'menu', 'discard'].includes(panel), was = useRef({ mastering: project.get().mastering, masterMix: project.get().masterMix, savedTracks: project.get().savedTracks }), old = was.current
   const [on, setOn] = useState(ready || !!old.mastering), [preset, setPreset] = useState(ready ? 1 : Math.max(0, PRESETS.findIndex(x => x[0] === old.mastering))), [eqOn, setEq] = useState(ready || !!old.masterMix?.eq)
   const [eq, setBands] = useState<number[]>(old.masterMix?.eq ?? [.5, .5, .5]), [level, setLevel] = useState(panel === 'light' || panel === 'menu' ? 0 : old.masterMix?.level ?? .5)
-  const [gain, setGain] = useState(old.masterMix?.gain ?? GAIN0), [gaining, setGaining] = useState(false)
+  const [gain, setGain] = useState(old.masterMix?.gain ?? GAIN0), [gaining, setGaining] = useState(false), [past, setPast] = useState(old.masterMix?.old)
   const [open, setOpen] = useState(true), [menu, setMenu] = useState(panel === 'menu'), [ask, setAsk] = useState(panel === 'discard'), [tight, setTight] = useState(false)
   const playing = project.use(p => p.transport === 'playing'), end = project.use(songEnd), pos = useClock(t => Math.min(1, Math.round(t / Math.max(.01, end) * 400) / 400)), sec = useClock(Math.floor), [changed, setChanged] = useState(ready)
   const touch = () => { setChanged(true); setOn(true) }
   /** All goes back to the start, also in the sound. A mastering that the song already has goes away with "Apply". */
-  const reset = () => { setPreset(0); setBands([.5, .5, .5]); setLevel(.5); setGain(GAIN0); setOn(false); setChanged(!!old.mastering); if (!still()) project.set({ mastering: undefined }) }
+  const reset = () => { setPreset(0); setBands([.5, .5, .5]); setLevel(.5); setGain(GAIN0); setPast(undefined); setOn(false); setChanged(!!old.mastering); if (!still()) project.set({ mastering: undefined }) }
   // The song changes at once, so the player hears each choice. Leaving without "Apply" brings the old sound back.
-  const look = { mastering: on ? PRESETS[preset][0] : undefined, masterMix: { eq: eqOn ? eq as [number, number, number] : null, level, ...(gain === GAIN0 ? {} : { gain }) } }, kept = useRef(false)
-  useEffect(() => { if (changed && !still()) project.set(look) }, [changed, on, preset, eqOn, eq, level, gain])
+  const look = { mastering: on ? PRESETS[preset][0] : undefined, masterMix: { eq: eqOn ? eq as [number, number, number] : null, level, ...(gain === GAIN0 ? {} : { gain }), ...(past && { old: past }) } }, kept = useRef(false)
+  useEffect(() => { if (changed && !still()) project.set(look) }, [changed, on, preset, eqOn, eq, level, gain, past])
   useEffect(() => () => { if (!kept.current && !still()) project.set(old) }, [])
   // The preview plays the song again and again. It stops when the page closes.
   useEffect(() => clock.on(t => { if (!still() && project.get().transport === 'playing' && t >= songEnd(project.get())) seek(0) }), [])
@@ -63,14 +64,14 @@ export function Mastering({ close }: SlotProps) {
     {/* The preset card takes the height that is free. */}
     <div className="ed-mid">
       <Reference own={() => engine.mix(true)} now={{ preset: PRESETS[preset][0], eq: eq as [number, number, number], level }} playing={playing} quiet={() => { if (project.get().transport === 'playing') void stop() }}
-        use={m => { setPreset(PRESETS.findIndex(x => x[0] === m.preset)); setBands(m.eq); setLevel(m.level); setEq(true); setOpen(true); touch() }} onOpen={setTight} />
+        use={m => { setPreset(PRESETS.findIndex(x => x[0] === m.preset)); setBands(m.eq); setLevel(m.level); setPast(undefined); setEq(true); setOpen(true); touch() }} onOpen={setTight} />
       <div className="ed-card" style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <div style={at(8, 8)}><Toggle small label="Mastering on" checked={on} onChange={v => { setOn(v); setChanged(true) }} /></div>
         <T x={66} y={21} size={16} line={22}>Mastering</T>
         <button disabled={!on || !tuned} style={{ position: 'absolute', right: 107, top: 23, color: on && tuned ? undefined : 'var(--faint)', fontWeight: 620 }} onClick={reset}><span className="t">Reset</span></button>
         <button aria-pressed={eqOn} disabled={!on} style={{ position: 'absolute', right: 8, top: 17, width: 70, height: 31, borderRadius: 16, gap: 6, background: on && eqOn ? 'color-mix(in srgb, var(--pc) 25%, var(--bg))' : 'var(--surface-2)', color: !on ? 'var(--faint)' : eqOn ? 'var(--pc)' : undefined, fontWeight: 620 }} onClick={() => { setEq(!eqOn); setChanged(true) }}><Icon name="dial" size={18} /><span className="t">EQ</span></button>
         <div className={['ed-presets', tall && 'tall', tall && tight && 'tight'].filter(Boolean).join(' ')} >
-          {PRESETS.map(([name, icon], k) => <button key={name} className="ed-preset" aria-pressed={preset === k} data-off={!on || undefined} onClick={() => { setPreset(k); touch() }}>
+          {PRESETS.map(([name, icon], k) => <button key={name} className="ed-preset" aria-pressed={preset === k} data-off={!on || undefined} onClick={() => { setPreset(k); setPast(undefined); touch() }}>
             <span style={{ color: on ? `var(${TINT[name]})` : 'var(--muted)', display: 'flex', marginBottom: tall ? tight ? 2 : 8 : 6 }}><Icon name={icon} size={tall ? 32 : 48} stroke={tall ? 1.4 : 1.2} /></span><span className="t" style={{ fontSize: 12, lineHeight: '16px', fontWeight: 620 }}>{name}</span>
             {preset === k && on && tuned && <i style={{ position: 'absolute', right: 7, top: 7, width: 4, height: 4, borderRadius: 2, background: 'var(--pc)' }} />}</button>)}
         </div>
@@ -85,7 +86,7 @@ export function Mastering({ close }: SlotProps) {
       <div className="ed-card" style={{ position: 'relative', flex: 'none', height: open ? 93 : 44 }}>
         <button style={at(0, 0, { right: 0, height: 44, justifyContent: 'space-between', padding: '0 16px', fontWeight: 620 })} onClick={() => setOpen(!open)}><span className="t">Intensity{!open && <span style={{ color: 'var(--muted)', fontWeight: 450 }}> {Math.round(level * 100)}</span>}</span><Icon name={open ? 'down' : 'up'} size={16} /></button>
         {open && <><Level dim={!on} value={level} onChange={v => { setLevel(v); setChanged(true) }} />
-          {['Light', 'Normal', 'Heavy'].map((l, k) => <T key={l} x={0} y={66} size={12} line={16} color="var(--muted)" style={k === 0 ? { left: 16 } : k === 1 ? { left: '50%', transform: 'translateX(-50%)' } : { left: 'auto', right: 16 }}>{l}</T>)}</>}
+          {['Light', 'Normal', 'Heavy'].map((l, k) => <button key={l} style={{ position: 'absolute', top: 60, height: 28, padding: '0 8px', fontSize: 12, lineHeight: '16px', fontWeight: 450, color: 'var(--muted)', ...(k === 0 ? { left: 8 } : k === 1 ? { left: '50%', transform: 'translateX(-50%)' } : { right: 8 }) }} onClick={() => { setLevel(k / 2); setChanged(true) }}><span className="t">{l}</span></button>)}</>}
       </div>
     </div>
 

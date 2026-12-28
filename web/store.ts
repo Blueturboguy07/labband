@@ -34,7 +34,7 @@ export type Transport = 'stopped' | 'playing' | 'countin' | 'recording'
 export type Project = Doc & {
   past: Doc[]; future: Doc[]
   transport: Transport
-  lyrics?: string; savedTracks?: Track[]; name?: string; mastering?: string; masterMix?: { eq: [number, number, number] | null; level: number; gain?: number }; file?: string
+  lyrics?: string; savedTracks?: Track[]; name?: string; mastering?: string; masterMix?: { eq: [number, number, number] | null; level: number; gain?: number; /** The style sounds as in version 0.1.15 (master-sound.ts). */ old?: true }; file?: string
   /** The song of a tool: the core changes speed and pitch while it plays. */
   live?: boolean
   countInBars: number; metronome: boolean; metVol: number; snap: boolean; cycle: boolean; cycleFrom: number; cycleTo: number

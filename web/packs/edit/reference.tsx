@@ -5,7 +5,7 @@ import { useBack } from '../../feel'
 import { engine, levels, type Clip, type Look } from '../../engine'
 import { say } from '../../device'
 import { ui } from '../../store'
-import { LOOK } from './master-sound'
+import { LOOK, pushAt } from './master-sound'
 import { own } from '../../lang'
 
 /** The page of the Mastering takes the color of the chosen preset. */
@@ -19,8 +19,8 @@ export function match(own: Look, ref: Look): Match {
   let best: Match & { cost: number } = { preset: 'Universal', eq: [.5, .5, .5], level: .5, cost: Infinity }
   for (const [preset, m] of Object.entries(LOOK)) for (let level = 0; level <= 1.001; level += .1) {
     // The middle goes a little against the sides, so that no knob goes to its end too early.
-    const k = .5 + level, mid = Math.max(-3, Math.min(3, -(low + high) / 4)), need = [low + mid - m.eq[0] * k, mid - m.eq[1] * k, high + mid - m.eq[2] * k], knobs = need.map(x => Math.max(-6, Math.min(6, x)))
-    const cost = need.reduce((s, x, i) => s + knobs[i] ** 2 * .15 + (x - knobs[i]) ** 2, 0) + (loud - m.push * k * .9) ** 2 * .4 + (flat - m.squeeze * k * 6) ** 2 * .15 + (Math.max(0, Math.min(.3, wide)) * 10 - (preset === 'Spatial' ? 2 * k : 0)) ** 2 * .4
+    const [bass, air, power, even, side] = m.does, more = pushAt(m, level) - pushAt(m, .5), mid = Math.max(-3, Math.min(3, -(low - bass + high - air) / 4)), need = [low + mid - bass, mid, high + mid - air], knobs = need.map(x => Math.max(-6, Math.min(6, x)))
+    const cost = need.reduce((s, x, i) => s + knobs[i] ** 2 * .15 + (x - knobs[i]) ** 2, 0) + (loud - power - more * .9) ** 2 * .4 + (flat - even - more * .5) ** 2 * .15 + (Math.max(0, Math.min(.3, wide)) * 10 - side) ** 2 * .4
     if (cost < best.cost) best = { preset, eq: knobs.map(x => .5 + x / 12) as Match['eq'], level: Math.round(level * 10) / 10, cost }
   }
   return { preset: best.preset, eq: best.eq, level: best.level }
