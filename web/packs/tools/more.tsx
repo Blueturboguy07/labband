@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef } from 'react'
 import { Icon, Sheet, Slider } from '../../ui'
 import { drag, still, useBack } from '../../feel'
 import { newProject, saveProject } from '../../keep'
-import { edit, freshId, nextColor, project, ui } from '../../store'
+import { edit, freshId, nextColor, project, songEnd, ui } from '../../store'
+import { source } from '../../engine'
 import { deck, fileSong, load, pause, put, retime, seek, shareFile, toggle } from './deck'
 import { exportItems } from '../../formats'
 import { idea, GENRE_NAMES, styleTempo } from './ideas'
@@ -85,7 +86,7 @@ export function Stretch({ close }: SlotProps) {
     {small(327, 702, 'Sharp', () => tx.set({ pitch: step(s.pitch, 1, -12, 12) }), <span style={{ fontSize: 24 }}>♯</span>)}
     <T center x={-90} y={746} h={16} s={12} color={c('muted')}>SPEED</T><T center x={90} y={746} h={16} s={12} color={c('muted')}>PITCH</T>
     </div>
-    {s.menu === 'formats' && f && <Pop x={164} y={132} w={190} items={exportItems(format => { void shareFile(f.name, format) })} />}
+    {s.menu === 'formats' && f && <Pop x={118} y={132} w={236} items={exportItems(format => { void shareFile(f.name, format) }, songEnd(source()))} />}
     {s.menu === 'more' && <Pop x={157} y={76} w={229} items={[{ label: 'Import new song', icon: 'plus', run: open }, { label: 'Settings', icon: 'hex' }, { label: 'Reset tooltips', icon: 'reset' }, { label: 'Share link', icon: 'share' }, { label: 'What is AudioStretch?', icon: 'help', run: () => tx.set({ sheet: 'intro' }) }]} />}
     {s.sheet === 'intro' && <Sheet top={252} onClose={() => tx.set({ sheet: null })}>
       <Para y={44} s={20} h={28} style={{ fontWeight: 600 }}>{'Transcribe and learn any song with\nAudioStretch'}</Para>
@@ -193,28 +194,6 @@ export function VoiceTrainer({ close }: SlotProps) {
       {SURVEY.map((_, i) => <i key={i} style={{ position: 'absolute', top: 626, left: `calc(50% + ${(i - 2) * 16 - 4}px)`, width: 8, height: 8, borderRadius: 4, background: i === s.step ? c('text') : c('tick') }} />)}
       <B x={40} y={666} w={322} run={() => s.answer >= 0 && tx.set({ step: s.step + 1, answer: -1 })} style={{ borderRadius: 24, background: s.answer >= 0 ? c('text') : c('surface-1'), color: s.answer >= 0 ? c('ink') : c('faint'), fontSize: 16 }}>Next</B>
     </>}
-  </div>
-}
-
-export function VideoMix({ close }: SlotProps) {
-  const s = tx.use()
-  useEffect(() => { if (!still()) { close(); ui.set({ toast: 'Video recording is not available yet' }) } }, [])
-  if (!still()) return null
-  return <div className="tx-screen">
-    {s.page === 'denied' && <>
-      <B x={15} y={23} label="Close" run={close}><Ic n="close" s={22} w={2} /></B>
-      <T x={48} y={414} h={23} style={{ whiteSpace: 'pre' }}>{'Video Mix needs access to your camera\nto record video.'}</T>
-    </>}
-    {s.page === 'camera' && <>
-      <Box x={0} y={0} w={402} h={874} style={{ background: 'linear-gradient(160deg, var(--surface-3), var(--bg))' }} />
-      <B x={15} y={23} label="Close" run={close}><Ic n="close" s={22} w={2} /></B>
-      <button aria-label="Record" aria-pressed={s.playing} onClick={() => tx.set({ playing: !s.playing })} style={{ position: 'absolute', left: 'calc(50% - 36px)', top: 750, width: 72, height: 72, borderRadius: 36, border: `4px solid ${c('text')}` }}><i style={{ width: s.playing ? 28 : 52, height: s.playing ? 28 : 52, borderRadius: s.playing ? 6 : 26, background: c('danger') }} /></button>
-    </>}
-    {s.page === '' && <div role="dialog" style={{ ...at(26, 268, 350, 339), background: c('light-bg'), color: c('light-text'), borderRadius: 28 }}>
-      <div style={{ position: 'absolute', left: 'calc(50% - 16px)', top: 18, color: c('link') }}><Ic n="copy" s={32} /></div>
-      <Para y={65} s={20} h={24}>{'Allow Studio to take pictures\nand record video?'}</Para>
-      {['While using the app', 'Only this time', 'Don’t allow'].map((l, i) => <button key={l} onClick={() => tx.set({ page: i < 2 ? 'camera' : 'denied' })} style={{ position: 'absolute', left: 24, right: 24, width: 'calc(100% - 48px)', top: 139 + i * 60, height: 56, borderRadius: 4, background: c('link', 20, '--light-card'), fontSize: 14 }}>{l}</button>)}
-    </div>}
   </div>
 }
 

@@ -2,6 +2,8 @@
 // Text files live in the app folder (Rust core); a browser uses localStorage.
 import { useEffect } from 'react'
 import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, unmark, type Link, type Project, type Shelf, type Track } from './store'
+import { engine, source } from './engine'
+import { camera } from './camera'
 import { isPhone, run } from './studio'
 import { clipsIn } from './spec'
 import { FX } from './packs/voice/data'
@@ -65,6 +67,11 @@ export async function openProject(id: string, rev = saved.find(s => s.id === id)
   load({ ...songFrom(song), file: id, name: name ?? song.name })
   project.set({ savedTracks: project.get().tracks })
   return true
+}
+/** A saved project for a tool that plays it. The open project stays as it is. */
+export async function readProject(id: string): Promise<Project | null> {
+  const old = saved.find(s => s.id === id), song = parse<Song>(await read(`song-${old?.revs[0]?.id}.json`))
+  return song && { ...emptyProject, ...songFrom(song), tracks: songFrom(song).tracks.map(settled), name: old!.name }
 }
 export const editSaved = (id: string, patch: Partial<Saved>) => setLibrary(saved.map(s => s.id === id ? { ...s, ...patch } : s))
 // The user's own covers, project id -> data address. One file per project. They load when a page shows them.
@@ -173,10 +180,15 @@ export async function start(): Promise<boolean> {
 }
 /** Sound files that no project uses any more. Runs once, a while after the start. */
 export async function tidy() {
+  // The app closed in Video Mix: its films belong to nobody. An open Video Mix has already done this, and it needs its new one.
+  if (ui.get().slot !== 'videoMix') camera.drop({}).catch(() => {})
+  // The app closed in Video Mix: its take belongs to no song.
+  const { result: take } = await run<{ clip: string; track: string } | null>('take.recovered')
+  if (take?.track === 'video-mix' && !JSON.stringify(source().tracks).includes(take.clip)) await engine.forget([take.clip])
   const texts = await Promise.all(['session.json', 'shelf.json', ...saved.flatMap(s => s.revs.map(r => `song-${r.id}.json`))].map(k => read(k)))
   // A file that does not open could name sounds that we do not know: then nothing is deleted.
   if (texts.slice(2).some(t => t === null)) return
-  await run('clip.clean', { keep: [...new Set(texts.flatMap(t => clipsIn(t ?? '')).concat(clipsIn(JSON.stringify(project.get().tracks))))] })
+  await run('clip.clean', { keep: [...new Set(texts.flatMap(t => clipsIn(t ?? '')).concat(clipsIn(JSON.stringify([project.get().tracks, source().tracks]))))] })
 }
 /** For tests: forget everything. */
 export function wipe() {

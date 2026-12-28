@@ -82,6 +82,11 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 /* As high as the screen, then it scrolls. */
 .menu { position: absolute; z-index: 21; width: 160px; padding: 3px; background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: 12px; max-height: 100%; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; }
 .menu button { width: 152px; height: 48px; padding: 3px 12px 0; justify-content: flex-start; font-weight: 450; font-size: 16px; line-height: 22px; }
+.menu:has(.note) { width: auto; min-width: 160px; }
+.menu:has(.note) button { width: 100%; }
+/* What stands at the right end of a line: the size of a file. */
+.note { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: 14px; font-weight: 450; line-height: 22px; white-space: nowrap; }
+.light .note { color: var(--light-muted); }
 .menu button.danger { color: var(--danger); }
 
 .toast { position: absolute; left: 16px; right: 16px; z-index: 30; min-height: 42px; border-radius: 8px; background: var(--text); color: var(--ink); display: flex; align-items: center; padding: 0 16px; }

@@ -119,7 +119,7 @@ export function Save({ close }: SlotProps) {
   if (page === 'form' || page === 'publish') return <Form publish={page === 'publish'} start={+at0} close={shut} />
   // A project that is in the Library already gets a new version at once.
   const again = () => { const p = project.get(); if (!p.file) return ui.set({ panel: 'form' }); shut(); save(p.name ?? 'Untitled') }
-  const rows: [string, IconName, () => void][] = [['Save', 'save', again], ['Publish', 'globe', () => ui.set({ panel: 'publish' })], ['Record Video', 'target', () => ui.set({ slot: 'videoMix', panel: null })]]
+  const rows: [string, IconName, () => void][] = [['Save', 'save', again], ['Publish', 'globe', () => ui.set({ panel: 'publish' })], ['Record Video', 'target', () => ui.set({ slot: 'videoMix', panel: 'song' })]]
   return <Fade onClose={shut}><div className="ask" role="dialog" aria-label="Project Actions" style={{ height: 251, padding: 0, borderRadius: 8 }}>
     <T x={16} y={18} size={20} line={25} weight={450}>Project Actions</T>
     {rows.map(([label, icon, run], k) => <button key={label} style={at(0, 61 + k * 63.5, { right: 0, height: 63.5, borderTop: '1px solid var(--line-strong)', justifyContent: 'flex-start', paddingLeft: 48, fontSize: 16, fontWeight: 450 })} onClick={run}>

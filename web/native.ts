@@ -266,6 +266,18 @@ class Phone implements Sound {
     if (document.hidden) await new Promise<void>(r => document.addEventListener('visibilitychange', () => r(), { once: true }))
     await plugin.share({ path: result.path, m4a })
   }
+  async render(name: string, seconds: number, progress: (part: number) => void) { await this.push(); return (await this.slow(run<{ path: string }>('export.render', { name, from: 0, to: seconds }), progress)).path }
+  async bring(path: string, name: string, raw?: { rate: number; channels: number }) {
+    if (raw) return (await run<Clip>('clip.import', { path, name, rate: raw.rate, channels: raw.channels })).result
+    try { return (await run<Clip>('clip.import', { path, wav: true, name })).result } finally { await this.forget([path]) }
+  }
+  async forget(names: string[]) {
+    // No song of the core may hold a sound that goes away.
+    await this.push()
+    for (const f of names.filter(n => n.includes('/'))) await run('file.write', { name: `export/${f.split('/').pop()}`, text: null })
+    const clips = names.filter(n => !n.includes('/'))
+    if (clips.length) await run('clip.drop', { clips })
+  }
   async delay() {
     if (!await askMic()) throw noMic()
     const r = await run<{ medianMs: number }>('latency.calibrate')
@@ -298,7 +310,7 @@ class Phone implements Sound {
   }
   state(s: State) {
     device.set({ route: s.route.name, headphones: s.route.headphones, bluetooth: s.route.bluetooth, monitor: s.monitor, latency: s.latency })
-    if (s.notice === 'headphones_removed') { if (project.get().transport !== 'stopped') engine.tell().stopped() }
+    if (s.notice === 'headphones_removed') { if (source().transport !== 'stopped') engine.tell().stopped() }
     else if (s.notice) tell(s.notice)
   }
   /** The connector ended the take by itself. Its report "not playing" can come before the take: then `stop` already waits for it. */

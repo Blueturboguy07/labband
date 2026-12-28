@@ -69,6 +69,9 @@ No beeps heard. Turn the volume up, or use Advanced Settings | No se oyeron los 
 The results were not steady. Find a quiet place | Los resultados no fueron estables. Busca un lugar tranquilo | Os resultados não foram estáveis. Procure um lugar silencioso
 This recording has gaps. The phone was too slow | Esta grabación tiene cortes. El teléfono iba muy lento | Esta gravação tem falhas. O celular estava lento demais
 The phone is full. A part of the recording is not saved | El teléfono está lleno. Una parte de la grabación no se guardó | O celular está cheio. Uma parte da gravação não foi salva
+The phone did not save a part of the recording | El teléfono no guardó una parte de la grabación | O celular não salvou uma parte da gravação
+The phone did not save the file. Try again | El teléfono no guardó el archivo. Prueba otra vez | O celular não salvou o arquivo. Tente de novo
+This video does not open. Choose another one | Este video no se abre. Elige otro | Este vídeo não abre. Escolha outro
 There is nothing to export yet | Todavía no hay nada para exportar | Ainda não há nada para exportar
 This file does not open. Change it to MP3, WAV or M4A and try again | Este archivo no se abre. Conviértelo a MP3, WAV o M4A y prueba otra vez | Este arquivo não abre. Converta para MP3, WAV ou M4A e tente de novo
 This phone cannot open * files. Change it to MP3, WAV or M4A first | Este teléfono no puede abrir archivos *. Conviértelo primero a MP3, WAV o M4A | Este celular não consegue abrir arquivos *. Converta antes para MP3, WAV ou M4A
@@ -703,7 +706,6 @@ I’m In | Me apunto | Tô dentro
 Your plan is ready. | Tu plan está listo. | Seu plano está pronto.
 Video recording is not available yet | Grabar video aún no está disponible | Gravar vídeo ainda não está disponível
 Video Mix needs access to your camera to record video. | Video Mix necesita tu cámara // para grabar video. | O Video Mix precisa da sua // câmera para gravar vídeo.
-Allow Studio to take pictures and record video? | ¿Permitir que Studio tome fotos y videos? | Permitir que o Studio tire fotos e vídeos?
 While using the app | Mientras uso la app | Durante o uso do app
 Only this time | Solo esta vez | Só desta vez
 Don’t allow | No permitir | Não permitir
@@ -1546,5 +1548,68 @@ The microphone gives no sound. Turn on microphone access in the phone settings, 
 Monitoring needs wired headphones. Recording also works with Bluetooth | El monitoreo necesita auriculares con cable. También puedes grabar con Bluetooth | O monitoramento precisa de fone com fio. Você também pode gravar com Bluetooth
 A sound file of this song is missing, so its part is silent | Falta un archivo de audio de esta canción, así que su parte no suena | Falta um arquivo de áudio desta música, então essa parte fica sem som
 Your phone’s media volume is 0 | El volumen multimedia de tu teléfono está en 0 | O volume de mídia do seu celular está em 0
+The camera did not start. Close other apps that use it and try again | La cámara no arrancó. Cierra otras apps que la usen y prueba otra vez | A câmera não iniciou. Feche outros apps que a usam e tente de novo
+This phone has no other camera | Este teléfono no tiene otra cámara | Este celular não tem outra câmera
+Allow photos in the phone settings to save the video | Permite el acceso a las fotos en los ajustes del teléfono para guardar el video | Permita o acesso às fotos nos ajustes do celular para salvar o vídeo
+The phone is too hot, so the recording stopped | El teléfono está muy caliente y la grabación se detuvo | O celular está muito quente e a gravação parou
+The video did not work. Record it again | El video no salió bien. Grábalo otra vez | O vídeo não deu certo. Grave de novo
+A recording needs at least 1 second | Una grabación necesita al menos 1 segundo | Uma gravação precisa de pelo menos 1 segundo
+Video saved to your photos | Video guardado en tus fotos | Vídeo salvo nas suas fotos
+Open FX | Abrir FX | Abrir FX
+Video Mix needs access to your microphone to record audio. | Video Mix necesita tu micrófono para grabar audio. | O Video Mix precisa do seu microfone para gravar áudio.
+Turn off Flash | Apagar el flash | Desligar o flash
+Turn on Flash | Encender el flash | Ligar o flash
+Change Camera | Cambiar de cámara | Trocar de câmera
+Change Volume | Cambiar el volumen | Mudar o volume
+Creating video... | Creando video... | Criando vídeo...
+Adding track... | Agregando pista... | Adicionando faixa...
+Discard your recording? | ¿Descartar tu grabación? | Descartar sua gravação?
+Sound Effects | Efectos de sonido | Efeitos sonoros
+Volume Level | Nivel de volumen | Nível de volume
+Pick a Track | Elige una pista | Escolha uma faixa
+Choose a File | Elegir un archivo | Escolher um arquivo
+A sound file from your phone | Un archivo de audio de tu teléfono | Um arquivo de áudio do seu celular
+Your saved projects show here. | Tus proyectos guardados aparecen aquí. | Seus projetos salvos aparecem aqui.
+Your track | Tu canción | Sua música
+Make your music more discoverable | Haz que descubran más tu música | Faça sua música ser mais descoberta
+Add your track to videos and share them, so listeners can explore it. | Agrega tu canción a videos y compártelos para que más gente la escuche. | Adicione sua música a vídeos e compartilhe para mais gente ouvir.
+Use Headphones | Usar auriculares | Usar fones
+Remove Track | Quitar pista | Remover faixa
+A video needs at least 1 second | Un video necesita al menos 1 segundo | Um vídeo precisa de pelo menos 1 segundo
+The video is longer than 3 minutes. LabBand uses its start | El video dura más de 3 minutos. LabBand usa el inicio | O vídeo tem mais de 3 minutos. O LabBand usa o começo
+Add Text | Agregar texto | Adicionar texto
+Text | Texto | Texto
+Stickers | = | Figurinhas
+Remove this sticker? | ¿Quitar este sticker? | Remover esta figurinha?
+Trim track section | Recortar la pista | Cortar a faixa
+Start of the track | Inicio de la pista | Início da faixa
+Start earlier | Empezar antes | Começar antes
+Start later | Empezar después | Começar depois
+White | Blanco | Branco
+Black | Negro | Preto
+Orange | Naranja | Laranja
+Red | Rojo | Vermelho
+Pink | Rosa | Rosa
+Violet | Violeta | Violeta
+Blue | Azul | Azul
+Cyan | Cian | Ciano
+Green | Verde | Verde
+Yellow | Amarillo | Amarelo
+Note | Nota | Nota
+Headphones | Auriculares | Fones
+Microphone | Micrófono | Microfone
+Drum | Tambor | Tambor
+Vinyl | Vinilo | Vinil
+Speaker | Parlante | Alto-falante
+Cassette | Casete | Fita cassete
+Sound Wave | Onda de sonido | Onda sonora
+Flame | Llama | Chama
+Piano Keys | Teclas de piano | Teclas de piano
+Heart | Corazón | Coração
+Star | Estrella | Estrela
+Lightning | Rayo | Raio
+Crown | Corona | Coroa
+Eyes | Ojos | Olhos
+Arrow | Flecha | Seta
 # Packs | # packs | # packs
 `

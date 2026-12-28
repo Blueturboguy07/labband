@@ -2,6 +2,7 @@
 // The iPhone has none of this: Iris installs its updates (screens/NewVersion.tsx).
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { onDisk, settle } from './keep'
+import { late } from './late'
 import { job } from './packs/voice/job'
 import { tx } from './packs/tools/parts'
 import { report } from './report'
@@ -31,12 +32,14 @@ export const news = makeStore<News & { told: boolean; done: string | null }>({ o
 /** Does the card show on Create and on Library? */
 export const shows = (n = news.get()) => n.offered && (n.done !== null || n.card || n.told && n.settings)
 
-/** Something runs or stands open that ends when Android closes the app. Only Create and the list of songs are free. My Profile is not: Sign out starts the page again. */
+/** Something runs or stands open that ends when Android closes the app. Only Create and the list of songs are free. My Profile is not: Sign out starts the page again.
+ *  Video Mix is a slot: it is not free from its camera page to its end, and before it while a film waits for it. */
 export const runs = () => {
-  const u = ui.get(), r = report.get()
+  const u = ui.get(), r = report.get(), l = late.get()
   return u.screen !== 'create' || !!u.slot && u.slot !== 'library' || u.slot === 'library' && (tx.get().page === 'settings' || tx.get().page === 'me')
     || project.get().transport !== 'stopped' || !!job.get().text || work.open() > 0
     || r.open || r.state === 'sending' || !!r.text.trim() || r.pictures.length > 0
+    || !!l.film || l.coming
 }
 
 let told: boolean | null = null, timer = 0
@@ -53,7 +56,7 @@ const hear = (s: News) => news.set(s)
 const act = (what: 'update' | 'later' | 'ok' | 'check') => phone[what]().then(hear, () => {})
 export async function watch() {
   if (!isAndroid) return
-  for (const s of [ui, project, job, report, tx, work]) s.on(look)
+  for (const s of [ui, project, job, report, tx, work, late]) s.on(look)
   look()
   phone.addListener('change', hear).catch(() => {})
   await phone.state().then(hear, () => {})

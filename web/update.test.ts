@@ -28,12 +28,13 @@ const calls: Record<string, Record<string, (o: any) => Promise<unknown>>> = {
     ...Object.fromEntries(['state', 'update', 'later', 'ok', 'check', 'automatic'].map(k => [k, update(k)])),
     free: async o => { free = o.free; heard.push(o.free ? 'free' : 'busy'); return now },
   },
+  Camera: { drop: async () => {} },
 }
-const local = new Map<string, string>()
+const local = new Map<string, string>(), seen: (() => void)[] = []
 Object.assign(globalThis, events, { window: globalThis, innerWidth: 402, innerHeight: 874, location: { hash: '' }, localStorage: { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => local.set(k, v) }, CapacitorCustomPlatform: { name, plugins: {} }, Capacitor: {
   PluginHeaders: Object.entries(calls).map(([name, all]) => ({ name, methods: [...Object.keys(all).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'callback' }] })),
   nativePromise: (plugin: string, name: string, o: unknown) => calls[plugin][name](o), nativeCallback: (plugin: string, _: string, o: { eventName: string }, cb: (d: unknown) => void) => { hears[`${plugin} ${o.eventName}`] = cb; return '1' } },
-  document: { ...events, hidden: false, documentElement: {}, querySelector: () => null } })
+  document: { addEventListener: (what: string, f: () => void) => { if (what === 'visibilitychange') seen.push(f) }, removeEventListener: none, hidden: false, documentElement: {}, querySelector: () => null } })
 console.warn = none
 // The pages are drawn as text here. React then wants a second way to read a store: the same one does.
 createRequire(import.meta.url)('react').useSyncExternalStore = (_: unknown, get: () => unknown) => get()
@@ -91,6 +92,30 @@ await wait(700)
 is.equal(free, false, 'an export')
 sent(); await file; await wait(700)
 is.equal(free, true, 'after an export')
+
+// ---- Android closed LabBand behind the photo picker: its film comes to the new page ----
+const { late, waitForFilm } = await vite.ssrLoadModule('/late.ts')
+waitForFilm(); await wait(20)
+const film = { film: { path: 'late.mp4', seconds: 5, firstMs: null, width: 640, height: 360 }, sound: null, name: 'beach', cut: false }, slot = () => ui.get().slot
+/** The film comes while something stands open. It waits there, and Video Mix opens after it. */
+const waits = async (what: string, begin: () => unknown, end: () => unknown, then: string | null = 'videoMix') => {
+  begin(); const was = slot()
+  hears['Camera brought'](film); await wait(400)
+  is.equal(slot(), was, `${what}: the film does not open over it`); is.equal(late.get().film, film, `${what}: the film waits`); is.equal(free, false, `${what}: a film waits, so no update`)
+  end(); await wait(20); is.equal(slot(), then, what)
+}
+/** What the page of Video Mix does with it. */
+const done = async () => { is.equal(late.get().film, film); late.set({ film: null }); ui.set({ slot: null, screen: 'create' }); await wait(1100); is.equal(free, true) }
+// The first pages: "Got it", then "Skip".
+await waits('Got it', () => ui.set({ slot: 'hello' }), () => ui.set({ slot: 'move', panel: 'first' }), 'move')
+ui.set({ slot: null, panel: null }); is.equal(slot(), 'videoMix'); is.equal(ui.get().panel, null); await done()
+await waits('a recording in the Studio', () => { ui.set({ screen: 'studio' }); project.set({ transport: 'recording' }) }, () => project.set({ transport: 'stopped' })); await done()
+await waits('the report page', () => report.set({ open: true }), () => report.set({ open: false })); await done()
+await waits('another app', () => { (document as any).hidden = true }, () => { (document as any).hidden = false; seen.forEach(f => f()) }); await done()
+await waits('an open Video Mix takes it itself', () => ui.set({ slot: 'videoMix' }), none); await done()
+// Nothing is in the way: at once. The phone still makes the film ready: no update either.
+hears['Camera progress']({ part: .1 }); await wait(400); is.equal(free, false, 'the phone imports a film'); is.equal(slot(), null)
+hears['Camera brought'](film); is.equal(slot(), 'videoMix'); await done()
 
 // ---- the song is on the disk before the update starts ----
 slow = 250

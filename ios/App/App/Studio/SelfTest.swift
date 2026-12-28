@@ -22,7 +22,12 @@ final class SelfTestController: CAPBridgeViewController {
         return InstanceDescriptor(at: web, configuration: nil)
     }
 
-    override func capacitorDidLoad() { bridge?.registerPluginInstance(plugin) }
+    override func capacitorDidLoad() {
+        let camera = CameraPlugin(project: plugin.audio.projectURL)
+        plugin.camera = camera
+        bridge?.registerPluginInstance(plugin)
+        bridge?.registerPluginInstance(camera)
+    }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -59,6 +64,7 @@ final class SelfTest {
             let m4a = try await decoding()
             try await core(m4a)
             try await bridge(m4a)
+            try await video()
         } catch {
             check("no error", false, "\(error)")
         }
@@ -123,6 +129,7 @@ final class SelfTest {
         r = await send(["cmd": "session.set", "song": song(tone, NSNull(), 4)])
         check("session.set", Self.ok(r), Self.error(r))
         _ = await send(["cmd": "route.set", "name": "test", "headphones": true, "bluetooth": false, "latencyMs": 0])
+        let began = Date()
         r = await send(["cmd": "record.start", "track": "a", "at": 0, "lead": 0])
         check("record.start", Self.ok(r), Self.error(r))
         try await Task.sleep(nanoseconds: 3_000_000_000)
@@ -130,7 +137,9 @@ final class SelfTest {
         check("live state during the take", live["recording"] as? Bool == true, "\(live["tuner"] ?? "")")
         r = await send(["cmd": "record.stop"])
         let take = r["result"] as? [String: Any], seconds = take?["seconds"] as? Double ?? 0
-        check("record.stop", Self.ok(r) && abs(seconds - 3) < 0.4, Self.text(r))
+        // A slow runner sleeps longer than asked, so the take is measured against the clock, not against 3 s.
+        let lasted = -began.timeIntervalSinceNow
+        check("record.stop", Self.ok(r) && seconds > 2.6 && seconds < lasted + 0.1, "\(Self.text(r)) in \(lasted) s")
         r = await send(["cmd": "transport.play", "at": 0])
         try await Task.sleep(nanoseconds: 700_000_000)
         let playing = Self.poll(engine)
@@ -154,7 +163,9 @@ final class SelfTest {
             r = await send(["cmd": "export.render", "name": "voice", "title": "voice", "format": format])
             let url = URL(fileURLWithPath: (r["result"] as? [String: Any])?["path"] as? String ?? "")
             check("export.render, \(format)", Self.ok(r) && url.lastPathComponent == "voice.\(format)", Self.text(r))
-            check("the share sheet knows \(format)", UTType(filenameExtension: format)?.preferredMIMEType == type, UTType(filenameExtension: format)?.preferredMIMEType ?? "no type")
+            let known = UTType(filenameExtension: format)?.preferredMIMEType
+            // iOS 16 has no type for OGG: the share sheet then gives it as a plain file.
+            check("the share sheet knows \(format)", known == type || (known == nil && format == "ogg" && ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 17), known ?? "no type")
             // Another program opens it: the decoder of the iPhone. Old systems do not play OGG.
             do {
                 let raw = try BeatDecoder.decode(url)
@@ -193,6 +204,7 @@ final class SelfTest {
         check("no temp file stays", left.isEmpty)
         try await imports(beat)
 
+        let asked = Date()
         let take = try await js("return JSON.stringify(await cmd({cmd: 'record.start', track: 'a', at: 0, lead: 0}))")
         check("record.start on RemoteIO", Self.ok(Self.object(take)), Self.error(Self.object(take)))
         let before = try await count("live"), began = Date()
@@ -203,6 +215,9 @@ final class SelfTest {
         try await interrupt(.began)
         var state = try await last("state", "reply")
         check("an interruption saves the take", state.contains(#""recording":false"#) && Self.clip(Self.object(state)) != nil, Self.text(Self.object(state)))
+        // Video Mix puts the picture under the sound with this time. It is on the host clock, like the times of the camera.
+        let first = (Self.object(state)["result"] as? [String: Any])?["firstMs"] as? Double ?? 0, ago = CACurrentMediaTime() * 1000 - first
+        check("the take knows when its first sample was heard", ago > 900 && ago < Date().timeIntervalSince(asked) * 1000, String(format: "%.0f ms ago", ago))
         check("an interruption stops the stream", try await last("stream") == #"{"running":false,"reason":"interruption"}"#)
         try await interrupt(.ended)
         check("the stream restarts", try await last("stream") == #"{"running":true,"reason":"interruption_ended"}"#)
@@ -280,22 +295,22 @@ final class SelfTest {
         }
     }
     /// Waits until a system sheet is open. The first one takes many seconds on a cold simulator.
-    private func sheet<T: UIViewController>(_ type: T.Type) async throws -> T? {
+    func sheet<T: UIViewController>(_ type: T.Type) async throws -> T? {
         for _ in 0..<60 {
             if let open = plugin.bridge?.viewController?.presentedViewController as? T, !open.isBeingPresented { return open }
             try await Task.sleep(nanoseconds: 500_000_000)
         }
         return nil
     }
-    private func dismiss() async {
+    func dismiss() async {
         guard let host = plugin.bridge?.viewController, host.presentedViewController != nil else { return }
         await withCheckedContinuation { done in host.dismiss(animated: false) { done.resume() } }
     }
 
-    private func js(_ body: String) async throws -> String {
+    func js(_ body: String) async throws -> String {
         try await web.callAsyncJavaScript(body, arguments: [:], in: nil, contentWorld: .page) as? String ?? ""
     }
-    private func count(_ event: String) async throws -> Int { Int(try await js("return String(window.log.\(event).length)")) ?? 0 }
+    func count(_ event: String) async throws -> Int { Int(try await js("return String(window.log.\(event).length)")) ?? 0 }
     private func last(_ event: String, _ key: String? = nil) async throws -> String {
         try await js(key.map { "return window.log.\(event).at(-1).\($0)" } ?? "const l = window.log.\(event).at(-1); return JSON.stringify({running: l.running, reason: l.reason})")
     }
@@ -309,7 +324,7 @@ final class SelfTest {
 
     // MARK: Tools
 
-    nonisolated private static func object(_ text: String) -> [String: Any] {
+    nonisolated static func object(_ text: String) -> [String: Any] {
         (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]
     }
     nonisolated private static func ok(_ reply: [String: Any]) -> Bool { reply["ok"] as? Bool == true }

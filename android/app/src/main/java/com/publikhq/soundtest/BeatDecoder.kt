@@ -50,7 +50,8 @@ internal class ImportFault(val code: String, facts: String) : IOException(facts)
 
 /** Decodes an audio file to raw interleaved float32 little-endian, piece by piece. */
 internal object BeatDecoder {
-    data class Result(val rate: Int, val channels: Int, val frames: Long)
+    /** `startUs`: the time of the first data. `delayUs`: the decoder left out so much silence at the start. */
+    data class Result(val rate: Int, val channels: Int, val frames: Long, val startUs: Long = 0, val delayUs: Long = 0)
 
     /** The floats need about 23 MB of the disk per minute. */
     private const val MAX_SECONDS = 60 * 60
@@ -59,8 +60,8 @@ internal object BeatDecoder {
     /** Android does not know the file, or it cannot jump in it: another app can give a stream and not a file. */
     class Unknown(cause: Exception) : IOException("Android does not read it", cause)
 
-    /** `tell` hears 0..1 of the file, at most 50 times. */
-    fun decode(context: Context, uri: Uri, target: File, tell: (Double) -> Unit = {}): Result {
+    /** Ends at the time `until` (µs). `check` can stop the work with an error. `tell` hears 0..1 of the file, at most 50 times. */
+    fun decode(context: Context, uri: Uri, target: File, until: Long = Long.MAX_VALUE, check: () -> Unit = {}, tell: (Double) -> Unit = {}): Result {
         val extractor = MediaExtractor()
         try {
             try { extractor.setDataSource(context, uri, null) } catch (e: Exception) { throw Unknown(e) }
@@ -79,12 +80,14 @@ internal object BeatDecoder {
                 format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_FLOAT)
             }
             if (Build.VERSION.SDK_INT < 29) trueDelay(format)
+            val start = extractor.sampleTime
+            val delay = if (format.containsKey("encoder-delay")) format.getInteger("encoder-delay") * 1_000_000L / format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 0L
             try {
                 codec.configure(format, null, null, 0)
                 codec.start()
                 return RandomAccessFile(target, "rw").use { file ->
                     file.setLength(0)
-                    pump(extractor, codec, file.channel, mime.startsWith("audio/g711"), if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0, tell)
+                    pump(extractor, codec, file.channel, mime.startsWith("audio/g711"), until, check, if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0, tell).copy(startUs = start, delayUs = delay)
                 }
             } finally {
                 codec.release()
@@ -104,7 +107,7 @@ internal object BeatDecoder {
         if (delay > 8000) format.setInteger("encoder-delay", Math.round(delay * 1000.0 / format.getInteger(MediaFormat.KEY_SAMPLE_RATE)).toInt())
     }
 
-    private fun pump(extractor: MediaExtractor, codec: MediaCodec, out: FileChannel, pieces: Boolean, long: Long, tell: (Double) -> Unit): Result {
+    private fun pump(extractor: MediaExtractor, codec: MediaCodec, out: FileChannel, pieces: Boolean, until: Long, check: () -> Unit, long: Long, tell: (Double) -> Unit): Result {
         val info = MediaCodec.BufferInfo()
         val writer = Writer(out)
         // Android reads up to 64 KB of A-law or µ-law at once, but its decoder takes only 8 KB.
@@ -113,10 +116,11 @@ internal object BeatDecoder {
         var told = 0L
         var lastProgress = System.nanoTime()
         while (true) {
+            check()
             if (!inputDone) {
                 val index = codec.dequeueInputBuffer(0)
                 if (index >= 0) {
-                    val size = codec.getInputBuffer(index)!!.let { if (big == null) extractor.readSampleData(it, 0) else piece(extractor, big, it) }
+                    val size = if (extractor.sampleTime >= until) -1 else codec.getInputBuffer(index)!!.let { if (big == null) extractor.readSampleData(it, 0) else piece(extractor, big, it) }
                     if (size < 0) {
                         codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         inputDone = true

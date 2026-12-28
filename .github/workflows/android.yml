@@ -69,6 +69,7 @@ jobs:
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       - run: scripts/android-check-apk.sh android/app/build/outputs/apk/debug/app-debug.apk
+      - run: ls -l android/app/build/outputs/apk/release
       - uses: actions/upload-artifact@v7
         with:
           name: sound-test-android-debug
@@ -90,24 +91,27 @@ jobs:
     name: Emulator test (Android ${{ matrix.android }})
     needs: apk
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
           - { android: 14, api: 34, classes: '', release: apk/app-release.apk }
           # The web views of these images are too old for the page. So only the sound runs here.
-          - { android: 9, api: 28, classes: SoundTest ImportTest BadPhoneTest SilentTest, release: '' }
-          - { android: 10, api: 29, classes: SoundTest ImportTest BadPhoneTest SilentTest, release: '' }
+          - { android: 9, api: 28, classes: SoundTest ImportTest BadPhoneTest SilentTest CameraTest FilmTest, release: '' }
+          - { android: 10, api: 29, classes: SoundTest ImportTest BadPhoneTest SilentTest CameraTest FilmTest, release: '' }
           # Phones with 32 bits: only this image translates the ARM library. Its web view is too old for the page,
           # and its own sound service stops when a test closes and opens the microphone many times.
-          - { android: '11, 32 bits', api: 30, target: google_apis, abi: armeabi-v7a, classes: 'StudioTest#recordsPlaysAndExports StudioTest#exportsAllFiveFormats StudioTest#decodesAac StudioTest#decodesWavExactly StudioTest#rejectsAFileThatIsNotAudio ImportTest', release: '' }
+          - { android: '11, 32 bits', api: 30, target: google_apis, abi: armeabi-v7a, classes: 'StudioTest#recordsPlaysAndExports StudioTest#exportsAllFiveFormats StudioTest#decodesAac StudioTest#decodesWavExactly StudioTest#rejectsAFileThatIsNotAudio ImportTest FilmTest', release: '' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: apk
           merge-multiple: true
+      # ffmpeg reads the saved videos of video-mix-check.mjs.
+      - if: matrix.release != ''
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: Free disk space for the emulator
         run: sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet && df -h /
       - name: Turn on KVM
@@ -125,7 +129,7 @@ jobs:
           disable-animations: true
           disk-size: 4096M
           emulator-boot-timeout: 300
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
           script: scripts/android-emulator-test.sh apk/app-debug.apk apk/app-debug-androidTest.apk ${{ matrix.release }}
         env:
           CLASSES: ${{ matrix.classes }}
@@ -137,6 +141,8 @@ jobs:
           path: |
             instrument.txt
             logcat.txt
+            shots
+            video-mix
             release.png
             signin.png
             release.txt

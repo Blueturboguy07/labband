@@ -32,6 +32,9 @@ void sc_add_xruns(ScEngine *engine, uint32_t count);
 /* The next `frames` of the input are silence that makes the input cushion larger: a take leaves them out.
    Call it on the audio thread, just before sc_process. */
 void sc_skip_input(ScEngine *engine, uint32_t frames);
+/* The clock of the phone when the microphone heard the first frame of the next input, in ns (Android: CLOCK_MONOTONIC, iPhone: the host
+   time). 0 = not known. `record.stop` gives the time of the first sample of the take. Call it on the audio thread, just before sc_process. */
+void sc_input_time(ScEngine *engine, int64_t nanos);
 #ifdef __cplusplus
 }
 #endif

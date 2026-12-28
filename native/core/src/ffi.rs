@@ -97,3 +97,10 @@ pub unsafe extern "C" fn sc_add_xruns(engine: *mut Engine, count: u32) {
 pub unsafe extern "C" fn sc_skip_input(engine: *mut Engine, frames: u32) {
     if !engine.is_null() { let engine = &*engine; engine.shared.padded.fetch_add(frames, Relaxed); }
 }
+
+/// # Safety
+/// `engine` came from `sc_create`.
+#[no_mangle]
+pub unsafe extern "C" fn sc_input_time(engine: *mut Engine, nanos: i64) {
+    if !engine.is_null() { let engine = &*engine; engine.shared.clock.store(nanos, Relaxed); }
+}

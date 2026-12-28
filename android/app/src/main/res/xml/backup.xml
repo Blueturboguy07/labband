@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The films of Video Mix are large: they would stop the backup of the songs. -->
+<full-backup-content>
+    <exclude domain="file" path="project/video/" />
+</full-backup-content>
