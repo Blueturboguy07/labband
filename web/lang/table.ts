@@ -678,7 +678,6 @@ I’m In | Me apunto | Tô dentro
 Your plan is ready. | Tu plan está listo. | Seu plano está pronto.
 Video recording is not available yet | Grabar video aún no está disponible | Gravar vídeo ainda não está disponível
 Video Mix needs access to your camera to record video. | Video Mix necesita tu cámara // para grabar video. | O Video Mix precisa da sua // câmera para gravar vídeo.
-Allow Studio to take pictures and record video? | ¿Permitir que Studio tome fotos y videos? | Permitir que o Studio tire fotos e vídeos?
 While using the app | Mientras uso la app | Durante o uso do app
 Only this time | Solo esta vez | Só desta vez
 Don’t allow | No permitir | Não permitir
@@ -1511,5 +1510,32 @@ The microphone gives no sound. Turn on microphone access in the phone settings, 
 Monitoring needs wired headphones. Recording also works with Bluetooth | El monitoreo necesita auriculares con cable. También puedes grabar con Bluetooth | O monitoramento precisa de fone com fio. Você também pode gravar com Bluetooth
 A sound file of this song is missing, so its part is silent | Falta un archivo de audio de esta canción, así que su parte no suena | Falta um arquivo de áudio desta música, então essa parte fica sem som
 Your phone’s media volume is 0 | El volumen multimedia de tu teléfono está en 0 | O volume de mídia do seu celular está em 0
+The camera did not start. Close other apps that use it and try again | La cámara no arrancó. Cierra otras apps que la usen y prueba otra vez | A câmera não iniciou. Feche outros apps que a usam e tente de novo
+This phone has no other camera | Este teléfono no tiene otra cámara | Este celular não tem outra câmera
+Allow photos in the phone settings to save the video | Permite el acceso a las fotos en los ajustes del teléfono para guardar el video | Permita o acesso às fotos nos ajustes do celular para salvar o vídeo
+The phone is too hot, so the recording stopped | El teléfono está muy caliente y la grabación se detuvo | O celular está muito quente e a gravação parou
+The video did not work. Record it again | El video no salió bien. Grábalo otra vez | O vídeo não deu certo. Grave de novo
+A recording needs at least 1 second | Una grabación necesita al menos 1 segundo | Uma gravação precisa de pelo menos 1 segundo
+Video saved to your photos | Video guardado en tus fotos | Vídeo salvo nas suas fotos
+Open FX | Abrir FX | Abrir FX
+Video Mix needs access to your microphone to record audio. | Video Mix necesita tu micrófono para grabar audio. | O Video Mix precisa do seu microfone para gravar áudio.
+Turn off Flash | Apagar el flash | Desligar o flash
+Turn on Flash | Encender el flash | Ligar o flash
+Change Camera | Cambiar de cámara | Trocar de câmera
+Change Volume | Cambiar el volumen | Mudar o volume
+Creating video... | Creando video... | Criando vídeo...
+Adding track... | Agregando pista... | Adicionando faixa...
+Discard your recording? | ¿Descartar tu grabación? | Descartar sua gravação?
+Sound Effects | Efectos de sonido | Efeitos sonoros
+Volume Level | Nivel de volumen | Nível de volume
+Pick a Track | Elige una pista | Escolha uma faixa
+Choose a File | Elegir un archivo | Escolher um arquivo
+A sound file from your phone | Un archivo de audio de tu teléfono | Um arquivo de áudio do seu celular
+Your saved projects show here. | Tus proyectos guardados aparecen aquí. | Seus projetos salvos aparecem aqui.
+Your track | Tu canción | Sua música
+Make your music more discoverable | Haz que descubran más tu música | Faça sua música ser mais descoberta
+Add your track to videos and share them, so listeners can explore it. | Agrega tu canción a videos y compártelos para que más gente la escuche. | Adicione sua música a vídeos e compartilhe para mais gente ouvir.
+Use Headphones | Usar auriculares | Usar fones
+Remove Track | Quitar pista | Remover faixa
 # Packs | # packs | # packs
 `

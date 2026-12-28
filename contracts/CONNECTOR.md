@@ -196,3 +196,9 @@ The film is a `<video>` element with the address `Capacitor.convertFileSrc(path)
 | The app closes in a take | The core offers the take with `take.recovered`. The hidden track has the id `video-mix`, and the Studio knows no track with this id, so it leaves it. `drop` removes the film |
 
 The screen stays on: `turn {free: false, awake: true}` in the camera page.
+
+## Commands of the core for the page (no work for a connector)
+
+- `{"cmd":"clip.import","path":...,"wav":true,"name":...}`: a file of `export.render` becomes one sound. So a project of LabBand is one region on the track of the hidden song. Without `wav`: raw float32 from `pickAudio` and `pickFilm`, as before.
+- `{"cmd":"clip.drop","clips":[...]}`: deletes these sounds (`take-...`, `file-...`) at once. The page calls it after Discard and when it closes, because `clip.clean` keeps each file for a day.
+- `{"cmd":"file.write","name":"export/NAME.wav","text":null}` deletes the file of `export.render`.

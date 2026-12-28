@@ -1,0 +1,44 @@
+/* Video Mix. The numbers are px at 402 x 874 as measured in BandLab. */
+/* The camera is behind the web page: nothing under this page may show. */
+html.film, html.film body { background: transparent !important; }
+html.film .app > :not(.vm):not(.over):not(.toast):not(.page.rp) { visibility: hidden; }
+.vm { position: absolute; inset: calc(0px - var(--st)) calc(0px - var(--sr)) calc(0px - var(--sb)) calc(0px - var(--sl)); z-index: 26; overflow: hidden; background: #000; color: var(--text); }
+.film .vm { background: none; }
+.vm-safe { position: absolute; visibility: hidden; padding: var(--st) 0 var(--sb); }
+.vm-hole { position: absolute; left: 0; right: 0; box-shadow: 0 0 0 2000px #000; pointer-events: none; }
+.vm-film { position: absolute; left: 0; top: 0; width: 100%; object-fit: cover; }
+.vm-round { position: absolute; right: 15px; width: 48px; height: 48px; } .vm-round.left { right: auto; left: 15px; }
+.vm-round > span { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 19px; background: rgba(0, 0, 0, .4); }
+.vm-round.bare > span { background: none; } .vm-round.on > span { background: var(--text); color: var(--ink); }
+.vm .fx, .vm-fx .fx { font: italic 430 15.500px/22px 'Albert Sans', system-ui, sans-serif; letter-spacing: 0; }
+.vm-rec { position: absolute; left: calc(50% - 32px); width: 64px; height: 64px; border-radius: 32px; border: 3px solid rgba(255, 255, 255, .5); }
+.vm-rec i { flex: none; width: 58px; height: 58px; border-radius: 29px; background: var(--rec); transition: width .15s, height .15s, border-radius .15s; }
+.vm-rec.stop i { width: 21px; height: 21px; border-radius: 3px; }
+.vm-rec.dim { box-shadow: 0 0 0 2000px rgba(0, 0, 0, .62); border-color: rgba(255, 255, 255, .19); } .vm-rec.dim i { background: color-mix(in srgb, var(--rec) 38%, #000); }
+.vm-rec svg { position: absolute; left: -3px; top: -3px; width: 64px; height: 64px; transform: rotate(-90deg); } .vm-rec circle { fill: none; stroke: rgba(255, 255, 255, .3); stroke-width: 28; stroke-dasharray: 88 88; animation: vm-pie 3s linear backwards; }
+.vm-rec b { position: absolute; font-size: 22px; line-height: 28px; font-weight: 500; color: rgba(255, 255, 255, .6); }
+@keyframes vm-pie { from { stroke-dasharray: 0 88; } }
+.vm-cancel { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vm-time { position: absolute; left: 0; right: 0; text-align: center; font-size: 13px; line-height: 20px; font-weight: 440; letter-spacing: 0; }
+.vm-add { position: absolute; left: 50%; transform: translateX(-50%); max-width: calc(100% - 64px); display: flex; height: 48px; color: var(--ink); }
+.vm-add::before { content: ''; position: absolute; inset: 5px 0; border-radius: 19px; background: var(--text); }
+.vm-add button { position: relative; height: 48px; min-width: 0; gap: 7px; padding: 0 17px 0 13px; font-size: 16px; font-weight: 600; letter-spacing: -.1px; } .vm-add .t { overflow: hidden; text-overflow: ellipsis; } .vm-add button.x { flex: none; width: 40px; padding: 0 8px 0 0; margin-left: -12px; }
+.vm-no { position: absolute; left: 48px; right: 48px; top: 50%; margin: 0; transform: translateY(calc(1px - 50%)); font-size: 16px; line-height: 24px; font-weight: 430; letter-spacing: 0; }
+.vm-busy { position: absolute; inset: 0; background: rgba(0, 0, 0, .8); } .vm-busy > span { position: absolute; left: 0; right: 0; top: calc(50% - 42px); text-align: center; font-size: 16px; line-height: 22px; }
+.vm-busy > div { position: absolute; left: 78px; right: 81px; top: calc(50% - 2px); height: 4px; border-radius: 2px; overflow: hidden; background: var(--text); } .vm-busy i { display: block; height: 100%; border-radius: 2px; background: var(--link); }
+.vm-title { position: absolute; left: 0; right: 0; top: 28px; text-align: center; font-size: 18px; line-height: 26px; font-weight: 580; }
+.vm-fx { position: absolute; left: 0; right: 0; top: 82px; height: 118px; padding: 0 16px; display: flex; gap: 12px; overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; }
+.vm-fx button { flex: none; display: block; width: 90px; color: var(--muted); font-size: 12px; line-height: 16px; } .vm-fx button > span { display: block; margin-top: 8px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vm-fx i:not(.fx) { display: flex; align-items: center; justify-content: center; height: 90px; border-radius: 8px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); } .vm-fx .fx { font-size: 22px; color: var(--muted); }
+.vm-fx button[aria-pressed=true] { color: var(--text); } .vm-fx button[aria-pressed=true] i:not(.fx) { box-shadow: inset 0 0 0 2px var(--text); }
+.vm-volume { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 16px calc(max(24px, var(--sb)) + 16px); border-radius: 8px 8px 0 0; background: var(--surface-1); color: var(--muted); }
+.vm-volume h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 15px; height: 22px; font: 450 16px/22px 'Albert Sans', system-ui, sans-serif; } .vm-volume label { display: block; height: 55px; font-size: 14px; line-height: 18px; font-weight: 560; } .vm-volume label .slider { margin: 4px 0; }
+.vm-volume > div { display: flex; gap: 16px; margin-top: 12px; } .vm-volume > div button { flex: 1; height: 38px; border-radius: 19px; background: #343940; color: var(--text); font-size: 16px; font-weight: 590; } .vm-volume > div button.main { background: var(--text); color: var(--ink); }
+.vm ~ .over .ask { left: 61px; right: 61px; font-weight: 440; } .vm ~ .over .ask button { font-weight: 580; }
+.page.vm-pick { z-index: 25; top: max(0px, var(--st) - 24px); bottom: 0; } .vm-pick .title { left: 52px; top: 41px; font-size: 18px; line-height: 24px; font-weight: 620; }
+.vm-pick .list { position: absolute; inset: 80px 0 0; overflow-y: auto; scrollbar-width: none; padding: 0 0 24px; } .vm-pick .list > button { width: 100%; height: 72px; padding: 0 16px; justify-content: flex-start; gap: 12px; text-align: left; font-size: 16px; line-height: 22px; }
+.vm-pick .list > button:disabled { opacity: .4; } .vm-pick .list > button > :last-child { flex: 1; min-width: 0; } .vm-pick .list .t { display: block; width: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 620; } .vm-pick small { display: block; font-size: 14px; line-height: 19px; color: var(--light-muted); } .vm-pick .list p { margin: 24px 16px; color: var(--light-muted); }
+.vm-pick .list > button > :first-child { flex: none; width: 48px; height: 48px; border-radius: 8px; } .vm-pick .pic { display: flex; align-items: center; justify-content: center; background: var(--light-card); }
+.vm-art { position: absolute; left: 50%; top: 29px; margin-left: -162px; width: 324px; height: 346px; border-radius: 36px; background: var(--surface-2); } .vm-art > div { position: absolute; left: 12px; right: 12px; top: 287px; height: 71px; border-radius: 12px; display: flex; align-items: center; gap: 12px; padding: 0 10px; background: color-mix(in srgb, var(--brand) 34%, #000); }
+.vm-art > div i { display: flex; align-items: center; justify-content: center; width: 50px; height: 50px; border-radius: 5px; background: var(--brand); } .vm-art > div span { font-size: 16px; line-height: 24px; } .vm-art b { display: block; font-weight: 620; }
+.vm-h { position: absolute; left: 24px; right: 24px; top: 406px; margin: 0; text-align: center; font-size: 28px; line-height: 32px; font-weight: 560; } .vm-p { position: absolute; left: 24px; right: 24px; top: 483px; margin: 0; text-align: center; font-size: 16px; line-height: 24px; color: var(--muted); }

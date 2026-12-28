@@ -77,7 +77,7 @@ function Toasts() {
   const [list, drop] = useToasts(useCallback(push => ui.on(() => { const t = ui.get().toast; if (t && !still()) { ui.set({ toast: null }); push(t) } }), []))
   const u = ui.use(u => ({ toast: u.toast, screen: u.screen, slot: u.slot, open: openPanel(u) })), shown = u.toast, some = project.use(p => p.tracks.length > 0)
   // 8 px above the lowest bar that shows: page bar, transport, chip bar or voice tools.
-  const less = useWide() ? 16 : 0, base = u.slot === 'move' ? 80 : u.screen === 'create' ? 58 : u.open === 'track' ? 163 - less : u.screen === 'studio' && some ? 116 - less : 64 - less
+  const less = useWide() ? 16 : 0, base = u.slot === 'move' ? 80 : u.slot === 'videoMix' ? 24 : u.screen === 'create' ? 58 : u.open === 'track' ? 163 - less : u.screen === 'studio' && some ? 116 - less : 64 - less
   // Two messages stand one above the other. A long one has three lines.
   const step = list.some(t => typeof t.text === 'string' && t.text.length > 80) ? 87 : 50
   // The light pages keep 24 px free below their bar (see .bar24).
