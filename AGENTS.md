@@ -3,4 +3,5 @@
 - App token: `publik-app-token.txt` (public by design, committed), or `PUBLIK_APP_TOKEN` at build time.
 - Key: one `pk_` key for each install, in the Keychain (iPhone) or a private file without backup (Android). Never print or log it.
 - The app calls no AI model.
+- Updates on Android: `PublikUpdate.java` is a copy of the module for all apps, so change it there first. `LabBand.kt` starts it, `web/update.ts` tells it when the app must not close, `web/screens/Update.tsx` draws the card. New work that must not stop goes into `runs()` there. The iPhone gets its updates from Iris.
 - Raise the version in `package.json`, `web/publik.ts` and the Xcode project together.

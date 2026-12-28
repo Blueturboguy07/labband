@@ -36,6 +36,7 @@ import { exportItems } from './formats'
 import { followTheme } from './look'
 import { appBox, useWide, view, watchKeys, watchTurn } from './wide'
 import { bx } from './packs/beats/state'
+import { watch } from './update'
 
 const TABS = [{ id: 'studio', label: 'Studio', icon: 'wave' }, { id: 'lyrics', label: 'Lyrics', icon: 'pen' }, { id: 'settings', label: 'Settings', icon: 'gear' }] as const
 
@@ -204,6 +205,7 @@ async function boot() {
   if (!isPhone) return
   // The first start: LabBand can have bugs, and this is where to report them. Then old songs can come along. The user can skip it.
   if (!again && !still()) { if (!warned()) ui.set({ slot: 'hello' }); else if (!seen()) ui.set({ slot: 'move', panel: 'first' }) }
+  void watch()
   await open()
   plugin.addListener('incoming', d => arrive(d.files))
   if (again) rescue().catch(() => {})

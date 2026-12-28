@@ -53,6 +53,10 @@ internal class Studio private constructor(private val context: Context) {
         @Volatile private var instance: Studio? = null
         fun get(context: Context): Studio =
             instance ?: synchronized(this) { instance ?: Studio(context.applicationContext).also { instance = it } }
+        /** The stream of LabBand is open, perhaps in silence. */
+        val sounds get() = instance?.running == true
+        /** Files of another app come in now. The page does not know them yet. */
+        val copies get() = instance?.let { File(it.projectDir, "import").list()?.isNotEmpty() } == true
     }
 
     val projectDir = File(context.filesDir, "project")
