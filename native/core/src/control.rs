@@ -843,7 +843,7 @@ impl Control {
     fn finish_recording(&mut self) -> Res<Value> {
         let Some(w) = self.writer.take() else { return Ok(Value::Null) };
         // The last word is still on its way through the phone, so wait for the round-trip time.
-        std::thread::sleep(Duration::from_millis((self.latency() * 1000 / SR).clamp(0, 400) as u64));
+        std::thread::sleep(Duration::from_millis((self.latency() * 1000 / SR) as u64));
         self.send(Msg::Stop);
         // The phone can close the stream first (a call). Then nobody answers, so do not wait for ever.
         let limit = Instant::now() + Duration::from_millis(500);
