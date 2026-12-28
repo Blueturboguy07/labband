@@ -24,6 +24,11 @@ import org.junit.runner.RunWith
 /** Files of assets/import come from another app (TestFiles) into a song. */
 @RunWith(AndroidJUnit4::class)
 class ImportTest {
+    private companion object {
+        /** A file that an import left when Android stopped the app. This is there before the app makes its [Studio]. */
+        val left = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "project/import/left.f32").apply { parentFile!!.mkdirs(); writeText("left") }
+        val there = left.isFile
+    }
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val studio = Studio.get(context)
 
@@ -56,6 +61,15 @@ class ImportTest {
         for (name in listOf("ok.mp3", "ok.m4a", "he2.m4a", "whatsapp.opus")) opens("pipe", name, 1.5)
         opens("file", "ok.mp3", 1.5)
         opens("offset", "ok.m4a", 1.5)
+    }
+
+    @Test fun aStoppedAppLeavesNoFiles() = assertTrue(there && !left.exists())
+
+    /** Report c74cc14d: another import ends between the decoder and the core. It took the file that waited there. */
+    @Test fun theEndOfAnotherImportLeavesTheFile() {
+        val waits = CountDownLatch(1)
+        studio.post { waits.await(3, TimeUnit.SECONDS); studio.command("""{"cmd":"bring.end","files":["import/other.mp3"],"of":[7]}""") }
+        opens("file", "ok.mp3", 1.5) // the decoder needs much less than 3 s
     }
 
     @Test fun theSecondSoundTrackOpens() = opens("file", "ac3-first.mp4", .5)
