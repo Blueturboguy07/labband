@@ -23,6 +23,11 @@
 		5D0B00022F00000000000001 /* StudioPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00022F00000000000001 /* StudioPlugin.swift */; };
 		5D0B00032F00000000000001 /* BeatDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00032F00000000000001 /* BeatDecoder.swift */; };
 		5D0B00042F00000000000001 /* SelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00042F00000000000001 /* SelfTest.swift */; };
+		5D0B00402F00000000000001 /* CameraFilm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00402F00000000000001 /* CameraFilm.swift */; };
+		5D0B00412F00000000000001 /* PhoneCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00412F00000000000001 /* PhoneCamera.swift */; };
+		5D0B00422F00000000000001 /* CameraPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00422F00000000000001 /* CameraPlugin.swift */; };
+		5D0B00432F00000000000001 /* CameraTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00432F00000000000001 /* CameraTest.swift */; };
+		5D0B00442F00000000000001 /* CameraSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00442F00000000000001 /* CameraSelfTest.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -46,6 +51,11 @@
 		5D0A00042F00000000000001 /* SelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfTest.swift; sourceTree = "<group>"; };
 		5D0A00052F00000000000001 /* StudioIO.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StudioIO.h; sourceTree = "<group>"; };
 		5D0C00002F00000000000001 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
+		5D0A00402F00000000000001 /* CameraFilm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraFilm.swift; sourceTree = "<group>"; };
+		5D0A00412F00000000000001 /* PhoneCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCamera.swift; sourceTree = "<group>"; };
+		5D0A00422F00000000000001 /* CameraPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPlugin.swift; sourceTree = "<group>"; };
+		5D0A00432F00000000000001 /* CameraTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTest.swift; sourceTree = "<group>"; };
+		5D0A00442F00000000000001 /* CameraSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSelfTest.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -80,6 +90,7 @@
 			isa = PBXGroup;
 			children = (
 				5D0D00002F00000000000001 /* Studio */,
+				5D0D00402F00000000000001 /* Video */,
 				5D0C00002F00000000000001 /* App-Bridging-Header.h */,
 				9575E846302683BC004C1ED7 /* CapacitorView.swift */,
 				5D0A00302F00000000000001 /* PublikPlugin.swift */,
@@ -107,6 +118,18 @@
 				5D0A00052F00000000000001 /* StudioIO.h */,
 			);
 			path = Studio;
+			sourceTree = "<group>";
+		};
+		5D0D00402F00000000000001 /* Video */ = {
+			isa = PBXGroup;
+			children = (
+				5D0A00402F00000000000001 /* CameraFilm.swift */,
+				5D0A00412F00000000000001 /* PhoneCamera.swift */,
+				5D0A00422F00000000000001 /* CameraPlugin.swift */,
+				5D0A00432F00000000000001 /* CameraTest.swift */,
+				5D0A00442F00000000000001 /* CameraSelfTest.swift */,
+			);
+			path = Video;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -201,6 +224,11 @@
 				5D0B00022F00000000000001 /* StudioPlugin.swift in Sources */,
 				5D0B00032F00000000000001 /* BeatDecoder.swift in Sources */,
 				5D0B00042F00000000000001 /* SelfTest.swift in Sources */,
+				5D0B00402F00000000000001 /* CameraFilm.swift in Sources */,
+				5D0B00412F00000000000001 /* PhoneCamera.swift in Sources */,
+				5D0B00422F00000000000001 /* CameraPlugin.swift in Sources */,
+				5D0B00432F00000000000001 /* CameraTest.swift in Sources */,
+				5D0B00442F00000000000001 /* CameraSelfTest.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -43,6 +43,10 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     ]
 
     let audio: StudioAudio
+    #if DEBUG
+    /// The self test looks into the camera.
+    var camera: CameraPlugin?
+    #endif
     private var pick: CAPPluginCall? // main thread only
     private var pickMany = false
     private let listenerLock = NSRecursiveLock()

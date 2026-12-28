@@ -47,3 +47,30 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.files }}
           if-no-files-found: error
+      - if: matrix.name == 'Simulator test' && github.event_name == 'workflow_dispatch' && !cancelled()
+        run: ditto -c -k --keepParent ios/build-core/derived-sim/Build/Products/Debug-iphonesimulator/App.app App.zip
+      - uses: actions/upload-artifact@v7
+        if: matrix.name == 'Simulator test' && github.event_name == 'workflow_dispatch' && !cancelled()
+        with: { name: simulator-app, path: App.zip, retention-days: 1 }
+
+  # The same app on the oldest iOS that LabBand supports. Only by hand: the runner loads the old system first (7 GB).
+  oldest:
+    name: Simulator test on iOS 16
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && !cancelled()
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: simulator-app }
+      - run: |
+          ditto -x -k App.zip ready
+          xcodebuild -downloadPlatform iOS -buildVersion 16.4 | tail -3
+          runtime=$(xcrun simctl list runtimes -j | python3 -c 'import json, sys; print(next(r["identifier"] for r in json.load(sys.stdin)["runtimes"] if "iOS-16" in r["identifier"]))')
+          xcrun simctl create "iPhone 14" "iPhone 14" "$runtime"
+      - run: scripts/ios-simulator-test.sh
+        env: { APP: ready/App.app, IOS: 16 }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: ios-simulator-16, path: build/simulator, if-no-files-found: warn }

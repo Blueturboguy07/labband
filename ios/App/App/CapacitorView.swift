@@ -19,7 +19,9 @@ class StudioViewController: CAPBridgeViewController {
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { turns ? .allButUpsideDown : .portrait }
 
     override func capacitorDidLoad() {
-        bridge?.registerPluginInstance(StudioPlugin())
+        let studio = StudioPlugin()
+        bridge?.registerPluginInstance(studio)
+        bridge?.registerPluginInstance(CameraPlugin(project: studio.audio.projectURL))
         bridge?.registerPluginInstance(PublikPlugin())
         watchKeyboard()
     }
