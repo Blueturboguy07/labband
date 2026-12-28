@@ -1,6 +1,7 @@
 #if DEBUG
 import AVFoundation
 import Capacitor
+import PhotosUI
 import UIKit
 
 /// Debug only: a camera for the simulator. A moving bar, and each 2 s one white picture.
@@ -65,7 +66,9 @@ extension SelfTest {
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
             DispatchQueue.global().async {
                 do {
-                    try FilmTest.run(in: made) { name, ok, detail in DispatchQueue.main.sync { self.check(name, ok, detail) } }
+                    let check: FilmTest.Check = { name, ok, detail in DispatchQueue.main.sync { self.check(name, ok, detail) } }
+                    try FilmTest.run(in: made, check)
+                    try ImportTest.run(in: made, check)
                     done.resume()
                 } catch { done.resume(throwing: error) }
             }
@@ -82,8 +85,8 @@ extension SelfTest {
     private func plugged() async throws {
         let before = session, streams = try await count("stream")
         _ = try await js("""
-            window.cam = Capacitor.Plugins.Camera; window.seen = {progress: [], ended: []};
-            for (const e of ['progress', 'ended']) await cam.addListener(e, d => window.seen[e].push(d));
+            window.cam = Capacitor.Plugins.Camera; window.seen = {progress: [], ended: [], picked: []};
+            for (const e of ['progress', 'ended', 'picked']) await cam.addListener(e, d => window.seen[e].push(d));
             window.t = async (name, o) => { try { return JSON.stringify(await cam[name](o) ?? {}) } catch (e) { return e.code } };
             document.head.insertAdjacentHTML('beforeend', `<meta name="viewport" content="width=device-width, viewport-fit=cover, user-scalable=no"><style>
               body { margin: 0; background: transparent; font: 15px -apple-system; color: #fff } b { position: fixed; display: grid; place-items: center; border-radius: 99px; background: #0008 }
@@ -177,6 +180,8 @@ extension SelfTest {
         check("close drops the film that runs", files.count == 3, "\(files)") // film, short film, video
         check("the web view is not transparent any more", web.isOpaque && plugin.camera?.source == nil)
 
+        try await pick(before, URL(fileURLWithPath: wav.path), call)
+
         // The edit page: a muted film from the project folder.
         _ = try await js("""
             document.body.style.background = '#000';
@@ -204,7 +209,7 @@ extension SelfTest {
         try await Task.sleep(nanoseconds: 3_000_000_000)
         try await picture("edit")
         check("sound session after the film", session == before, session)
-        check("the sound stream never stopped", try await count("stream") == streams + 2, try await js("return JSON.stringify(log.stream.slice(\(streams)))")) // our two notices of the background
+        check("the sound stream never stopped", try await count("stream") == streams + 4, try await js("return JSON.stringify(log.stream.slice(\(streams)))")) // our four notices of the background
 
         _ = try await js("window.shared = ''; t('share', {path: '\(video)'}).then(r => window.shared = r); return ''")
         check("share opens the sheet", try await sheet(UIActivityViewController.self) != nil, try await js("return shared"))
@@ -221,6 +226,79 @@ extension SelfTest {
         _ = try await call("drop")
         let none = try FileManager.default.contentsOfDirectory(atPath: plugin.audio.projectURL.path + "/video").count
         check("drop", one == 2 && none == 0, "\(one), \(none)")
+    }
+}
+
+extension SelfTest {
+    /// The picker of the phone opens. Then the test gives a film in place of the user, and a PNG lies on it.
+    private func pick(_ before: String, _ wav: URL, _ call: (String, String) async throws -> [String: Any]) async throws {
+        let place = plugin.audio.projectURL.path + "/video", old = try FileManager.default.contentsOfDirectory(atPath: place).sorted()
+        func ask() async throws -> PHPickerViewController? {
+            _ = try await js("window.chosen = ''; seen.picked = []; seen.progress = []; t('pickFilm', {maxSeconds: 180}).then(r => window.chosen = r); return ''")
+            return try await sheet(PHPickerViewController.self)
+        }
+        func answer() async throws -> [String: Any] {
+            let text = try await js("for (let i = 0; !chosen && i < 1200; i++) await new Promise(r => setTimeout(r, 50)); return chosen")
+            return text.hasPrefix("{") ? Self.object(text) : ["code": text]
+        }
+        guard let picker = try await ask() else { return check("pickFilm opens the picker", false, try await js("return chosen")) }
+        try await picture("picker")
+        var r = try await call("pickFilm", "{maxSeconds: 180}")
+        check("a second picker", r["code"] as? String == "busy", "\(r)")
+        plugin.camera?.picker(picker, didFinishPicking: [])
+        r = try await answer()
+        let quiet = try await js("return String(seen.picked.length)")
+        check("a closed picker", r["cancelled"] as? Bool == true && quiet == "0", "\(r)")
+        for _ in 0..<40 where plugin.bridge?.viewController?.presentedViewController != nil { try await Task.sleep(nanoseconds: 250_000_000) }
+        check("the picker goes away", plugin.bridge?.viewController?.presentedViewController == nil)
+        check("sound session after the picker", session == before, session)
+
+        let source = folder.appendingPathComponent("My holiday.mp4")
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global().async { do { try ImportTest.film(source, .init(width: 1920, height: 1080, turn: 90)); done.resume() } catch { done.resume(throwing: error) } }
+        }
+        func choose(_ url: URL, _ then: () async throws -> Void = {}) async throws -> [String: Any] {
+            guard try await ask() != nil else { return ["code": "no picker"] }
+            await dismiss()
+            let item = NSItemProvider(contentsOf: url)
+            item?.suggestedName = url.deletingPathExtension().lastPathComponent // the picker gives the name, a plain provider does not
+            plugin.camera?.chosen(item)
+            try await then()
+            return try await answer()
+        }
+        r = try await choose(source)
+        let film = r["film"] as? [String: Any] ?? [:], sound = r["sound"] as? [String: Any] ?? [:], path = film["path"] as? String ?? ""
+        let events = try await js("return `${seen.picked.length} ${JSON.stringify(seen.progress.map(p => +p.part.toFixed(2)))}`")
+        check("pickFilm gives the film and its sound", film["width"] as? Int == 720 && film["height"] as? Int == 1280 && abs((film["seconds"] as? Double ?? 0) - 2) < 0.05 && film["firstMs"] is NSNull && r["cut"] as? Bool == false
+              && r["name"] as? String == "My holiday" && sound["rate"] as? Double == 48_000 && sound["channels"] as? Int == 2 && (sound["path"] as? String ?? "").hasPrefix(place) && events.hasPrefix("1 [") && events.hasSuffix(",1]"), "\(r), events \(events)")
+        check("sound session after an import", session == before, session)
+
+        // The app goes away in the work and comes back: new pictures begin again.
+        let png = ImportTest.png(720, 1280).base64EncodedString(), list = "[{png: '\(png)', x: 0.5, y: 0.5, w: 1, h: 1}]"
+        _ = try await js("window.made = ''; t('join', {film: '\(path)', cutMs: 0, sound: '\(wav.path)', name: 'With text', overlays: \(list)}).then(r => window.made = r); return ''")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let away = try await js("return made")
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        let made = try await js("for (let i = 0; !made && i < 1200; i++) await new Promise(r => setTimeout(r, 50)); return made")
+        let video = Self.object(made)["path"] as? String ?? "", seen = try FilmTest.look(URL(fileURLWithPath: video))
+        check("a join with a PNG over JavaScript, the app goes away and returns", seen.size == CGSize(width: 720, height: 1280) && abs(seen.end - 4) < 0.05 && away.isEmpty, "\(made), away: '\(away)', \(seen.pictures) pictures, \(seen.end) s")
+        r = try await call("join", "{film: '\(path)', cutMs: 0, sound: '\(wav.path)', name: 'Bad', overlays: [{png: '\(png)', x: 0.2, y: 0.5, w: 1, h: 1}]}")
+        check("a PNG at another place", r["code"] as? String == "encode_failed", "\(r)")
+        _ = try await js("window.late = t('join', {film: '\(path)', cutMs: 0, sound: '\(wav.path)', name: 'Late', overlays: \(list)}); await new Promise(r => setTimeout(r, 150)); window.asked = Date.now(); cam.cancel(); window.end = await late; window.asked = Date.now() - asked; return ''")
+        let end = try await js("return `${end} ${asked}`").split(separator: " ")
+        check("cancel with a PNG", end.first == "cancelled" && (Int(end.last ?? "") ?? 9999) < 1000, "\(end.joined(separator: " ")) ms")
+
+        r = try await choose(source) { _ = try await js("cam.cancel(); return ''") }
+        check("cancel in an import", r["code"] as? String == "cancelled", "\(r)")
+        let text = folder.appendingPathComponent("no film.mp4")
+        try Data("this is not a film".utf8).write(to: text)
+        r = try await choose(text)
+        check("a file that is no film", r["code"] as? String == "film_unread", "\(r)")
+        _ = try await call("drop", "{paths: ['\(path)', '\(sound["path"] as? String ?? "")', '\(video)']}")
+        let left = try FileManager.default.contentsOfDirectory(atPath: place).sorted()
+        check("the import leaves nothing", left == old, "\(left)")
     }
 }
 

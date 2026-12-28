@@ -50,7 +50,10 @@ enum FilmTest {
     static func film(_ url: URL, at times: [Double], white: Int, from start: Double = 86_400.123_4) throws -> Film? {
         let writer = try FilmWriter(url)
         for (i, time) in times.enumerated() {
-            Thread.sleep(forTimeInterval: 0.02) // a film never waits for the encoder, and a slow runner needs this time
+            // The film of a camera drops a picture when the encoder is busy. This test film must have all of them (a slow runner: 149 of 240).
+            Thread.sleep(forTimeInterval: 0.02)
+            var waits = 0
+            while i > 0, !writer.ready, waits < 500 { Thread.sleep(forTimeInterval: 0.01); waits += 1 }
             let sample = DrawnPicture.sample(DrawnPicture.make(i, white: i == white), .zero)
             guard writer.add(sample, at: CMTime(seconds: start + time, preferredTimescale: 1_000_000_000)) else { return nil }
         }
@@ -123,8 +126,8 @@ enum FilmTest {
         defer { for file in [raw, wav] { try? FileManager.default.removeItem(at: file) } }
         guard let film = try film(raw, at: shaky, white: 150) else { check("a film is written", false, ""); return out }
         let seen = try look(raw)
-        check("the film", seen.pictures == 240 && abs(seen.white - shaky[150] * 1000) < 0.1 && seen.size == CGSize(width: 720, height: 1280) && !seen.turned && seen.click < 0 && abs(film.firstMs - 86_400_123.4) < 0.01,
-              String(format: "%d pictures, white at %.2f ms (made at %.2f), %.0f x %.0f, first %.1f ms, ", seen.pictures, seen.white, shaky[150] * 1000, seen.size.width, seen.size.height, film.firstMs) + seen.tracks)
+        check("the film", seen.pictures == 240 && abs(seen.white - shaky[150] * 1000) < 0.1 && seen.size == CGSize(width: 720, height: 1280) && !seen.turned && seen.click < 0 && abs(film.firstMs! - 86_400_123.4) < 0.01,
+              String(format: "%d pictures, white at %.2f ms (made at %.2f), %.0f x %.0f, first %.1f ms, ", seen.pictures, seen.white, shaky[150] * 1000, seen.size.width, seen.size.height, film.firstMs!) + seen.tracks)
 
         // cutMs, seconds of the sound: on a key frame, between two key frames, the film starts later, the film ends before the sound.
         for (cut, seconds) in [(0.0, 7.0), (3000, 4), (3917.3, 3), (4980, 2), (-250, 6), (1500, 9)] {

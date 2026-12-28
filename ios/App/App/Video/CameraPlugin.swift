@@ -1,9 +1,11 @@
 import AVFoundation
 import Capacitor
 import Photos
+import PhotosUI
 import UIKit
+import UniformTypeIdentifiers
 
-/// The `Camera` plugin of Video Mix. The contract is contracts/CONNECTOR.md. `pickFilm` is not here yet.
+/// The `Camera` plugin of Video Mix. The contract is contracts/CONNECTOR.md.
 ///
 /// `queue` runs each method, one after the other. `cancel` and `mark` do not wait for it. It can wait for the main thread and for `source.pictures`;
 /// these two never wait for it.
@@ -21,6 +23,7 @@ final class CameraPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         CAPPluginMethod(#selector(mark(_:))),
         CAPPluginMethod(#selector(stop(_:))),
         CAPPluginMethod(#selector(close(_:))),
+        CAPPluginMethod(#selector(pickFilm(_:))),
         CAPPluginMethod(#selector(join(_:))),
         CAPPluginMethod(#selector(cancel(_:))),
         CAPPluginMethod(#selector(save(_:))),
@@ -53,8 +56,9 @@ final class CameraPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     // main thread only
     private var stage: CameraStage?
     private var look: (UIColor?, UIColor?)?
+    private var pick: (call: CAPPluginCall, seconds: Double)? // the picker is open
 
-    /// One `join`. `cancel` can come before it starts.
+    /// One `join`, or the import of one film. `cancel` can come before it starts.
     private final class Work {
         private let lock = NSLock()
         private var over = false
@@ -63,6 +67,7 @@ final class CameraPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     }
     private let workLock = NSLock()
     private var work: Work?
+    private var hidden = false, sleeps = 0 // `workLock`: the app is in the background, and how often it went there
 
     init(project: URL) {
         self.project = project
@@ -261,6 +266,7 @@ final class CameraPlugin: CAPInstancePlugin, CAPBridgedPlugin {
 
     /// Main thread. The system takes the camera away in the background.
     @objc private func sleep() {
+        workLock.withLock { hidden = true; sleeps += 1 }
         let done = keepAwake("camera.film") {}
         queue.async {
             self.asleep = true
@@ -271,6 +277,7 @@ final class CameraPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     }
 
     @objc private func wake() {
+        workLock.withLock { hidden = false }
         queue.async {
             guard self.asleep else { return }
             self.asleep = false
@@ -321,24 +328,134 @@ final class CameraPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         web.scrollView.backgroundColor = look.1
     }
 
+    // MARK: - A film from the photos
+
+    /// The picker is another process: it needs no permission, and LabBand sees only the chosen film.
+    @objc func pickFilm(_ call: CAPPluginCall) {
+        let seconds = call.getDouble("maxSeconds") ?? 180
+        queue.async {
+            guard self.film == nil else { return call.reject("busy", "busy") }
+            DispatchQueue.main.async {
+                guard self.pick == nil, let host = self.bridge?.viewController, host.presentedViewController == nil else { return call.reject("busy", "busy") }
+                var wish = PHPickerConfiguration()
+                wish.filter = .videos
+                wish.selectionLimit = 1
+                wish.preferredAssetRepresentationMode = .current // the file as it is: the system encodes nothing
+                let picker = PHPickerViewController(configuration: wish)
+                picker.delegate = self
+                self.pick = (call, seconds)
+                host.present(picker, animated: true)
+                picker.presentationController?.delegate = self
+            }
+        }
+    }
+
+    /// Main thread. Nil: the person closed the picker.
+    func chosen(_ item: NSItemProvider?) {
+        guard let (call, seconds) = pick else { return }
+        pick = nil
+        guard let item else { return call.resolve(["cancelled": true]) }
+        let work = begin()
+        emit("picked", [:])
+        run(call) {
+            defer { self.end(work) }
+            let done = self.keepAwake("camera.import") {}
+            defer { done() }
+            try self.makeFolder()
+            guard Disk.free(at: self.folder) > 250_000_000 else { throw CameraFault.diskFull }
+            let desk = self.folder.appendingPathComponent("pick-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: desk, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: desk) }
+            let source = try self.fetch(item, to: desk, work)
+            let new = try self.steady(work) { stopped in
+                try FilmImport.run(source, in: self.folder, maxSeconds: seconds, stopped: stopped) { self.emit("progress", ["part": 0.3 + 0.7 * $0]) }
+            }
+            let name = (item.suggestedName ?? source.lastPathComponent) as NSString
+            let ending = UTType(filenameExtension: name.pathExtension)?.conforms(to: .movie) == true
+            return ["film": new.film.json, "sound": new.sound.map { ["path": $0.url.path, "rate": $0.rate, "channels": $0.channels] as [String: Any] } ?? NSNull(),
+                    "name": ending ? name.deletingPathExtension : name as String, "cut": new.cut]
+        }
+    }
+
+    /// Gets the file of the chosen film. A film that is only in iCloud comes from the network.
+    private func fetch(_ item: NSItemProvider, to desk: URL, _ work: Work) throws -> URL {
+        let came = DispatchSemaphore(value: 0), lock = NSLock()
+        var file: URL?, problem: Error?
+        let load = item.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, error in
+            // The system deletes its file at the end of this block.
+            if let url {
+                let target = desk.appendingPathComponent(url.lastPathComponent)
+                do {
+                    do { try FileManager.default.moveItem(at: url, to: target) } catch { try FileManager.default.copyItem(at: url, to: target) }
+                    lock.withLock { file = target }
+                } catch { lock.withLock { problem = error } }
+            } else { lock.withLock { problem = error } }
+            came.signal()
+        }
+        var told = -1.0
+        while came.wait(timeout: .now() + 0.1) == .timedOut {
+            if work.isOver { load.cancel(); throw CameraFault.cancelled }
+            let part = min(1, load.fractionCompleted) * 0.3
+            if part > told { told = part; emit("progress", ["part": part]) }
+        }
+        if work.isOver { throw CameraFault.cancelled }
+        guard let file = lock.withLock({ file }) else {
+            NSLog("Camera: %@", "\(lock.withLock { problem }.map { "\($0)" } ?? "no film")")
+            throw Disk.free(at: folder) < 50_000_000 ? CameraFault.diskFull : .filmUnread
+        }
+        return file
+    }
+
     // MARK: - The video
 
-    @objc func join(_ call: CAPPluginCall) {
+    private func begin() -> Work {
         let work = Work()
         workLock.withLock { self.work = work }
+        return work
+    }
+    private func end(_ work: Work) { workLock.withLock { if self.work === work { self.work = nil } } }
+
+    /// New pictures need the graphics chip, and an app in the background may not use it. So the work stops there, and starts again when the app is back.
+    private func steady<T>(_ work: Work, _ body: (_ stopped: () -> Bool) throws -> T) throws -> T {
+        while true {
+            while !work.isOver, workLock.withLock({ hidden }) { Thread.sleep(forTimeInterval: 0.1) }
+            if work.isOver { throw CameraFault.cancelled }
+            let before = workLock.withLock { sleeps }, left = { self.workLock.withLock { self.sleeps } != before }
+            do { return try body { work.isOver || left() } } catch {
+                if work.isOver { throw CameraFault.cancelled }
+                if !left() { throw error }
+            }
+        }
+    }
+
+    /// The page sends no list, or one PNG over the whole picture.
+    private func overlay(_ call: CAPPluginCall) throws -> Data? {
+        let list = call.getArray("overlays") ?? []
+        guard !list.isEmpty else { return nil }
+        guard list.count == 1, let one = list[0] as? [String: Any], [("x", 0.5), ("y", 0.5), ("w", 1), ("h", 1)].allSatisfy({ (one[$0.0] as? NSNumber)?.doubleValue == $0.1 }),
+              (one["turn"] as? NSNumber)?.doubleValue ?? 0 == 0, !(one["from"] is NSNumber), !(one["to"] is NSNumber),
+              let png = (one["png"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw CameraFault.encodeFailed }
+        return png
+    }
+
+    @objc func join(_ call: CAPPluginCall) {
+        let work = begin()
         run(call) {
-            defer { self.workLock.withLock { if self.work === work { self.work = nil } } }
+            defer { self.end(work) }
             guard let film = self.file(call.getString("film"), in: "video"), let sound = self.file(call.getString("sound")) else { throw CameraFault.notFound }
             guard let cut = call.getDouble("cutMs") else { throw CameraFault.badTime }
-            guard (call.getArray("overlays") ?? []).isEmpty else { throw CameraFault.encodeFailed } // a later version
+            let png = try self.overlay(call)
             try self.makeFolder()
             let name = (call.getString("name") ?? "").components(separatedBy: CharacterSet(charactersIn: "/\\:").union(.controlCharacters)).joined(separator: " ")
                 .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
             let target = self.folder.appendingPathComponent("\(name.isEmpty ? "Video" : String(name.prefix(60))).mp4")
-            let done = self.keepAwake("camera.join") { work.end() }
+            let done = self.keepAwake("camera.join") { if png == nil { work.end() } }
             defer { done() }
             do {
-                let seconds = try FilmJoin.run(film: film, cutMs: cut, sound: sound, to: target, stopped: { work.isOver }, progress: { self.emit("progress", ["part": $0]) })
+                let make = { (stopped: () -> Bool) in
+                    try FilmJoin.run(film: film, cutMs: cut, sound: sound, overlay: png, to: target, stopped: stopped, progress: { self.emit("progress", ["part": $0]) })
+                }
+                let seconds = png == nil ? try make { work.isOver } : try self.steady(work, make)
                 return ["path": target.path, "seconds": seconds]
             } catch let fault as CameraFault { throw fault } catch {
                 NSLog("Camera: %@", "\(error)")
@@ -425,6 +542,15 @@ final class CameraPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     override func removeAllListeners(_ call: CAPPluginCall) {
         listenerLock.withLock { super.removeAllListeners(call) }
     }
+}
+
+extension CameraPlugin: PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate {
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        chosen(results.first?.itemProvider)
+    }
+    /// The person pulled the picker down.
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { chosen(nil) }
 }
 
 /// Black, with the picture of the camera at its place.
