@@ -8,7 +8,12 @@ import { FX } from './packs/voice/data'
 
 const web = { read: (k: string) => localStorage.getItem('studio/' + k), write: (k: string, v: string | null) => v === null ? localStorage.removeItem('studio/' + k) : localStorage.setItem('studio/' + k, v) }
 const read = async (k: string): Promise<string | null> => isPhone ? (await run<{ text: string | null }>('file.read', { name: k })).result.text : web.read(k)
-const write = async (k: string, v: string | null) => isPhone ? void await run('file.write', { name: k, text: v }) : web.write(k, v)
+const writing = new Set<Promise<void>>()
+const write = (k: string, v: string | null) => {
+  const w = (async () => isPhone ? void await run('file.write', { name: k, text: v }) : web.write(k, v))().finally(() => writing.delete(w))
+  writing.add(w)
+  return w
+}
 const parse = <T,>(s: string | null): T | null => { try { return s ? JSON.parse(s) as T : null } catch { return null } }
 
 /** Every save is a version with its own file. */
@@ -130,6 +135,13 @@ export function flush() {
   if (prefs !== wrotePrefs) { wrotePrefs = prefs; write('prefs.json', prefs).catch(() => { wrotePrefs = '' }) }
 }
 const later = () => { if (!timer) timer = window.setTimeout(flush, 600) }
+/** Every change is on the disk. */
+export const onDisk = () => !!wrote && !timer && !writing.size
+/** Writes the open song now and waits until all of it is on the disk. */
+export async function settle() {
+  flush()
+  while (writing.size) await Promise.allSettled(writing)
+}
 
 /** The language that the user chose. The sign-in page needs it before the rest is read. */
 export const language = () => read('shelf.json').then(s => parse<Shelf>(s)?.extra?.language, () => undefined)

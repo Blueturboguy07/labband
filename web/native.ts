@@ -7,7 +7,7 @@ import { patternHits } from './midi'
 import { specOf } from './spec'
 import { flush } from './keep'
 import { device, ear, noMic, say } from './device'
-import { isIphone, plugin, read, run, type Live, type State } from './studio'
+import { during, isIphone, plugin, read, run, type Live, type State } from './studio'
 
 const swing = (text: string) => Float32Array.from(atob(text), c => (c.charCodeAt(0) - 128) / 127)
 /** A drag changes the song 60 times a second. The core gets the newest state at most this often (ms). */
@@ -159,7 +159,7 @@ class Phone implements Sound {
     // The import has no real progress: the bar gets slower and slower and ends with the file.
     let timer = 0
     const heard = await plugin.addListener('picked', () => { const from = performance.now(); progress(0); timer = window.setInterval(() => progress(1 - Math.exp((from - performance.now()) / 1500)), 60) })
-    try { const r = await plugin.pickAudio(); return r.cancelled || !r.reply ? null : read<Clip>(r.reply).result } finally { clearInterval(timer); heard.remove() }
+    try { const r = await during(plugin.pickAudio()); return r.cancelled || !r.reply ? null : read<Clip>(r.reply).result } finally { clearInterval(timer); heard.remove() }
   }
   async peaks(clip: string) {
     const { result } = await run<{ rate: number; base64: string }>('clip.peaks', { clip, rate: 50 })
@@ -244,7 +244,7 @@ class Phone implements Sound {
     const song = JSON.stringify(specOf(source())), key = JSON.stringify([name, format, track, song])
     let file = this.files.get(key)
     if (!file) {
-      file = this.last.then(() => this.send(song, name, format, track)).finally(() => { this.files.delete(key) })
+      file = during(this.last.then(() => this.send(song, name, format, track))).finally(() => { this.files.delete(key) })
       this.files.set(key, file)
       this.last = file.catch(() => {})
     }
