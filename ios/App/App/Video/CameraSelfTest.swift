@@ -84,7 +84,7 @@ extension SelfTest {
         _ = try await js("""
             window.cam = Capacitor.Plugins.Camera; window.seen = {progress: [], ended: []};
             for (const e of ['progress', 'ended']) await cam.addListener(e, d => window.seen[e].push(d));
-            window.t = async (name, o) => { try { return JSON.stringify(await cam[name](o)) } catch (e) { return e.code } };
+            window.t = async (name, o) => { try { return JSON.stringify(await cam[name](o) ?? {}) } catch (e) { return e.code } };
             document.head.insertAdjacentHTML('beforeend', `<meta name="viewport" content="width=device-width, viewport-fit=cover, user-scalable=no"><style>
               body { margin: 0; background: transparent; font: 15px -apple-system; color: #fff } b { position: fixed; display: grid; place-items: center; border-radius: 99px; background: #0008 }
               video { position: fixed; left: 0; top: 0; width: 100vw; height: 178vw; object-fit: cover; border-radius: 24px; background: #000 }</style>`);
@@ -92,12 +92,15 @@ extension SelfTest {
             """)
         func call(_ name: String, _ options: String = "{}") async throws -> [String: Any] {
             let text = try await js("return t('\(name)', \(options))")
-            return Self.object(text).isEmpty ? ["code": text] : Self.object(text)
+            return text.hasPrefix("{") ? Self.object(text) : ["code": text]
         }
         var r = try await call("record", "{maxSeconds: 5}")
         check("no film without a camera", r["code"] as? String == "not_open", "\(r)")
         r = try await call("permission", "{ask: true}")
         check("permission", r["camera"] as? String == "granted", "\(r)")
+        // The new viewport needs some time. Before that the page is 980 px wide, and the picture would be too large.
+        let width = try await js("for (let i = 0; innerWidth > 600 && i < 100; i++) await new Promise(r => setTimeout(r, 50)); return String(innerWidth)")
+        check("the page has the width of the phone", (Int(width) ?? 980) <= 600, width)
         let place = "{x: 0, y: 80, w: innerWidth, h: innerWidth * 16 / 9, radius: 24}"
         r = try await call("open", "{facing: 'front', place: \(place)}")
         check("open", r["facing"] as? String == "front" && r["both"] as? Bool == true && r["flash"] as? Bool == false, "\(r)")
