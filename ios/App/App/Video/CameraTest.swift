@@ -50,7 +50,10 @@ enum FilmTest {
     static func film(_ url: URL, at times: [Double], white: Int, from start: Double = 86_400.123_4) throws -> Film? {
         let writer = try FilmWriter(url)
         for (i, time) in times.enumerated() {
-            Thread.sleep(forTimeInterval: 0.02) // a film never waits for the encoder, and a slow runner needs this time
+            // The film of a camera drops a picture when the encoder is busy. This test film must have all of them (a slow runner: 149 of 240).
+            Thread.sleep(forTimeInterval: 0.02)
+            var waits = 0
+            while i > 0, !writer.ready, waits < 500 { Thread.sleep(forTimeInterval: 0.01); waits += 1 }
             let sample = DrawnPicture.sample(DrawnPicture.make(i, white: i == white), .zero)
             guard writer.add(sample, at: CMTime(seconds: start + time, preferredTimescale: 1_000_000_000)) else { return nil }
         }

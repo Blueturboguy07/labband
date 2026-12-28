@@ -38,6 +38,7 @@ final class FilmWriter {
     /// Seconds from the first to the last picture.
     var length: Double { first.isValid ? (last - first).seconds : 0 }
     var firstMs: Double? { first.isValid ? Clock.ms(first) : nil }
+    var ready: Bool { input.isReadyForMoreMediaData }
 
     static func settings(_ width: Int, _ height: Int) -> [String: Any] {
         [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
