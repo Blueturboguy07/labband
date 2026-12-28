@@ -976,3 +976,20 @@ fn another_instrument_uses_no_memory_in_the_callback() {
     assert!(top > 0.05);
     assert_eq!(BAD_ALLOCS.load(Relaxed), 0, "the audio thread used the allocator");
 }
+
+/// Video Mix: a song becomes one sound for the track, and its sounds go away when the page closes.
+#[test]
+fn a_song_becomes_one_sound_and_goes_away() {
+    let p = Phone::new("videomix", 0, 0.0, 6.0, silent());
+    let click = p.file(|i| if i < 200 { 0.5 } else { 0.0 }, 48_000, 48_000);
+    p.song(song_of(vec![track("a", json!({"audio": [{"clip": click, "at": 0.5, "dur": 1.0, "from": 0.0}]}))], json!({"end": 1.5})));
+    let path = p.cmd(json!({"cmd": "export.render", "name": "Video Mix", "from": 0, "to": 1.5}))["result"]["path"].clone();
+    let r = p.cmd(json!({"cmd": "clip.import", "path": path, "wav": true, "name": "Song"}))["result"].clone();
+    assert!((r["seconds"].as_f64().unwrap() - 1.5).abs() < 0.001, "{r}");
+    let name = r["clip"].as_str().unwrap();
+    let sound = p.clip(name);
+    assert_eq!(first(&sound, 0.2) / (sound.len() / 72_000), 24_000, "the click stands at its place in the song");
+    p.cmd(json!({"cmd": "clip.drop", "clips": [name, "../files/x", "lib:Beat"]}));
+    assert!(!p.dir.join(format!("clips/{name}.wav")).exists());
+    assert!(p.dir.join(format!("clips/{click}.wav")).exists(), "the sounds of the user stay");
+}

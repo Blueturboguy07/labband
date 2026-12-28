@@ -241,6 +241,15 @@ class Phone implements Sound {
     const { result } = await run<{ path: string }>('export.render', { name: name.replace(/[/\\:]/g, '-').replace(/^\.+/, '').trim() || 'Untitled', track })
     await plugin.share({ path: result.path, m4a })
   }
+  async render(name: string, seconds: number, progress: (part: number) => void) { await this.push(); return (await this.slow(run<{ path: string }>('export.render', { name, from: 0, to: seconds }), progress)).path }
+  async bring(path: string, name: string) { try { return (await run<Clip>('clip.import', { path, wav: true, name })).result } finally { await this.forget([path]) } }
+  async forget(names: string[]) {
+    // No song of the core may hold a sound that goes away.
+    await this.push()
+    for (const f of names.filter(n => n.includes('/'))) await run('file.write', { name: `export/${f.split('/').pop()}`, text: null })
+    const clips = names.filter(n => !n.includes('/'))
+    if (clips.length) await run('clip.drop', { clips })
+  }
   async delay() {
     if (!await askMic()) throw noMic()
     const r = await run<{ medianMs: number }>('latency.calibrate')
