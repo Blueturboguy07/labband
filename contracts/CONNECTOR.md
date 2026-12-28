@@ -173,7 +173,7 @@ The target is under 40 ms. A clap film on a real phone can show a constant rest 
 
 **The picker.** Android: `PickVisualMedia` with `VideoOnly` (it opens the file window by itself on an old phone). iPhone: `PHPickerViewController`, filter `videos`, limit 1, `preferredAssetRepresentationMode = .current`, no permission. The person closes it: `{cancelled: true}`. The person chooses: event `picked`, then `progress`. Android: a file of another app can be a pipe, and `MediaExtractor` cannot read it. Then copy it into `project/video/` first.
 
-**Android closes the app behind the picker** (little memory). The page that called `pickFilm` is gone. The app starts again, the connector imports the film and sends `brought` with the result. The new page listens to it at its start and opens the edit page with the film. Until the app closes, `drop` without `paths` leaves this film and its sound (`tidy` would delete them); `drop` with `paths` deletes them. After an error nothing comes.
+**Android closes the app behind the picker** (little memory). The page that called `pickFilm` is gone. The app starts again, the connector imports the film and sends `brought` with the result. The new page listens to it at its start (`web/late.ts`) and opens the edit page with the film: at once, or after the page that stands open ("Got it", another tool, a recording). It asks for the camera only after Discard. Until the app closes, `drop` without `paths` leaves this film and its sound (`tidy` would delete them); `drop` with `paths` deletes them. After an error nothing comes.
 
 **The camera.** Its view stays under the picker, so `cancelled` and an error bring the person back to the same picture without a call. Phones with one decoder: the connector may stop the camera after `picked`. When no film comes out, it runs again before the answer.
 
@@ -184,6 +184,7 @@ The target is under 40 ms. A clap film on a real phone can show a constant rest 
 | H.264, 8 bit, not HDR, short side up to 720, long side up to 1280 | The pictures are copied. The turn flag stays, and 60 pictures a second stay |
 | All others: HEVC, VP9, AV1, HDR, 10 bit, larger | New pictures like "The film": H.264, 4 Mbit/s, a key frame each second, at most 30 pictures a second (each keeps its own time, the others go away), upright without a turn flag |
 
+- Some H.264 films in this size are not copied but encoded again, because a copy would look wrong or play at the wrong time. iPhone: pixels that are not square; an edit list that hides the start of the pictures, that has more than one part, or that changes the speed; more than one picture format in the track; a turn flag that is not a multiple of 90 degrees. Android: pixels that are not square, a hidden start that is not at a key frame, and a phone whose muxer writes other times than the file has. The result is the same for the page: only the import takes longer.
 - New size: `scale = min(1, 720 / short side, 1280 / long side)`, both sides rounded to an even number. Nothing is cut off, and there are no black bars. `width` and `height` are what a person sees: after the turn, and with the pixel shape of the file.
 - HDR (HLG, PQ, Dolby Vision) becomes BT.709: a white wall stays white and a face does not look grey. Android 12 and later: `KEY_COLOR_TRANSFER_REQUEST`; when the decoder refuses it, and on older phones: a shader.
 - The first picture has the time 0 in the new file and is a key frame. A start of the file that an edit list hides does not come along.
@@ -205,7 +206,7 @@ The target is under 40 ms. A clap film on a real phone can show a constant rest 
 | 3 | `engine.bring(sound.path, name, sound)` makes the sound of the hidden track, then `drop {paths: [sound.path]}` |
 | 4 | `close`, then the edit page with `film`, `cutMs` = 0 (`cut` gives 0 for `firstMs: null`) and `take` = `{clip, seconds: film.seconds}`. No trim page |
 | 5 | `sound: null`: the hidden voice track has no region. Its slider "Video" and Open FX are not shown. `export.render` with `to` gives silence, so `join` always gets a sound file |
-| 6 | `cut: true`: a short message. Under 1 s: the message `take_short`, `drop`, and the camera page stays |
+| 6 | `cut: true`: the message `film_cut` ("The video is longer than 3 minutes. LabBand uses its start"). Under 1 s: the message `film_short` ("A video needs at least 1 second"), `drop`, and the camera page stays. `take_short` is only for a recording. The texts are in `web/device.ts`; a connector never sends these two codes |
 | 7 | Discard deletes the film and its sound and opens the camera, like after a take |
 
 **On the page** a film stands whole and in the middle of its box: `inside(film, box)` in `web/film.ts`. The rest is black.
@@ -222,7 +223,7 @@ The target is under 40 ms. A clap film on a real phone can show a constant rest 
 
 No work for a connector. `Backing.from` in `web/mix.ts` is the second of the track at which the video begins. It is the `offset` of the region `track` in the hidden song (`songOf` in `web/packs/video/sound.ts`).
 
-- `0 <= from <= max(0, track.seconds - window)`. `window` = the length of the take, or 3:00 before a take.
+- After a take: `0 <= from <= max(0, track.seconds - take.seconds)`, so the track reaches the end of the video when it is long enough. Before a take nobody knows the length: each start up to 1 s before the end of the track is allowed (`latest` in `web/mix.ts`). A track that began later than the first rule allows keeps its place. The window on the page is as long as the take, or 3:00 before a take, and never longer than the rest of the track.
 - A track of a project is made in its full length for this, at most 15 min. Today `fromSong` ends at 3:00.
 - The wave comes from `engine.peaks(clip)`. To play from a place, the page gives the hidden song this `from` and plays from 0.
 - In a recording the core plays the region from its offset, and the first sample of the take stays at the place 0 of the hidden song. So `firstMs`, `cutMs`, the take and the film do not change with `from`: only `export.render` and `join` run again. After a take only the track moves; the voice and the picture stay together.
@@ -233,6 +234,7 @@ The film is a `<video>` element with the address `Capacitor.convertFileSrc(path)
 
 - The hidden song plays in a cycle from 0 to `seconds`. `engine.heardAt(performance.now())` is the place that the person hears now (the delay to the loudspeaker is in it).
 - For each picture: `follow(video.currentTime, heard, cutMs)` in `web/film.ts`. Under 15 ms beside: nothing. Up to 250 ms: the film runs up to 10 % faster or slower. More, and at each new round: a seek.
+- A seek takes time, and the sound goes on (`pilot` in `web/film.ts`). So the first seek waits for the length of the film (`loadedmetadata`), and each seek aims ahead by the time of the one before. A seek that does not end after 2 s starts again, and after 6 s more the film loads again; each next help waits 3 times longer. The sound never waits for the film.
 - iPhone: `play()` can fail in Low Power Mode without a touch. Call it in the tap that opens the page, and again at the next tap.
 
 ## Join
