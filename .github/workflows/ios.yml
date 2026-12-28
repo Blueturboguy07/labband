@@ -66,7 +66,13 @@ jobs:
         with: { name: simulator-app }
       - run: |
           ditto -x -k App.zip ready
-          xcodebuild -downloadPlatform iOS -buildVersion 16.4 | tail -3
+          # The download often says "Unable to connect to simulator" on a new runner: wake the simulator service and try again.
+          for try in 1 2 3 4 5; do
+            xcrun simctl list runtimes > /dev/null || true
+            xcodebuild -downloadPlatform iOS -buildVersion 16.4 | tail -3
+            xcrun simctl list runtimes | grep -q 'iOS 16' && break
+            sleep 60
+          done
           runtime=$(xcrun simctl list runtimes -j | python3 -c 'import json, sys; print(next(r["identifier"] for r in json.load(sys.stdin)["runtimes"] if "iOS-16" in r["identifier"]))')
           xcrun simctl create "iPhone 14" "iPhone 14" "$runtime"
       - run: scripts/ios-simulator-test.sh
