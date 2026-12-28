@@ -1,4 +1,4 @@
-// The sampler under real fingers: two fingers on one pad, Play during a pad recording, two fingers on the waveform, Back during a drag, and own kits.
+// The sampler under real fingers: two fingers on one pad, Play during a pad recording, two fingers on the waveform, Back during a drag, and own kits. At the end: the lanes of Automation.
 // There is no page here: a component runs with small hooks, and its handlers get the events of the fingers.
 import { strict as is } from 'node:assert'
 import * as React from 'react'
@@ -145,6 +145,25 @@ await check('own kits', () => {
   ask.props.buttons.find((b: any) => b[0] === 'Overwrite')[1](); is.deepEqual([first(), head(), kits().length], [['Festival', 'Kick', .2], 'Festival', 2])
   // The own kit from the list has Save again.
   load('My Kit', shelf.get().extra.kits.find((k: any) => k.name === 'My Kit').pads); is.equal(head(), 'My Kit'); volume(.3); is.equal(labels(), 'Save as,Save,Clear')
+})
+
+// Report b3e57237: with Automation open, a drag beside the lanes did nothing. With one track that is most of the page.
+await check('Automation: the empty place moves the song, and a touch that stops the song makes no point', async () => {
+  const [{ Automation }, { pointsOf }] = await Promise.all(['/packs/edit/timeline.tsx', '/auto.ts'].map(f => vite.ssrLoadModule(f))), { clock } = store
+  Object.assign(globalThis, { requestAnimationFrame: (f: any) => setTimeout(() => f(performance.now()), 16), cancelAnimationFrame: clearTimeout, DOMRect: class { left = 0; width = 411 } })
+  document.querySelector = () => null
+  start(null); ui.set({ screen: 'studio', mixer: false, trackView: null, zoom: 1 }); clock.set(0)
+  const parts = all(open(() => Automation({ close: none })).draw()), touch = parts.filter(e => e.props.className === 'ed-lane'), empty = touch.find(e => !e.props['aria-label'])!, lane = touch.find(e => e.props['aria-label'])!
+  const e = (x: number) => ({ clientX: x, isPrimary: true, target: { closest: () => null }, currentTarget: { getBoundingClientRect: () => ({ top: 0 }) } })
+  const down = (el: any, x: number) => { send('down', 1, x, performance.now()); el.props.onPointerDown(finger('pointerdown', 1, x, performance.now(), e(x))) }
+  const up = (x: number) => page.dispatchEvent(finger('pointerup', 1, x, performance.now(), e(x)))
+  /** A click comes to the lane when the page lets it through. */
+  const tap = (x: number) => { let goes = true; down(lane, x); up(x); page.dispatchEvent(finger('click', 1, x, performance.now(), { detail: 1, stopPropagation: () => { goes = false } })); if (goes) lane.props.onClick(finger('click', 1, x, 0, e(x))) }
+  const flick = async (el: any) => { down(el, 300); for (const x of [260, 200, 140]) { await new Promise(r => setTimeout(r, 8)); send('move', 1, x, performance.now()) } up(140) }
+  is.ok(empty, 'the empty place takes the finger')
+  await flick(empty); is.ok(clock.get() > 3, `the song moved to ${clock.get()} s`)
+  tap(300); is.equal(pointsOf(track(), 'volume').length, 0, 'the touch only stops the song')
+  tap(300); is.equal(pointsOf(track(), 'volume').length, 1, 'the next tap makes a point')
 })
 
 await vite.close()
