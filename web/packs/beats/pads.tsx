@@ -191,14 +191,16 @@ export const Pads = ({ t, small, style }: { t: Track; small?: boolean; style?: C
 const Seg = ({ list, value, pick, style }: { list: string[]; value: string; pick: (v: string) => void; style: CSSProperties }) =>
   <div className="bx-seg" style={{ position: 'absolute', left: 16, right: 16, height: 31, ...style }}>{list.map(l => <button key={l} aria-pressed={value === l} className={value === l ? 'on' : ''} onClick={() => pick(l)}>{l}</button>)}</div>
 
-/** The sound of the pad. Two fingers make it up to 8 times wider, one finger moves it, and a tap puts the start marker there. */
+/** The sound of the pad. Two fingers make it up to 8 times wider, one finger moves it, and a tap puts the start marker there. A marker goes with one finger: the second finger puts it back. */
 export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
-  const box = useRef<HTMLDivElement>(null), [see, setSee] = useState<Zoom>({ z: 1, x: 0 }), now = useRef(see), fingers = useRef(new Map<number, number>()), base = useRef({ z: 1, x: 0, d: 1, mid: 0 }), tap = useRef(true)
+  const box = useRef<HTMLDivElement>(null), [see, setSee] = useState<Zoom>({ z: 1, x: 0 }), now = useRef(see), fingers = useRef(new Map<number, number>()), base = useRef({ z: 1, x: 0, d: 1, mid: 0 }), tap = useRef(true), marker = useRef<(() => void) | null>(null)
   const set = (p: Partial<Pad>) => setPad(selected(), i, p), show = (v: Zoom) => { now.current = v; setSee(v) }
   const pull = (e: ReactPointer, end: 'start' | 'end') => {
     e.stopPropagation()
+    if (e.button) return
     const w = box.current!.clientWidth * see.z, from = pad[end]
-    drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set({ [end]: end === 'start' ? Math.max(0, Math.min(pad.end - .02, from + dx / w)) : Math.min(1, Math.max(pad.start + .02, from + dx / w)) }), end: gesture.end })
+    if (!fingers.current.size) marker.current = drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set({ [end]: end === 'start' ? Math.max(0, Math.min(pad.end - .02, from + dx / w)) : Math.min(1, Math.max(pad.start + .02, from + dx / w)) }), end: gesture.end })
+    down(e)
   }
   const down = (e: ReactPointer) => {
     if (e.button) return
@@ -207,6 +209,7 @@ export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
     const move = (m: PointerEvent) => {
       if (m.pointerId !== id) return
       f.set(id, at(m.clientX))
+      if (marker.current) return
       if (f.size === 1 && tap.current) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < SLOP) return; tap.current = false; muteClick(); hold() }
       const { d, mid } = two()
       if (f.size === 2) show(pinched(base.current, d, mid)); else if (f.size === 1) show(zoomed(base.current.z, base.current.x + base.current.mid - mid))
@@ -216,9 +219,11 @@ export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
       f.delete(id)
       if (f.size) return hold()
+      if (marker.current) { marker.current = null; return }
       const pad = sampler(selected()).pads[i]
       if (tap.current && m.type === 'pointerup' && pad) set({ start: Math.max(0, Math.min(pad.end - .02, (at(m.clientX) + now.current.x) / now.current.z)) })
     }
+    if (f.size && marker.current) { marker.current(); gesture.drop(); marker.current = null }
     f.set(id, at(x0)); tap.current = f.size === 1; hold()
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
   }

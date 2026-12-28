@@ -67,6 +67,25 @@ await check('Play during a pad recording', async () => {
   Object.assign(engine, was)
 })
 
+await check('two fingers on the waveform', () => {
+  start(song.newPad('One', { start: .25, end: .75 }))
+  const c = open(() => pads.WaveBox({ i: 0, pad: padsNow()[0] })), now = () => [padsNow()[0].start, padsNow()[0].end].map(x => +x.toFixed(4))
+  const draw = () => { const el = c.draw(); el.props.ref.current = { clientWidth: 360, getBoundingClientRect: () => ({ left: 0, width: 360 }) }; const m = all(el).filter(e => e.props.role === 'slider'); return { el, a: m[0], z: m[1] } }
+  // One finger moves one marker, in one step. A tap on a marker does nothing.
+  let d = draw(); press(d.a, 1, 90); send('move', 1, 126); send('move', 1, 108); send('up', 1, 108)
+  is.deepEqual([now(), project.get().past.length], [[.3, .75], 1]); undo(); is.deepEqual(now(), [.25, .75])
+  d = draw(); press(d.z, 1, 275); send('up', 1, 275); is.deepEqual(now(), [.25, .75])
+  // Both fingers come from the edges and take both markers.
+  project.set({ past: [] }); d = draw(); press(d.a, 1, 90); send('move', 1, 100); press(d.z, 2, 270)
+  is.deepEqual([now(), project.get().past.length], [[.25, .75], 0], 'the second finger puts the marker back')
+  send('move', 1, 150); send('move', 2, 200); send('up', 1, 150); send('up', 2, 200)
+  is.deepEqual([now(), project.get().past.length], [[.25, .75], 0], 'the sound is not cut')
+  // The first finger on a marker, the second one beside it: twice as far apart is twice as wide. The tap after it shows the zoom.
+  d = draw(); press(d.a, 1, 90); send('move', 1, 100); press(d.el, 2, 190); send('move', 2, 280); send('up', 2, 280); send('up', 1, 100)
+  is.deepEqual(now(), [.25, .75]); d = draw(); press(d.el, 3, 0); send('up', 3, 0)
+  is.deepEqual(now(), [.1389, .75], 'the zoom works')
+})
+
 await vite.close()
 is.equal(red, 0, `${red} red`)
 console.log('fingers: ok')

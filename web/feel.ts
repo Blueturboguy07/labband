@@ -40,7 +40,7 @@ window.addEventListener('click', e => {
 export const muteClick = () => { muted = true }
 
 type Down = Pick<ReactPointer, 'clientX' | 'clientY' | 'pointerId'> & { timeStamp?: number }
-/** Follows one finger. A drag starts after 8 px. With an axis, it starts only along that axis. */
+/** Follows one finger. A drag starts after 8 px. With an axis, it starts only along that axis. Gives a function that lets the finger go, without `end`. */
 export function drag(e: Down, on: {
   axis?: 'x' | 'y'; slop?: number
   start?: (e: PointerEvent) => void
@@ -68,17 +68,17 @@ export function drag(e: Down, on: {
   }
   const up = (m: PointerEvent) => {
     if (m.pointerId !== pointerId) return
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', up)
-    window.removeEventListener('pointercancel', up)
+    off()
     if (!live && m.type === 'pointerup' && Math.hypot(m.clientX - x, m.clientY - y) > FAR) move(m) // all moves were lost
     if (!live) return
     const [vx, vy] = speedOf(path, [m.timeStamp, m.clientX, m.clientY])
     on.end?.({ dx: m.clientX - x, dy: m.clientY - y, vx, vy, ok: m.type === 'pointerup' })
   }
+  const off = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', up)
   window.addEventListener('pointercancel', up)
+  return off
 }
 
 /** A double tap: the finger comes back less than 300 ms after the first tap. `down` goes to each touch, `tap` to each click: it says if this click is the second one.
