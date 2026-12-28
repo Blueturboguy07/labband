@@ -64,6 +64,11 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
             else -> return
         }
         activity.intent = Intent(Intent.ACTION_MAIN) // a restart of the page must not bring the files again
+        incoming(uris)
+    }
+
+    /** The import page shows these files. */
+    private fun incoming(uris: List<Uri>) {
         thread(name = "studio-shared") {
             val files = JSArray()
             for (uri in uris) runCatching { files.put(takeIn(uri)) }
@@ -182,6 +187,8 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         val list = result.data?.clipData
         val uris = if (list != null) (0 until list.itemCount).mapNotNull { list.getItemAt(it).uri } else listOfNotNull(result.data?.data)
         if (result.resultCode != Activity.RESULT_OK || uris.isEmpty()) return call.resolve(JSObject().put("cancelled", true))
+        // Android closed the app behind the file window and started it again for the answer. The page that asked is gone.
+        if (call.callbackId == PluginCall.CALLBACK_ID_DANGLING) return incoming(uris)
         notifyListeners("picked", JSObject())
         thread(name = "studio-files") {
             val files = JSArray()

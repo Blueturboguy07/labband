@@ -29,7 +29,7 @@ The C interface of the core is `native/core/include/studio_core.h`. The commands
 | `stream` | `{running: boolean, reason: string, mic?: boolean}` | The stream starts, stops or restarts. `mic: false` with `running: true` (Android) = the microphone is not open |
 | `picked` | none | The user chose a file, and its import starts |
 | `decoding` | `{file, part}` | `decode` is at work: 0..1 of this file. At most 50 for each file |
-| `incoming` | `{files}` like `pickFiles` | Another app sent files to LabBand. The event waits until the web side listens |
+| `incoming` | `{files}` like `pickFiles` | Another app sent files to LabBand, or Android closed the app while the window of `pickFiles` was open. The event waits until the web side listens |
 | `report` | `{}` | The person chose "Report a Bug" in the menu of the app's icon. The event waits until the web side listens |
 
 On Android the back button runs `window.studioBack()`. When it returns false, the app goes to the back.

@@ -177,7 +177,7 @@ export function Import({ close }: SlotProps) {
   }, [])
   // The file window of a slow phone needs a moment. A second tap must not open another page: that would end the import.
   if (part < 0) return <Loading />
-  return <div className="ed-busy"><T x={12} y={16} style={{ top: 'calc(var(--st) + 16px)' }}>Importing...</T><i style={at(0, 0, { top: 'calc(var(--st) + 52px)', width: `${part * 100}%`, height: 3, background: 'var(--text)', transition: 'width .1s linear' })} />
+  return <div className="ed-busy"><T x={12} y={16} style={{ top: 'calc(var(--st) + 16px)' }}>Importing...</T><i style={at(0, 0, { top: 'calc(var(--st) + 52px)', width: `${part * 100}%`, height: 3, background: 'var(--text)' })} />
     <button aria-label="Cancel" style={{ position: 'absolute', right: 4, top: 'calc(var(--st) + 2px)', width: 48, height: 48 }} onClick={close}><Icon name="close" /></button></div>
 }
 

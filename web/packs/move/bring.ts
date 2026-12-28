@@ -113,8 +113,9 @@ async function take(files: Incoming[], o: Own) {
 const DECODE = .6
 /** The core takes the file in. Its number still shows the end of the work before, until this work begins. */
 function taking(o: Own, from: number) { let old = levels.done; o.part = () => { if (levels.done !== old) old = -1; return from + (old < 0 ? (1 - from) * levels.done / 100 : 0) } }
-/** 0..1 for the bar. It moves from the first moment on, also while the phone copies and opens the file. */
-const bar = (o: Own) => .1 * (1 - Math.exp((o.from - performance.now()) / 1000)) + .9 * o.part()
+/** 0..1 for the bar. It moves from the first moment on, also while the phone copies and opens the file.
+ *  In 25 steps: each paint takes time from the decoder. A bar that moved all the time made it 4 times slower on an emulator. */
+const bar = (o: Own) => Math.round(25 * (.1 * (1 - Math.exp((o.from - performance.now()) / 1000)) + .9 * o.part())) / 25
 export const working = () => bar(page)
 async function sound(file: string, o: Own, whole = false): Promise<Partial<Row>> {
   type Made = { n: number | null; seconds: number; stereo: boolean; tempo: number | null; parts: Part[] }
