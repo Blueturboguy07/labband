@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointer } from 'react'
 import { Ask, Dialog, DialogButtons, Field, Icon, Knob, Menu, Sheet } from '../../ui'
 import { SLOP, drag, haptic, muteClick } from '../../feel'
-import { edit, gesture, makeStore, project, shelf, stop, ui, type Track } from '../../store'
+import { edit, gesture, makeStore, project, shelf, stop, taping, ui, type Track } from '../../store'
 import { engine } from '../../engine'
 import { say } from '../../device'
 import { openReport } from '../../report'
@@ -40,8 +40,6 @@ function PadWave({ pad, n = 60, whole }: { pad: Pad; n?: number; whole?: boolean
   return <svg className="bx-pwave" viewBox={`0 -1.05 ${n - 1} 2.1`} preserveAspectRatio="none" aria-hidden><path d={outline(v)} /></svg>
 }
 
-/** The pad that records now. With the lock closed it goes on without the finger. */
-const taping = makeStore<{ pad: number; from: number; locked: boolean; near: boolean } | { pad: -1 }>({ pad: -1 })
 const PULL = 44
 let begun: Promise<unknown> = Promise.resolve()
 export async function tape(t: Track, i: number, locked = false) {

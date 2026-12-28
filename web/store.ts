@@ -339,9 +339,13 @@ export const unmark = () => { playFrom = 0; tapped = -1e9 }
 export const lastTake = { start: 0, track: null as string | null, notes: [] as Note[] }
 /** These tracks record notes, not sound. */
 const NOTES: Record<string, string> = { instrument: 'virtualInstruments', sampler: 'sampler', looper: 'looper' }
+/** The pad that records now. With the lock closed it goes on without the finger. */
+export const taping = makeStore<{ pad: number; from: number; locked: boolean; near: boolean } | { pad: -1 }>({ pad: -1 })
 export function play() {
   const p = project.get()
   if (p.transport !== 'stopped') return
+  // The core refuses to play now, and the stop after that would take the sound away from the pad.
+  if (taping.get().pad >= 0) return ui.set({ toast: 'Stop the recording first' })
   playFrom = now
   tapped = -1e9
   // The tools of a region go away. The region stays chosen. An open panel (volume, pitch) stays: you hear its change.

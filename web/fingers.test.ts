@@ -52,6 +52,21 @@ await check('two fingers on one pad during a recording', () => {
   Object.assign(engine, { touch, heardAt: heard }); project.set({ transport: 'stopped' })
 })
 
+await check('Play during a pad recording', async () => {
+  start(null)
+  const was = { ...engine }
+  // As the core: Play is refused, and each stop ends the recording and gives the take.
+  let runs = false
+  const end = () => { const take = runs ? { clip: 'take-1', seconds: 2 } : null; runs = false; return take }
+  Object.assign(engine, { sample: async (go: boolean) => { if (go) { runs = true; return null } return end() }, play: () => { if (runs) Promise.resolve().then(() => { ui.set({ toast: 'Stop the recording first' }); engine.tell().stopped() }) }, stop: async () => end() })
+  await pads.tape(track(), 0, true); store.play(); await new Promise(r => setTimeout(r, 5))
+  is.deepEqual([ui.get().toast, project.get().transport], ['Stop the recording first', 'stopped'])
+  await pads.tapeEnd(track().id, 0)
+  is.equal(padsNow()[0]?.clip, 'take-1', 'the take is on its pad')
+  store.play(); is.equal(project.get().transport, 'playing', 'then the song plays'); await store.stop()
+  Object.assign(engine, was)
+})
+
 await vite.close()
 is.equal(red, 0, `${red} red`)
 console.log('fingers: ok')
