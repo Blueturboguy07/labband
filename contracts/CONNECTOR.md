@@ -107,6 +107,7 @@ Video Mix: a person films, and the core records the sound over a track. The type
 | `progress` | `{part: 0..1}` | During `join`, and during `pickFilm` after `picked`. At most 10 times a second. The two never run at the same time |
 | `ended` | `{reason, film}` | The film ended without `stop`. `reason`: `background`, `camera` (another app or a call took it, or a fault), `disk`, `limit` (`maxSeconds`), `heat`. `film` is null when nothing good is in it |
 | `picked` | none | The person chose a film, and its import starts |
+| `brought` | the result of `pickFilm` | Android only: the system closed the app behind the picker, and the app started again with the film. It waits for the first listener. See "The picker" |
 
 ## Error codes
 
@@ -170,6 +171,8 @@ The target is under 40 ms. A clap film on a real phone can show a constant rest 
 `pickFilm` gives a film that the edit page plays and `join` copies, without a look at where it came from. All work on the file is in `pickFilm`, once.
 
 **The picker.** Android: `PickVisualMedia` with `VideoOnly` (it opens the file window by itself on an old phone). iPhone: `PHPickerViewController`, filter `videos`, limit 1, `preferredAssetRepresentationMode = .current`, no permission. The person closes it: `{cancelled: true}`. The person chooses: event `picked`, then `progress`. Android: a file of another app can be a pipe, and `MediaExtractor` cannot read it. Then copy it into `project/video/` first.
+
+**Android closes the app behind the picker** (little memory). The page that called `pickFilm` is gone. The app starts again, the connector imports the film and sends `brought` with the result. The new page listens to it at its start and opens the edit page with the film. Until the app closes, `drop` without `paths` leaves this film and its sound (`tidy` would delete them); `drop` with `paths` deletes them. After an error nothing comes.
 
 **The camera.** Its view stays under the picker, so `cancelled` and an error bring the person back to the same picture without a call. Phones with one decoder: the connector may stop the camera after `picked`. When no film comes out, it runs again before the answer.
 

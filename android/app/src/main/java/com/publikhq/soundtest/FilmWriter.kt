@@ -2,6 +2,7 @@ package com.publikhq.soundtest
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Bundle
@@ -22,9 +23,11 @@ internal class CameraFault(val code: String, message: String = code, cause: Thro
 
 /** Writes what is drawn on [input] into an MP4 file (H.264). Each picture keeps its time. [watch] gets the time (µs) of each picture in the file, on the thread of the encoder. */
 internal class FilmWriter(private val file: File, val width: Int, val height: Int, turn: Int = 0, private val watch: (Long) -> Unit = {}, private val broken: () -> Unit = {}) {
-    private companion object {
+    companion object {
+        /** True when an encoder of this phone takes this size. */
+        fun takes(width: Int, height: Int) = MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)) != null
         /** The encoder waits for this thread, and the thread that draws waits for the encoder. So they are two. */
-        val handler by lazy { Handler(HandlerThread("film").apply { start() }.looper) }
+        private val handler by lazy { Handler(HandlerThread("film").apply { start() }.looper) }
     }
     private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
     private val muxer: MediaMuxer
