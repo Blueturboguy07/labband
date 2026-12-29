@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "input_channel.h"
 #include "studio_core.h"
 
 namespace {
@@ -113,7 +114,8 @@ public:
 
     /// Without `mic` only the output opens: no permission is needed and the core hears silence.
     /// `device`: the microphone that the user chose, or 0.
-    static oboe::Result open(const std::shared_ptr<Duplex> &self, bool mic, int way, int32_t device) {
+    /// `channels`: 1, or all of a box when the user chose another `channel` than the first one (input_channel.h).
+    static oboe::Result open(const std::shared_ptr<Duplex> &self, bool mic, int way, int32_t device, int32_t channels = 1, int32_t channel = 1) {
         const bool fast = way == kFast || way == kShared;
         if (g_way.exchange(way) != way) { g_bursts.store(2); g_cushion.store(0); }
         const auto speed = fast ? oboe::PerformanceMode::LowLatency : oboe::PerformanceMode::None;
@@ -158,7 +160,7 @@ public:
         input.setDirection(oboe::Direction::Input)
             ->setFormat(oboe::AudioFormat::Float)
             ->setFormatConversionAllowed(true)
-            ->setChannelCount(1)
+            ->setChannelCount(channels)
             ->setSampleRate(kRate)
             ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::None)
             ->setAudioApi(api)
@@ -174,10 +176,12 @@ public:
         result = input.openStream(self->in);
         if (result != oboe::Result::OK) return result;
         if (self->out->getSampleRate() != kRate || self->in->getSampleRate() != kRate ||
-            self->out->getChannelCount() != 2 || self->in->getChannelCount() != 1 ||
+            self->out->getChannelCount() != 2 || self->in->getChannelCount() != channels ||
             self->out->getFormat() != oboe::AudioFormat::Float || self->in->getFormat() != oboe::AudioFormat::Float) {
             return oboe::Result::ErrorInvalidFormat;
         }
+        if (channels > 1) self->wide_.resize(static_cast<size_t>(kMaxBlock * channels));
+        self->channel_ = channel;
         self->input_burst_ = std::max(1, self->in->getFramesPerBurst());
         self->end_ = std::clamp(self->in->getBufferCapacityInFrames() / 2 - self->input_burst_, 0, plain ? kSafeCushion : kCushionEnd);
         self->grown_ = self->base_ = std::min(g_cushion.load(), self->end_);
@@ -251,7 +255,7 @@ public:
             return std::string("{\"api\":\"") + oboe::convertToText(s.getAudioApi()) + "\",\"sharing\":\"" +
                    oboe::convertToText(s.getSharingMode()) + "\",\"performance\":\"" +
                    oboe::convertToText(s.getPerformanceMode()) + "\",\"burst\":" + std::to_string(s.getFramesPerBurst()) +
-                   ",\"buffer\":" + std::to_string(s.getBufferSizeInFrames()) +
+                   ",\"buffer\":" + std::to_string(s.getBufferSizeInFrames()) + ",\"channels\":" + std::to_string(s.getChannelCount()) +
                    ",\"device\":" + std::to_string(s.getDeviceId()) + "}";
         };
         return "{\"way\":" + std::to_string(way_) + ",\"output\":" + part(*out) + ",\"input\":" + (in ? part(*in) : std::string("null")) +
@@ -378,6 +382,14 @@ private:
     }
 #ifndef NDEBUG
 #endif
+    /// The next frames of the phone. A box gives all of its channels here, and only the chosen one goes on.
+    oboe::ResultWithValue<int32_t> take(float *to, int32_t frames) {
+        if (wide_.empty()) return in->read(to, frames, 0);
+        const auto channels = static_cast<int32_t>(wide_.size()) / kMaxBlock;
+        auto got = in->read(wide_.data(), std::min(frames, kMaxBlock), 0);
+        if (got && got.value() > 0) input_to_mono(to, wide_.data(), static_cast<uint32_t>(got.value()), static_cast<uint32_t>(channels), channel_, channel_);
+        return got;
+    }
     int32_t read(float *to, int32_t frames) {
 #ifndef NDEBUG
         if (way_ < g_deaf.load()) return 0;
@@ -391,7 +403,7 @@ private:
             used_ += n;
             return n;
         }
-        auto result = in->read(to, frames, 0);
+        auto result = take(to, frames);
         if (!result) { dead.store(true, std::memory_order_relaxed); return 0; }
         used_ += result.value();
         return result.value();
@@ -416,7 +428,7 @@ private:
         if (!waiting || waiting.value() < in->getBufferCapacityInFrames() / 4) return;
         for (int32_t left = waiting.value(); left > 0 && stored_ < kStore;) {
             const int32_t at = (first_ + stored_) % kStore;
-            auto got = in->read(store_ + at, std::min({left, kStore - at, kStore - stored_}), 0);
+            auto got = take(store_ + at, std::min({left, kStore - at, kStore - stored_}));
             if (!got || got.value() <= 0) return;
             stored_ += got.value();
             left -= got.value();
@@ -703,6 +715,8 @@ private:
     int32_t first_ = 0, stored_ = 0;
     int64_t zero_ = 0, from_ = 0; // the time of frame 0 of the microphone (ns), and the first frame in `block_`
     int64_t now_zero_ = INT64_MAX, before_zero_ = INT64_MAX; // the earliest answer of these 10 s, and of the 10 s before
+    std::vector<float> wide_; // a block of all channels of a box. Empty = the microphone has one channel, as always
+    int32_t channel_ = 1;
     float store_[kStore] = {};
     float block_[kMaxBlock] = {};
 };
@@ -760,10 +774,10 @@ STUDIO(jboolean, touch)(JNIEnv *env, jclass, jlong handle, jbyteArray track, jin
 STUDIO(jbyteArray, poll)(JNIEnv *env, jclass, jlong handle) { return give(env, sc_poll(engine(handle))); }
 
 /// Opens and starts the streams. Returns null, or the reason of the failure.
-STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic, jint way, jint device) {
+STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic, jint way, jint device, jint channels, jint channel) {
     close_current();
     auto duplex = std::make_shared<Duplex>(engine(handle));
-    const oboe::Result result = Duplex::open(duplex, mic, way, device);
+    const oboe::Result result = Duplex::open(duplex, mic, way, device, channels, channel);
     if (result != oboe::Result::OK) {
         duplex->close();
         return env->NewStringUTF(oboe::convertToText(result));

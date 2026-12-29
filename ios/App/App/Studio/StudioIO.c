@@ -5,6 +5,7 @@
    One RemoteIO unit does input and output. The output callback pulls the input of the same IO cycle, so the
    distance between the two never changes while the unit runs. AVAudioEngine or two units give no such promise. */
 #include "StudioIO.h"
+#include "input_channel.h"
 #include <mach/mach_time.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -17,12 +18,15 @@ struct StudioIO {
     AudioUnit unit;
     ScEngine *engine;
     bool input;
+    UInt32 channels;         /* of the microphone in use; the core hears one */
+    int32_t heard_channel;   /* the choice of the last block; audio thread only */
+    _Atomic int32_t channel; /* the choice of the person: see input_channel.h */
     double next_time; /* the sample time that the next callback must have; audio thread only */
     _Atomic uint64_t callbacks;
     _Atomic int32_t input_error;
     _Atomic int64_t input_latency; /* ns from the microphone to the block, says the session */
     mach_timebase_info_data_t ticks;
-    float mic[MAX_FRAMES];
+    float mic[MAX_FRAMES * INPUT_CHANNELS];
 };
 
 /* The host time in ns when the microphone heard the first frame of this cycle. The last frame came out of the microphone when the
@@ -57,8 +61,8 @@ static OSStatus render(void *context, AudioUnitRenderActionFlags *flags, const A
     const float *input = NULL;
     if (io->input) {
         AudioBufferList list = { .mNumberBuffers = 1 };
-        list.mBuffers[0].mNumberChannels = 1;
-        list.mBuffers[0].mDataByteSize = frames * sizeof(float);
+        list.mBuffers[0].mNumberChannels = io->channels;
+        list.mBuffers[0].mDataByteSize = frames * io->channels * sizeof(float);
         list.mBuffers[0].mData = io->mic;
         AudioUnitRenderActionFlags pull = 0;
         OSStatus status = AudioUnitRender(io->unit, &pull, time, MIC, frames, &list);
@@ -66,6 +70,12 @@ static OSStatus render(void *context, AudioUnitRenderActionFlags *flags, const A
         /* A missing block becomes silence of the same length (NULL), so the take keeps its time. */
         if (status == noErr) input = list.mBuffers[0].mData;
         else sc_add_xruns(io->engine, 1);
+        if (input != NULL && io->channels > 1) {
+            const int32_t choice = atomic_load_explicit(&io->channel, memory_order_relaxed);
+            input_to_mono(io->mic, input, frames, io->channels, io->heard_channel, choice);
+            io->heard_channel = choice;
+            input = io->mic;
+        }
     }
     sc_input_time(io->engine, first);
     sc_process(io->engine, input, output, frames);
@@ -101,27 +111,44 @@ static OSStatus prepare(StudioIO *io) {
     AudioComponent component = AudioComponentFindNext(NULL, &wanted);
     if (component == NULL) return kAudioUnitErr_FailedInitialization;
     UInt32 on = io->input ? 1 : 0, off = 0, most = MAX_FRAMES;
-    AudioStreamBasicDescription stereo = float_format(2), mono = float_format(1);
+    AudioStreamBasicDescription stereo = float_format(2), heard = float_format(io->channels);
     AURenderCallbackStruct callback = { render, io };
     OSStatus e = AudioComponentInstanceNew(component, &io->unit);
     if (!e) e = set(io, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, MIC, &on, sizeof on);
     if (!e) e = set(io, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &most, sizeof most);
     /* The unit converts when the phone does not run at 48000 Hz. */
     if (!e) e = set(io, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, SPEAKER, &stereo, sizeof stereo);
-    if (!e && io->input) e = set(io, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, MIC, &mono, sizeof mono);
+    if (!e && io->input) e = set(io, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, MIC, &heard, sizeof heard);
     if (!e && io->input) e = set(io, kAudioUnitProperty_ShouldAllocateBuffer, kAudioUnitScope_Output, MIC, &off, sizeof off);
     if (!e) e = set(io, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, SPEAKER, &callback, sizeof callback);
     if (!e) e = AudioUnitInitialize(io->unit);
     return e;
 }
 
-StudioIO *studio_io_create(ScEngine *engine, bool input, OSStatus *error) {
+static void dispose(StudioIO *io) {
+    if (io->unit == NULL) return;
+    AudioOutputUnitStop(io->unit); /* returns after the last callback */
+    AudioUnitUninitialize(io->unit);
+    AudioComponentInstanceDispose(io->unit);
+    io->unit = NULL;
+}
+
+StudioIO *studio_io_create(ScEngine *engine, bool input, UInt32 channels, int32_t channel, OSStatus *error) {
     StudioIO *io = calloc(1, sizeof *io);
     if (io == NULL) { *error = kAudio_MemFullError; return NULL; }
     io->engine = engine;
     io->input = input;
+    io->channels = channels < 1 ? 1 : channels > INPUT_CHANNELS ? INPUT_CHANNELS : channels;
+    io->heard_channel = channel;
+    atomic_init(&io->channel, channel);
     mach_timebase_info(&io->ticks);
     *error = prepare(io);
+    if (*error != noErr && input && io->channels > 1) {
+        /* A box that does not give all of its channels still records: the first one, like before. */
+        dispose(io);
+        io->channels = 1;
+        *error = prepare(io);
+    }
     if (*error != noErr) { studio_io_destroy(io); return NULL; }
     return io;
 }
@@ -129,14 +156,12 @@ StudioIO *studio_io_create(ScEngine *engine, bool input, OSStatus *error) {
 OSStatus studio_io_start(StudioIO *io) { return AudioOutputUnitStart(io->unit); }
 
 void studio_io_destroy(StudioIO *io) {
-    if (io->unit != NULL) {
-        AudioOutputUnitStop(io->unit); /* returns after the last callback */
-        AudioUnitUninitialize(io->unit);
-        AudioComponentInstanceDispose(io->unit);
-    }
+    dispose(io);
     free(io);
 }
 
 void studio_io_set_input_latency(StudioIO *io, double seconds) { atomic_store_explicit(&io->input_latency, (int64_t)(seconds * 1e9), memory_order_relaxed); }
+void studio_io_set_channel(StudioIO *io, int32_t channel) { atomic_store_explicit(&io->channel, channel, memory_order_relaxed); }
+UInt32 studio_io_channels(const StudioIO *io) { return io->channels; }
 uint64_t studio_io_callbacks(const StudioIO *io) { return atomic_load_explicit(&io->callbacks, memory_order_relaxed); }
 OSStatus studio_io_input_error(const StudioIO *io) { return atomic_load_explicit(&io->input_error, memory_order_relaxed); }

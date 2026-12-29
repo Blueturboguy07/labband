@@ -225,12 +225,13 @@ internal class Studio private constructor(private val context: Context) {
         val part = { name: String -> now.optJSONObject(name)?.run { "$name ${optString("api")} ${optString("sharing")} ${optString("performance")} ${optInt("burst")}/${optInt("buffer")}" } ?: "no $name" }
         val device = { name: String, flag: Int -> now.optJSONObject(name)?.optInt("device")?.let { id -> audio.getDevices(flag).firstOrNull { it.id == id } }?.let { Route.label(it) } ?: "unknown" }
         val peak = { name: String -> now.optJSONArray(name)?.run { listOf(0, 1).joinToString("/") { i -> optDouble(i).let { if (it > 0) (20 * log10(it)).roundToInt().toString() else "none" } } + " dB" } ?: "-" }
+        val box = channels().let { (all, one) -> if (all > 1) ", channel ${if (one == 0) "1 + 2" else one} of $all (open ${now.optJSONObject("input")?.optInt("channels") ?: 0})" else "" }
         val quiet = context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
         val allowed = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         return listOf("way ${now.opt("way") ?: "none"}${if (safe) " (safe mode)" else ""}", part("output"), part("input"),
             "volume ${volume()}/${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}${if (quiet > 1) " (do not disturb $quiet)" else ""}${if (audio.mode != 0) " (call mode ${audio.mode})" else ""}",
             // The loudest sample of the last seconds, and since the app started.
-            "to ${device("output", AudioManager.GET_DEVICES_OUTPUTS)} ${peak("loudOut")}", "from ${device("input", AudioManager.GET_DEVICES_INPUTS)} ${peak("loudIn")}",
+            "to ${device("output", AudioManager.GET_DEVICES_OUTPUTS)} ${peak("loudOut")}", "from ${device("input", AudioManager.GET_DEVICES_INPUTS)} ${peak("loudIn")}$box",
             "microphone ${if (!allowed) "not allowed" else if (blocked()) "blocked" else "allowed"}${JSONObject(poll()).optInt("revived").let { if (it > 0) ", core started again $it" else "" }}",
             "load ${now.optInt("load")}%", "gaps ${now.optInt("xruns")}", "input holes ${now.optInt("holes")}$left", "left out ${now.optInt("leftOut")} ms", "stamp ${now.optInt("stampMs")} ms", if (fault.isEmpty()) "no faults" else "fault $fault").joinToString(", ")
     }
@@ -367,24 +368,48 @@ internal class Studio private constructor(private val context: Context) {
 
     /** Takes another microphone. A song plays on. Runs on the queue. */
     fun setInput(key: String) {
-        if (recording || core != 0L && JSONObject(poll()).optBoolean("recording")) throw IOException("recording")
+        between()
         saved.edit().putString("input", key).apply()
-        if (!running || !mic) return
+        if (running && mic) again()
+    }
+    private fun between() { if (recording || core != 0L && JSONObject(poll()).optBoolean("recording")) throw IOException("recording") }
+    private fun again() {
         way = first
         stopStream("microphone")
         startStream("microphone")
     }
 
+    /** The microphone in use: the chosen one, or the one that the phone took. */
+    private fun used(): Input? = if (!running || !mic) null else input
+        ?: JSONObject(describe()).optJSONObject("input")?.optInt("device")?.let { id -> Input.all(audio).firstOrNull { it.id == id } }
+    /** The choice for this microphone, see input_channel.h: 1, 2 …, or 0 = 1 + 2. A box that came back with fewer channels gives the first one. */
+    private fun channel(of: Input): Int = saved.getInt("channel ${of.key}", 1).let { if (of.channels > 1 && it in 0..of.channels) it else 1 }
+
+    /** So many channels does the microphone in use have, and the one that the core hears. */
+    fun channels(): Pair<Int, Int> = used()?.let { Pair(it.channels, channel(it)) } ?: Pair(1, 1)
+
+    /** Takes another channel of the microphone in use. The choice stays with this microphone. A song plays on. Runs on the queue. */
+    fun setChannel(channel: Int) {
+        between()
+        val box = used() ?: return
+        if (box.channels < 2 || channel(box) == channel) return
+        saved.edit().putInt("channel ${box.key}", channel).apply()
+        again()
+    }
+
     /** Tries the ways to open the stream, first the one that worked last. Returns null, or what each way said. */
     private fun openStream(): String? {
         input = if (mic) chosen() else null
+        // Only for a person who chose another channel of a box: the stream takes this box, with more channels. For all others nothing is new here.
+        val box = if (mic) (input?.let { listOf(it) } ?: Input.all(audio)).firstOrNull { channel(it) != 1 } else null
+        if (box != null) for (channels in listOf(box.channels, maxOf(2, channel(box))).distinct()) if (openWith(box, channels, channel(box)) == null) return null
         // A chosen microphone that does not start must not stop the recording: then the phone decides.
         return openWith()?.let { error -> if (input == null) error else { input = null; openWith() } }
     }
-    private fun openWith(): String? {
+    private fun openWith(from: Input? = input, channels: Int = 1, channel: Int = 1): String? {
         val said = ArrayList<String>()
         for (next in listOf(way, 0, 1, 2).distinct().filter { it > 0 || first == 0 }) {
-            val error = Native.open(core, mic, next, input?.id ?: 0)
+            val error = Native.open(core, mic, next, from?.id ?: 0, channels, channel)
             if (error == null) {
                 way = next
                 return null

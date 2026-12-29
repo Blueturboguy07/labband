@@ -7,7 +7,8 @@ import { engine } from '../../engine'
 import type { Format } from '../../formats'
 import { keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, usePicture, type Saved } from '../../keep'
 import { PickCover } from '../../screens/Crop'
-import { chooseInput, device, inputs, lookInputs, say } from '../../device'
+import { channelName, chooseChannel, chooseInput, device, inputs, say } from '../../device'
+import { showInputs } from '../../native'
 import { edit, freshId, nextColor, project, stop, track, ui } from '../../store'
 import { isPhone } from '../../studio'
 import { importFile } from '../move/bring'
@@ -185,19 +186,30 @@ export function Import({ close }: SlotProps) {
     <button aria-label="Cancel" style={{ position: 'absolute', right: 4, top: 'calc(var(--st) + 2px)', width: 48, height: 48 }} onClick={close}><Icon name="close" /></button></div>
 }
 
-/** The microphones that are connected now. A headset that comes or goes changes the list. */
-export function InputDevice({ close }: SlotProps) {
-  const { list, chosen } = inputs.use(), { route } = device.use()
-  useEffect(() => { lookInputs() }, [route])
-  return <Sheet top={670 - Math.max(0, list.length - 1) * 62} onClose={close}>
-    <span className="sheet-title" style={{ top: 14 }}>Input Device</span>
+/** One choice of a list, on a sheet as high as the list. A choice with a kind is higher. */
+function Choices<K extends string | number>({ title, rows, chosen, choose, note, close }: { title: string; rows: { key: K; name: string; kind?: string }[]; chosen: K; choose: (key: K) => void; note?: string; close: () => void }) {
+  const high = rows.reduce((h, r) => h + (r.kind ? 62 : 48), 0)
+  return <Sheet top={670 - Math.max(0, high - 110)} onClose={close}>
+    <span className="sheet-title" style={{ top: 14 }}>{title}</span>
     <div className="card" style={at(16, 62, { right: 16, background: 'var(--surface-3)' })}>
-      {[{ key: '', name: 'System Preference', kind: '' }, ...list].map(({ key, name, kind }) =>
-        <button key={key} className="row" aria-pressed={chosen === key} style={{ height: key ? 62 : 48, paddingLeft: 32 }} onClick={() => chooseInput(key)}>
-          <span style={{ textAlign: 'left' }}><span className="t" style={{ fontSize: 16, lineHeight: '22px' }}>{own(name)}</span>{kind && <span className="t" style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)' }}>{kind}</span>}</span>
+      {rows.map(({ key, name, kind }) =>
+        <button key={key} className="row" aria-pressed={chosen === key} style={{ height: kind ? 62 : 48, paddingLeft: 32 }} onClick={() => choose(key)}>
+          <span style={{ textAlign: 'left' }}><span className="t" style={{ fontSize: 16, lineHeight: '22px' }}>{name}</span>{kind && <span className="t" style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)' }}>{kind}</span>}</span>
           {chosen === key && <Icon name="check" size={16} />}</button>)}
     </div>
+    {note && <p style={at(32, 62 + high + 14, { right: 32, margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--muted)' })}>{note}</p>}
   </Sheet>
+}
+/** The microphones that are connected now. A headset that comes or goes changes the list. */
+export function InputDevice({ close }: SlotProps) {
+  const { list, chosen } = inputs.use(), { route } = device.use(), [why, setWhy] = useState('')
+  useEffect(() => { showInputs().then(setWhy) }, [route])
+  return <Choices title="Input Device" rows={[{ key: '', name: 'System Preference' }, ...list.map(x => ({ ...x, name: own(x.name) }))]} chosen={chosen} choose={chooseInput} note={why} close={close} />
+}
+/** The sockets of a box with more than one. */
+export function InputChannel({ close }: SlotProps) {
+  const { channels, channel } = inputs.use(), all = Array.from({ length: channels }, (_, i) => i + 1)
+  return <Choices title="Input Channel" rows={[...all, ...channels > 1 ? [0] : []].map(key => ({ key, name: channelName(key) }))} chosen={channel} choose={chooseChannel} close={close} />
 }
 
 export function Latency({ close }: SlotProps) {

@@ -126,7 +126,11 @@ static Told record(double at, double seconds, int takes) {
     std::shared_ptr<Duplex> d;
     auto open = [&] {
         d = std::make_shared<Duplex>(nullptr);
+#ifdef BEFORE
         Duplex::open(d, true, way, 0);
+#else
+        Duplex::open(d, true, way, 0, phone.channel == 1 ? 1 : phone.channels, phone.channel); // like Studio.kt
+#endif
         while (!d->steady) block(*d);
         told = d->latency();
     };
@@ -438,6 +442,30 @@ int main() {
         char name[80];
         std::snprintf(name, sizeof name, "Bluetooth %d, mic %d, %.0f ms uneven", chip, group, uneven);
         first(name, 10, [&] { headset(chip, group, uneven); });
+    }
+
+    // Report 50acb703: a box with more sockets. Each socket records like the only one of a phone, on good and on bad phones.
+    auto same = [](const Told &a, const Told &b) {
+        return a.gaps == b.gaps && a.buffer == b.buffer && a.cushion == b.cushion && a.holes == b.holes && a.cuts == b.cuts && a.way == b.way && a.longest == b.longest &&
+               a.silence == b.silence && a.wrong == b.wrong && a.trip == b.trip && a.after == b.after && a.lost == b.lost && a.usual == b.usual && a.song == b.song && a.end == b.end && a.edge == b.edge;
+    };
+    const std::pair<const char *, std::function<void()>> phones[] = {
+        {"a good phone", [] {}}, {"late input", [] { phone.hold = each(1, 40, .5, 6 * 96); }}, {"load 300 % in the take", [] { phone.heavy = 3; }}, {"output 4096, mic 4096", [] { plain(4096, 4096); }}, {"Bluetooth 1920, mic 960", [&] { headset(1920, 960, 10); }},
+    };
+    for (auto &bad_phone : phones) {
+        const auto &fault = bad_phone.second;
+        puts(bad_phone.first);
+        const Told one = phone_with("  the microphone of the phone", 3, 20, fault);
+        const auto length = take.sound.size();
+        for (auto &box : {std::pair{2, 1}, {2, 2}, {2, 0}, {4, 3}, {8, 8}}) {
+            const int sockets = box.first, socket = box.second;
+            char text[80];
+            std::snprintf(text, sizeof text, socket ? "  socket %d of %d" : "  sockets 1 + 2 of %2$d", socket, sockets);
+            r = phone_with(text, 3, 20, [&] { fault(); phone.channels = sockets; phone.channel = socket; });
+            const float loud = *std::max_element(take.sound.begin(), take.sound.end());
+            if (loud == 0) printf("%46s |  the take is silent\n", "");
+            check(same(r, one) && take.sound.size() == length && loud > 100, "the take is the same as from the microphone of the phone");
+        }
     }
     return bad ? 1 : 0;
 }

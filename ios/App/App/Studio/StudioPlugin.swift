@@ -34,6 +34,8 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         CAPPluginMethod(#selector(command(_:))),
         CAPPluginMethod(#selector(inputs(_:))),
         CAPPluginMethod(#selector(setInput(_:))),
+        CAPPluginMethod(#selector(setChannel(_:))),
+        CAPPluginMethod(#selector(facts(_:))),
         CAPPluginMethod(#selector(pickAudio(_:))),
         CAPPluginMethod(#selector(pickFiles(_:))),
         CAPPluginMethod(#selector(decode(_:))),
@@ -57,6 +59,7 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         audio.onLive = { [weak self] in self?.emit("live", ["json": $0]) }
         // Kept for a late listener: a reply can hold a notice, and the core gives each notice only once.
         audio.onState = { [weak self] in self?.emit("state", ["reply": $0], keep: true) }
+        audio.onInputs = { [weak self] in self?.emit("inputs", $0) }
         audio.onStream = { [weak self] in self?.emit("stream", ["running": $0, "reason": $1], keep: true) }
     }
 
@@ -91,6 +94,11 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     /// The microphones, and the key of the chosen one ("" = the phone decides).
     @objc func inputs(_ call: CAPPluginCall) { audio.inputs { call.resolve($0) } }
     @objc func setInput(_ call: CAPPluginCall) { audio.setInput(call.getString("key") ?? "") { call.resolve($0) } }
+
+    @objc func setChannel(_ call: CAPPluginCall) { audio.setChannel(call.getInt("channel") ?? 1) { call.resolve($0) } }
+
+    /// One line about the sound, for a bug report.
+    @objc func facts(_ call: CAPPluginCall) { audio.facts { call.resolve(["text": $0]) } }
 
     @objc func pickAudio(_ call: CAPPluginCall) { openPicker(call, [.audio, .mpeg4Movie, .quickTimeMovie], many: false) }
 

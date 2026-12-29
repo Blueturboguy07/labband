@@ -31,6 +31,9 @@ jobs:
         working-directory: native/core
       - name: Takes on phones with bad sound
         run: c++ -std=c++17 -O1 -Iandroid/app/src/hostTest/fake -Inative/core/include android/app/src/hostTest/late_input.cpp -o late_input && ./late_input
+      # Plain C, so it does not need a Mac.
+      - name: The channels of a box on the iPhone
+        run: T=android/app/src/hostTest; cc -std=gnu11 -O1 -g -fsanitize=address,undefined -I$T/fake-ios -Inative/core/include -Iios/App/App/Studio $T/iphone_input.c -lm -o iphone_input && ./iphone_input
 
   apk:
     name: APK

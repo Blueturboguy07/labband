@@ -400,6 +400,9 @@ Enabling this will merge new MIDI recordings with existing regions | Une las gra
 Quantize MIDI recordings | Cuantizar grabaciones MIDI | Quantizar gravações MIDI
 With this enabled, notes in MIDI recordings will be adjusted to the nearest 1/16th | Ajusta las notas de las grabaciones MIDI a la semicorchea (1/16) más cercana | Ajusta as notas das gravações MIDI para a semicolcheia (1/16) mais próxima
 Input Device | Dispositivo de entrada | Dispositivo de entrada
+Input Channel | Canal de entrada | Canal de entrada
+Channel # | Canal # | Canal #
+Channel # + # | Canal # + # | Canal # + #
 System Preference | Según el sistema | Padrão do sistema
 Connected MIDI Devices | Dispositivos MIDI conectados | Dispositivos MIDI conectados
 No MIDI Device | Ningún dispositivo MIDI | Nenhum dispositivo MIDI

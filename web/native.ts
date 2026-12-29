@@ -6,7 +6,7 @@ import { lineAfter } from './rules'
 import { patternHits } from './midi'
 import { specOf } from './spec'
 import { flush } from './keep'
-import { device, ear, noMic, say } from './device'
+import { device, ear, inputs, lookInputs, noMic, say } from './device'
 import { during, isIphone, plugin, read, run, type Live, type State } from './studio'
 
 const swing = (text: string) => Float32Array.from(atob(text), c => (c.charCodeAt(0) - 128) / 127)
@@ -338,6 +338,7 @@ export const phone = new Phone()
 const listen = async () => {
   await plugin.addListener('live', d => phone.heard(JSON.parse(d.json)))
   await plugin.addListener('state', d => { try { const r = read<Take | null>(d.reply); phone.state(r.state); if (r.result && 'clip' in r.result) phone.ended(r.result) } catch { /* the core is not open */ } })
+  await plugin.addListener('inputs', d => inputs.set(d))
   await plugin.addListener('stream', d => {
     device.set({ on: d.running, ...(d.running && d.mic === false && device.get().mic ? { mic: false } : {}) })
     if (d.running) phone.woke()
@@ -380,6 +381,13 @@ const start = async (mic: boolean) => {
 export function askMic(): Promise<boolean> {
   if (device.get().mic) return Promise.resolve(true)
   return asking ??= engineOn.then(() => start(true)).catch(e => { device.set({ mic: false, fault: String(e?.message ?? e) }); return false }).finally(() => { asking = null })
+}
+/** For the page Input Device. An iPhone lists its microphones only while it may use them, so the microphone opens first, like in the Studio.
+ *  Gives the reason when it does not open. */
+export async function showInputs(): Promise<string> {
+  const why = isIphone && !await askMic() ? say(noMic()) : ''
+  await lookInputs()
+  return why
 }
 
 /** The app closed during a recording or before the song with the take was written: the take comes back to its track. */

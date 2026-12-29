@@ -9,13 +9,18 @@
 typedef struct StudioIO StudioIO;
 
 /* Makes and prepares the unit. `input` false gives silence as the mic (the self test uses it).
+   `channels`: so many does the microphone have (up to 8). `channel`: the one that the core hears, see input_channel.h.
    Returns NULL on failure and writes the reason to `error`. Does not own `engine`. */
-StudioIO * _Nullable studio_io_create(ScEngine * _Nonnull engine, bool input, OSStatus * _Nonnull error);
+StudioIO * _Nullable studio_io_create(ScEngine * _Nonnull engine, bool input, UInt32 channels, int32_t channel, OSStatus * _Nonnull error);
 OSStatus studio_io_start(StudioIO * _Nonnull io);
 /* Stops the unit, waits for the last callback and frees all memory. The engine stays. */
 void studio_io_destroy(StudioIO * _Nonnull io);
 /* The time from the microphone to a block (`AVAudioSession.inputLatency`). The time of the first sample of a take needs it. */
 void studio_io_set_input_latency(StudioIO * _Nonnull io, double seconds);
+/* Another channel from the next block on, also in a take. */
+void studio_io_set_channel(StudioIO * _Nonnull io, int32_t channel);
+/* The channels that the unit gives. 1 when the unit did not take all that `studio_io_create` got. */
+UInt32 studio_io_channels(const StudioIO * _Nonnull io);
 /* The number of callbacks since the start. It stands still when the stream is dead. */
 uint64_t studio_io_callbacks(const StudioIO * _Nonnull io);
 /* The last error of the input pull, 0 when the input is good. */

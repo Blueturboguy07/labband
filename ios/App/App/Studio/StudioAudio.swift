@@ -15,6 +15,7 @@ final class StudioAudio {
     var onLive: ((String) -> Void)?
     var onState: ((String) -> Void)?
     var onStream: ((Bool, String) -> Void)?
+    var onInputs: (([String: Any]) -> Void)?
 
     let projectURL: URL
     #if DEBUG
@@ -33,6 +34,10 @@ final class StudioAudio {
     private var mic = false           // the user allowed the microphone, and the Studio needs it
     private var inBackground = false
     private var openRate = 0.0
+    private var openChannels = 1      // the unit was built for so many channels of the microphone
+    private var newUnit = false       // a take runs, and after it comes a unit with more channels
+    private var builtFor = ""         // the microphone and the choice of the last such unit
+    private var fault = ""            // the newest failure, for a bug report
     private var lastRoute = ""
     private var timer: DispatchSourceTimer?
     private var seenCallbacks: UInt64 = 0
@@ -72,6 +77,9 @@ final class StudioAudio {
         #if DEBUG
         if outputOnly { return false }
         #endif
+        return allowed
+    }
+    private var allowed: Bool {
         if #available(iOS 17.0, *) { return AVAudioApplication.shared.recordPermission == .granted }
         return AVAudioSession.sharedInstance().recordPermission == .granted
     }
@@ -100,19 +108,33 @@ final class StudioAudio {
 
     // MARK: - Microphones
 
-    /// No Bluetooth microphone: see `prepareSession`.
     private static let kinds: [AVAudioSession.Port: String] = [.builtInMic: "Built–in", .headsetMic: "Wired Headset", .usbAudio: "USB", .lineIn: "Line In"]
+    private static let bluetooth: Set<AVAudioSession.Port> = [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP]
     private static var chosenInput: AVAudioSessionPortDescription? {
         guard let key = UserDefaults.standard.string(forKey: "input"), !key.isEmpty else { return nil }
         return AVAudioSession.sharedInstance().availableInputs?.first { $0.uid == key }
     }
 
-    /// The microphones, and the key of the chosen one ("" = the phone decides).
+    /// The microphone in use.
+    private var used: AVAudioSessionPortDescription? { mic ? AVAudioSession.sharedInstance().currentRoute.inputs.first : nil }
+    /// So many channels to choose from does it have. The microphones of the phone and of a headset are one voice, so there is nothing to choose.
+    private var channels: Int {
+        guard let used, used.portType != .builtInMic, used.portType != .headsetMic, !Self.bluetooth.contains(used.portType) else { return 1 }
+        return min(8, max(1, AVAudioSession.sharedInstance().maximumInputNumberOfChannels))
+    }
+    /// The choice for this microphone, see input_channel.h: 1, 2 ..., or 0 = 1 + 2. A box that came back with fewer channels gives the first one.
+    private var channel: Int {
+        let all = channels
+        guard all > 1, let used, let saved = UserDefaults.standard.dictionary(forKey: "channels")?[used.uid] as? Int, (0...all).contains(saved) else { return 1 }
+        return saved
+    }
+
+    /// The microphones, and the key of the chosen one ("" = the phone decides). A type without a name of ours shows the name that the phone gives.
+    /// No Bluetooth microphone: see `prepareSession`.
     private func inputs() -> [String: Any] {
-        let all = (AVAudioSession.sharedInstance().availableInputs ?? []).compactMap { port in
-            Self.kinds[port.portType].map { ["key": port.uid, "name": port.portName, "kind": $0] }
-        }
-        return ["list": all, "chosen": Self.chosenInput?.uid ?? ""]
+        let all = (AVAudioSession.sharedInstance().availableInputs ?? []).filter { !Self.bluetooth.contains($0.portType) }
+            .map { ["key": $0.uid, "name": $0.portName, "kind": Self.kinds[$0.portType] ?? ""] }
+        return ["list": all, "chosen": Self.chosenInput?.uid ?? "", "channels": channels, "channel": channel]
     }
     func inputs(_ done: @escaping ([String: Any]) -> Void) { audioQueue.async { done(self.inputs()) } }
 
@@ -122,9 +144,68 @@ final class StudioAudio {
             UserDefaults.standard.set(key, forKey: "input")
             if self.mic, self.io != nil {
                 try? AVAudioSession.sharedInstance().setPreferredInput(Self.chosenInput)
+                self.takeChannels()
                 self.sendRoute()
             }
             done(self.inputs())
+        }
+    }
+
+    /// The core hears another channel of the microphone in use, from the next block on. The choice stays with this microphone.
+    func setChannel(_ channel: Int, _ done: @escaping ([String: Any]) -> Void) {
+        audioQueue.async {
+            if let used = self.used, self.channels > 1 {
+                var all = UserDefaults.standard.dictionary(forKey: "channels") ?? [:]
+                all[used.uid] = channel
+                UserDefaults.standard.set(all, forKey: "channels")
+                self.takeChannels()
+            }
+            done(self.inputs())
+        }
+    }
+
+    /// After a change of the microphone or of the choice. A box that came after the start can need a unit with more channels. The song plays on in it,
+    /// like after the question for the microphone. A take that runs keeps its unit, and the new one comes after the take (`tick`).
+    private func takeChannels() {
+        newUnit = false
+        guard mic, let io, let used else { return }
+        let channel = self.channel, choice = "\(used.uid) \(channel)"
+        studio_io_set_channel(io, Int32(channel))
+        // One new unit for each choice: a box that says something else each time must not stop the sound again and again.
+        guard max(channel, channel == 0 ? 2 : 1) > openChannels, choice != builtFor else { return }
+        if recording { newUnit = true; return }
+        close(reason: "microphone")
+        restart(reason: "microphone")
+        builtFor = choice
+    }
+    private var recording: Bool {
+        guard let engine, let text = sc_poll(engine) else { return false }
+        defer { sc_string_free(text) }
+        return Self.records(String(cString: text))
+    }
+    private static func records(_ live: String) -> Bool { live.contains(#""recording":true"#) }
+
+    // MARK: - Bug reports
+
+    /// One line about the sound, for a bug report. Only types of devices: the name of a port can hold the name of a person.
+    func facts(_ done: @escaping (String) -> Void) {
+        audioQueue.async {
+            let session = AVAudioSession.sharedInstance(), route = session.currentRoute
+            func types(_ ports: [AVAudioSessionPortDescription]?) -> String {
+                guard let ports, !ports.isEmpty else { return "nothing" }
+                return ports.map(\.portType.rawValue).joined(separator: "+")
+            }
+            let chosen = Self.chosenInput.map { ", chosen \($0.portType.rawValue)" } ?? ""
+            let box = route.inputs.first?.channels?.count ?? 0, unit = self.io.map { studio_io_channels($0) } ?? 0
+            var parts = ["to \(types(route.outputs))", "from \(types(route.inputs))", "microphones \(types(session.availableInputs))\(chosen)"]
+            parts.append("channel \(self.channel == 0 ? "1 + 2" : String(self.channel)) of \(self.channels) (box \(box), session \(session.inputNumberOfChannels) of \(session.maximumInputNumberOfChannels), unit \(unit))")
+            parts.append("rate \(Int(session.sampleRate))")
+            parts.append("volume \(Int(session.outputVolume * 100))%")
+            parts.append("microphone \(self.allowed ? "allowed" : "not allowed")\(self.mic ? "" : ", not open")")
+            parts.append(self.io == nil ? "no stream" : "stream runs")
+            parts.append("input error \(self.io.map { studio_io_input_error($0) } ?? 0)")
+            parts.append(self.fault.isEmpty ? "no faults" : "fault \(self.fault)")
+            done(parts.joined(separator: ", "))
         }
     }
 
@@ -173,20 +254,27 @@ final class StudioAudio {
             try prepareSession()
         } catch {
             NSLog("Studio: session failed: %@", "\(error)")
+            fault = "session \((error as NSError).code)"
             return false
         }
         var status: OSStatus = 0
-        guard let unit = studio_io_create(engine, mic, &status) else {
+        let count = channels
+        guard let unit = studio_io_create(engine, mic, UInt32(count), Int32(channel), &status) else {
             NSLog("Studio: audio unit failed: %d", status)
+            fault = "unit \(status)"
             return false
         }
         status = studio_io_start(unit)
         guard status == noErr else {
             NSLog("Studio: audio unit did not start: %d", status)
+            fault = "start \(status)"
             studio_io_destroy(unit)
             return false
         }
         io = unit
+        openChannels = count
+        newUnit = false
+        builtFor = ""
         openRate = AVAudioSession.sharedInstance().sampleRate
         lastRoute = "" // the buffer or the rate can be new, so report the route again
         sendRoute()
@@ -246,14 +334,14 @@ final class StudioAudio {
         if #available(iOS 17.0, *) { try? session.setPrefersInterruptionOnRouteDisconnect(false) }
         try session.setActive(true)
         try? session.setPreferredInput(Self.chosenInput)
-        try? session.setPreferredInputNumberOfChannels(1)
+        // One channel, as always, and all of a box with more sockets. The unit gives them, and the callback takes the chosen one.
+        try? session.setPreferredInputNumberOfChannels(channels)
     }
 
     private func sendRoute() {
         let session = AVAudioSession.sharedInstance()
         let outputs = session.currentRoute.outputs
-        let bluetoothTypes: Set<AVAudioSession.Port> = [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP]
-        let bluetooth = outputs.contains { bluetoothTypes.contains($0.portType) }
+        let bluetooth = outputs.contains { Self.bluetooth.contains($0.portType) }
         let wired = outputs.contains { $0.portType == .headphones || $0.portType == .usbAudio }
         if let io { studio_io_set_input_latency(io, session.inputLatency) }
         // The mic block waits one buffer, and the speaker block waits one buffer.
@@ -292,6 +380,7 @@ final class StudioAudio {
             let json = String(cString: text)
             sc_string_free(text)
             onLive?(json)
+            if newUnit, !Self.records(json) { return takeChannels() }
         }
         let count = studio_io_callbacks(io)
         if count != seenCallbacks {
@@ -303,6 +392,7 @@ final class StudioAudio {
         stillTicks += 1
         guard stillTicks >= 45 else { return } // 1.5 s without a callback: the stream is dead
         NSLog("Studio: the stream is dead")
+        fault = "dead stream"
         deadRestarts += 1
         close(reason: "stopped")
         if deadRestarts <= 3 { restart(reason: "restarted") }
@@ -348,7 +438,12 @@ final class StudioAudio {
     private func routeChange() {
         guard io != nil else { return }
         // A new hardware rate leaves the unit with an old converter. Build a new unit then.
-        if AVAudioSession.sharedInstance().sampleRate != openRate { reopen(reason: "route_change") } else { sendRoute() }
+        if AVAudioSession.sharedInstance().sampleRate != openRate { reopen(reason: "route_change") } else {
+            takeChannels()
+            sendRoute()
+        }
+        // The loudspeaker can stay the same when a microphone comes or goes, so the page hears it from here.
+        onInputs?(inputs())
     }
 
     /// The app has no background audio mode, so the system stops the stream here. End the take cleanly first.

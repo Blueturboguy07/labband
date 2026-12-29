@@ -160,6 +160,10 @@ class StudioTest {
             assertEquals("", mics.second)
             val main = mics.first.first()
             assertEquals("Built–in", main.kind)
+            // The microphone of a phone is one voice: nothing to choose, and its stream stays as it always was.
+            js("window.answer = null; Capacitor.nativePromise('Studio', 'setChannel', {channel: 2}).then((r) => window.answer = r); 1")
+            waitFor("the channel") { js("window.answer && window.answer.channels + ' ' + window.answer.channel") == "\"1 1\"" }
+            assertEquals(1, JSONObject(studio.describe()).getJSONObject("input").getInt("channels"))
             js("window.answer = null; Capacitor.nativePromise('Studio', 'setInput', ${JSONObject().put("key", main.key)}).then((r) => window.answer = r); 1")
             waitFor("the other microphone") { js("window.answer?.chosen") == JSONObject.quote(main.key) }
             assertEquals(main.id, JSONObject(studio.describe()).getJSONObject("input").getInt("device"))

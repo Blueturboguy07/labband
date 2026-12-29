@@ -27,6 +27,7 @@ final class SelfTestController: CAPBridgeViewController {
         plugin.camera = camera
         bridge?.registerPluginInstance(plugin)
         bridge?.registerPluginInstance(camera)
+        bridge?.registerPluginInstance(PublikPlugin())
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -194,6 +195,14 @@ final class SelfTest {
         check("a command before start opens the core", early.contains(#""ok":true"#), early)
         let started = try await js("return (await Capacitor.Plugins.Studio.start({mic: true})).reply")
         check("start", started.contains(#""ok":true"#))
+        // Report 50acb703. The test has no microphone, so there is one channel and nothing to choose.
+        let mics = try await js("const s = Capacitor.Plugins.Studio; return JSON.stringify([await s.inputs(), await s.setChannel({channel: 2})])")
+        let answers = try JSONSerialization.jsonObject(with: Data(mics.utf8)) as? [[String: Any]] ?? []
+        check("the microphones and the channel", answers.count == 2 && answers.allSatisfy { $0["list"] is [Any] && $0["chosen"] as? String == "" && $0["channels"] as? Int == 1 && $0["channel"] as? Int == 1 }, mics)
+        let facts = try await js("return (await Capacitor.Plugins.Studio.facts()).text")
+        check("the line about the sound", facts.hasPrefix("to ") && facts.contains("channel 1 of 1") && facts.contains("stream runs") && facts.contains("input error 0") && facts.count < 500, facts)
+        let absent = try await js("return JSON.stringify(await Capacitor.Plugins.Publik.read({name: 'no-such-value'}))")
+        check("a value that is not there is null", absent == #"{"value":null}"#, absent)
         let empty = StudioAudio.json(["cmd": "session.set", "song": Self.song([Self.track("a", [:])], 4)])
         check("session.set through JavaScript", Self.ok(Self.object(try await js("return JSON.stringify(await cmd(\(empty)))"))))
         let imported: String = try await withCheckedThrowingContinuation { done in

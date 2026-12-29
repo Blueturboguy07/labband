@@ -3,8 +3,8 @@ package com.publikhq.soundtest
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 
-/** A microphone of the phone. The number of a device changes each time it comes back, so `key` names it. */
-internal data class Input(val key: String, val name: String, val kind: String, val id: Int) {
+/** A microphone of the phone. The number of a device changes each time it comes back, so `key` names it. `channels`: more than 1 = a box with more sockets. */
+internal data class Input(val key: String, val name: String, val kind: String, val id: Int, val channels: Int) {
     companion object {
         /** A Bluetooth microphone is not here: it works only in the mode for calls, and there the music sounds like a telephone. */
         private val kinds = mapOf(
@@ -13,9 +13,12 @@ internal data class Input(val key: String, val name: String, val kind: String, v
             AudioDeviceInfo.TYPE_LINE_ANALOG to "Line In", AudioDeviceInfo.TYPE_DOCK to "Dock",
         )
 
+        /** The microphones of the phone and of a headset are one voice, also when Android gives them two channels. */
+        private fun channels(d: AudioDeviceInfo) = if (d.type == AudioDeviceInfo.TYPE_BUILTIN_MIC || d.type == AudioDeviceInfo.TYPE_WIRED_HEADSET) 1 else (d.channelCounts.maxOrNull() ?: 1).coerceIn(1, 8)
+
         /** Many phones have two or three microphones with one name. The first is the main one. */
         fun all(audio: AudioManager): List<Input> = audio.getDevices(AudioManager.GET_DEVICES_INPUTS)
-            .mapNotNull { d -> kinds[d.type]?.let { Input("${d.type} ${d.productName}", d.productName.toString(), it, d.id) } }
+            .mapNotNull { d -> kinds[d.type]?.let { Input("${d.type} ${d.productName}", d.productName.toString(), it, d.id, channels(d)) } }
             .distinctBy { it.key }.sortedBy { it.kind != "Built–in" }
     }
 }

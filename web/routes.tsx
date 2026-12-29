@@ -37,6 +37,7 @@ export const slots = {
   sounds: slot('Sounds'),
   beats: slot('Beats'),
   inputDevice: slot('Input Device'),
+  inputChannel: slot('Input Channel'),
   latency: slot('Latency Fix'),
   help: slot('Help'),
   exportAudio: slot('Export'),

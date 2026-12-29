@@ -20,8 +20,9 @@ type Reply<T> = { ok: true; result: T; state: State } | { ok: false; error: stri
 /** `file`: its place for the core. `name`: what the user sees. */
 export type Incoming = { file: string; name: string }
 export type Haptic = 'hold' | 'switch'
-/** `chosen`: a key of the list, or '' when the phone decides. */
-export type Inputs = { list: { key: string; name: string; kind: string }[]; chosen: string }
+/** `chosen`: a key of the list, or '' when the phone decides. `channels`: so many has the microphone in use, 1 = there is nothing to choose.
+ *  `channel`: 1, 2 … = only this one. 0 = the first two together. */
+export type Inputs = { list: { key: string; name: string; kind: string }[]; chosen: string; channels: number; channel: number }
 
 export interface StudioPlugin {
   /** `mic: false` = only listen, no question for the microphone. `safe` = Audio Safe Mode. `fault` = why the microphone did not start; the song plays then too. */
@@ -37,7 +38,9 @@ export interface StudioPlugin {
   /** The microphones of the phone. */
   inputs(): Promise<Inputs>
   setInput(options: { key: string }): Promise<Inputs>
-  /** Android: one line about the sound, for a bug report. */
+  /** Belongs to the microphone in use, and stays. */
+  setChannel(options: { channel: number }): Promise<Inputs>
+  /** One line about the sound, for a bug report. */
   facts(): Promise<{ text: string }>
   /** Android: the media volume of the phone. 0 = nobody hears the song. */
   volume(): Promise<{ volume: number }>
@@ -50,6 +53,8 @@ export interface StudioPlugin {
   addListener(event: 'state', cb: (data: { reply: string }) => void): Promise<PluginListenerHandle>
   /** `mic: false` = only the sound came back, not the microphone. */
   addListener(event: 'stream', cb: (data: { running: boolean; reason: string; mic?: boolean }) => void): Promise<PluginListenerHandle>
+  /** iPhone: a microphone came or went. */
+  addListener(event: 'inputs', cb: (data: Inputs) => void): Promise<PluginListenerHandle>
   /** Another app sent files to LabBand. */
   addListener(event: 'incoming', cb: (data: { files: Incoming[] }) => void): Promise<PluginListenerHandle>
   /** Android closed the app while the window of `pickAudio({ track })` was open. The person chose a file, and it waits. */

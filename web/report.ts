@@ -29,7 +29,7 @@ export const details = () => [report.get().phone, broken && `Broken page: ${brok
 export function openReport() {
   report.set({ open: true, error: '', state: report.get().state === 'sending' ? 'sending' : '' })
   aboutPhone().then(phone => report.set({ phone }))
-  if (isPhone) plugin.facts().then(r => report.set({ sound: r.text.slice(0, 500) }), () => { /* the iPhone does not tell */ })
+  if (isPhone) plugin.facts().then(r => report.set({ sound: r.text.slice(0, 500) }), () => { /* the report goes without it */ })
 }
 /** From the menu of the app's icon: a text field below the page must not keep the keyboard. */
 export function reportFromIcon() {

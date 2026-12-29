@@ -1,6 +1,6 @@
 // Tests only. `host`: the plugin `Studio` over HTTP (scripts/drive.mjs --sound), the real Rust core runs beside the browser with a made-up
 // microphone. `camera`: the plugin `Camera` with a drawn picture, in each browser.
-import { WebPlugin } from '@capacitor/core'
+import { Capacitor, WebPlugin } from '@capacitor/core'
 import type { Allowed, CameraFault, CameraPlugin, Ended, Facing, Join, Place } from './camera'
 import type { Film } from './film'
 import type { StudioPlugin } from './studio'
@@ -20,17 +20,26 @@ class Host extends WebPlugin {
       // The person holds the app's icon and chooses "Report a Bug".
       ;(window as { __icon?: () => void }).__icon = () => this.notifyListeners('report', {})
     }
-    return { reply: await ask('{"cmd":"state.get"}'), mic: o.mic }
+    const mic = o.mic && !(window as { __deny?: boolean }).__deny
+    this.mic ||= mic
+    return { reply: await ask('{"cmd":"state.get"}'), mic }
   }
   async command({ json }: { json: string }) { return { reply: await ask(json) } }
   async pickAudio() { this.notifyListeners('picked', {}); return { reply: await ask('PICK') } }
   async pickFiles() { const files = JSON.parse(await ask('FILES')); this.notifyListeners('picked', {}); return files.length ? { files } : { cancelled: true } }
   async decode({ file }: { file: string }) { const r = JSON.parse(await ask('DECODE ' + file)); if (r.error) throw new Error(r.error); return r }
   async share({ path, m4a }: { path: string; m4a?: boolean }) { ((window as { __shared?: string[] }).__shared ??= []).push(path + (m4a ? ' as m4a' : '')) }
-  // Two microphones, like a phone with a headset.
-  private input = ''
-  async inputs() { return { list: [{ key: '15', name: 'Test Phone', kind: 'Built–in' }, { key: '3', name: 'Test Phone', kind: 'Wired Headset' }], chosen: this.input } }
+  // Two microphones, like a phone with a headset. `window.__box = 2`: a USB box with two channels takes their place, and the phone uses it.
+  // `window.__deny`: the person does not allow the microphone, and then an iPhone lists nothing.
+  private input = ''; private channel = 1; private mic = false
+  async inputs() {
+    const { __box: box, __deny: deny } = window as { __box?: number; __deny?: boolean }, ios = Capacitor.getPlatform() === 'ios'
+    const list = [{ key: '15', name: 'Test Phone', kind: 'Built–in' }, box ? { key: '11', name: 'Test Box', kind: 'USB' } : { key: '3', name: 'Test Phone', kind: 'Wired Headset' }]
+    const channels = box && this.input !== '15' ? box : 1
+    return { list: ios && (deny || !this.mic) ? [] : list, chosen: this.input, channels, channel: channels > 1 && this.channel <= channels ? this.channel : 1 }
+  }
   async setInput({ key }: { key: string }) { this.input = key; return this.inputs() }
+  async setChannel({ channel }: { channel: number }) { this.channel = channel; return this.inputs() }
   async volume() { return { volume: (window as { __volume?: number }).__volume ?? 7 } }
   async haptic() {}
   async strip(o: { top: number; high: number }) { Object.assign(window, { __strip: o }) }

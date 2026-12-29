@@ -14,9 +14,12 @@ export const device = makeStore({
   latency: { reportedMs: 0, measuredMs: null, offsetMs: 0, usedMs: 0, outMs: 0 } as State['latency'],
 })
 /** The microphones of the phone, and the one that the user chose ('' = the phone decides). */
-export const inputs = makeStore<Inputs>({ list: [], chosen: '' })
-export const lookInputs = () => (isPhone ? plugin.inputs() : Promise.resolve({ list: [{ key: '15', name: 'Phone Microphone', kind: 'Built–in' }], chosen: inputs.get().chosen })).then(r => inputs.set(r), () => { /* the list stays as it was */ })
+export const inputs = makeStore<Inputs>({ list: [], chosen: '', channels: 1, channel: 1 })
+export const lookInputs = () => (isPhone ? plugin.inputs() : Promise.resolve({ ...inputs.get(), list: [{ key: '15', name: 'Phone Microphone', kind: 'Built–in' }] })).then(r => inputs.set(r), () => { /* the list stays as it was */ })
 export const chooseInput = (key: string) => (isPhone ? plugin.setInput({ key }) : Promise.resolve({ ...inputs.get(), chosen: key })).then(r => inputs.set(r), e => ui.set({ toast: say(e) }))
+/** Which socket of a box LabBand hears. */
+export const chooseChannel = (channel: number) => plugin.setChannel({ channel }).then(r => inputs.set(r), e => ui.set({ toast: say(e) }))
+export const channelName = (channel: number) => channel ? `Channel ${channel}` : 'Channel 1 + 2'
 /** Newest note of the microphone. Read it in an animation frame. */
 export const ear = { voiced: false, sung: 0, target: 0 }
 

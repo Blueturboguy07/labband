@@ -57,6 +57,7 @@ struct Phone {
     bool waits = false;         // the plain mixer of Android: a late app stops the song, and the song goes on later
     int stamp = 1;              // the phone says when the microphone heard a frame: 1 = right, 0 = not at all, 2 = 3 s wrong, 3 = the time of another clock
     double way_in = 0;          // so much later a frame of the microphone comes to the app
+    int channels = 1, channel = 1; // a box with so many sockets, and the one that the person sings into (0 = into the first two)
     bool ghosts = false;        // the exclusive way counts a gap for each block, although none is there
 };
 inline Phone phone;
@@ -132,8 +133,14 @@ public:
         const int64_t have = given();
         if (have - taken > getBufferCapacityInFrames()) { taken = have - getBufferCapacityInFrames(); gaps++; }
         int32_t n = 0;
-        while (n < frames && taken < have) if (!lost(++taken)) to[n++] = static_cast<float>(taken);
+        while (n < frames && taken < have) if (!lost(++taken)) { for (int c = 0; c < channels; c++) to[n * channels + c] = socket(c + 1); n++; }
         return {n};
+    }
+    /// The voice is only in the right socket. Two sockets together: each has a part of the number, and their middle is the number.
+    float socket(int number) const {
+        if (phone.channels == 1) return static_cast<float>(taken);
+        if (phone.channel == 0) return number > 2 ? 0 : static_cast<float>(taken + (number == 1 ? 8 : -8));
+        return number == phone.channel ? static_cast<float>(taken) : 0;
     }
     /// Frame `position` was heard at `timestamp` ns. The frames begin with 0.
     ResultWithValue<FrameTimestamp> getTimestamp(int) const {

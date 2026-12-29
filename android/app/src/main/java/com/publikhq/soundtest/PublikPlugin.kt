@@ -33,7 +33,7 @@ internal class PublikPlugin : Plugin() {
     @PluginMethod
     fun read(call: PluginCall) {
         val file = file(call) ?: return call.reject("bad_name")
-        call.resolve(JSObject().apply { runCatching { file.readText() }.onSuccess { put("value", it) } })
+        call.resolve(JSObject().put("value", runCatching { file.readText() }.getOrNull() ?: JSObject.NULL))
     }
 
     @PluginMethod

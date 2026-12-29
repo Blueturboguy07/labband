@@ -15,7 +15,7 @@ const NO_LINK = 'publik did not send a sign-in link for this phone. Tap Sign in 
 
 /** The values are in the Keychain of the iPhone, and in a private file without backup on Android. */
 const phone = registerPlugin<{
-  read(o: { name: string }): Promise<{ value?: string | null }>
+  read(o: { name: string }): Promise<{ value: string | null } | undefined>
   write(o: { name: string; value: string | null }): Promise<void>
   signIn(o: { url: string; close: string }): Promise<{ done: boolean }>
   about(): Promise<{ name: string }>
@@ -28,7 +28,8 @@ interface Stored { key: string; installId: string; embedUrl: string | null; clai
 type Json = Record<string, any>
 
 const INSTALL = 'install', COUNTER = 'counter', COUNT_USE = 'count-use'
-const get = (name: string) => phone.read({ name }).then(r => r.value ?? null, () => null)
+/** null = there is no value. The iPhone up to 0.1.21 then answered nothing at all. */
+const get = (name: string) => phone.read({ name }).then(r => r?.value ?? null).catch(() => null)
 const set = (name: string, value: string | null) => phone.write({ name, value })
 
 async function load(): Promise<Stored | null> {

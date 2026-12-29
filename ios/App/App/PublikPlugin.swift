@@ -25,7 +25,9 @@ final class PublikPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         query[kSecReturnData] = true
         var found: CFTypeRef?
         SecItemCopyMatching(query as CFDictionary, &found)
-        if let data = found as? Data, let value = String(data: data, encoding: .utf8) { call.resolve(["value": value]) } else { call.resolve() }
+        // Always an answer with `value`: `resolve()` without data gives `undefined` to the page.
+        let value = (found as? Data).flatMap { String(data: $0, encoding: .utf8) }
+        call.resolve(["value": value as Any? ?? NSNull()])
     }
 
     @objc func write(_ call: CAPPluginCall) {

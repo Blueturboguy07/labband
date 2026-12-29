@@ -13,8 +13,9 @@ internal object Native {
      * Opens and starts the output, and the input with `mic`. Waits until they are steady. Returns null, or the reason of a failure.
      * `way`: 0 = low latency, 1 = the plain mixer with large buffers, 2 = the same without AAudio, 3 = low latency, but shared.
      * `input`: the number of the microphone, or 0 when the phone decides.
+     * `channels`: 1, or more for a box when the core hears another `channel` than the first one: 2, 3 …, or 0 = 1 + 2 (input_channel.h).
      */
-    @JvmStatic external fun open(core: Long, mic: Boolean, way: Int, input: Int): String?
+    @JvmStatic external fun open(core: Long, mic: Boolean, way: Int, input: Int, channels: Int, channel: Int): String?
     @JvmStatic external fun close()
     /** The callback count of the stream, or -1 when the stream is dead or closed. */
     @JvmStatic external fun health(): Long
