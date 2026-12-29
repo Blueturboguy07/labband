@@ -12,7 +12,7 @@ import { selected, useTrack } from '../../screens/tracks'
 import { KNOBS, kitPads, loopPack, newPad, newLooper, sampler, setData, setPad, touchNote, type Pad } from './song'
 import { Head, I, T, at, bx, pop } from './state'
 import { Browser, KitPage } from './browse'
-import { FINE, WAY, dialText, marked, marks, notch, pinched, zoomed, type Zoom } from './dials'
+import { FINE, WAY, copied, dialText, marked, marks, notch, pinched, zoomed, type Zoom } from './dials'
 import { packInfo } from './library'
 import { NoteEditor } from './notes'
 import { appBox, useWide } from '../../wide'
@@ -25,6 +25,7 @@ export function PackDialog({ pack }: { pack: string }) {
 
 const COLORS = ['--track-2', '--track-7', '--track-3', '--track-4']
 const NOTE = 36
+const DIALS = ['Volume', 'Pan', 'Pitch', 'Attack', 'Release', 'Tone']
 const SHAPES = [[1, 1.6], [1, 9], [1, 5], [.9, 6], [.7, .6], [.7, .7], [.7, .9], [.35, 1.6], [.8, 14], [.7, 7], [.7, 2.6], [.7, 5], [.8, 1.2], [.8, 1.2], [.8, 1.2], [.8, 1.2]]
 /** Short sounds have few values: the line between them is straight. */
 const between = (v: Uint8Array, x: number) => { const p = x * (v.length - 1), i = Math.floor(p), a = v[i] ?? 0; return a + ((v[i + 1] ?? a) - a) * (p - i) }
@@ -282,7 +283,7 @@ function EditBar({ t, i, none }: { t: Track; i: number; none: boolean }) {
   </div>
 }
 function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
-  const [ask, setAsk] = useState<null | 'slice' | number[]>(null)
+  const [ask, setAsk] = useState<null | 'slice' | number[]>(null), [held, setHeld] = useState(-1)
   const wide = useWide(), tab = bx.use(s => s.edit), [fine, setFine] = useState(false), carried = carry.use(c => c.from >= 0), set = (p: Partial<Pad>) => setPad(selected(), i, p)
   const turn = (k: number, v: number) => {
     const now = sampler(selected()).pads[i]
@@ -311,6 +312,8 @@ function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
   }
   return <>
     {ask === 'slice' && <Ask title="AutoSlice" text="Automatically slice the sample and assign to other pads in the Sampler." onClose={() => setAsk(null)} buttons={[['Cancel', () => setAsk(null)], ['Slice Now', slice]]} />}
+    {held >= 0 && <Sheet top={734} onClose={() => setHeld(-1)}><span className="sheet-title" style={{ top: 15 }}>{DIALS[held]}</span>
+      <button className="bx-copy" onClick={() => { const now = sampler(selected()); setHeld(-1); if (now.pads[i]) setData(t.id, { edited: !!now.kit, pads: copied(now.pads, i, held) }) }}>Copy value to other pads</button></Sheet>}
     {Array.isArray(ask) && <Ask title="Overwrite Existing Pads?" text="There are more slices than empty pads in the Sampler. Would you like to fill in only empty pads or overwrite?" onClose={() => setAsk(null)} buttons={[['Fill In Pads', () => put(ask, false)], ['Overwrite', () => put(ask, true)]]} />}
     {carried ? <div className="bx-edit"><Bin /></div> : <div key={tab} className="bx-edit">
     {tab === 'wave' && <>
@@ -318,8 +321,8 @@ function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
       <WaveBox key={i} i={i} pad={pad} />
       <div className="bx-tools4">{([['norm', 'Normalize', () => set({ loud: true })], ['crop', 'Crop', () => set({ start: 0, end: 1, range: cut(pad) })], ['rev', 'Reverse', () => set({ reversed: !pad.reversed })], ['cut', 'AutoSlice', () => setAsk('slice')]] as const).map(([n, label, run]) => <button key={n} aria-label={label} onClick={run}><I n={n} s={22} /></button>)}</div>
     </>}
-    {tab === 'knobs' && ['Volume', 'Pan', 'Pitch', 'Attack', 'Release', 'Tone'].map((l, k) => <div key={l} className="bx-padknob" style={wide ? { left: `${(k % 3 * 2 + 1) / .06}%`, top: k < 3 ? 36 : 128 } : { left: `${(72 + (k % 3) * 129) / 4.02}%`, top: k < 3 ? 227 : 381 }}>
-      <Knob label={l} size={58} ticks={11} value={pad.knobs[k]} start={KNOBS[k]} way={k === 2 && fine ? FINE : WAY} tip={dialText(k, pad.knobs[k])} onChange={v => turn(k, v)} />
+    {tab === 'knobs' && DIALS.map((l, k) => <div key={l} className="bx-padknob" style={wide ? { left: `${(k % 3 * 2 + 1) / .06}%`, top: k < 3 ? 36 : 128 } : { left: `${(72 + (k % 3) * 129) / 4.02}%`, top: k < 3 ? 227 : 381 }}>
+      <Knob label={l} size={58} ticks={11} value={pad.knobs[k]} start={KNOBS[k]} way={k === 2 && fine ? FINE : WAY} tip={dialText(k, pad.knobs[k])} onChange={v => turn(k, v)} onHold={() => setHeld(k)} />
       {k === 2 ? <button className="t" onClick={() => setFine(!fine)}>{fine ? 'Pitch (Fine)' : l}<Icon name="chevron" size={11} /></button> : <span className="t">{l}</span>}</div>)}
     {tab === 'color' && <>
       <Seg list={['None', '1', '2', '3', '4']} value={pad.group} pick={group => set({ group })} style={wide ? { top: 12, left: 8, right: 8 } : { top: 173 }} />

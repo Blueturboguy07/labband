@@ -36,3 +36,5 @@ export function marked(p: Pick<Pad, 'start' | 'end' | 'reversed'>, side: 0 | 1, 
   if (side) b = Math.min(1, Math.max(a + .02, x)); else a = Math.max(0, Math.min(b - .02, x))
   return p.reversed ? { start: 1 - b, end: 1 - a } : { start: a, end: b }
 }
+/** The other pads with a sound take the value of dial `k` from pad `i`, with its law (`Pad.law`). */
+export const copied = (pads: (Pad | null)[], i: number, k: number) => { const from = pads[i]!, bit = 1 << k; return pads.map((p, j) => !p || j === i ? p : { ...p, knobs: p.knobs.map((v, n) => n === k ? from.knobs[k] : v), law: (p.law ?? 0) & ~bit | (from.law ?? 0) & bit }) }
