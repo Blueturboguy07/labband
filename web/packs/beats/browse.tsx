@@ -39,17 +39,17 @@ const remember = (key: string, id: string) => shelf.set({ extra: { ...shelf.get(
 
 
 
-const CHIPS: [string, string, number][] = [['808s', 'drumm', 99], ['Brass', 'note', 92], ['Drum Kits', 'k4', 119], ['Drum Pads', 'grid', 139], ['Piano', 'piano', 100], ['Strings', 'guitar', 105]]
+const CHIPS: [string, string, number][] = [['808s', 'drumm', 99], ['Brass', 'note', 92], ['Drum Kits', 'k4', 119], ['Drum Pads', 'grid', 139], ['Piano', 'piano', 100], ['Strings', 'guitar', 105], ['Synth', 'wave', 100]]
 
 
 const COVER: Record<string, string> = { '808s': 'art', Piano: 'red', 'Synth Basses': 'blue', 'Synth Lead': 'art', Strings: 'red', Brass: 'blue', 'Drum Pads': 'gold', 'Drum Kit': 'gold' }
-const TYPES: Record<string, string> = { 'Drum Kits': 'Drum Kit', 'Drum Pads': 'Drum Pads' }
+const TYPES: Record<string, string> = { 'Drum Kits': 'Drum Kit', 'Drum Pads': 'Drum Pads' }, ofType = (t: string, type: string) => type === 'Synth' ? t === 'Synths' || t === 'Synth Lead' : t === (TYPES[type] ?? type)
 /** Instruments, or the drum kits of the drum machine. */
 export function KitList({ drum, close, pick }: { drum?: boolean; close: () => void; pick: (name: string) => void }) {
   const [type, setType] = useState(''), [got, setGot] = useState(false), [find, setFind] = useState<string | null>(null), used = recent('instruments')
   const chips = drum ? CHIPS.filter(c => TYPES[c[0]]) : CHIPS, q = find ?? ''
   const all = drum ? DRUMS : GROUPS.flatMap(([, names, t]) => names.map(n => [n, KINDS[n] ?? t] as [string, string])).concat(DRUMS)
-  const list = all.filter(([n, t]) => (!type || t === (TYPES[type] ?? type)) && (!got || used.includes(n)) && has(q, n, t)), flat = drum || type || got || q
+  const list = all.filter(([n, t]) => (!type || ofType(t, type)) && (!got || used.includes(n)) && has(q, n, t)), flat = drum || type || got || q
   const Row = ([name, t]: [string, string]) => <div key={name} className={`bx-kit ${KINDS[name] ? 'art' : COVER[t] ?? 'art'}`} role="button" aria-label={name} onClick={() => { remember('instruments', name); pick(name) }}>
     <Play id={name} style={at(12, 16)} /><T x={56} y={11} h={23} s={16}>{name}</T><T x={56} y={36} h={15} s={12}>{used.includes(name) && <span style={{ display: 'inline-block', verticalAlign: -3, marginRight: 4, height: 15 }}><I n="history" s={15} w={2} /></span>}{t}</T><Fav id={name} style={{ position: 'absolute', right: 10, top: 18, width: 28, height: 28 }} /></div>
   return <Page back={close}>
@@ -59,7 +59,7 @@ export function KitList({ drum, close, pick }: { drum?: boolean; close: () => vo
     <div className="bx-hscroll bx-kinds" style={{ position: 'absolute', left: 80, right: 0, top: 64, height: 40 }}><div className="bx-chips">{chips.map(([l, ic, w]) => <button key={l} style={{ width: drum && l === 'Drum Kits' ? 132 : w }} aria-pressed={type === l} className={type === l ? 'on' : ''} onClick={() => setType(type === l ? '' : l)}><I n={ic} s={22} />{l}</button>)}</div></div>
     <div className="bx-scroll bx-mid" style={{ position: 'absolute', left: 0, right: 0, top: 112, bottom: 0 }}>
       {flat ? list.length ? list.map(Row) : <Nothing text="No instruments found" /> : GROUPS.map(([g, names, t]) => <section key={g}>
-        <h3>{g}<button className="bx-viewall" onClick={() => setType(CHIPS.some(c => c[0] === t) ? t : '')}>View All</button></h3>{names.map(n => Row([n, KINDS[n] ?? t]))}</section>)}
+        <h3>{g}<button className="bx-viewall" onClick={() => setType(CHIPS.find(c => c[0] === g || c[0] === t)?.[0] ?? '')}>View All</button></h3>{names.map(n => Row([n, KINDS[n] ?? t]))}</section>)}
     </div>
   </Page>
 }

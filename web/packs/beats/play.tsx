@@ -41,12 +41,12 @@ export function Fingers({ t, style, className, children }: { t: Track; style: CS
   return <div ref={box} className={className} style={{ position: 'absolute', touchAction: 'none', ...style }} onPointerDown={down}>{children}</div>
 }
 
-/** Place of the keys, `x` px from both sides, y `top` and `bottom` px from the end. The knob row needs 99 px of the height, or 248 px at the left of a phone on its side. */
+/** Place of the keys, `x` px from both sides, y `top` and `bottom` px from the end. The knob row needs 99 px of the height, or 248 px (five knobs: 288) at the left of a phone on its side. */
 function place(t: Track, wide: boolean, x: number, top: number, bottom: number): CSSProperties {
-  const knobs = bx.get().dials && !!DIALS[keys(t).inst]
-  return { left: x + (wide && knobs ? 248 : 0), right: x, top: top + (knobs && !wide ? 99 : 0), bottom }
+  const knobs = bx.get().dials && DIALS[keys(t).inst]
+  return { left: x + (wide && knobs ? knobs.length > 4 ? 288 : 248 : 0), right: x, top: top + (knobs && !wide ? 99 : 0), bottom }
 }
-/** One knob of a big instrument: 13 dots, the value in a white box while the finger is down. A drag of 222 px goes from 0 to 100. */
+/** One knob of an instrument: 13 dots, the value in a white box while the finger is down. A drag of 222 px goes from 0 to 100. */
 function Dial({ label, value, set }: { label: string; value: number; set: (v: number) => void }) {
   const [held, setHeld] = useState(false), at = (deg: number, r: number) => [30 + Math.sin(deg * Math.PI / 180) * r, 30 - Math.cos(deg * Math.PI / 180) * r], [x, y] = at(value * 270 - 135, 15)
   const down = (e: ReactPointer<SVGSVGElement>) => {
@@ -66,7 +66,7 @@ function Dial({ label, value, set }: { label: string; value: number; set: (v: nu
 }
 function Dials({ t }: { t: Track }) {
   const k = keys(t), list = DIALS[k.inst], now = k.dials ?? list.map(d => d[1])
-  return <div className="bx-dials">{list.map(([label], i) => <Dial key={label} label={label} value={now[i]} set={v => setData(t.id, { dials: now.map((x, j) => i === j ? v : x) })} />)}</div>
+  return <div className={list.length > 4 ? 'bx-dials five' : 'bx-dials'}>{list.map(([label], i) => <Dial key={label} label={label} value={now[i]} set={v => setData(t.id, { dials: now.map((x, j) => i === j ? v : x) })} />)}</div>
 }
 
 const WHITE = [0, 2, 4, 5, 7, 9, 11], BLACK: [number, number][] = [[1, 28], [3, 92], [6, 188], [8, 253], [10, 317]]

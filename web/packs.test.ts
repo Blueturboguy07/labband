@@ -28,6 +28,17 @@ for (const p of PACKS as Pack[]) {
 is.equal(new Set(PACKS.map((p: Pack) => p.name)).size, PACKS.length)
 for (const n of names) { is.ok(packOf(n)?.list.includes(n), `${n} has its pack`); is.equal(PACKS.filter((p: Pack) => p.by === 'genre' && p.list.includes(n)).length, 1) }
 
+// Instruments: each one stands in one group, and the knobs of the plain waves start where the core has only the wave.
+const [{ GROUPS }, { DIALS, keysData }, { specOf }, { emptyProject, track }] = await Promise.all(['/packs/beats/library.ts', '/packs/beats/song.ts', '/spec.ts', '/store.ts'].map(f => vite.ssrLoadModule(f)))
+const all = GROUPS.flatMap((g: [string, string[]]) => g[1]), waves = ['Sine', 'Triangle', 'Square', 'Saw'], plain = /PLAIN: \[f32; 5\] = \[(.*?)\]/.exec(readFileSync(`${import.meta.dirname}/../native/core/src/synth.rs`, 'utf8'))![1].split(',').map(Number)
+is.equal(new Set(all).size, all.length, 'no instrument stands two times')
+is.deepEqual(GROUPS.find((g: string[]) => g[0] === 'Synth')[1].slice(0, 4), waves)
+for (const w of waves) {
+  is.deepEqual(DIALS[w].map((d: [string, number]) => d[1]), plain, `${w}: the start of the knobs`)
+  is.deepEqual(specOf({ ...emptyProject, tracks: [track('t', w, 1, [], { kind: 'instrument', data: { ...keysData(w), dials: [.5, .1, 0, .2, .3] } })] }).tracks[0].sound, { k: 'keys', inst: w, dials: [.5, .1, 0, .2, .3] }, `${w}: all five knobs go to the core`)
+  is.equal(exampleOf(w), `play:keys|${w}|||${plain}`)
+}
+
 // The words of the page.
 for (const w of ['NEW<', '>New<', 'Popular', 'Claimed', 'Downloaded', 'Free sounds', 'Fresh sounds', 'Monday', 'SATIN', 'Satin', '"cloud" s={15}', '5 beats']) is.ok(!page.includes(w), `the page does not say ${w}`)
 
