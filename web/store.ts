@@ -36,7 +36,7 @@ export type Transport = 'stopped' | 'playing' | 'countin' | 'recording'
 export type Project = Doc & {
   past: Doc[]; future: Doc[]
   transport: Transport
-  lyrics?: string; savedTracks?: Track[]; name?: string; mastering?: string; masterMix?: { eq: [number, number, number] | null; level: number; gain?: number; /** The style sounds as in version 0.1.15 (master-sound.ts). */ old?: true }; file?: string
+  lyrics?: string; savedTracks?: Track[]; /** The words, the tempo, the key and the master volume of the last save (keep.ts). */ savedRest?: string; name?: string; mastering?: string; masterMix?: { eq: [number, number, number] | null; level: number; gain?: number; /** The style sounds as in version 0.1.15 (master-sound.ts). */ old?: true }; file?: string
   /** The song of a tool: the core changes speed and pitch while it plays. */
   live?: boolean
   countInBars: number; metronome: boolean; metVol: number; snap: boolean; cycle: boolean; cycleFrom: number; cycleTo: number
@@ -94,7 +94,7 @@ export const VOL0 = 10 ** (-6 / 40)
 export const emptyProject: Project = {
   tracks: [], tempo: 120, beats: 4, note: 4, key: '-', past: [], future: [],
   transport: 'stopped', countInBars: 0, metronome: false, metVol: .5, snap: true, cycle: false, cycleFrom: 0, cycleTo: 1,
-  lyrics: undefined, savedTracks: undefined, name: undefined, mastering: undefined, masterMix: undefined, file: undefined,
+  lyrics: undefined, savedTracks: undefined, savedRest: undefined, name: undefined, mastering: undefined, masterMix: undefined, file: undefined,
   selectedTrack: null, selectedRegion: null, master: VOL0,
   settings: { sounds: true, overdub: true, quantize: false, safeMode: false },
 }

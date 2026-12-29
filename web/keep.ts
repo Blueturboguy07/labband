@@ -51,8 +51,11 @@ const DAYS30 = 30 * 864e5
 export const library = { get: () => live, deleted: () => bin, on: (f: () => void) => { watchers.add(f); return () => { watchers.delete(f) } } }
 const setLibrary = (l: Saved[]) => { saved = l; sort(); watchers.forEach(f => f()); return write('library.json', JSON.stringify(l)) }
 
-/** True when the song differs from its last save. A new project without any sound is not worth a question. */
-export const changed = (p = project.get()) => p.tracks !== (p.savedTracks ?? NONE) && (!!p.file || p.tracks.some(t => t.regions.length > 0))
+/** What a song has beside its tracks. */
+const restOf = (p: Project) => JSON.stringify([p.lyrics ?? '', p.tempo, p.beats, p.note, p.key, p.master])
+const asSaved = (p: Project) => ({ savedTracks: p.tracks, savedRest: restOf(p) })
+/** True when the song differs from its last save. A new project without any sound or words is not worth a question. */
+export const changed = (p = project.get()) => (p.tracks !== (p.savedTracks ?? NONE) || restOf(p) !== p.savedRest) && (!!p.file || !!p.lyrics?.trim() || p.tracks.some(t => t.regions.length > 0))
 const NONE: never[] = []
 
 export async function saveProject(name: string, more: Partial<Saved> = {}) {
@@ -62,7 +65,7 @@ export async function saveProject(name: string, more: Partial<Saved> = {}) {
   await write(`song-${rev}.json`, JSON.stringify(songOf(p)))
   await setLibrary([{ made: date, ...old, id, name, date, revs: revs.slice(0, KEEP), tracks: p.tracks.length, seconds: songEnd(p), tempo: p.tempo, key: p.key, gone: undefined, ...more }, ...saved.filter(s => s.id !== id)])
   for (const r of revs.slice(KEEP)) write(`song-${r.id}.json`, null).catch(() => {})
-  project.set({ savedTracks: p.tracks })
+  project.set(asSaved(p))
   flush()
   return id
 }
@@ -70,7 +73,7 @@ export async function openProject(id: string, rev = saved.find(s => s.id === id)
   const song = parse<Song>(await read(`song-${rev}.json`)), name = saved.find(s => s.id === id)?.name
   if (!song) return false
   load({ ...songFrom(song), file: id, name: name ?? song.name })
-  project.set({ savedTracks: project.get().tracks })
+  project.set(asSaved(project.get()))
   return true
 }
 /** A saved project for a tool that plays it. The open project stays as it is. */
@@ -172,7 +175,7 @@ export async function start(): Promise<boolean> {
   if (s && again) {
     load(songFrom(s.song))
     countTracks(s.song.tracks.length)
-    if (!s.changed) project.set({ savedTracks: project.get().tracks })
+    if (!s.changed) project.set(asSaved(project.get()))
     if (s.selected) project.set({ selectedTrack: s.selected })
     clock.set(s.position)
     ui.set({ zoom: s.zoom || 1 })

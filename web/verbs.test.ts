@@ -159,6 +159,25 @@ const kit = { name: 'My Kit', pads: [null] }
 box.clear(); put('shelf', { favs: [], presets: [], recentFx: [], favFx: [], extra: { kits: ['808', kit, 'Studio Grand'], sounds: ['Vox'] }, verbs: 5 })
 a = await app()
 is.deepEqual(a.shelf.get().extra, { kits: [kit], instruments: ['808', 'Studio Grand'], sounds: ['Vox'] })
+// Exit asks about new words, a new tempo and a new key too, not only about the tracks. Before 0.1.20 the words were lost without a question.
+{
+  const quiet = song()
+  quiet.tracks[0].regions = [{ id: 'r', start: 0, dur: 1, name: 'take' }] as never[]
+  box.delete('studio/session.json'); put('library', [saved('words')]); put('song-words1', { ...quiet, verbs: 5, lyrics: 'one' })
+  let b = await app()
+  is.ok(await b.openProject('words')); is.equal(b.changed(), false)
+  for (const [more, back] of [[{ lyrics: 'one two' }, { lyrics: 'one' }], [{ tempo: 90 }, { tempo: 120 }], [{ key: 'C' }, { key: '-' }], [{ beats: 3 }, { beats: 4 }], [{ master: .5 }, { master: b.project.get().master }]]) {
+    b.project.set(more); is.equal(b.changed(), true, JSON.stringify(more))
+    b.project.set(back); is.equal(b.changed(), false, JSON.stringify(back))
+  }
+  b.project.set({ lyrics: 'one two' }); b.flush()
+  // A restart still knows that the words are not saved. After the save there is no question, also after one more restart.
+  b = await app(); is.equal(b.project.get().lyrics, 'one two'); is.equal(b.changed(), true)
+  await b.saveProject('words'); is.equal(b.changed(), false); is.equal(get(`song-${b.library.get()[0].revs[0].id}`).lyrics, 'one two')
+  b.ui.set({ screen: 'studio' }); b.flush(); b = await app(); is.equal(b.changed(), false)
+  // A new song with only words is worth a question. An empty one, or one with an empty lyrics page, is not.
+  b.newProject(); is.equal(b.changed(), false); b.project.set({ lyrics: ' ' }); is.equal(b.changed(), false); b.project.set({ lyrics: 'la' }); is.equal(b.changed(), true)
+}
 await vite.close()
 console.log('reverbs of old songs ok')
 process.exit(0)
