@@ -7,6 +7,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -60,8 +61,16 @@ internal object BeatDecoder {
     /** Android does not know the file, or it cannot jump in it: another app can give a stream and not a file. */
     class Unknown(cause: Exception) : IOException("Android does not read it", cause)
 
+    /** A decoder of this phone that does not take [Pack], until the app starts again. */
+    @Volatile var alone = emptySet<String>()
+        private set
+
     /** Ends at the time `until` (µs). `check` can stop the work with an error. `tell` hears 0..1 of the file, at most 50 times. */
-    fun decode(context: Context, uri: Uri, target: File, until: Long = Long.MAX_VALUE, check: () -> Unit = {}, tell: (Double) -> Unit = {}): Result {
+    fun decode(context: Context, uri: Uri, target: File, until: Long = Long.MAX_VALUE, check: () -> Unit = {}, tell: (Double) -> Unit = {}): Result =
+        decode(context, uri, target, until, check, tell, until == Long.MAX_VALUE) ?: decode(context, uri, target, until, check, tell, false)!!
+
+    /** With `many`, a buffer holds many packets of a song. null = that did not work. */
+    private fun decode(context: Context, uri: Uri, target: File, until: Long, check: () -> Unit, tell: (Double) -> Unit, many: Boolean): Result? {
         val extractor = MediaExtractor()
         try {
             try { extractor.setDataSource(context, uri, null) } catch (e: Exception) { throw Unknown(e) }
@@ -80,15 +89,23 @@ internal object BeatDecoder {
                 format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_FLOAT)
             }
             if (Build.VERSION.SDK_INT < 29) trueDelay(format)
+            val pack = if (many && mime !in alone) Pack.of(format) else null
             val start = extractor.sampleTime
             val delay = if (format.containsKey("encoder-delay")) format.getInteger("encoder-delay") * 1_000_000L / format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 0L
             try {
                 codec.configure(format, null, null, 0)
                 codec.start()
-                return RandomAccessFile(target, "rw").use { file ->
+                val made = RandomAccessFile(target, "rw").use { file ->
                     file.setLength(0)
-                    pump(extractor, codec, file.channel, mime.startsWith("audio/g711"), until, check, if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0, tell).copy(startUs = start, delayUs = delay)
+                    pump(extractor, codec, file.channel, mime.startsWith("audio/g711"), pack, until, check, if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0, tell).copy(startUs = start, delayUs = delay)
                 }
+                pack?.proof(made)
+                return made
+            } catch (e: Exception) {
+                if (pack == null) throw e
+                Log.w("Studio", "$mime, one packet at a time: $e")
+                alone = alone + mime
+                return null
             } finally {
                 codec.release()
             }
@@ -107,7 +124,72 @@ internal object BeatDecoder {
         if (delay > 8000) format.setInteger("encoder-delay", Math.round(delay * 1000.0 / format.getInteger(MediaFormat.KEY_SAMPLE_RATE)).toInt())
     }
 
-    private fun pump(extractor: MediaExtractor, codec: MediaCodec, out: FileChannel, pieces: Boolean, until: Long, check: () -> Unit, long: Long, tell: (Double) -> Unit): Result {
+    /**
+     * Many packets of MP3 or AAC in one buffer. Each buffer goes through two processes and back, so a song with one packet (about 25 ms) in each buffer needed 5 to 10 s.
+     * MP3 packets stand one after the other. AAC packets get the head of an ADTS file, and the decoder takes it away again. The sound is the same to the last bit.
+     */
+    private class Pack private constructor(private val format: MediaFormat, /** AAC: the head of each packet without its size, 7 bytes. */ private val head: Long?) {
+        companion object {
+            const val MANY = 16
+            private const val ROOM = 1 shl 15
+
+            /** null = not this format. HE-AAC says its true rate only later, and has another number of frames. */
+            fun of(format: MediaFormat): Pack? {
+                val head = when (format.getString(MediaFormat.KEY_MIME)) {
+                    MediaFormat.MIMETYPE_AUDIO_MPEG -> null
+                    MediaFormat.MIMETYPE_AUDIO_AAC -> {
+                        val csd = format.getByteBuffer("csd-0")?.duplicate() ?: return null
+                        if (csd.remaining() < 2) return null
+                        val bits = (csd.get().toInt() and 0xff shl 8) or (csd.get().toInt() and 0xff)
+                        val (type, rate, channels) = Triple(bits shr 11, bits shr 7 and 15, bits shr 3 and 15)
+                        if (type != 2 || rate > 5 || channels !in 1..2) return null
+                        format.setInteger(MediaFormat.KEY_IS_ADTS, 1)
+                        (0xfff1L shl 40) or (1L shl 38) or (rate.toLong() shl 34) or (channels.toLong() shl 30) or 0x1ffcL
+                    }
+                    else -> return null
+                }
+                format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, ROOM)
+                return Pack(format, head)
+            }
+        }
+        private val one = ByteBuffer.allocateDirect(1 shl 16).apply { window(0, 0) }
+        private var packets = 0
+        private var first = 0L
+        private var last = 0L
+        /** The time of the first packet in the newest buffer. */
+        var at = 0L
+
+        /** Fills `room` and gives its new size, or -1 at the end of the file. */
+        fun fill(extractor: MediaExtractor, room: ByteBuffer): Int {
+            for (k in 0 until MANY) {
+                if (!one.hasRemaining()) {
+                    one.window(0, one.capacity())
+                    val size = extractor.readSampleData(one, 0)
+                    one.window(0, maxOf(size, 0))
+                    if (size < 0) break
+                    last = extractor.sampleTime
+                    if (packets++ == 0) first = last
+                    extractor.advance()
+                }
+                if (k == 0) at = last
+                val size = one.remaining() + if (head == null) 0 else 7
+                if (size > room.remaining()) { if (k == 0) throw IOException("a packet of $size bytes") else break }
+                if (head != null) for (i in 6 downTo 0) room.put((head or (size.toLong() shl 13) shr i * 8).toByte())
+                room.put(one)
+            }
+            return if (room.position() > 0) room.position() else -1
+        }
+
+        /** Each packet has the same number of frames. When the decoder left one out, one packet at a time is the safe way. */
+        fun proof(made: Result) {
+            fun number(key: String) = if (format.containsKey(key)) format.getInteger(key) else 0
+            val each = if (packets < 2) 0L else Math.round((last - first) * made.rate / 1e6 / (packets - 1))
+            val want = packets * each - number("encoder-delay") - number("encoder-padding")
+            if (made.rate != number(MediaFormat.KEY_SAMPLE_RATE) || made.frames != want) throw IOException("$made and not $want frames of $packets packets")
+        }
+    }
+
+    private fun pump(extractor: MediaExtractor, codec: MediaCodec, out: FileChannel, pieces: Boolean, pack: Pack?, until: Long, check: () -> Unit, long: Long, tell: (Double) -> Unit): Result {
         val info = MediaCodec.BufferInfo()
         val writer = Writer(out)
         // Android reads up to 64 KB of A-law or µ-law at once, but its decoder takes only 8 KB.
@@ -120,14 +202,14 @@ internal object BeatDecoder {
             if (!inputDone) {
                 val index = codec.dequeueInputBuffer(0)
                 if (index >= 0) {
-                    val size = if (extractor.sampleTime >= until) -1 else codec.getInputBuffer(index)!!.let { if (big == null) extractor.readSampleData(it, 0) else piece(extractor, big, it) }
+                    val size = if (extractor.sampleTime >= until) -1 else codec.getInputBuffer(index)!!.let { if (pack != null) pack.fill(extractor, it) else if (big == null) extractor.readSampleData(it, 0) else piece(extractor, big, it) }
                     if (size < 0) {
                         codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         inputDone = true
                     } else {
-                        val at = extractor.sampleTime
+                        val at = pack?.at ?: extractor.sampleTime
                         codec.queueInputBuffer(index, 0, size, at, 0)
-                        if (big?.hasRemaining() != true) extractor.advance()
+                        if (pack == null && big?.hasRemaining() != true) extractor.advance()
                         if (long > 0 && at * 50 / long > told) { told = at * 50 / long; tell(minOf(1.0, at.toDouble() / long)) }
                     }
                     lastProgress = System.nanoTime()
