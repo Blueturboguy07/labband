@@ -44,5 +44,12 @@ const tiles = /TILES = (\[.*?\])/.exec(page)
 is.ok(tiles, 'the genre tiles')
 for (const g of eval(tiles![1])) is.ok(BEATS.some((b: string[]) => b[1] === g), `${g} has beats`)
 is.deepEqual(BEAT_PACKS.map((p: Pack) => p.list.length > 1), BEAT_PACKS.map(() => true)); is.equal(BEAT_PACKS[0].list.length, 5)
+// A beat in an empty song plays in its own tempo and is 8 bars long: the tempo of the song must not stretch it. One Undo takes back both.
+const [{ addSound }, { project, ui, undo }] = await Promise.all(['/packs/beats/browse.tsx', '/store.ts'].map(f => vite.ssrLoadModule(f)))
+ui.set({ screen: 'studio' })
+addSound('Daybreak', 8, 91)
+const region = () => project.get().tracks[0].regions[0]
+is.deepEqual([project.get().tempo, region().dur, region().speed], [91, 8 * 240 / 91, undefined], 'a beat in an empty song')
+undo(); is.deepEqual([project.get().tempo, project.get().tracks.length], [120, 0], 'one Undo')
 await vite.close()
 console.log('packs ok')

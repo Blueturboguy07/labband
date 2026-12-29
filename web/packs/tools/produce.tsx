@@ -40,7 +40,7 @@ export function Mastering({ close }: SlotProps) {
       <Para y={89} s={16} h={22} color={c('muted')}>Eight presets for a finished sound.</Para>
       <ImportCard y={134} h="max(402px, min(609px, 100% - 193px))" color={c('track-3')} accent={c('link')} title="Import Your Track" sub="" cy={400} r={48} run={load} />
       <T center y={475} h={24} s={20} w={600} style={{ pointerEvents: 'none' }}>Import Your Track</T>
-      <T center y={507} h={19} s={14} style={{ pointerEvents: 'none' }}>Select any audio or video file</T>
+      <T y={507} h={19} s={14} style={{ pointerEvents: 'none', left: 32, right: 32, width: 'auto', textAlign: 'center', whiteSpace: 'normal' }}>Select any audio or video file</T>
       <B x={141} y={752} w={120} run={() => tx.set({ sheet: 'help' })} style={{ top: 'max(528px, min(752px, 100% - 50px))', fontSize: 14, fontWeight: 620, color: c('muted') }}>Learn More</B>
     </> : <>
       <B x={302} y={28} label="Volume" on={!s.master} run={() => tx.set({ master: !s.master })}><Ic n="vol" /></B>

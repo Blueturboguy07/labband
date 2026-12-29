@@ -7,7 +7,7 @@ import { similar, type Like } from './similar'
 import { useBack } from '../../feel'
 import { engine } from '../../engine'
 import { newProject } from '../../keep'
-import { clock, edit, freshId, nextColor, project, shelf, track, ui, barSeconds } from '../../store'
+import { clock, edit, freshId, nextColor, project, shelf, track, ui, barSeconds, type Track } from '../../store'
 import { I, T, Wave, art, at, bx, pop, toggle } from './state'
 import { BEATS, DRUMS, GROUPS, KINDS, KIT_LIST, PACK_LIST, barsOf, exampleOf, libClip, libSeconds, paletteLoops } from './library'
 import { CHARACTERS, GENRES as SOUND_GENRES, INSTRUMENTS, KEYS, SAMPLES } from './samples'
@@ -100,12 +100,15 @@ export function KitPage({ looper, back, pick }: { looper?: boolean; back: () => 
   </Page>
 }
 
+/** New tracks, in an empty song with their own tempo. The tempo comes first: an edit that changes it also stretches the regions that come with it.
+ *  One Undo takes back both. */
+function place(tracks: Track[], head?: { tempo: number; key?: string }) { if (!head) return edit({ tracks }); edit(head); project.set({ tracks }) }
 /** Puts a sound of the library into the song: a new track at the playhead. */
 export function addSound(name: string, bars = 4, tempo?: number, own?: { clip: string; seconds: number }) {
   if (ui.get().screen === 'create') newProject()
   const now = project.get(), first = !now.tracks.length && !!tempo, p = first ? { ...now, tempo: tempo! } : now, id = freshId(), region = freshId()
   const len = own ? own.seconds : libSeconds(bars, p.tempo), dur = own ? own.seconds : bars ? Math.min(len, bars * barSeconds(p)) : len
-  edit({ ...(first ? { tempo } : {}), tracks: [...p.tracks, track(id, name, nextColor(), [{ id: region, start: clock.get(), dur, len, offset: 0, clip: own ? own.clip : libClip(name, bars, { tempo: p.tempo }), wave: 'silent' }])] })
+  place([...p.tracks, track(id, name, nextColor(), [{ id: region, start: clock.get(), dur, len, offset: 0, clip: own ? own.clip : libClip(name, bars, { tempo: p.tempo }), wave: 'silent' }])], first ? { tempo: tempo! } : undefined)
   project.set({ selectedTrack: id, selectedRegion: region })
   ui.set({ screen: 'studio', slot: null, trackView: null, mixer: false, toast: `${name} added` })
 }
@@ -149,6 +152,7 @@ export function Browser({ close, pick, start }: { close: () => void; pick?: (n: 
           : packs.map((p, i) => <div key={p.name} role="button" aria-label={p.name} style={wide(0, 48 + i * 88, 88)} onClick={() => openPack(p)}>
             <span style={{ ...at(16, 8, 72, 72), background: art(PACKS.indexOf(p)), borderRadius: 4 }} />
             <p className="bx-two" style={{ position: 'absolute', left: 104, right: 56, top: 22 }}>{p.name}<small>{about(p)}</small></p><Fav id={p.name} style={right(360, 32, 28, 28)} /></div>)}
+        {!(tab === 'Packs' ? packs : samples).length && <Nothing text={tab === 'Packs' ? 'No packs found' : 'No sounds found'} />}
         {s.pop === 'sort' && <div className="bx-pop" role="menu" style={right(226, 47, 160, 200)}>{['Name', 'Newest', 'Most used', 'Random'].map((o, i) => <button key={o} role="menuitem" className="bx-mi" style={at(3, 3 + i * 48, 152, 48)} onClick={() => { if (o === 'Random') shuffle(); bx.set({ [tab === 'Packs' ? 'packSort' : 'sort']: o, pop: '' }) }}>{o}{sort === o && <span style={{ marginLeft: 'auto' }}><I n="check" s={18} /></span>}</button>)}</div>}
       </div>}
     </div>
@@ -344,7 +348,7 @@ export function Palette({ close }: { close: () => void }) {
   const send = () => {
     if (ui.get().screen === 'create') newProject()
     const p = project.get(), fresh = !p.tracks.length, tempo = fresh ? bpmNow : p.tempo, len = libSeconds(4, tempo), dur = Math.min(len, 4 * barSeconds({ ...p, tempo }))
-    edit({ ...(fresh ? { tempo, key: s.pkey } : {}), tracks: [...p.tracks, ...loops.map(n => track(freshId(), n, nextColor(), [{ id: freshId(), start: clock.get(), dur, len, offset: 0, clip: libClip(n, 4, { tempo, key: s.pkey, genre: s.genre }), wave: 'silent' as const }]))] })
+    place([...p.tracks, ...loops.map(n => track(freshId(), n, nextColor(), [{ id: freshId(), start: clock.get(), dur, len, offset: 0, clip: libClip(n, 4, { tempo, key: s.pkey, genre: s.genre }), wave: 'silent' as const }]))], fresh ? { tempo, key: s.pkey } : undefined)
     project.set({ selectedTrack: project.get().tracks.at(-1)!.id }); bx.set({ pins: [] }); ui.set({ screen: 'studio', slot: null, trackView: null, mixer: false, toast: 'Added to Studio' })
   }
   const drop = (k: 'genre' | 'bpm' | 'pkey', x: number, w: number, list: string[]) => <label className="bx-drop" style={{ ...at(0, 96, undefined, 36), left: `${x / 4.02}%`, width: `${w / 4.02}%` }}><select aria-label={k} value={s[k]} onChange={e => bx.set({ [k]: e.target.value })}>{list.map(o => <option key={o}>{o}</option>)}</select><I n="down" s={20} /></label>
