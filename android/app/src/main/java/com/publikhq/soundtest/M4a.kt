@@ -22,6 +22,8 @@ internal object M4a {
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 2)
         format.setInteger(MediaFormat.KEY_BIT_RATE, 256_000)
         format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+        // Without this wish a buffer has room for only one packet (21 ms), and each buffer goes through two processes and back: that took more time than the work.
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1 shl 16)
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
         // The file gets its name only when it is complete: another app can still read the one of the last export.
         val part = File.createTempFile("part", ".m4a", wav.parentFile)
@@ -58,8 +60,11 @@ internal object M4a {
         var at = 0L
         var ended = false
         while (true) {
-            val slot = if (ended) -1 else codec.dequeueInputBuffer(10_000)
-            if (slot >= 0) {
+            // One full buffer gives many packets. All free places get sound and all ready packets go out, and only then the loop waits.
+            var moved = false
+            while (!ended) {
+                val slot = codec.dequeueInputBuffer(0)
+                if (slot < 0) break
                 val buffer = codec.getInputBuffer(slot)!!.order(ByteOrder.nativeOrder())
                 val n = minOf((buffer.remaining() / 4).toLong(), frames - at).toInt()
                 if (bytes.size < n * FRAME) bytes = ByteArray(n * FRAME)
@@ -70,15 +75,20 @@ internal object M4a {
                 at += n
                 ended = at >= frames
                 codec.queueInputBuffer(slot, 0, n * 4, time, if (ended) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                moved = true
             }
-            val output = codec.dequeueOutputBuffer(info, 10_000)
-            if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                track = muxer.addTrack(codec.outputFormat)
-                muxer.start()
-            } else if (output >= 0) {
-                if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) muxer.writeSampleData(track, codec.getOutputBuffer(output)!!, info)
-                codec.releaseOutputBuffer(output, false)
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+            while (true) {
+                val output = codec.dequeueOutputBuffer(info, if (moved) 0 else 10_000)
+                if (output == MediaCodec.INFO_TRY_AGAIN_LATER) break
+                moved = true
+                if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    track = muxer.addTrack(codec.outputFormat)
+                    muxer.start()
+                } else if (output >= 0) {
+                    if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) muxer.writeSampleData(track, codec.getOutputBuffer(output)!!, info)
+                    codec.releaseOutputBuffer(output, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                }
             }
         }
     }

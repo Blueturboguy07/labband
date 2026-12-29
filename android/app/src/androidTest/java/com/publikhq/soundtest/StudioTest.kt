@@ -10,6 +10,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.provider.MediaStore
 import android.util.Log
 import android.view.WindowManager
 import android.webkit.WebView
@@ -236,6 +237,39 @@ class StudioTest {
             assertTrue(seen.getInt("state") > 0)
             assertTrue(seen.getJSONArray("stream").length() >= 3)
             assertTrue(seen.getJSONArray("stream").getJSONObject(0).getBoolean("running"))
+        }
+    }
+
+    /** Reports da96ce86 and f1cfb398: nobody found an exported file. The share sheet opens, a copy is in the folder "Download", and the page hears of it when the person is back. */
+    @Test fun anExportIsAlsoInTheFolderDownload() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { web = it.bridge.webView }
+            waitFor("the bridge") { js("typeof window.Capacitor?.nativePromise") == "\"function\"" }
+            js("window.saved = null; window.shared = null; Capacitor.nativeCallback('Studio', 'addListener', {eventName: 'saved'}, (d) => { window.saved = d.fault }); 1")
+            val name = "Export ${System.currentTimeMillis()}"
+            val file = File(context.filesDir, "project/files/export/$name.wav").apply { parentFile!!.mkdirs() }
+            wav.copyTo(file)
+            fun copies(): List<Long> = context.contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Downloads.SIZE), "${MediaStore.Downloads.DISPLAY_NAME} LIKE '$name%.wav'", null, null)!!.use { c -> generateSequence { if (c.moveToNext()) c.getLong(0) else null }.toList() }
+            try {
+                js("Capacitor.nativePromise('Studio', 'share', {path: '${file.path}'}).then(() => { window.shared = 'open' }, (e) => { window.shared = e.message }); 1")
+                waitFor("the share sheet") { js("window.shared") != "null" }
+                assertEquals("\"open\"", js("window.shared"))
+                assertEquals(listOf(file.length()), copies())
+                waitFor("the sheet is in front") { scenario.state != androidx.lifecycle.Lifecycle.State.RESUMED }
+                assertEquals("behind the sheet nobody reads it", "null", js("window.saved"))
+                // The sheet needs a second to come, and a "back" before that goes nowhere.
+                waitFor("the sheet goes") {
+                    Thread.sleep(1500)
+                    (scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED).also {
+                        if (!it) InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                    }
+                }
+                // Here the page is at the sign-in. The words are in web/export.test.ts.
+                waitFor("the message") { js("window.saved") == "\"\"" }
+            } finally {
+                file.delete()
+                context.contentResolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, "${MediaStore.Downloads.DISPLAY_NAME} LIKE '$name%'", null)
+            }
         }
     }
 

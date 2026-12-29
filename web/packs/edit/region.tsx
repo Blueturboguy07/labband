@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon, Pop, Sheet, Solid, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { still, useBack } from '../../feel'
-import { dropTakes, reach, barSeconds, choose, clock, gesture, loopSeconds, editRegions, edit, freshId, carve, play, project, removeRegion, splitRegion, stop, ui, useClock, type Region, type Track } from '../../store'
+import { dropTakes, reach, barSeconds, choose, clock, gesture, loopSeconds, editRegions, edit, freshId, carve, play, project, removeRegion, cuts, sliceRegions, stop, ui, useClock, type Region, type Track } from '../../store'
 import { laneHeight, rowSize } from '../../screens/Arrange'
 import { fits, moving, picked, spanOf, usePps } from '../../screens/Timeline'
 import { LETTERS, newPad, openPattern, sampler, setPad } from '../beats/song'
@@ -150,7 +150,7 @@ export function RegionTools({ close }: SlotProps) {
   const cleaned = cleaning.use(c => c.part)
   /** The part of Merge that is done. null = it does not run. */
   const [part, setPart] = useState<number | null>(null)
-  const inside = useClock(s => !!r && s > r.start + .05 && s < r.start + r.dur - .05)
+  const inside = useClock(s => { const ids = picked(), q = project.get(); return q.tracks.some(t => t.regions.some(r => ids.includes(r.id) && cuts(q, r, s))) })
   const busy = project.use(s => s.transport === 'recording' || s.transport === 'countin')
   /** The copies go in at the playhead with their distances, and they are the chosen ones. Copies of one track go to the track of the finger, copies of many tracks each go to their own track. */
   const doPaste = (x: Track) => {
@@ -167,12 +167,7 @@ export function RegionTools({ close }: SlotProps) {
 
   type Tool = [string, IconName, () => void]
   const icons: Tool[] = r && t ? [['Delete', 'trash', () => { close(); removeRegion(...picked()) }], ['Copy', 'copy', copy],
-    ...(fits(t) ? [['Paste', 'paste', () => doPaste(t)]] as Tool[] : []), ...(inside && !many ? [['Slice', 'split', () => {
-      const at = clock.get()
-      close(); splitRegion(r.id, at)
-      // The right part is the selected one.
-      project.set({ selectedRegion: project.get().tracks.find(x => x.id === t.id)?.regions.find(q => Math.abs(q.start - at) < .001)?.id ?? r.id })
-    }]] as Tool[] : []),
+    ...(fits(t) ? [['Paste', 'paste', () => doPaste(t)]] as Tool[] : []), ...(inside ? [['Slice', 'split', () => { close(); sliceRegions(picked(), clock.get()) }]] as Tool[] : []),
     ...(pattern && !many ? [['Choose Pattern', 'drum', () => ui.set({ slot: 'choosePattern', panel: null })]] as Tool[] : []),
     // The first tap makes a loop at once: the region sounds two times.
     ['Loop', 'loop', () => { if (!r!.loop) repeat(picked(), 2); set('loop') }],

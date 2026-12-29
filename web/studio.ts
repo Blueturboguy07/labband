@@ -34,6 +34,7 @@ export interface StudioPlugin {
   pickFiles(): Promise<{ files?: Incoming[]; cancelled?: boolean }>
   /** A file of the folder `import` that the core does not read: raw floats next to it. */
   decode(options: { file: string }): Promise<{ file: string; rate: number; channels: number }>
+  /** Opens the share sheet. Android also writes a copy into the folder Downloads, see the event `saved`. */
   share(options: { path: string; m4a?: boolean }): Promise<void>
   /** The microphones of the phone. */
   inputs(): Promise<Inputs>
@@ -61,6 +62,8 @@ export interface StudioPlugin {
   addListener(event: 'late', cb: () => void): Promise<PluginListenerHandle>
   /** The person chose "Report a Bug" in the menu of the app's icon. */
   addListener(event: 'report', cb: () => void): Promise<PluginListenerHandle>
+  /** Android: the person is back from the share sheet. The file is also in the folder Downloads, or `fault` says why not. */
+  addListener(event: 'saved', cb: (data: { fault: string }) => void): Promise<PluginListenerHandle>
   /** The file is chosen, its import starts. */
   addListener(event: 'picked', cb: () => void): Promise<PluginListenerHandle>
   /** `decode` is at work: 0..1 of this file. */

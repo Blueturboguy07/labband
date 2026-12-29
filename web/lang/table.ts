@@ -1605,6 +1605,7 @@ A sound file of this song is missing, so its part is silent | Falta un archivo d
 Your phone’s media volume is 0 | El volumen multimedia de tu teléfono está en 0 | O volume de mídia do seu celular está em 0
 The camera did not start. Close other apps that use it and try again | La cámara no arrancó. Cierra otras apps que la usen y prueba otra vez | A câmera não iniciou. Feche outros apps que a usam e tente de novo
 This phone has no other camera | Este teléfono no tiene otra cámara | Este celular não tem outra câmera
+Allow storage in the phone settings to save files to Downloads | Permite el almacenamiento en los ajustes del teléfono para guardar archivos en Descargas | Permita o armazenamento nos ajustes do celular para salvar arquivos em Downloads
 Allow photos in the phone settings to save the video | Permite el acceso a las fotos en los ajustes del teléfono para guardar el video | Permita o acesso às fotos nos ajustes do celular para salvar o vídeo
 The phone is too hot, so the recording stopped | El teléfono está muy caliente y la grabación se detuvo | O celular está muito quente e a gravação parou
 The video did not work. Record it again | El video no salió bien. Grábalo otra vez | O vídeo não deu certo. Grave de novo

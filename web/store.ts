@@ -295,9 +295,21 @@ export function trim(r: Region, end: 'start' | 'end', d: number, least: number):
   const cut = Math.max(-r.start, -before, Math.min(r.dur - least, d))
   return { ...r, start: r.start + cut, dur: r.dur - cut, offset: r.reversed ? r.offset : (r.offset ?? 0) + cut * k, takes: r.reversed ? r.takes : takesBy(r, cut * k), notes: r.notes?.map(n => ({ ...n, t: n.t - cut / beatSeconds(project.get()) })) }
 }
-export function splitRegion(id: string, at: number) {
-  const p = project.get(), next = freshId()
-  edit({ tracks: p.tracks.map(t => ({ ...t, regions: t.regions.flatMap(r => r.id === id && at > r.start + SHORT && at < r.start + r.dur - SHORT ? [part(r, r.start, at), { ...part(r, at, r.start + r.dur), id: next }] : [r]) })) })
+/** Slice can cut this region at `at`, also in a copy of its loop. The reference app never cuts a drum pattern. */
+export const cuts = (p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>, r: Region, at: number) => r.pattern === undefined && at > r.start + SHORT && at < r.start + loopSeconds(p, r) - SHORT
+/** Slice: all these regions at one place, in one undo step. Then the right parts are chosen, and the regions that the place does not touch stay whole and chosen. */
+export function sliceRegions(ids: string[], at: number) {
+  const p = project.get(), now = new Map(ids.map(id => [id, [id]]))
+  const slice = (r: Region): Region[] => {
+    if (!ids.includes(r.id) || !cuts(p, r, at)) return [r]
+    // A loop gives up to three parts: before the place, the end of this copy, and the copies after it. Next to the seam of two copies the cut is at the seam.
+    const seam = r.start + Math.round((at - r.start) / r.dur) * r.dur, to = Math.abs(at - seam) > SHORT ? at : seam
+    const parts = r.loop ? carve([r], to, to) : [part(r, r.start, at), { ...part(r, at, r.start + r.dur), id: freshId() }]
+    now.set(r.id, parts.slice(1).map(q => q.id))
+    return parts
+  }
+  edit({ tracks: p.tracks.map(t => t.regions.some(r => ids.includes(r.id)) ? { ...t, regions: t.regions.flatMap(slice) } : t) })
+  choose([...now.values()].flat(), ids)
 }
 /** Takes a time range out of a track. Used when a recording or a pasted region covers old ones. */
 export const carve = (regions: Region[], from: number, to: number) => regions.flatMap(r => {

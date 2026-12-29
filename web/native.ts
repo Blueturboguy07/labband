@@ -366,6 +366,7 @@ const listen = async () => {
   await plugin.addListener('live', d => phone.heard(JSON.parse(d.json)))
   await plugin.addListener('state', d => { try { const r = read<Take | null>(d.reply); phone.state(r.state); if (r.result && 'clip' in r.result) phone.ended(r.result) } catch { /* the core is not open */ } })
   await plugin.addListener('inputs', d => inputs.set(d))
+  await plugin.addListener('saved', ({ fault }) => fault ? tell({ code: fault }) : ui.set({ toast: 'File saved to Downloads' }))
   await plugin.addListener('stream', d => {
     device.set({ on: d.running, ...(d.running && d.mic === false && device.get().mic ? { mic: false } : {}) })
     if (d.running) phone.woke()

@@ -28,7 +28,11 @@ class Host extends WebPlugin {
   async pickAudio() { this.notifyListeners('picked', {}); return { reply: await ask('PICK') } }
   async pickFiles() { const files = JSON.parse(await ask('FILES')); this.notifyListeners('picked', {}); return files.length ? { files } : { cancelled: true } }
   async decode({ file }: { file: string }) { const r = JSON.parse(await ask('DECODE ' + file)); if (r.error) throw new Error(r.error); return r }
-  async share({ path, m4a }: { path: string; m4a?: boolean }) { ((window as { __shared?: string[] }).__shared ??= []).push(path + (m4a ? ' as m4a' : '')) }
+  async share({ path, m4a }: { path: string; m4a?: boolean }) {
+    ((window as { __shared?: string[] }).__shared ??= []).push(path + (m4a ? ' as m4a' : ''))
+    // The person closes the sheet. `window.__copy`: why Android wrote no copy.
+    if (Capacitor.getPlatform() !== 'ios') setTimeout(() => this.notifyListeners('saved', { fault: (window as { __copy?: string }).__copy ?? '' }), 300)
+  }
   // Two microphones, like a phone with a headset. `window.__box = 2`: a USB box with two channels takes their place, and the phone uses it.
   // `window.__deny`: the person does not allow the microphone, and then an iPhone lists nothing.
   private input = ''; private channel = 1; private mic = false
