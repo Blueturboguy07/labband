@@ -215,10 +215,9 @@
 .upd-row { min-height: 64px; padding-block: 6px; } .upd-row .sub { display: block; font-weight: 400; }
 .upd-row .title, .upd-row + .row .title { width: auto; white-space: normal; overflow-wrap: anywhere; }
 .nav { position: absolute; left: 0; right: 0; bottom: 0; height: 50px; background: var(--light-card); color: var(--light-text); box-shadow: 0 40px 0 var(--light-card), 0 -1px 0 var(--light-rule); z-index: 3; }
-.nav.dark { background: var(--bg); color: var(--text); box-shadow: 0 40px 0 var(--bg), 0 -1px 0 var(--line); }
 .nav button { top: 0; height: 50px; }
 .nav button > span { width: 64px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; }
-.nav .on { background: var(--light-fill); } .nav.dark .on { background: var(--surface-2); }
+.nav .on { background: var(--light-fill); }
 .nav i { width: 30px; height: 30px; border-radius: 15px; background: var(--light-text); color: var(--light-ink); display: flex; align-items: center; justify-content: center; }
 .nav i.far { width: 32px; height: 32px; border-radius: 16px; background: var(--brand); color: var(--on-brand); }
 .looks { z-index: 27; } .looks .list { position: absolute; left: 0; right: 0; top: 80px; border-radius: 16px; background: var(--light-card); }

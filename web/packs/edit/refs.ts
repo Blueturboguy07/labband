@@ -32,7 +32,6 @@ export const refs: Record<string, () => State> = {
   'mix-mastering-menu': flat('studioMastering', 'menu'), 'mix-mastering-discard': flat('studioMastering', 'discard'),
 
   'sav-sheet': flat('save'), 'pab-actions': flat('save'), 'sav-form': flat('save', 'form'), 'sav-form-scroll1': flat('save', 'form:173'),
-  'sav-form-additional': flat('save', 'form:383'), 'pub-form': flat('save', 'publish'), 'pub-form-scroll1': flat('save', 'publish:435'), 'pub-additional': flat('save', 'publish:478'),
   'ext-save-dialog': flat('exit'), 'exp-track-m4a-progress': flat('exportAudio', null, { mixer: true }),
   'imp-progress': flat('import'),
   'imp-done': () => arr(three().slice(0, 2), { position: 0, selectedTrack: 'b', selectedRegion: 'rb' }),

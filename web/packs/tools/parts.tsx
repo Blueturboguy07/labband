@@ -10,7 +10,7 @@ export type Tx = {
   preset: string; master: boolean; eq: boolean; eqOn: boolean; knobs: number[]; intensity: number; scroll: number
   split: number; speed: number; pitch: number; loop: boolean; mutes: string[]; progress: number; live: boolean
   genre: string; mood: string; tempo: number; part: number; marks: string[]; check: boolean
-  tab: string; filter: string; sort: string; /** The text of the Library search. null = closed. */ find: string | null; name: string; desc: string; extra: boolean; forks: boolean; step: number; toast: string | null
+  sort: string; /** The text of the Library search. null = closed. */ find: string | null; name: string; desc: string; extra: boolean; step: number; toast: string | null
 }
 const start: Tx = {
   page: '', id: undefined, rev: undefined, menu: null, sheet: null, tip: null, auto: true, string: -1, mode: 'Guitar Standard', open: null, freq: true, chime: true,
@@ -18,7 +18,7 @@ const start: Tx = {
   preset: 'Universal', master: true, eq: false, eqOn: true, knobs: [.5, .5, .5], intensity: 5, scroll: 0,
   split: 0, speed: 1, pitch: 0, loop: false, mutes: [], progress: 28, live: true,
   genre: 'Drift Phonk', mood: 'Bright', tempo: 138, part: 1, marks: [], check: false,
-  tab: 'Projects', filter: 'All', sort: 'Date Modified', find: null, name: 'Night Drive', desc: '', extra: false, forks: false, step: 0, toast: null,
+  sort: 'Date Modified', find: null, name: 'Night Drive', desc: '', extra: false, step: 0, toast: null,
 }
 const store = makeStore<Tx>(start)
 export const tx = { ...store, reset: (p: Partial<Tx> = {}) => store.set({ ...start, ...p }) }
@@ -31,11 +31,10 @@ export const c = (v: string, pct?: number, mix = 'transparent') => pct === undef
 const PATHS = {
   back: 'M20 12H5 M11 5l-7 7 7 7', close: 'M5 5l14 14 M19 5 5 19', down: 'M5 9l7 7 7-7', up: 'M5 15l7-7 7 7',
   download: 'M12 4v11 M7 11l5 5 5-5 M5 20h14', globe: 'M12 3a9 9 0 1 0 .01 0 M3 12h18 M12 3c-6 6-6 12 0 18 6-6 6-12 0-18',
-  lock: 'M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3', heart: 'M12 20C-3 10 6 0 12 8c6-8 15 2 0 12z', person: 'M12 4a4 4 0 1 0 .01 0 M5 20c0-8 14-8 14 0',
-  people: 'M9 6a3 3 0 1 0 .01 0 M3 18c0-6 12-6 12 0 M16 7a2.500 2.500 0 0 1 0 5 M18 14c2 1 3 2 3 4', band: 'M12 3.500a3 3 0 1 0 .01 0 M6 13a3 3 0 1 0 .01 0 M18 13a3 3 0 1 0 .01 0',
+  lock: 'M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3', person: 'M12 4a4 4 0 1 0 .01 0 M5 20c0-8 14-8 14 0',
   trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5', copy: 'M9 9h11v11H9z M5 15H4V4h11v1', edit: 'M4 20l1-5L16 4l4 4L9 19z M14 6l4 4',
-  invite: 'M10 5a3.500 3.500 0 1 0 .01 0 M3 20c0-8 14-8 14 0 M18 6v6 M15 9h6', search: 'M11 4a7 7 0 1 0 .01 0 M16 16l5 5', history: 'M4 6h16 M4 12h8 M4 18h8 M18 13a4 4 0 1 0 .01 0 M18 15v2h2',
-  sort: 'M5 7h14 M5 12h10 M5 17h6', record: 'M12 3a9 9 0 1 0 .01 0 M10 15a2 2 0 1 0 .01 0 M12 17V8c1 3 5 2 4 6', check: 'M4 13l5 5L20 7', dollar: 'M12 3a9 9 0 1 0 .01 0 M15 9c-1-2-6-2-6 1s6 1 6 4-5 3-6 1 M12 6v12',
+  search: 'M11 4a7 7 0 1 0 .01 0 M16 16l5 5', history: 'M4 6h16 M4 12h8 M4 18h8 M18 13a4 4 0 1 0 .01 0 M18 15v2h2',
+  sort: 'M5 7h14 M5 12h10 M5 17h6', record: 'M12 3a9 9 0 1 0 .01 0 M10 15a2 2 0 1 0 .01 0 M12 17V8c1 3 5 2 4 6', check: 'M4 13l5 5L20 7',
   share: 'M14 5l7 6-7 6v-4c-6 0-9 2-11 6 0-7 4-10 11-10z', help: 'M12 3a9 9 0 1 0 .01 0 M9.500 9.500c0-3 5-3 5 0 0 2-2.500 2-2.500 4 M12 17v.2', reset: 'M5 12a7 7 0 1 0 2-5 M6 3v5h5', refresh: 'M19 12a7 7 0 1 1-2-5 M18 3v5h-5',
   hex: 'M12 2.500 20 7v10l-8 4.500L4 17V7z M12 9a3 3 0 1 0 .01 0', loop: 'M5 11V9a3 3 0 0 1 3-3h11 M16 3l3 3-3 3 M19 13v2a3 3 0 0 1-3 3H5 M8 21l-3-3 3-3', stopwatch: 'M9.500 7.400a7 7 0 1 1 0 11.200 M13.500 9v4.500 M11.500 3h4 M5 8.500h4 M2.500 13h5 M5 17.500h4', updown: 'M5.500 15a2.200 2.200 0 1 0 .01 0 M7.700 17V7 M16.500 4v5.500 M13.800 6.500l2.700-2.700 2.700 2.700 M16.500 14.500V20 M13.800 17.500l2.700 2.700 2.700-2.700',
   tracks: 'M3 4.500h18 M14 9.700h7 M3 12h9 M14 14.300h7 M3 19.500h18', recent: 'M4.800 7.500a8.500 8.500 0 1 1-1.300 5 M4 3v4.700h4.700 M12 7.500V12l3 2', marker: 'M12 8a3 3 0 1 0 .01 0 M12 11v10', swap: 'M4 8c2-4 8-4 10 0 M14 4v4h-4 M20 16c-2 4-8 4-10 0 M10 20v-4h4', music: 'M9 18V5l11-2v13 M6 16a3 2.500 0 1 0 .01 0 M17 14a3 2.500 0 1 0 .01 0',

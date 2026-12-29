@@ -14,7 +14,7 @@ export const TURNS = new Set([
   'fx', 'fx/full', 'autopitch', 'retune', 'retune/full', 'retuneHelp', 'takes', 'toSampler',
   'voiceCleaner', 'voiceChanger', 'harmonizer', 'splitRegion',
   'lyrics', 'settings', 'tuner', 'latency', 'latency/step2', 'inputDevice', 'inputChannel', 'exportAudio', 'exportAudio/m4a', 'exportAudio/wav', 'exportAudio/mp3', 'exportAudio/flac', 'exportAudio/ogg', 'import',
-  'save', 'save/form', 'save/publish', 'save/leave',
+  'save', 'save/form', 'save/leave',
   'sheet/new', 'sheet/color', 'sheet/timesig', 'sheet/key', 'sheet/countin',
 ])
 

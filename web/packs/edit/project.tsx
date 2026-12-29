@@ -1,6 +1,6 @@
-// Save, publish, exit, export, import, input device and latency.
+// Save, exit, export, import, input device and latency.
 import { useEffect, useState, type ReactNode } from 'react'
-import { Ask, Fade, Icon, Repeat, Sheet, Toggle, type IconName } from '../../ui'
+import { Ask, Fade, Icon, Repeat, Sheet, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { still, useBack } from '../../feel'
 import { engine } from '../../engine'
@@ -42,9 +42,9 @@ const GENRES: [string, number, number, number][] = [
   ['Baile Funk', 46, 841, 68], ['Desi-Trap', 162, 841, 63], ['Other', 273, 841, 39]]
 const ICONS: IconName[] = ['guitar', 'mic', 'headphones', 'drum', 'sliders', 'note', 'wave', 'keys']
 
-function Genres({ dy, value, pick }: { dy: number; value: string; pick: (g: string) => void }) {
-  if (useWide()) return <div className="ed-genres" style={{ top: 562 + dy }}>{GENRES.map(([name], k) => <button key={name} className="ed-chip" aria-pressed={value === name} onClick={() => pick(name)}><Icon name={ICONS[k % ICONS.length]} size={14} /><span className="t">{name}</span></button>)}</div>
-  return <>{GENRES.map(([name, x, y, w], k) => <button key={name} className="ed-chip" aria-pressed={value === name} style={{ left: pc(x - 30), width: pc(w + 38), top: y + dy - 6, padding: 0, background: value === name ? 'var(--text)' : undefined, color: value === name ? 'var(--ink)' : undefined, fontWeight: 620 }} onClick={() => pick(name)}>
+function Genres({ value, pick }: { value: string; pick: (g: string) => void }) {
+  if (useWide()) return <div className="ed-genres" style={{ top: 562 }}>{GENRES.map(([name], k) => <button key={name} className="ed-chip" aria-pressed={value === name} onClick={() => pick(name)}><Icon name={ICONS[k % ICONS.length]} size={14} /><span className="t">{name}</span></button>)}</div>
+  return <>{GENRES.map(([name, x, y, w], k) => <button key={name} className="ed-chip" aria-pressed={value === name} style={{ left: pc(x - 30), width: pc(w + 38), top: y - 6, padding: 0, background: value === name ? 'var(--text)' : undefined, color: value === name ? 'var(--ink)' : undefined, fontWeight: 620 }} onClick={() => pick(name)}>
     <Icon name={ICONS[k % ICONS.length]} size={14} /><span className="t">{name}</span></button>)}</>
 }
 
@@ -55,59 +55,33 @@ const Row = ({ top, label, icon, onClick }: { top: number; label: string; icon: 
 
 const Label = ({ y, children }: { y: number; children: ReactNode }) => <T x={16} y={y}>{children}</T>
 
-function Form({ publish, start, close }: { publish: boolean; start: number; close: () => void }) {
+function Form({ start, close }: { start: number; close: () => void }) {
   const p = project.use()
   // A name that the user does not change is saved in English.
   const [first] = useState(() => t(own(p.name ?? 'Untitled'))), [name, setName] = useState(first), [about, setAbout] = useState('')
-  const [genre, setGenre] = useState(publish ? '' : 'Other'), [more, setMore] = useState(start > 300 && !publish || start >= 450)
-  const file = library.get().find(f => f.id === p.file)
-  const [flags, setFlags] = useState([publish && !!file?.explicit, false]), [style, setStyle] = useState(0), [cover, setCover] = useState<string>(), mine = usePicture(file ?? { id: '' }), shown = cover ?? mine
-  const done = () => { if (publish) ui.set({ toast: 'Publishing is not available yet' }); else save(name === first ? p.name ?? 'Untitled' : name.trim() || 'Untitled', { about, genre, forks: flags[0], explicit: flags[1] }, cover); close() }
-  const flag = (k: number, label: string, top: number) => <div style={{ position: 'absolute', right: 28, top }}><Toggle label={label} checked={flags[k]} onChange={v => setFlags(flags.map((f, j) => j === k ? v : f))} /></div>
+  const [genre, setGenre] = useState('Other'), file = library.get().find(f => f.id === p.file)
+  const [cover, setCover] = useState<string>(), mine = usePicture(file ?? { id: '' }), shown = cover ?? mine
+  const done = () => { save(name === first ? p.name ?? 'Untitled' : name.trim() || 'Untitled', { about, genre }, cover); close() }
   // Positions are the screen positions of the reference at scroll 0. On a phone on its side, the page is 648 px wide in the middle; `up`: the genres need less height there.
-  const g = publish ? 137 : 0, wide = useWide(), up = wide ? 90 : 0, full = wide ? 'calc(100% - 32px)' : pc(370)
+  const wide = useWide(), up = wide ? 90 : 0, full = wide ? 'calc(100% - 32px)' : pc(370)
   const scroll = (e: HTMLDivElement | null) => { if (e && !e.dataset.set) { e.scrollTop = start; e.dataset.set = '1' } }
-  const bars = Array.from({ length: 48 }, (_, i) => 30 + Math.abs(Math.sin(i * (1.7 + style))) * 130)
   return <div className="page ed-page">
     <div ref={scroll} style={at(0, 56, { right: 0, bottom: 0, overflowY: 'auto', scrollbarWidth: 'none' })}>
-      <div style={{ position: 'relative', top: -56, height: (publish ? 1370 : more ? 1200 : 1000) - up, ...(wide && { width: 'min(100%, 680px)', margin: '0 auto' }) }}>
-        {publish ? <>
-          <button aria-label="Cover style" style={at(16, 140, { right: 16, height: 240, gap: 3 })} onClick={() => setStyle((style + 1) % 4)}>
-            {bars.map((h, i) => <i key={i} style={{ width: 4, height: h, borderRadius: 2, background: 'var(--grip)' }} />)}
-            <i style={{ position: 'absolute', left: 'calc(50% - 73px)', top: 47, width: 146, height: 146, background: 'var(--tick)' }} /></button>
-          <span className="ed-tip" style={at(85, 392, { ...(wide && { left: 'calc(50% - 116px)' }), height: 55, lineHeight: '19px', padding: '8px 13px', whiteSpace: 'pre-line', width: 232, letterSpacing: 0 })}>{'Swipe to pick how your track\nwill look in Feed and Track Page'}</span>
-          {[0, 1, 2, 3].map(k => <i key={k} style={at(182 + k * 12, 473, { ...(wide && { left: `calc(50% + ${k * 12 - 19}px)` }), width: 6, height: 6, borderRadius: 3, background: k === style ? 'var(--text)' : 'var(--tick)' })} />)}
-          <Label y={550}>Description</Label><T x={0} y={550} color="var(--muted)" style={{ left: 'auto', right: 16 }}>{`${about.length}/250`}</T>
-          <textarea className="ed-field" aria-label="Description" maxLength={250} value={about} onChange={e => setAbout(e.target.value)} style={{ top: 581, height: 116, ...(wide && { width: full }) }} />
-        </> : <>
-          <PickCover onPick={setCover} style={at(0, 80, { left: 'calc(50% - 42px)', width: wide ? 80 : 84, height: wide ? 80 : 84, borderRadius: 8, background: shown ? `url(${shown}) center / cover` : 'var(--surface-1)', color: 'var(--muted)' })}>{!shown && <Icon name="note" size={36} />}</PickCover>
-          <Label y={188}>Name</Label>
-          <input className="ed-field" aria-label="Name" value={name} onChange={e => setName(e.target.value)} style={wide ? { top: 211, height: 38, width: full, padding: '7px 12px' } : { top: 206, height: 48, width: full }} />
-          <Label y={273}>Description</Label><T x={0} y={273} color="var(--muted)" style={{ left: 'auto', right: 16 }}>{`${about.length}/250`}</T>
-          <textarea className="ed-field" aria-label="Description" maxLength={250} value={about} onChange={e => setAbout(e.target.value)} style={{ top: 298, height: 116, width: full }} />
-          <Label y={436}>Mastering</Label>
-          <Row top={463} label={p.mastering ?? 'None'} icon="sliders" onClick={() => ui.set({ slot: 'studioMastering' })} />
-        </>}
-        <Label y={535 + (publish ? 170 : 0)}>Genres</Label>
-        <Genres dy={publish ? 166 : g} value={genre} pick={setGenre} />
-        <T x={0} y={(publish ? 1040 : 874) - up} size={12} line={16} color="var(--muted)" style={{ left: publish ? 16 : '50%', transform: publish ? undefined : 'translateX(-50%)' }}>Choose the right genre to find your target audience.</T>
-        {publish && <><Label y={1071 - up}>Mastering</Label><Row top={1094 - up} label={p.mastering ?? 'None'} icon="note" onClick={() => ui.set({ slot: 'studioMastering' })} /></>}
-        <button style={at(16, (publish ? 1158 : 926) - (wide ? 97 : 0), { right: 16, height: wide ? 33 : 19, justifyContent: 'space-between' })} onClick={() => setMore(!more)}><span className="t" style={{ fontWeight: 450 }}>Additional Settings</span><Icon name={more ? 'up' : 'down'} size={16} /></button>
-        {more && !publish && <div className="ed-card" style={at(16, 953 - up, { right: 16, height: 200 })}>
-          <T x={16} y={12} size={16} line={22}>Allow Forks</T><span style={{ position: 'absolute', left: 16, top: 36, width: 270, color: 'var(--muted)', fontSize: 12, lineHeight: '16px' }}>Enabling forks lets others start their projects using your published revisions and feature them in their videos, helping your music reach more listeners.</span>
-          {flag(0, 'Allow Forks', -941)}
-          <T x={16} y={125} size={16} line={22}>Explicit Content</T><T x={56} y={174} size={16} line={22}>Select Band</T><span style={at(16, 173, { display: 'flex' })}><Icon name="people" /></span>
-        </div>}
-        {more && !publish && <>{flag(0, 'Allow Forks', 989 - up)}{flag(1, 'Explicit Content', 1065 - up)}</>}
-        {more && publish && <><div className="ed-card" style={at(16, 1194 - up, { right: 16, height: 130 })} />
-          <T x={28} y={1207 - up} size={16} line={22}>Explicit Content</T>{flag(0, 'Explicit Content', 1194 - up)}
-          <T x={28} y={1258 - up} size={16} line={22}>Unlisted</T>{flag(1, 'Unlisted', 1258 - up)}
-          <span style={{ position: 'absolute', left: 28, top: 1281 - up, width: wide ? 'calc(100% - 140px)' : 290, color: 'var(--muted)' }}>An unlisted track will be public but it won’t appear in public feeds. <u>Learn More</u></span></>}
+      <div style={{ position: 'relative', top: -56, height: 900 - up, ...(wide && { width: 'min(100%, 680px)', margin: '0 auto' }) }}>
+        <PickCover onPick={setCover} style={at(0, 80, { left: 'calc(50% - 42px)', width: wide ? 80 : 84, height: wide ? 80 : 84, borderRadius: 8, background: shown ? `url(${shown}) center / cover` : 'var(--surface-1)', color: 'var(--muted)' })}>{!shown && <Icon name="note" size={36} />}</PickCover>
+        <Label y={188}>Name</Label>
+        <input className="ed-field" aria-label="Name" value={name} onChange={e => setName(e.target.value)} style={wide ? { top: 211, height: 38, width: full, padding: '7px 12px' } : { top: 206, height: 48, width: full }} />
+        <Label y={273}>Description</Label><T x={0} y={273} color="var(--muted)" style={{ left: 'auto', right: 16 }}>{`${about.length}/250`}</T>
+        <textarea className="ed-field" aria-label="Description" maxLength={250} value={about} onChange={e => setAbout(e.target.value)} style={{ top: 298, height: 116, width: full }} />
+        <Label y={436}>Mastering</Label>
+        <Row top={463} label={p.mastering ?? 'None'} icon="sliders" onClick={() => ui.set({ slot: 'studioMastering' })} />
+        <Label y={535}>Genres</Label>
+        <Genres value={genre} pick={setGenre} />
       </div>
     </div>
     <div style={at(0, 0, { right: 0, height: 56, background: 'var(--bg)' })}>
       <button aria-label="Back" style={at(4, 4, { width: 48, height: 48 })} onClick={() => close()}><Icon name="back" /></button>
-      <T x={52} y={16} size={18} line={24} weight={620}>{publish ? 'Publish Revision' : 'New Project'}</T>
+      <T x={52} y={16} size={18} line={24} weight={620}>New Project</T>
       <button aria-label="Done" style={{ position: 'absolute', right: 4, top: 4, width: 48, height: 48 }} onClick={done}><Icon name="check" /></button>
     </div>
   </div>
@@ -117,11 +91,11 @@ export function Save({ close }: SlotProps) {
   const panel = ui.use(u => u.panel)
   const [page, at0 = '0'] = (panel ?? '').split(':')
   const shut = () => { ui.set({ panel: null }); close() }
-  if (page === 'form' || page === 'publish') return <Form publish={page === 'publish'} start={+at0} close={shut} />
+  if (page === 'form') return <Form start={+at0} close={shut} />
   // A project that is in the Library already gets a new version at once.
   const again = () => { const p = project.get(); if (!p.file) return ui.set({ panel: 'form' }); shut(); save(p.name ?? 'Untitled') }
-  const rows: [string, IconName, () => void][] = [['Save', 'save', again], ['Publish', 'globe', () => ui.set({ panel: 'publish' })], ['Record Video', 'target', () => ui.set({ slot: 'videoMix', panel: 'song' })]]
-  return <Fade onClose={shut}><div className="ask" role="dialog" aria-label="Project Actions" style={{ height: 251, padding: 0, borderRadius: 8 }}>
+  const rows: [string, IconName, () => void][] = [['Save', 'save', again], ['Record Video', 'target', () => ui.set({ slot: 'videoMix', panel: 'song' })]]
+  return <Fade onClose={shut}><div className="ask" role="dialog" aria-label="Project Actions" style={{ height: 188, padding: 0, borderRadius: 8 }}>
     <T x={16} y={18} size={20} line={25} weight={450}>Project Actions</T>
     {rows.map(([label, icon, run], k) => <button key={label} style={at(0, 61 + k * 63.5, { right: 0, height: 63.5, borderTop: '1px solid var(--line-strong)', justifyContent: 'flex-start', paddingLeft: 48, fontSize: 16, fontWeight: 450 })} onClick={run}>
       <span style={at(16, 21, { color: 'var(--muted)', display: 'flex' })}><Icon name={icon} size={20} /></span><span className="t">{label}</span></button>)}
