@@ -116,7 +116,7 @@ pub fn dialed(name: &str, v: &[f32]) -> Patch {
         let calm = if open { 1.0 } else { (std::f32::consts::FRAC_1_SQRT_2 / q).powf(0.35 * ((1.0 - v[0]) * 8.0).min(1.0)) };
         Patch { body: Body::Plain(form), cut: if open { 0.0 } else { 60.0 * (20_000.0f32 / 60.0).powf(v[0]) }, q, a: 0.005 + v[2] * v[2] * 2.0, s: 1.0, r: 0.03 + v[3] * v[3] * 3.0, detune: v[4] * v[4] * 0.5, gain: gain * calm, ..BASE }
     };
-    match name { "Sine" => return plain(Form::Sine, 0.51), "Triangle" => return plain(Form::Triangle, 0.6), "Square" => return plain(Form::Square, 0.36), "Saw" => return plain(Form::Saw, 0.56), _ => {} }
+    match name { "Sine" => return plain(Form::Sine, 0.44), "Triangle" => return plain(Form::Triangle, 0.5), "Square" => return plain(Form::Square, 0.32), "Saw" => return plain(Form::Saw, 0.48), _ => {} }
     let p = patch(name);
     let glide = |x: f32| x * x * 0.6;
     match name {
@@ -255,10 +255,12 @@ impl Tone {
         let (attack, release) = (1.0 / (p.a * FS), slow(p.r * 0.35));
         let strength = (0.25 + 0.75 * self.vel * self.vel) * p.gain * 0.34;
         let step = [0.0, 1.0, -1.0].map(|d: f32| self.hz * (d * p.detune / 12.0).exp2() / FS);
-        // Two more waves, one at each side. All together are as loud as one alone.
+        // Two more waves, one at each side. All together are about as loud as one alone, and a chord stays under the limiter.
         let (wide, side) = (p.detune > 0.0, soft((p.detune * 50.0).min(1.0)));
-        let all = if wide { 1.0 / (1.0 + 1.09 * side * side).sqrt() } else { 1.0 };
+        let all = if wide { 1.0 / (1.0 + 1.8 * side * side).sqrt() } else { 1.0 };
         let knobs = (p.cut > 0.0).then(|| Svf::knobs(p.cut, p.q));
+        // From here the two sides move away, so a small Detune does not cancel the wave.
+        if self.age == 0 || !wide { self.ph[1] = (self.ph[0] + 0.2).fract(); self.ph[2] = (self.ph[0] + 0.8).fract() }
         let next = |x: &mut f32, t: f32| { let y = read(*x); *x += t; *x -= x.floor(); y };
         for (l, r) in l.iter_mut().zip(r.iter_mut()) {
             self.rest = self.rest.map(|x| if x.abs() < 1e-6 { 0.0 } else { x * 0.99 });

@@ -50,11 +50,11 @@ fn a_wave_starts_and_ends_without_a_click() {
 
 #[test]
 fn a_chord_of_eight_notes_stays_clean() {
-    for name in WAVES { for v in [PLAIN, turned(4, 1.0), [0.6, 1.0, 0.0, 0.2, 0.0], [0.4, 1.0, 0.0, 0.2, 1.0]] {
-        let hits: Vec<Hit> = [48, 52, 55, 59, 62, 65, 69, 72].map(|note| Hit { at: 0, len: 72_000, note, vel: 0.9 }).to_vec();
+    for name in WAVES { for v in [PLAIN, turned(4, 1.0), turned(4, 0.2), [0.6, 1.0, 0.0, 0.2, 0.0], [0.4, 1.0, 0.0, 0.2, 1.0]] {
+        let hits: Vec<Hit> = [48, 52, 55, 59, 62, 65, 69, 72].map(|note| Hit { at: 0, len: 72_000, note, vel: 1.0 }).to_vec();
         let peak = top(&play(&Sound::Keys(dialed(name, &v)), &hits, 96_000));
-        // The faders of the track and of the song take 6 dB away, and the limiter begins after them.
-        assert!((0.1..1.6).contains(&peak), "{name} {v:?}: {peak}");
+        // At the start of the faders the limiter begins at 1.
+        assert!((0.1..1.0).contains(&peak), "{name} {v:?}: {peak}");
     } }
 }
 
