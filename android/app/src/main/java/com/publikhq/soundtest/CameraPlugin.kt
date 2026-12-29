@@ -2,16 +2,11 @@ package com.publikhq.soundtest
 
 import android.Manifest
 import android.content.ClipData
-import android.content.ContentValues
-import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.media.MediaScannerConnection
 import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.util.Base64
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -176,7 +171,7 @@ internal class CameraPlugin : Plugin() {
     }
     @PermissionCallback
     private fun photosAnswer(call: PluginCall) = if (getPermissionState("photos") == PermissionState.GRANTED) saveNow(call) else call.reject("photos_denied", "photos_denied")
-    private fun saveNow(call: PluginCall) = work(call) { Photos.save(context, mine(call.getString("path"), dir)); null }
+    private fun saveNow(call: PluginCall) = work(call) { Outside.video(context, mine(call.getString("path"), dir)); null }
 
     @PluginMethod
     fun share(call: PluginCall) = work(call) {
@@ -205,35 +200,4 @@ internal class CameraPlugin : Plugin() {
 
     override fun handleOnStop() = camera.leave()
     override fun handleOnDestroy() { queue.execute { runCatching { camera.close() } }; queue.shutdown() }
-}
-
-/** The videos of the phone, folder "Movies/LabBand". */
-internal object Photos {
-    fun save(context: Context, file: File) {
-        try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                val store = context.contentResolver
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/LabBand")
-                    put(MediaStore.Video.Media.IS_PENDING, 1)
-                }
-                val uri = store.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values) ?: throw CameraFault("disk_error", "no entry")
-                try {
-                    store.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
-                    store.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-                } catch (e: Exception) { store.delete(uri, null, null); throw e }
-            } else {
-                @Suppress("DEPRECATION")
-                val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "LabBand").apply { mkdirs() }
-                val target = generateSequence(1) { it + 1 }.map { File(folder, if (it == 1) file.name else "${file.nameWithoutExtension} ($it).mp4") }.first { !it.exists() }
-                try { file.copyTo(target) } catch (e: Exception) { target.delete(); throw e }
-                MediaScannerConnection.scanFile(context, arrayOf(target.path), arrayOf("video/mp4"), null)
-            }
-        } catch (e: CameraFault) { throw e } catch (e: Exception) {
-            val full = Environment.getExternalStorageDirectory().usableSpace < file.length() + 1_000_000
-            throw CameraFault(if (full) "disk_full" else "disk_error", e.message ?: "the video is not saved", e)
-        }
-    }
 }

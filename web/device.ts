@@ -48,6 +48,7 @@ const TEXT: Record<string, string> = {
   no_files: 'This phone has no window for files. Turn on the app “Files” in the phone settings',
   camera_failed: 'The camera did not start. Close other apps that use it and try again',
   no_camera: 'This phone has no other camera',
+  files_denied: 'Allow storage in the phone settings to save files to Downloads',
   photos_denied: 'Allow photos in the phone settings to save the video',
   disk_full: 'The phone is full. Free some space and try again',
   heat: 'The phone is too hot, so the recording stopped',

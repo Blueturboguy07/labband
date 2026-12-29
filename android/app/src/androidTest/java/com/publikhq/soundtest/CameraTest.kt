@@ -132,7 +132,7 @@ class CameraTest : FilmTools() {
             release()
         }
 
-        Photos.save(context, video)
+        Outside.video(context, video)
         var found = 0
         for (i in 0 until 50) {
             context.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.SIZE), "${MediaStore.Video.Media.DISPLAY_NAME} LIKE 'My Song%'", null, null)!!.use {

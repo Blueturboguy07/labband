@@ -1,14 +1,22 @@
 package com.publikhq.soundtest
 
+import android.Manifest
+import android.content.ContentUris
 import android.media.AudioFormat
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Random
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.PI
@@ -18,12 +26,15 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Files of assets/import come from another app (TestFiles) into a song. */
 @RunWith(AndroidJUnit4::class)
 class ImportTest {
+    @get:Rule val files: GrantPermissionRule = GrantPermissionRule.grant(*listOfNotNull(Manifest.permission.WRITE_EXTERNAL_STORAGE.takeIf { Build.VERSION.SDK_INT < 29 }).toTypedArray())
+
     private companion object {
         /** A file that an import left when Android stopped the app. This is there before the app makes its [Studio]. */
         val left = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "project/import/left.f32").apply { parentFile!!.mkdirs(); writeText("left") }
@@ -86,6 +97,70 @@ class ImportTest {
         fails("gone", "ok.mp3", "not_found", "mp3, ")
         fails("locked", "ok.mp3", "file_unread", "mp3, SecurityException")
         fails("broken", "ok.mp3", "file_unread", "mp3, ")
+    }
+
+    /** The names of the files in the folder "Download" with this text. */
+    private fun downloads(part: String): List<Pair<String, Long>> =
+        if (Build.VERSION.SDK_INT < 29) File(Environment.getExternalStorageDirectory(), "Download").listFiles().orEmpty().filter { part in it.name }.map { it.name to it.length() }
+        else context.contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads._ID), "${MediaStore.Downloads.DISPLAY_NAME} LIKE ?", arrayOf("%$part%"), null)!!
+            // Not the column SIZE: Android 10 leaves it at 0 for bytes that are no sound.
+            .use { c -> generateSequence { if (c.moveToNext()) c.getString(0) to context.contentResolver.openFileDescriptor(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(1)), "r")!!.use { it.statSize } else null }.toList() }
+
+    /** Reports da96ce86 and f1cfb398: "I can't figure out the export destination". */
+    @Test fun anExportIsInTheFolderDownload() {
+        val folder = File(context.cacheDir, "out").apply { deleteRecursively(); mkdirs() }
+        try {
+            for (end in listOf("wav", "m4a", "mp3", "flac", "ogg", "mid", "jpg")) {
+                val mine = "Mix ${UUID.randomUUID()}"
+                val file = File(folder, "$mine.$end").apply { writeBytes(ByteArray(300_000) { it.toByte() }) }
+                repeat(3) { Outside.download(context, file) }
+                val there = downloads(mine)
+                assertEquals("$there", 3, there.map { it.first }.toSet().size)
+                // Each file keeps its ending: "Song.wav (1)" opens nowhere. The three names can have two different minutes.
+                assertTrue("$there", there.all { (name, size) -> Regex(Regex.escape(mine) + " \\d{4}-\\d\\d-\\d\\d \\d\\d_\\d\\d( ?\\(\\d\\))?\\." + end).matches(name) && size == 300_000L })
+            }
+            // A name that the file system of the project takes and the one of the folder "Download" does not.
+            val mine = UUID.randomUUID().toString().take(8)
+            val file = File(folder, "$mine what? \"a:b\" <c>|* " + "\uD83C\uDFB8".repeat(40) + ".wav").apply { writeText("sound") }
+            Outside.download(context, file)
+            assertTrue("${downloads(mine)}", downloads(mine).single().first.let { it.endsWith(".wav") && '?' !in it })
+        } finally {
+            folder.deleteRecursively()
+            if (Build.VERSION.SDK_INT < 29) File(Environment.getExternalStorageDirectory(), "Download").listFiles().orEmpty().filter { it.name.startsWith("Mix ") }.forEach { it.delete() }
+            else context.contentResolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, "${MediaStore.Downloads.DISPLAY_NAME} LIKE 'Mix %'", null)
+        }
+    }
+
+    /** Report 9162d3a8: a song needed 5 to 10 s. Now many packets are in one buffer, and the sound is the same to the last bit. */
+    @Test fun manyPacketsInOneBufferGiveTheSameSound() {
+        val folder = File(context.cacheDir, "packets").apply { deleteRecursively(); mkdirs() }
+        try {
+            val core = Native.create(folder.path.toByteArray())
+            fun say(command: JSONObject) = JSONObject(String(Native.command(core, command.toString().toByteArray()))).also { assertTrue("$it", it.getBoolean("ok")) }.optJSONObject("result")
+            // 48 s of notes and noise. A part is silent.
+            val noise = Random(7)
+            val sound = ByteBuffer.allocate(48 * 48_000 * 8).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until 48 * 48_000) {
+                val t = i / 48_000.0
+                val note = sin(2 * PI * (220 + 55 * (t.toInt() % 7)) * t) * .4
+                val hit = noise.nextGaussian() * .3 * Math.exp(-(t % .5) * 12)
+                for (side in 0..1) sound.putFloat(if (t in 22.0..26.0) 0f else (note + hit * (.5 + side)).toFloat())
+            }
+            val raw = File(folder, "in.f32").apply { writeBytes(sound.array()) }
+            val clip = say(JSONObject().put("cmd", "clip.import").put("path", raw.path).put("rate", 48_000).put("channels", 2).put("name", "x"))!!.getString("clip")
+            say(JSONObject("""{"cmd":"session.set","song":{"tracks":[{"id":"a","vol":0.75,"pan":0.5,"sound":null,"audio":[{"clip":"$clip","at":0,"dur":48}]}],"end":48,"beat":0.5,"beats":4,"master":0.75}}"""))
+            fun export(format: String) = File(say(JSONObject().put("cmd", "export.render").put("name", "Song").put("format", format))!!.getString("path"))
+            for (file in listOf(export("mp3"), M4a.from(export("wav")))) {
+                val (one, many) = listOf("one.f32", "many.f32").map { File(folder, it) }
+                var told = 0.0
+                // With an end that no song reaches, each buffer has one packet.
+                val slow = BeatDecoder.decode(context, Uri.fromFile(file), one, until = Long.MAX_VALUE - 1)
+                assertEquals(file.name, slow, BeatDecoder.decode(context, Uri.fromFile(file), many) { told = it })
+                assertEquals("${file.name}: one packet at a time", emptySet<String>(), BeatDecoder.alone)
+                assertTrue("${file.name}: another sound", one.readBytes().contentEquals(many.readBytes()))
+                assertEquals(1.0, told, .03)
+            }
+        } finally { folder.deleteRecursively() }
     }
 
     /** HE-AAC: some decoders say the half rate and mono, and correct it after the first data. */

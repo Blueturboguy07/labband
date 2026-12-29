@@ -16,14 +16,16 @@ const work = async (json: string) => {
   if (broken && broken--) return JSON.stringify({ ok: false, error: 'encode_failed' })
   return reply({ path: `${has}/${v.track ?? 'all'}/${v.name}.${v.format}` })
 }
+/** The events of the phone. */
+const hear: Record<string, (d: unknown) => void> = {}
 const calls: Record<string, (o: any) => Promise<unknown>> = {
   command: ({ json }: { json: string }) => { const done = queue.then(() => work(json)); queue = done; return done.then(reply => ({ reply })) },
   share: async ({ path, m4a }: { path: string; m4a?: boolean }) => { files.push(path + (m4a ? ' as m4a' : '')) }, start: async () => ({ reply: reply(null), mic: true }), volume: async () => ({ volume: 1 }) }
 Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform: { name: 'android', plugins: {} }, Capacitor: {
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }] }],
-  nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: () => '1' }, document: { ...events, hidden: false }, requestAnimationFrame: () => 0, cancelAnimationFrame: none, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none } })
+  nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: (_: string, __: string, o: { eventName: string }, f: (d: unknown) => void) => { hear[o.eventName] = f; return '1' } }, document: { ...events, hidden: false }, requestAnimationFrame: () => 0, cancelAnimationFrame: none, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
-const [{ project, track }, native, { engine, stage, useSound }] = await Promise.all(['/store.ts', '/native.ts', '/engine.ts'].map(f => vite.ssrLoadModule(f)))
+const [{ project, track, ui }, native, { engine, stage, useSound }] = await Promise.all(['/store.ts', '/native.ts', '/engine.ts'].map(f => vite.ssrLoadModule(f)))
 useSound(native.phone)
 await native.open()
 const open = (...ids: string[]) => project.set({ tracks: ids.map(id => track(id, id, 1, [])) }), made = () => files.splice(0)
@@ -66,6 +68,10 @@ await late[0]; await held
 is.deepEqual(made(), ['other/all/Song.wav'])
 is.ok(!songs.slice(sent).includes('other'))
 project.set({ transport: 'stopped' })
+
+// Reports da96ce86 and f1cfb398: nobody found an exported file. Android writes a copy into Downloads, and the page says so when the share sheet is closed.
+const says = (fault: string) => { ui.set({ toast: null }); hear.saved({ fault }); return ui.get().toast }
+is.deepEqual(['', 'files_denied', 'disk_full'].map(says), ['File saved to Downloads', 'Allow storage in the phone settings to save files to Downloads', 'The phone is full. Free some space and try again'])
 
 await vite.close()
 console.log('exports ok')

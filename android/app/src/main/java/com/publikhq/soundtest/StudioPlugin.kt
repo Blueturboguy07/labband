@@ -33,7 +33,10 @@ import java.util.UUID
 import kotlin.concurrent.thread
 
 /** The plugin of contracts/CONNECTOR.md. The work is in [Studio]. */
-@CapacitorPlugin(name = "Studio", permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "mic")])
+@CapacitorPlugin(name = "Studio", permissions = [
+    Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "mic"),
+    Permission(strings = [Manifest.permission.WRITE_EXTERNAL_STORAGE], alias = "files"),
+])
 internal class StudioPlugin : Plugin(), Studio.Listener {
     private val studio by lazy { Studio.get(context) }
 
@@ -259,8 +262,24 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         }
     }
 
+    /** The copy of the last export in "Download": "" = it is there, else the reason why not. Behind the share sheet nobody reads a message, so the page hears of it when the person is back. */
+    private var copied: String? = null
+    override fun handleOnResume() { copied?.let { copied = null; notifyListeners("saved", JSObject().put("fault", it)) } }
+
+    /** Android 8 and 9 ask before an app writes into "Download". One question for each start of the app is enough: the share sheet opens in any case. */
+    private var asked = false
+    private fun mayWrite() = Build.VERSION.SDK_INT >= 29 || getPermissionState("files") == PermissionState.GRANTED
+
     @PluginMethod
     fun share(call: PluginCall) {
+        if (mayWrite() || asked) return shareNow(call)
+        asked = true
+        requestPermissionForAlias("files", call, "filesAnswer")
+    }
+    @PermissionCallback
+    private fun filesAnswer(call: PluginCall) = shareNow(call)
+
+    private fun shareNow(call: PluginCall) {
         val file = File(call.getString("path") ?: return call.reject("path is missing")).canonicalFile
         if (!file.path.startsWith(studio.projectDir.canonicalPath + File.separator) || !file.isFile) {
             return call.reject("The file is not in the project")
@@ -268,6 +287,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         thread(name = "studio-share") {
             try {
                 val item = if (call.getBoolean("m4a") == true) M4a.from(file) else file
+                val copy = if (!mayWrite()) "files_denied" else try { Outside.download(context, item); "" } catch (e: CameraFault) { e.code }
                 val type = when (item.extension) { "wav" -> "audio/wav"; "m4a" -> "audio/mp4"; "mp3" -> "audio/mpeg"; "flac" -> "audio/flac"; "ogg" -> "audio/ogg"; "mid" -> "audio/midi"; "jpg" -> "image/jpeg"; else -> "application/octet-stream" }
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", item)
                 val send = Intent(Intent.ACTION_SEND).setType(type)
@@ -275,10 +295,12 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
                 send.clipData = ClipData.newRawUri(item.name, uri)
                 activity.runOnUiThread {
                     try {
+                        copied = copy
                         activity.startActivity(Intent.createChooser(send, null))
                         call.resolve()
                     } catch (e: Exception) {
-                        call.reject(e.message ?: "The share sheet does not open")
+                        // Without a sheet, the copy is still there.
+                        if (copy.isEmpty()) { handleOnResume(); call.resolve() } else { copied = null; call.reject(e.message ?: "The share sheet does not open") }
                     }
                 }
             } catch (e: Exception) {
