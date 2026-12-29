@@ -1,5 +1,6 @@
 //! A phone for tests: the real core with a made-up microphone and a recorded loudspeaker, in real time.
 //! One request per line on stdin, one answer per line on stdout, both start with a number: `7 {"cmd":"state.get"}`.
+//! BLOCK=4096 = a phone that asks for so many frames at once (256 without it).
 //! `7 POLL` = live values. `7 HEAR 2.5 out.wav` = the last 2.5 s of the loudspeaker: level in dB, pitch, WAV file.
 //! `7 MIC off|sing|loop|FILE.wav` = what the microphone hears. `loop` = the loudspeaker, 1024 frames late and quieter.
 use serde_json::json;
@@ -38,17 +39,17 @@ fn main() {
     let run = Arc::new(AtomicBool::new(true));
     let looped = Arc::new(AtomicBool::new(false));
     let audio = { let (engine, mic, heard, run, looped) = (engine.clone(), mic.clone(), heard.clone(), run.clone(), looped.clone()); std::thread::spawn(move || {
-        const N: usize = 256;
-        let (mut input, mut output) = ([0.0f32; N], [0.0f32; N * 2]);
+        let n = std::env::var("BLOCK").ok().and_then(|x| x.parse().ok()).unwrap_or(256usize);
+        let (mut input, mut output) = (vec![0.0f32; n], vec![0.0f32; n * 2]);
         let (start, mut frame) = (Instant::now(), 0usize);
         while run.load(Relaxed) {
             { let m = mic.lock().unwrap(); for (i, x) in input.iter_mut().enumerate() { *x = if m.is_empty() { 0.0 } else { m[(frame + i) % m.len()] } } }
             if looped.load(Relaxed) { let h = heard.lock().unwrap(); let at = h.len().saturating_sub(2048); for (i, x) in input.iter_mut().enumerate() { *x = h.get(at + i * 2).copied().unwrap_or(0.0) * 0.3 } }
             // The clock of the browser is `performance.timeOrigin + performance.now()`. The newest frame of the block is heard now.
-            engine.shared.clock.store(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64 - N as i64 * 1_000_000_000 / 48_000, Relaxed);
+            engine.shared.clock.store(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64 - n as i64 * 1_000_000_000 / 48_000, Relaxed);
             engine.process(Some(&input), &mut output);
             { let mut h = heard.lock().unwrap(); h.extend_from_slice(&output); let extra = h.len().saturating_sub(48_000 * 2 * 120); if extra > 48_000 * 20 { h.drain(..extra); } }
-            frame += N;
+            frame += n;
             let due = start + Duration::from_secs_f64(frame as f64 / 48_000.0);
             if let Some(d) = due.checked_duration_since(Instant::now()) { std::thread::sleep(d) }
         }

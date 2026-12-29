@@ -69,7 +69,9 @@ class Phone implements Sound {
 
   // ---- transport ----
   private go(at: number) { this.base = at; this.since = performance.now(); this.trust = this.since + 250; this.moving = true; cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(this.tick) }
-  private halt() { this.moving = false; cancelAnimationFrame(this.frame); levels.left = levels.right = 0; levels.tones = null }
+  /** Levels that nobody heard yet: when, left, right. */
+  private loud: [number, number, number][] = []
+  private halt() { this.moving = false; cancelAnimationFrame(this.frame); this.loud = []; levels.left = levels.right = 0; levels.tones = null }
   private now() { return this.base + (performance.now() - this.since) / 1000 }
   private place(when: number) {
     const p = source(), bar = p.beats * (60 / p.tempo) * (4 / p.note), end = p.cycleTo * bar, t = this.base + (when - this.since) / 1000
@@ -307,7 +309,10 @@ class Phone implements Sound {
   // ---- reports ----
   heard(l: Live) {
     const now = performance.now()
-    levels.input = l.input; levels.left = l.left; levels.right = l.right; levels.done = l.progress; levels.tones = l.tones ?? null
+    // The core is ahead of the loudspeaker: the master level waits until the person hears it. A report comes each 33 ms.
+    this.loud.push([now + device.get().latency.outMs - 16, l.left, l.right])
+    while (this.loud[0]?.[0] <= now) [, levels.left, levels.right] = this.loud.shift()!
+    levels.input = l.input; levels.done = l.progress; levels.tones = l.tones ?? null
     Object.assign(ear, l.tuner)
     if (!this.moving) return
     if (now < this.trust && !(l.playing && Math.abs(l.position - this.now()) < .3)) return

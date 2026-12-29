@@ -163,15 +163,16 @@ impl Engine {
 
     pub fn poll(&self) -> String {
         let s = &self.shared;
-        let take = |cell: &std::sync::atomic::AtomicU32| f32::from_bits(cell.swap(0, Relaxed));
+        let level = |cell: &std::sync::atomic::AtomicU32| f32::from_bits(cell.load(Relaxed));
         let mut live = json!({
             "position": s.position.load(Relaxed) as f64 / SR as f64,
             "playing": s.playing.load(Relaxed), "recording": s.recording.load(Relaxed), "counting": s.counting.load(Relaxed), "monitor": s.monitor.load(Relaxed), "rounds": s.rounds.load(Relaxed),
-            "input": take(&s.input_peak), "left": take(&s.left), "right": take(&s.right),
+            "input": level(&s.input_peak), "left": level(&s.left), "right": level(&s.right),
             "tuner": {"voiced": s.voiced.load(Relaxed), "sung": f32::from_bits(s.sung.load(Relaxed)), "target": f32::from_bits(s.target.load(Relaxed))},
             "xruns": s.xruns.load(Relaxed), "callbacks": s.callbacks.load(Relaxed), "bufferFrames": s.frames_max.load(Relaxed),
             "fault": s.panicked.load(Relaxed), "revived": s.revived.load(Relaxed), "progress": s.progress.load(Relaxed),
         });
+        s.read.store(true, Relaxed);
         if let Some(t) = s.scope.tones() { live["tones"] = json!(t) }
         live.to_string()
     }

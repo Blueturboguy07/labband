@@ -33,6 +33,8 @@ pub struct Shared {
     pub input_peak: AtomicU32,
     pub left: AtomicU32,
     pub right: AtomicU32,
+    /// `poll` read the three levels. They stay until the next sound is ready: some phones ask only each 85 ms.
+    pub read: AtomicBool,
     pub sung: AtomicU32,
     pub target: AtomicU32,
     pub voiced: AtomicBool,
@@ -42,9 +44,10 @@ pub struct Shared {
     pub progress: AtomicU32,
 }
 impl Shared {
-    fn raise(cell: &AtomicU32, value: f32) {
-        // The audio thread is the only writer of larger values; `poll` swaps in 0. A lost race costs one meter frame.
-        if value > f32::from_bits(cell.load(Relaxed)) { cell.store(value.to_bits(), Relaxed) }
+    /// The loudest place since the last `poll`. A lost race costs one meter frame.
+    fn level(&self, peak: [f32; 3]) {
+        let new = self.read.swap(false, Relaxed);
+        for (cell, x) in [&self.input_peak, &self.left, &self.right].into_iter().zip(peak) { if new || x > f32::from_bits(cell.load(Relaxed)) { cell.store(x.to_bits(), Relaxed) } }
     }
 }
 
@@ -157,12 +160,14 @@ pub struct Audio {
     pub back: f32,
     /// `Shared::clock` of this piece.
     pub clock: i64,
+    /// Peak of the microphone, left and right in this callback.
+    pub peak: [f32; 3],
 }
 
 impl Audio {
     pub fn new(inbox: Consumer<Msg>, trash: Producer<Trash>, shared: Arc<Shared>) -> Self {
         Self { inbox, trash, shared, plan: Box::new(Plan::empty()), ear: Ear::new(), master: Master::new(), recording: None, calibration: None, jam: None, preview: None,
-            playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0, back: 1.0, clock: 0 }
+            playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0, back: 1.0, clock: 0, peak: [0.0; 3] }
     }
     fn discard(&mut self, item: Trash) {
         // A full queue leaks the item. That is safer than a free on this thread.
@@ -270,6 +275,7 @@ impl Audio {
             at += n;
         }
         let s = &self.shared;
+        s.level(std::mem::take(&mut self.peak));
         s.position.store(self.pos, Relaxed);
         s.playing.store(self.playing, Relaxed);
         s.recording.store(self.taking.is_some(), Relaxed);
@@ -287,7 +293,7 @@ impl Audio {
 
     fn chunk(&mut self, mic: &[f32], out: Option<&mut [f32]>) {
         let n = mic.len();
-        Shared::raise(&self.shared.input_peak, mic.iter().fold(0.0, |p, s| p.max(s.abs())));
+        self.peak[0] = mic.iter().fold(self.peak[0], |p, s| p.max(s.abs()));
         if self.calibration.is_some() { return self.calibrate(mic, out) }
         if let Some(r) = self.recording.as_mut() {
             let skip = r.skip.min(n as i64).max(0) as usize;
@@ -347,12 +353,10 @@ impl Audio {
         self.step(n);
         self.master.run(left, right);
         if self.back < 1.0 { for i in 0..n { let w = soft(toward(&mut self.back, 1.0, RAMP * 2.0)); left[i] *= w; right[i] *= w } }
-        let mut peak = [0.0f32; 2];
         for i in 0..n {
             out[i * 2] = left[i]; out[i * 2 + 1] = right[i];
-            peak = [peak[0].max(left[i].abs()), peak[1].max(right[i].abs())];
+            self.peak = [self.peak[0], self.peak[1].max(left[i].abs()), self.peak[2].max(right[i].abs())];
         }
-        Shared::raise(&self.shared.left, peak[0]); Shared::raise(&self.shared.right, peak[1]);
     }
 
     fn clicks(&mut self, count_in: bool, left: &mut [f32], right: &mut [f32]) {
