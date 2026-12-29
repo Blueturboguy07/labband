@@ -36,6 +36,11 @@ const songFrom = (s: Song): Song => {
   return styled({ ...s, tracks: s.tracks?.map(t => older(t.aside ? { ...t, aside: older(t.aside) } : t)) }, (s.verbs ?? 0) >= 3)
 }
 const shelfFrom = (s: Shelf): Shelf => s.verbs === 5 ? s : { ...s, presets: s.presets?.map(p => ({ ...p, chain: p.chain.map(c => aged(c[0], s.verbs) ? [c[0], c[1], c[2], true] : c) })) ?? [], verbs: 5 }
+/** Up to version 0.1.19 the names of the used instruments stood in the list of My Kits, and that page broke. */
+const kitsApart = (s: Shelf): Shelf => {
+  const all = s.extra?.kits, used = Array.isArray(all) ? all.filter(k => typeof k === 'string') : []
+  return used.length ? { ...s, extra: { ...s.extra, kits: (all as unknown[]).filter(k => typeof k !== 'string'), instruments: used } } : s
+}
 const prefsOf = (p: Project): Prefs => ({ countInBars: p.countInBars, metronome: p.metronome, metVol: p.metVol, snap: p.snap, settings: p.settings })
 
 let saved: Saved[] = []
@@ -157,7 +162,7 @@ export const language = () => read('shelf.json').then(s => parse<Shelf>(s)?.extr
 export async function start(): Promise<boolean> {
   const [session, prefs, list, own] = await Promise.all(['session.json', 'prefs.json', 'library.json', 'shelf.json'].map(k => read(k).catch(() => null)))
   const mine = parse<Shelf>(own)
-  if (mine) shelf.set(shelfFrom(mine))
+  if (mine) shelf.set(kitsApart(shelfFrom(mine)))
   shelf.on(() => { write('shelf.json', JSON.stringify(shelf.get())).catch(() => {}) })
   saved = parse<Saved[]>(list) ?? []
   sort()

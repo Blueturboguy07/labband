@@ -20,7 +20,11 @@ ui.on(() => {
 window.addEventListener('error', e => keep(messages, e.message, 5))
 window.addEventListener('unhandledrejection', e => keep(messages, String(e.reason?.message ?? e.reason), 5))
 
-export const details = () => [report.get().phone, report.get().sound && `Sound: ${report.get().sound}`, `Pages: ${pages.join(' > ')}`, faults.length && `Problems: ${faults.join(' | ')}`, messages.length && `Messages: ${messages.join(' | ')}`].filter(Boolean).join('\n').slice(0, 950)
+let broken = ''
+/** A page broke (broken.tsx): the error, the page, and the place in the app file. */
+export const broke = (e: unknown) => { broken = [String(e), pages.at(-1), e instanceof Error && /[\w-]+\.js:\d+:\d+/.exec(e.stack ?? '')?.[0]].filter(Boolean).join(', ').slice(0, 240) }
+
+export const details = () => [report.get().phone, broken && `Broken page: ${broken}`, report.get().sound && `Sound: ${report.get().sound}`, `Pages: ${pages.join(' > ')}`, faults.length && `Problems: ${faults.join(' | ')}`, messages.length && `Messages: ${messages.join(' | ')}`].filter(Boolean).join('\n').slice(0, 950)
 
 export function openReport() {
   report.set({ open: true, error: '', state: report.get().state === 'sending' ? 'sending' : '' })

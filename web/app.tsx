@@ -9,6 +9,7 @@ import './screens/screens.css'
 import { Dialog, DialogButtons, Field, Menu, TOAST_MS, Toast, TopBar, useToasts } from './ui'
 import { gate } from './gate'
 import { goBack, still } from './feel'
+import { Safe } from './broken'
 import { isPhone, plugin } from './studio'
 import { lang, own, speak, t } from './lang'
 import { hasTakes, showTakes, takeRows } from './screens/Takes'
@@ -28,6 +29,7 @@ import { Create } from './screens/Create'
 import { Sheets } from './screens/Sheets'
 import { openPanel } from './screens/Panel'
 import { JobBar } from './packs/voice/job'
+import { saveAndLeave } from './packs/edit/project'
 import { arrive } from './packs/move'
 import { seen } from './packs/move/bring'
 import { Report } from './screens/Report'
@@ -99,6 +101,15 @@ const exit = () => {
 }
 const openTab = (id: string) => ui.set({ screen: id as UI['screen'], trackView: null, slot: null, mini: false })
 
+/** Back from a page that broke. The Studio stays when only a page on top of it broke. Else its song goes to the Library first. */
+const shut = () => { bx.reset(); ui.set({ slot: null, panel: null }) }
+const flee = async () => {
+  ui.set({ rename: null })
+  await stop()
+  const p = project.get(), unsaved = changed() || !p.file && p.tracks.length > 0
+  if (ui.get().screen !== 'create' && unsaved) await saveAndLeave(); else leaveStudio()
+}
+
 function Studio() {
   const u = ui.use(u => ({ screen: u.screen, slot: u.slot, trackView: u.trackView })), some = project.use(p => p.tracks.length > 0)
   const tab = u.slot === 'lyrics' ? 'lyrics' : u.screen
@@ -131,11 +142,13 @@ function App() {
   // On its side, an Android phone hides its lower bar too, like the reference: 24 px more for the keys.
   useEffect(() => { if (Capacitor.getPlatform() === 'android') SystemBars[side ? 'hide' : 'show']({ bar: SystemBarType.NavigationBar }).catch(() => {}) }, [side])
   return <div className={`app${wide ? ' wide' : ''}${low ? ' low' : ''}`}>
-    {u.screen === 'create' ? <Create /> : <Studio />}
-    <Sheets />
-    {u.slot && u.slot !== 'lyrics' && <SlotHost key={u.slot} id={u.slot} close={() => ui.set({ slot: null, panel: null })} />}
-    {u.menu && <TrackMenu key={u.menu} id={u.menu} />}
-    {u.rename && <Rename id={u.rename} />}
+    <Safe back={flee}>
+      {u.screen === 'create' ? <Create /> : <Studio />}
+      <Sheets />
+      {u.slot && u.slot !== 'lyrics' && <Safe key={u.slot} back={shut}><SlotHost id={u.slot} close={() => ui.set({ slot: null, panel: null })} /></Safe>}
+      {u.menu && <TrackMenu key={u.menu} id={u.menu} />}
+      {u.rename && <Rename id={u.rename} />}
+    </Safe>
     {reporting && <Report />}
     <JobBar />
     <Toasts />

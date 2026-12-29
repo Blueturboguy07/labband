@@ -1,4 +1,4 @@
-// The sampler under real fingers: two fingers on one pad, Play during a pad recording, two fingers on the waveform, Back during a drag, and own kits. At the end: the lanes of Automation.
+// The sampler under real fingers: two fingers on one pad, Play during a pad recording, two fingers on the waveform, Back during a drag, own kits, and My Kits after an instrument. At the end: the lanes of Automation.
 // There is no page here: a component runs with small hooks, and its handlers get the events of the fingers.
 import { strict as is } from 'node:assert'
 import * as React from 'react'
@@ -145,6 +145,17 @@ await check('own kits', () => {
   ask.props.buttons.find((b: any) => b[0] === 'Overwrite')[1](); is.deepEqual([first(), head(), kits().length], [['Festival', 'Kick', .2], 'Festival', 2])
   // The own kit from the list has Save again.
   load('My Kit', shelf.get().extra.kits.find((k: any) => k.name === 'My Kit').pads); is.equal(head(), 'My Kit'); volume(.3); is.equal(labels(), 'Save as,Save,Clear')
+})
+
+// Report 01f49168: the names of the used instruments stood in the list of My Kits. That page threw an error, and the whole app went blank.
+await check('My Kits after an instrument was used', async () => {
+  const { KitList, KitPage } = await vite.ssrLoadModule('/packs/beats/browse.tsx'), rows = (e: any) => all(e).filter(e => e.props.role === 'button')
+  const names = (page: any) => rows(page).map(e => e.props['aria-label']), use = (i: number) => { rows(open(() => KitList({ close: none, pick: none })).draw())[i].props.onClick() }
+  const mine = () => { const p = open(() => KitPage({ back: none, pick: none })); all(p.draw()).find(e => e.props.children === 'My Kits').props.onClick(); return names(p.draw()) }
+  shelf.set({ extra: {} }); use(0); is.deepEqual(mine(), [])
+  shelf.set({ extra: { kits: [{ name: 'My Kit', pads: [song.newPad('One')] }] } })
+  for (let i = 0; i < 21; i++) use(i)
+  is.deepEqual(mine(), ['My Kit'], 'the own kit stays, also after 21 instruments')
 })
 
 // Report b3e57237: with Automation open, a drag beside the lanes did nothing. With one track that is most of the page.

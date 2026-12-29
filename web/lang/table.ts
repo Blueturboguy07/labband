@@ -122,6 +122,8 @@ publik counts how many people open the app. Your songs stay on this phone. | pub
 # Bug report and new version
 Report a bug | Reportar un error | Relatar um erro
 Report a Bug | Reportar un error | Relatar um erro
+This page has a problem | Esta página tiene un problema | Esta página tem um problema
+Your songs are safe. A report tells us the reason. | Tus canciones están a salvo. Un reporte nos dice la causa. | Suas músicas estão a salvo. Um relato nos mostra a causa.
 Report sent | Reporte enviado | Relato enviado
 Thank you. It is now with the people who build LabBand. | Gracias. Ya lo tienen las personas que hacen LabBand. | Obrigado. Ele já está com as pessoas que fazem o LabBand.
 What went wrong? | ¿Qué falló? | O que deu errado?

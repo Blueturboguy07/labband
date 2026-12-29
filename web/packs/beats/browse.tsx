@@ -45,11 +45,11 @@ const COVER: Record<string, string> = { '808s': 'art', Piano: 'red', 'Synth Bass
 const TYPES: Record<string, string> = { 'Drum Kits': 'Drum Kit', 'Drum Pads': 'Drum Pads' }
 /** Instruments, or the drum kits of the drum machine. */
 export function KitList({ drum, close, pick }: { drum?: boolean; close: () => void; pick: (name: string) => void }) {
-  const [type, setType] = useState(''), [got, setGot] = useState(false), [find, setFind] = useState<string | null>(null), used = recent('kits')
+  const [type, setType] = useState(''), [got, setGot] = useState(false), [find, setFind] = useState<string | null>(null), used = recent('instruments')
   const chips = drum ? CHIPS.filter(c => TYPES[c[0]]) : CHIPS, q = find ?? ''
   const all = drum ? DRUMS : GROUPS.flatMap(([, names, t]) => names.map(n => [n, KINDS[n] ?? t] as [string, string])).concat(DRUMS)
   const list = all.filter(([n, t]) => (!type || t === (TYPES[type] ?? type)) && (!got || used.includes(n)) && has(q, n, t)), flat = drum || type || got || q
-  const Row = ([name, t]: [string, string]) => <div key={name} className={`bx-kit ${KINDS[name] ? 'art' : COVER[t] ?? 'art'}`} role="button" aria-label={name} onClick={() => { remember('kits', name); pick(name) }}>
+  const Row = ([name, t]: [string, string]) => <div key={name} className={`bx-kit ${KINDS[name] ? 'art' : COVER[t] ?? 'art'}`} role="button" aria-label={name} onClick={() => { remember('instruments', name); pick(name) }}>
     <Play id={name} style={at(12, 16)} /><T x={56} y={11} h={23} s={16}>{name}</T><T x={56} y={36} h={15} s={12}>{used.includes(name) && <span style={{ display: 'inline-block', verticalAlign: -3, marginRight: 4, height: 15 }}><I n="cloud" s={15} w={2} /></span>}{t}</T><Fav id={name} style={{ position: 'absolute', right: 10, top: 18, width: 28, height: 28 }} /></div>
   return <Page back={close}>
     <button style={at(4, 4, 48, 48)} aria-label="Go Back" onClick={close}><I n="back" /></button>

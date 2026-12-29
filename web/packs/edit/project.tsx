@@ -127,11 +127,13 @@ export function Save({ close }: SlotProps) {
   </div></Fade>
 }
 
+/** No form, also for a new song. A save that fails keeps the Studio open. */
+export const saveAndLeave = async () => { const p = project.get(); if (await save(p.name ?? (p.file ? 'Untitled' : dated()), undefined, undefined, !p.file)) leaveStudio() }
+
 /** Leaving with changes: save, or discard after a second question. */
 export function Exit({ close }: SlotProps) {
   const [sure, setSure] = useState(false)
-  // No form, also for a new song. A save that fails keeps the Studio open.
-  const keep = async () => { const p = project.get(); close(); if (await save(p.name ?? (p.file ? 'Untitled' : dated()), undefined, undefined, !p.file)) leaveStudio() }
+  const keep = () => { close(); void saveAndLeave() }
   if (sure) return <Ask title="Discard all changes?" text="All your changes will be lost." onClose={close} buttons={[['Cancel', close], ['Discard Changes', leaveStudio, true]]} />
   return <Ask text="Do you want to save all changes before leaving Studio?" onClose={close} buttons={[['Cancel', close], ['Discard', () => setSure(true), true], ['Save', keep]]} />
 }

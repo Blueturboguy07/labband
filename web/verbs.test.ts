@@ -154,6 +154,11 @@ is.deepEqual([a.core(), a.master()[2]], [['Shimmer'], 'Studio Reverb'])
 a.flush()
 a = await app()
 is.deepEqual([a.core(), a.chainFor('my/First').map((l: { old?: true }) => !!l.old)], [['Shimmer'], [false]])
+// Report 01f49168: up to 0.1.19 the names of the used instruments stood in the list of My Kits. They leave it at the start, and the own kits stay.
+const kit = { name: 'My Kit', pads: [null] }
+box.clear(); put('shelf', { favs: [], presets: [], recentFx: [], favFx: [], extra: { kits: ['808', kit, 'Studio Grand'], sounds: ['Vox'] }, verbs: 5 })
+a = await app()
+is.deepEqual(a.shelf.get().extra, { kits: [kit], instruments: ['808', 'Studio Grand'], sounds: ['Vox'] })
 await vite.close()
 console.log('reverbs of old songs ok')
 process.exit(0)
