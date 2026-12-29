@@ -60,7 +60,11 @@ export const vx = {
       else if (k !== 'dirty') rest[k] = v
     }
     if (patch.chain && t?.aside && !p.aside) patch.aside = undefined
-    if (Object.keys(pitch).length) patch.pitch = { ...pitch0, ...t?.pitch, ...pitch }
+    if (Object.keys(pitch).length) {
+      const was = t?.pitch, next: Pitch = { ...pitch0, ...was, ...pitch }
+      if (next.old && (next.knob !== was!.knob || next.effect !== was!.effect)) delete next.old
+      patch.pitch = next
+    }
     if (t && (patch.chain || 'preset' in patch)) {
       const chain = patch.chain ?? t.chain ?? [], preset = 'preset' in patch ? patch.preset : t.preset
       patch.fx = !chain.length ? null : isPreset(chain, preset) ? titleOf(preset!) : 'Custom'
