@@ -29,9 +29,14 @@ editTrack(voice, { regions: whole.map((r: object) => ({ ...r, clip: 'far-1', sta
 is.equal(await line(), 'Last take: 12.4 s, peak -46 dB, not in the song now')
 editTrack(voice, { regions: [] }); peak = -120
 is.equal(await line(), 'Last take: 12.4 s, only zeros, not in the song now')
-// After Save and Exit no song is open.
-const { tracks } = project.get(); project.set({ tracks: [] })
+// After Save and Exit, or Discard Changes, no song is open, but its tracks are still in the memory: they say why the person did not hear the take.
+editTrack(voice, { regions: whole, muted: true }); clock.set(60); ui.set({ screen: 'create' })
+is.equal(await line(), 'Last take: 12.4 s, only zeros, no song open, track muted')
+editTrack(voice, { regions: [], muted: false })
 is.equal(await line(), 'Last take: 12.4 s, only zeros, no song open')
+// A new empty song is open.
+const { tracks } = project.get(); project.set({ tracks: [] }); ui.set({ screen: 'studio' })
+is.equal(await line(), 'Last take: 12.4 s, only zeros, not in the song now')
 project.set({ tracks })
 take = null; await sing()
 is.equal(await line(), 'Last take: 12.4 s, no sound file')

@@ -34,15 +34,15 @@ async function takeFacts() {
   if (last.notes) return `${long}, notes of an instrument, no microphone`
   if (!last.clip) return `${long}, no sound file`
   const peak = await engine.measure(last.clip).then(m => m.peak > -119 ? `peak ${Math.round(m.peak)} dB` : 'only zeros', () => 'peak unknown')
-  const { tracks } = project.get(), has = (r: Region) => r.clip === last.clip || !!r.takes?.some(k => k.clip === last.clip)
-  if (!tracks.length) return `${long}, ${peak}, no song open`
+  // After an exit the song is closed, but it is still in the memory.
+  const closed = ui.get().screen === 'create' && 'no song open', { tracks } = project.get(), has = (r: Region) => r.clip === last.clip || !!r.takes?.some(k => k.clip === last.clip)
   // Denoise and Merge write the sound into a new file: then the region in the place of the take counts.
   const there = (r: Region) => !!r.clip && r.start < last.start + last.seconds - .05 && r.start + r.dur > last.start + .05
   const own = tracks.find(t => t.regions.some(has)), track = own ?? tracks.find(t => t.id === last.track && t.regions.some(there))
-  if (!track) return `${long}, ${peak}, not in the song now`
+  if (!track) return `${long}, ${peak}, ${closed || 'not in the song now'}`
   const r = track.regions.find(own ? has : there)!
-  return [long, peak, !own && 'other sound in its place', track.muted && 'track muted', !track.solo && tracks.some(t => t.solo) && 'another track solo', track.vol === 0 && 'track volume 0',
-    clock.get() >= r.start + r.dur - .05 && 'play line after it'].filter(Boolean).join(', ')
+  return [long, peak, closed, !own && 'other sound in its place', track.muted && 'track muted', !track.solo && tracks.some(t => t.solo) && 'another track solo', track.vol === 0 && 'track volume 0',
+    !closed && clock.get() >= r.start + r.dur - .05 && 'play line after it'].filter(Boolean).join(', ')
 }
 
 // The last take comes early: the text is cut at its end.
