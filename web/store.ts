@@ -22,7 +22,7 @@ export type Region = { id: string; start: number; dur: number; wave: Wave
 export type Point = [time: number, value: number]
 export type Link = { uid: number; name: string; on: boolean; vals: Record<string, number | string>; /** Points of its settings, by their names in `vals`. The value is the place of the slider 0..1. */ auto?: Record<string, Point[]>; /** A reverb from before version 0.1.9, one of three compressors from before 0.1.17 or of eight others from before 0.1.18 (keep.ts). It keeps its sound until the user takes it out. */ old?: true }
 /** AutoPitch of one track. When it is off, the effect and the knob keep their place. */
-export type Pitch = { tab: number; effect: string; on: boolean; knob: number; keyRoot: string; scale: string; harmony: number; algo: string; /** Custom scale: '1' = free to use, from C to B. */ notes?: string }
+export type Pitch = { tab: number; effect: string; on: boolean; knob: number; keyRoot: string; scale: string; harmony: number; algo: string; /** Custom scale: '1' = free to use, from C to B. */ notes?: string; /** Tuned before version 0.1.25 (keep.ts): a low Intensity is quick and corrects a part. It stays until the user takes another Intensity or style. */ old?: true }
 export type Track = { id: string; name: string; kind: string; color: number; muted: boolean; solo: boolean; vol: number; pan: number; fx: string | null; collapsed: boolean; frozen: boolean; regions: Region[]; auto?: { volume?: Point[]; pan?: Point[]; blend?: Point[] }
   /** `preset` is the loaded effect preset, `fx` the name that the track shows ("Custom" after a change). */
   pitch?: Pitch; preset?: string | null; chain?: Link[]; blend?: number

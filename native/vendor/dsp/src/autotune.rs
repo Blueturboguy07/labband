@@ -70,6 +70,7 @@ const HARD_ONSET_HARDNESS: f64 = 0.95;
 const A4_HZ: f64 = 440.0;
 const MIDI_REF: f64 = 69.0;
 const SEARCH_SEMITONES: i32 = 7; // snap search radius; every mask has bit 0, so ±7 always hits
+const LEFT_SEMITONES: f64 = 0.5; // LabBand: so much nearer to another note, 25 cents after the middle, the held note is over. BandLab: 23 to 31 cents
 const SMOOTHED_SNAP_EPSILON: f64 = 1.0e-4; // pull the one-pole residual to exactly 0 for a bit-exact dry
 
 // Root-relative 12-bit pitch-class masks, indexed EXACTLY like the adapter's scale list:
@@ -96,6 +97,7 @@ pub struct Autotune {
     retune_tau: f64,
     hardness: f64,
     smooth: f64,
+    ease: f64,
     shift: f64,
     m_slow: f64,
     prev_target: i32,
@@ -119,6 +121,9 @@ pub struct Autotune {
     deviation_head: usize,
     flatten_delay: usize,
     flatten: f64,
+    heard: f64,
+    off_note: f64,
+    eased: f64,
 }
 
 impl Autotune {
@@ -137,6 +142,7 @@ impl Autotune {
         self.hardness = 0.50;
         self.flatten_delay = FLATTEN_DELAY_FRAMES;
         self.smooth = 0.60;
+        self.ease = 0.0;
         self.shift = 0.0;
         self.reset();
     }
@@ -169,11 +175,20 @@ impl Autotune {
     /// CORRECTION. Independent of retune (which sets the note-change glide speed).
     pub fn set_smooth(&mut self, smooth: f32) {self.smooth = math::clamp(smooth as f64, 0.0, 1.0)}
 
+    /// LabBand: the law of BandLab for a soft tuning (measured on Dec 29 2026). The correction goes to the note that is sung now with
+    /// this time constant, always all of the way, and the sound never passes the note: so about half of a vibrato stays. `amount`
+    /// counts no more, and the style's own `retune` and `smooth` are the fastest that it can be. 0 = the law of `retune` and `smooth`.
+    pub fn set_ease(&mut self, seconds: f32) {self.ease = math::clamp(seconds as f64, 0.0, 1.0)}
+
+    /// LabBand: a note change takes at least this time constant. The vibrato goes as `retune` says. Comes after `set_retune`.
+    pub fn slow_down(&mut self, seconds: f32) {self.retune_tau = self.retune_tau.max(seconds as f64)}
+
     pub fn set_shift(&mut self, shift: f32) {self.shift = shift as f64}
 
     /// The semitone offset the shifter should apply right now: the smoothed note correction minus the
     /// vibrato-flatten term (octave-bounded), scaled by `amount`, plus the manual `shift`.
     pub fn current_semitones(&self) -> f32 {
+        if self.ease > 0.0 {return (self.eased + self.shift) as f32;}
         let corrected = math::clamp(self.correction - self.flatten, -OCTAVE_CLAMP_SEMITONES, OCTAVE_CLAMP_SEMITONES);
         (self.amount * corrected + self.shift) as f32
     }
@@ -236,6 +251,9 @@ impl Autotune {
         self.deviation_ring.fill(0.0);
         self.deviation_head = 0;
         self.flatten = 0.0;
+        self.heard = 0.0;
+        self.off_note = 0.0;
+        self.eased = 0.0;
     }
 
     /// Test-only window into the last detection frame: (detected f0, chosen target note, engaged).
@@ -382,12 +400,13 @@ impl Autotune {
         if voiced {
             self.voiced_run += 1;
             self.hangover = 0;
-            let debounce = if self.hardness >= HARD_ONSET_HARDNESS {1} else {VOICED_DEBOUNCE};
+            let debounce = if self.hardness >= HARD_ONSET_HARDNESS && self.ease == 0.0 {1} else {VOICED_DEBOUNCE};
             if !self.engaged && self.voiced_run >= debounce {
                 self.engaged = true;
                 self.prev_target = -1; // decide() re-seeds m_slow from the first engaged pitch
             }
             if self.engaged {
+                let fresh = self.prev_target < 0;
                 let m = MIDI_REF + 12.0 * libm::log2(f0 / A4_HZ);
                 let target = self.decide(m);
                 let folded = self.fold(m);
@@ -397,6 +416,12 @@ impl Autotune {
                 // filters) so neither knob can low-pass the anti-vibrato modulation away.
                 deviation_now = math::clamp(folded - self.m_slow, -FLATTEN_MAX_DEVIATION, FLATTEN_MAX_DEVIATION);
                 self.note_target = target as f64 - self.m_slow;
+                // `set_ease` hears the pitch one frame late, as BandLab does: then as much of a vibrato stays. A step is no vibrato.
+                let pitch = if fresh || libm::fabs(folded - self.heard) > SETTLED_SEMITONES {folded} else {self.heard};
+                // While the voice is on its way to another note, the old note pulls no more: in 15 ms it pulled the sound up to 20 cents away.
+                let away = libm::fabs(folded - target as f64) - libm::fabs(folded - self.nearest_allowed(folded) as f64);
+                if away <= LEFT_SEMITONES {self.off_note = math::clamp(target as f64 - pitch, -OCTAVE_CLAMP_SEMITONES, OCTAVE_CLAMP_SEMITONES);}
+                self.heard = folded;
                 // The shifter's analysis period tracks the INSTANTANEOUS pitch (folded into the centre's
                 // octave to drop detector slips), so grains sit on the real waveform periods even under
                 // vibrato/slides — the smoothed centre would misplace them and smear the overlap-add.
@@ -409,7 +434,7 @@ impl Autotune {
                 self.hangover += 1;
                 if self.hangover > HANGOVER_FRAMES {self.engaged = false;}
             }
-            if !self.engaged {self.note_target = 0.0;}
+            if !self.engaged {self.note_target = 0.0; self.off_note = 0.0;}
         }
         // Retune glides the note offset on note changes; smooth then damps the whole correction so the
         // ratio stays steady; finally clamp to keep the pitch inside the current octave.
@@ -433,6 +458,10 @@ impl Autotune {
         // WORSENED with higher retune). Fade the flatten in with glide settledness instead.
         let settle = 1.0 - math::clamp(libm::fabs(self.note_target - self.note_glide) / 0.5, 0.0, 1.0);
         self.flatten = self.hardness * delayed * settle;
+        // The law of `set_ease`. After a silence it starts at 0 again: a phrase starts on the sung pitch and goes to the note.
+        let tau = if self.engaged {self.ease.max(self.retune_tau + smooth_tau)} else {DECLICK_MIN_TAU_SECONDS};
+        self.eased += (self.off_note - self.eased) * (1.0 - libm::exp(-self.frame_seconds / tau));
+        if self.eased * self.off_note > 0.0 && libm::fabs(self.eased) > libm::fabs(self.off_note) {self.eased = self.off_note;}
     }
 }
 

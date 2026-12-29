@@ -23,7 +23,7 @@ async function app() {
   await keep.start()
   const chain = (i = 0) => store.project.get().tracks[i].chain
   return { ...keep, ...store, ...state, FX: data.FX, numbers: spec.numbers, chain, set: (c: unknown[], more = {}) => state.vx.set({ chain: c, ...more }),
-    /** The names that the core gets. */ core: (i = 0): string[] => spec.specOf(store.project.get()).tracks[i].fx.map((f: { name: string }) => f.name), master: (): string[] => spec.specOf(store.project.get()).masterFx.map((f: { name: string }) => f.name) }
+    spec: () => spec.specOf(store.project.get()), /** The names that the core gets. */ core: (i = 0): string[] => spec.specOf(store.project.get()).tracks[i].fx.map((f: { name: string }) => f.name), master: (): string[] => spec.specOf(store.project.get()).masterFx.map((f: { name: string }) => f.name) }
 }
 const SEVEN = ['Vocal Verb', 'Shimmer', 'Studio Reverb', 'Room', 'Space Maker', 'Spring Reverb', 'Univerb'], LOUD = SEVEN.map(n => `${n} 1`)
 let uid = 1
@@ -178,6 +178,20 @@ is.deepEqual(a.shelf.get().extra, { kits: [kit], instruments: ['808', 'Studio Gr
   // A new song with only words is worth a question. An empty one, or one with an empty lyrics page, is not.
   b.newProject(); is.equal(b.changed(), false); b.project.set({ lyrics: ' ' }); is.equal(b.changed(), false); b.project.set({ lyrics: 'la' }); is.equal(b.changed(), true)
 }
+// Since version 0.1.25 a low Intensity of AutoPitch is slow and soft, as in BandLab. A song from before keeps its tuning until the person takes another Intensity or style.
+const tuned = (knob: number, effect = 'Classic', on = true) => { const s = song('EQ3-M'); Object.assign(s.tracks[0], { pitch: { tab: 0, effect, on, knob, keyRoot: 'C', scale: 'Major', harmony: 1, algo: 'Original' } }); return s }
+box.clear(); put('library', ['p1', 'p2', 'p3', 'p4', 'p5'].map(saved))
+put('song-p11', { ...tuned(.4), verbs: 5 }); put('song-p21', { ...tuned(.4), verbs: 6 }); put('song-p31', { ...tuned(1), verbs: 5 }); put('song-p41', tuned(1, 'Natural')); put('song-p51', { ...tuned(.4, 'Duet', false), verbs: 5 })
+a = await app()
+const sings = () => { const p = a.spec().tracks[0].pitch; return p && [p.effect, p.amount] }
+const opened = []; for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) { await a.openProject(id); opened.push(sings()) }
+is.deepEqual(opened, [['Classic 1', .4], ['Classic', .4], ['Classic', 1], ['Natural 1', 1], null])
+a.vx.set({ on: true }); is.deepEqual(sings(), ['Duet 1', .4], 'it was off, and it comes back as it was')
+await a.openProject('p1'); a.vx.set({ keyRoot: 'D' }); is.deepEqual(sings(), ['Classic 1', .4], 'another key is no new tuning')
+await a.saveProject('p1'); a.flush(); a = await app(); await a.openProject('p1'); is.deepEqual(sings(), ['Classic 1', .4], 'saved and opened again')
+is.equal(a.vx.get().effect, 'Classic', 'the pages see the normal name')
+a.vx.set({ knob: .3, on: true }); is.deepEqual(sings(), ['Classic', .3]); a.undo(); is.deepEqual(sings(), ['Classic 1', .4], 'Undo brings the old tuning back')
+a.vx.set({ effect: 'Duet' }); is.deepEqual(sings(), ['Duet', .4])
 await vite.close()
 console.log('reverbs of old songs ok')
 process.exit(0)
