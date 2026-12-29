@@ -49,7 +49,14 @@ static STYLES: [Style; 24] = [
     st("Halo", 0.8, 0.2, Semis(0.0), &[(Note(0.0), 0.4, -0.5), (Note(7.0), 0.4, 0.5), (Note(12.0), 0.35, 0.0)], &[("Shimmer 1", &[30.0, 40.0, 50.0, 70.0])]),
     st("Drone", 1.0, 0.3, Semis(0.0), &[(Note(0.0), 0.7, -0.3), (Note(-12.0), 0.6, 0.3)], &[]),
 ];
-pub fn style(name: &str) -> usize { STYLES.iter().position(|s| s.name == name).unwrap_or(0) }
+/// "Classic 1" = the law of the Intensity up to version 0.1.24, for older songs: these numbers come after all the styles.
+pub fn style(name: &str) -> usize {
+    let (name, old) = name.strip_suffix(" 1").map_or((name, 0), |n| (n, STYLES.len()));
+    STYLES.iter().position(|s| s.name == name).unwrap_or(0) + old
+}
+fn plan(style: usize) -> &'static Style { &STYLES[style % STYLES.len()] }
+/// The slowest correction, in s. BandLab 11.39.2: the Intensity is only the speed, and each note gets all of its correction.
+const SLOWEST: f32 = 0.09;
 /// `Custom:101011010101` = the notes from C to B that are free to use.
 pub fn mask(scale: &str) -> u32 {
     if let Some(own) = scale.strip_prefix("Custom:") { let m = own.bytes().take(12).enumerate().filter(|(_, b)| *b == b'1').fold(0, |m, (i, _)| m | 1 << i); return if m == 0 { SCALE_MASKS[0] } else { m } }
@@ -76,23 +83,30 @@ impl Pitch {
         let mut v: Box<Voicer> = unsafe { Box::<Voicer>::new_zeroed().assume_init() };
         v.core.prepare(FS);
         for s in &mut v.sh { s.prepare(FS); if set.algo == 1 { s.set_reach(NEAR as u32) } }
-        let color = STYLES[set.style].color.iter().filter_map(|(n, p)| { let mut f = make(n)?; let mut w = [0.0; VALS]; w[..p.len()].copy_from_slice(p); f.set(&w); Some(f) }).collect();
+        let color = plan(set.style).color.iter().filter_map(|(n, p)| { let mut f = make(n)?; let mut w = [0.0; VALS]; w[..p.len()].copy_from_slice(p); f.set(&w); Some(f) }).collect();
         let mut p = Self { v, color, dry: Line::new(0.2), plain: false };
         p.set(set);
         p.v.now = p.v.wet;
         p
     }
     pub fn set(&mut self, t: &Tune) {
-        let s = &STYLES[t.style];
+        let s = plan(t.style);
         let v = &mut self.v;
         v.set = *t;
         v.wet = (t.amount * 5.0).clamp(0.0, 1.0);
         v.core.set_key(t.key); v.core.set_mask(t.mask);
-        // Under 20 % the tuning itself gets smaller, down to nothing. A mix with the dry voice is no way to do this: the two are almost the
-        // same tone with another phase, so they take each other away (10 % was up to 17 dB too quiet, and it came and went).
-        v.core.set_amount((0.35 + 0.65 * t.amount) * v.wet.sqrt());
-        v.core.set_retune(s.retune * [1.0, 1.0, 0.85][t.algo.min(2)] * (0.45 + 0.55 * t.amount));
-        v.core.set_smooth((s.smooth * [1.0, 0.5, 1.0][t.algo.min(2)] + [0.0, 0.0, 0.12][t.algo.min(2)] + 0.25 * (1.0 - t.amount)).min(1.0));
+        let old = t.style >= STYLES.len();
+        // The older law: a low Intensity corrects less, and nearly as fast. Under 20 % the tuning itself gets smaller, down to nothing. A mix
+        // with the dry voice is no way to do this: the two are almost the same tone with another phase, so they take each other away (10 %
+        // was up to 17 dB too quiet, and it came and went). At 100 % both laws are the same.
+        let a = if old { t.amount } else { 1.0 };
+        v.core.set_amount(if old { (0.35 + 0.65 * a) * v.wet.sqrt() } else { 1.0 });
+        v.core.set_retune(s.retune * [1.0, 1.0, 0.85][t.algo.min(2)] * (0.45 + 0.55 * a));
+        v.core.set_smooth((s.smooth * [1.0, 0.5, 1.0][t.algo.min(2)] + [0.0, 0.0, 0.12][t.algo.min(2)] + 0.25 * (1.0 - a)).min(1.0));
+        // Formant-Preserving takes the vibrato away at each Intensity, also in BandLab.
+        let slow = if old { 0.0 } else { SLOWEST * (1.0 - t.amount) };
+        v.core.set_ease(if t.algo == 2 { 0.0 } else { slow });
+        if t.algo == 2 { v.core.slow_down(slow) }
         v.core.set_shift(0.0);
     }
     pub fn delay(&self) -> i64 { if self.v.set.algo == 1 { 2 * NEAR } else { DELAY } }
@@ -100,7 +114,7 @@ impl Pitch {
     pub fn run(&mut self, x: &[f32], l: &mut [f32], r: &mut [f32]) {
         let n = x.len();
         let v = &mut *self.v;
-        let s = &STYLES[v.set.style];
+        let s = plan(v.set.style);
         let voices = 1 + s.more.len();
         let mut out = [[0.0f32; CHUNK]; 4];
         let mut from = 0;

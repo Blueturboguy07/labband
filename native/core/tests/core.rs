@@ -426,6 +426,69 @@ fn a_light_autopitch_is_as_loud_as_the_voice() {
     }
 }
 
+/// How far a steady voice is beside the note C or E, in cent, in 20 ms before each time (s). It sings C 40 cents too low, and after 1 s E 40 cents too high.
+fn beside(style: &str, amount: f32, at: &[f64]) -> Vec<f64> {
+    use studio_core::pitch::{mask, style as named, Pitch, Tune};
+    let mut p = Pitch::new(&Tune { key: 0, mask: mask("Major"), amount, style: named(style), harmony: 1.0, algo: 0 });
+    let (mut phase, mut y) = (0.0f64, vec![]);
+    for b in 0..1000 {
+        let x: [f32; 96] = std::array::from_fn(|i| { let midi = if b * 96 + i < 48_000 { 59.6 } else { 64.4 }; phase += 440.0 * ((midi - 69.0f64) / 12.0).exp2() / 48_000.0; (1..8).map(|k| (phase * k as f64 * std::f64::consts::TAU).sin() / k as f64).sum::<f64>() as f32 * 0.2 });
+        let mut l = [0.0; 96]; p.run(&x, &mut l, &mut [0.0; 96]); y.extend_from_slice(&l);
+    }
+    at.iter().map(|t| {
+        let end = (t * 48_000.0) as usize + p.delay() as usize; let part = &y[end - 960..end];
+        // The shift with the smallest difference is one period.
+        let far: Vec<f64> = (100..220).map(|k| (0..700).map(|i| (part[i] - part[i + k]) as f64).map(|d| d * d).sum()).collect();
+        let k = (1..far.len() - 1).min_by(|a, b| far[*a].total_cmp(&far[*b])).unwrap();
+        let period = 100.0 + k as f64 + 0.5 * (far[k - 1] - far[k + 1]) / (far[k - 1] - 2.0 * far[k] + far[k + 1]);
+        (69.0 + 12.0 * (48_000.0 / period / 440.0).log2() - if *t <= 1.0 { 60.0 } else { 64.0 }) * 100.0
+    }).collect()
+}
+/// Report 007b7985: a low Intensity jumped as hard as a high one, and it left the note wrong. In BandLab 11.39.2 the Intensity is only the speed:
+/// the way to a note has a time constant of 90 ms x (1 - Intensity), and it always goes all of the way.
+#[test]
+fn a_low_intensity_of_autopitch_is_slow_and_complete() {
+    let steps: Vec<f64> = [0.95, 1.95].into_iter().chain((3..20).map(|k| 1.0 + k as f64 * 0.01)).collect();
+    for (amount, least, most) in [(0.09, 70.0, 95.0), (0.24, 58.0, 80.0), (0.48, 38.0, 58.0), (0.74, 16.0, 36.0), (1.0, 0.0, 16.0)] {
+        let far = beside("Classic", amount, &steps);
+        // The old correction was +40, the new one is -40: the sound starts 80 cents beside E and comes near. The time from 60 to 60 / e cents:
+        let when = |cents: f64| { let k = (2..far.len()).find(|k| far[*k] < cents).unwrap_or(far.len() - 1); if k == 2 { steps[2] } else { steps[k] - 0.01 * (cents - far[k]) / (far[k - 1] - far[k]) } };
+        let tau = (when(60.0 / std::f64::consts::E) - when(60.0)) * 1000.0;
+        println!("{:.0} %: held {:+.1} and {:+.1} cent, time constant {tau:.0} ms, way {:.0?}", amount * 100.0, far[0], far[1], &far[2..]);
+        assert!(far[0].abs() < 3.0 && far[1].abs() < 3.0, "{amount}: the note stays {:.0} and {:.0} cent wrong", far[0], far[1]);
+        assert!((least..=most).contains(&tau), "{amount}: {tau} ms");
+    }
+    // Songs up to 0.1.24 keep their sound: a part of the correction, 74 % and 56 % of the error stay.
+    for (amount, stays) in [(0.24, 29.5), (0.48, 22.4), (1.0, 0.0)] {
+        let far = beside("Classic 1", amount, &[0.95, 1.95]);
+        println!("an older song, {:.0} %: {:+.1} and {:+.1} cent", amount * 100.0, far[0], far[1]);
+        assert!((far[0] + stays).abs() < 1.5 && (far[1] - stays).abs() < 1.5, "{amount}: {far:?}");
+    }
+}
+
+/// The knob goes through all its places while a voice sounds: from one law to the other and back.
+#[test]
+fn the_intensity_knob_makes_no_step() {
+    use studio_core::pitch::{mask, Pitch, Tune};
+    let set = |amount: f32| Tune { key: 0, mask: mask("Major"), amount, style: 0, harmony: 1.0, algo: 0 };
+    // The hardest edge in the sound: the largest second difference.
+    let edge = |knob: &dyn Fn(usize) -> f32| {
+        let (mut p, mut phase, mut y) = (Pitch::new(&set(knob(0))), 0.0f64, vec![]);
+        for b in 0..2000 {
+            p.set(&set(knob(b)));
+            let x: [f32; 96] = std::array::from_fn(|i| { let t = (b * 96 + i) as f64 / 48_000.0; phase += 440.0 * ((59.7 + 0.5 * (t * 5.5 * std::f64::consts::TAU).sin() - 69.0) / 12.0).exp2() / 48_000.0; (1..5).map(|k| (phase * k as f64 * std::f64::consts::TAU).sin() / (k * k) as f64).sum::<f64>() as f32 * 0.3 });
+            let mut l = [0.0; 96]; p.run(&x, &mut l, &mut [0.0; 96]); y.extend_from_slice(&l);
+        }
+        y[24_000..].windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs()).fold(0.0f32, f32::max)
+    };
+    let (still, full) = (edge(&|_| 0.3), edge(&|_| 1.0));
+    for (name, every) in [("each 20 ms", 10), ("each 100 ms", 50), ("each 0.5 s", 250)] {
+        let turned = edge(&|b| [0.3, 1.0, 0.05, 0.99, 1.0, 0.6][b / every % 6]);
+        println!("{name}: {turned:.4}, still {still:.4} and {full:.4}");
+        assert!(turned < 1.3 * still.max(full), "{name}: {turned}");
+    }
+}
+
 /// Report 767e864d: consonants, breath and a hoarse voice came out in mixed-up pieces, thin and like a robot. There is no note to tune, so they stay as they are.
 #[test]
 fn autopitch_lets_a_sound_without_a_note_through() {
