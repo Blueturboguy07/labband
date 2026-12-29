@@ -146,6 +146,8 @@ struct Calm { noise: Noise, least: f32, /** The strength of the loud places. */ 
 impl Calm {
     fn new(mut noise: Noise, least: f32) -> Self {
         noise.end();
+        // Under 1 s there may be no quiet moment, and a single word or a drum hit looks like noise. So it stays as it is.
+        if noise.all.len() * HOP < FS as usize { noise.rows.clear() }
         let n = noise.all.len(); let loud = if n == 0 { 0.0 } else { *noise.all.select_nth_unstable_by(n * 9 / 10, f32::total_cmp).1 };
         let v = || vec![1.0f32; HALF + 1];
         Self { noise, least, loud, two: [(usize::MAX, v()), (usize::MAX, v())], sure: v(), over: v(), near: v() }

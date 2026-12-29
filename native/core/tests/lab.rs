@@ -215,6 +215,20 @@ fn denoise_takes_the_noise_and_leaves_the_voice() {
     println!("organ: level {:.3} dB", dbs(rms(&held)) - dbs(rms(&organ)));
     assert!((dbs(rms(&held)) - dbs(rms(&organ))).abs() < 0.2);
 }
+/// One word or one drum hit has no quiet moment. The tool took the sound itself for noise and made it up to 12 dB quieter.
+#[test]
+fn a_short_sound_is_not_noise() {
+    let word = singer(110.0, 1)[1_000..9_000].to_vec();
+    for (name, x) in [("hat", drum("909", 6).audio.to_vec()), ("snare", drum("Boom Bap", 3).audio.to_vec()), ("word", word)] {
+        let c = mono(x);
+        let half = c.frames() / 2;
+        for (tool, y) in [("denoise", denoised(&c)), ("remover", clean(&c, Clean { noise: true, ..Default::default() }, &|_| {}).audio.to_vec())] {
+            let (all, end) = (dbs(rms(&y) / rms(&c.audio)), dbs(rms(&y[half..]) / rms(&c.audio[half..])));
+            println!("{name} {tool}: {all:.1} dB, second half {end:.1} dB");
+            assert!(all.abs() < 0.1 && end.abs() < 0.1, "{name} {tool}: {all:.1} dB, second half {end:.1} dB");
+        }
+    }
+}
 /// Regions from before 0.1.24 have the mark `denoised`. Their sound must not change.
 #[test]
 fn the_old_mark_keeps_the_old_sound() {
