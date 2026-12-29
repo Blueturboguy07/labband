@@ -235,7 +235,7 @@ export function Library(_: SlotProps) {
     </>)}
     {s.sheet === 'saveas' && dialog(<>
       <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Save As</span>
-      {['Audio', 'Video', 'Image'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Audio' && p) tx.set({ sheet: 'audio' }); else if (t === 'Image' && p) shareCover(p).catch(() => say('The image could not be saved')); else say(`${t} is not ready`) }} style={LINE}>{t}</button>)}
+      {['Audio', 'Video', 'Image'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Audio' && p) tx.set({ sheet: 'audio' }); else if (t === 'Image' && p) shareCover(p).catch(() => say('The image could not be saved')); else if (p) openSaved(p.id).then(() => { if (ui.get().screen === 'studio') ui.set({ slot: 'videoMix', panel: 'song' }) }) }} style={LINE}>{t}</button>)}
     </>)}
     {kill && <Ask light title="Delete this project forever?" onClose={() => setKill(null)} buttons={[['Cancel', () => setKill(null)], ['Delete', () => { setKill(null); deleteForever(kill).then(() => say('Project deleted forever')) }, true]]} />}
     {s.sheet === 'delete' && p && <Ask light title="Delete this project?" onClose={shut} buttons={[['Cancel', shut], ['Delete', () => { tx.set({ sheet: null, page: '' }); deleteProject(p.id).then(() => say('Project deleted')) }, true]]} />}

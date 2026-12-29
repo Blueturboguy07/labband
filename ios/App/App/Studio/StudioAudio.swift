@@ -35,7 +35,9 @@ final class StudioAudio {
     private var inBackground = false
     private var openRate = 0.0
     private var openChannels = 1      // the unit was built for so many channels of the microphone
-    private var newUnit = false       // a take runs, and after it comes a unit with more channels
+    private var newUnit = false       // a take runs, and after it comes a unit with more channels or with another buffer
+    private var safe = false          // Audio Safe Mode: large buffers
+    private var openSafe = false      // the unit runs with them
     private var builtFor = ""         // the microphone and the choice of the last such unit
     private var fault = ""            // the newest failure, for a bug report
     private var lastRoute = ""
@@ -57,7 +59,7 @@ final class StudioAudio {
 
     /// Opens the stream if it does not run, and gives the reply of `state.get` and if the microphone is open.
     /// Without `mic` the stream only plays, and the system asks nothing. When the user says no, the stream plays on.
-    func start(mic: Bool, _ done: @escaping (Result<(String, Bool), Failure>) -> Void) {
+    func start(mic: Bool, safe: Bool, _ done: @escaping (Result<(String, Bool), Failure>) -> Void) {
         let open = { (granted: Bool) in
             self.audioQueue.async {
                 self.wanted = true
@@ -66,6 +68,8 @@ final class StudioAudio {
                     self.mic = true
                     self.close(reason: "microphone")
                 }
+                self.safe = safe
+                if self.safe != self.openSafe { self.takeChannels() }
                 guard self.makeCore(), self.open(reason: "start") else { return done(.failure(.audioFailed)) }
                 self.command(#"{"cmd":"state.get"}"#) { done(.success(($0, granted))) }
             }
@@ -171,8 +175,16 @@ final class StudioAudio {
 
     /// After a change of the microphone or of the choice. A box that came after the start can need a unit with more channels. The song plays on in it,
     /// like after the question for the microphone. A take that runs keeps its unit, and the new one comes after the take (`tick`).
+    /// Another choice of Audio Safe Mode also needs a new unit.
     private func takeChannels() {
         newUnit = false
+        if io != nil, safe != openSafe {
+            if !recording {
+                close(reason: "microphone")
+                return restart(reason: "microphone")
+            }
+            newUnit = true
+        }
         guard mic, let io, let used else { return }
         let channel = self.channel, choice = "\(used.uid) \(channel)"
         studio_io_set_channel(io, Int32(channel))
@@ -204,7 +216,7 @@ final class StudioAudio {
             let box = route.inputs.first?.channels?.count ?? 0, unit = self.io.map { studio_io_channels($0) } ?? 0
             var parts = ["to \(types(route.outputs))", "from \(types(route.inputs))", "microphones \(types(session.availableInputs))\(chosen)"]
             parts.append("channel \(self.channel == 0 ? "1 + 2" : String(self.channel)) of \(self.channels) (box \(box), session \(session.inputNumberOfChannels) of \(session.maximumInputNumberOfChannels), unit \(unit))")
-            parts.append("rate \(Int(session.sampleRate))")
+            parts.append("rate \(Int(session.sampleRate)), buffer \(Int(session.ioBufferDuration * 1000)) ms\(self.openSafe ? " (safe mode)" : "")")
             parts.append("volume \(Int(session.outputVolume * 100))%")
             parts.append("microphone \(self.allowed ? "allowed" : "not allowed")\(self.mic ? "" : ", not open")")
             parts.append(self.io == nil ? "no stream" : "stream runs")
@@ -279,6 +291,7 @@ final class StudioAudio {
         }
         io = unit
         openChannels = Int(studio_io_channels(unit)) // 1 when the phone refused more
+        openSafe = safe
         newUnit = false
         builtFor = ""
         openRate = AVAudioSession.sharedInstance().sampleRate
@@ -325,7 +338,7 @@ final class StudioAudio {
             // Only listening: other apps go quiet, and the silent switch does not stop the music.
             try session.setCategory(.playback, mode: .default)
             try session.setPreferredSampleRate(48_000)
-            try session.setPreferredIOBufferDuration(256.0 / 48_000)
+            try session.setPreferredIOBufferDuration((safe ? 1024.0 : 256.0) / 48_000)
             try session.setActive(true)
             return
         }
@@ -334,7 +347,7 @@ final class StudioAudio {
         // No Bluetooth mic (HFP): it is telephone quality and has a long delay. Bluetooth output (A2DP) stays possible.
         try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
         try session.setPreferredSampleRate(48_000)
-        try session.setPreferredIOBufferDuration(128.0 / 48_000)
+        try session.setPreferredIOBufferDuration((safe ? 1024.0 : 128.0) / 48_000)
         // These are wishes. The stream also works without them.
         try? session.setPrefersNoInterruptionsFromSystemAlerts(true)
         if #available(iOS 17.0, *) { try? session.setPrefersInterruptionOnRouteDisconnect(false) }
@@ -359,6 +372,8 @@ final class StudioAudio {
             "headphones": bluetooth || wired,
             "bluetooth": bluetooth,
             "latencyMs": (seconds * 10_000).rounded() / 10,
+            // Only for Bluetooth: a measured delay moves with our buffers.
+            "ownMs": (2 * session.ioBufferDuration * 10_000).rounded() / 10,
             "outMs": ((session.outputLatency + session.ioBufferDuration) * 10_000).rounded() / 10,
         ])
         // The system sends several notices for one change.

@@ -6,7 +6,7 @@ import { SOUND, english } from '../../lang/words'
 
 export type Preset = OwnPreset
 /** Tabs with presets of other people: their bar shows the author and a Save button. */
-export const SHARED = new Set(['New', 'Trending', 'From Our Artists'])
+export const SHARED = new Set(['New', 'Trending', 'From LabBand'])
 const TEXT = `
 @New
 East Bay Preset (lead) | Bright lead with a tight slap. | Noise Gate:Threshold=-42; EQ3-M:Low=-5,High=4; FBK Compressor:Threshold=4,Ratio=5,Gain=1.5; D-Delay:Time=2.6,Feedback=12,Wet Level=16; Studio Reverb:Mix=12,Size=20 | 3
@@ -41,7 +41,7 @@ Late Train | Echo that goes away slowly. | EQ3-M:Low=-3; Filter Echo +:Mix=36,Fe
 Angel Stack | High voices above you. | Pitch Shifter:Shift=12,Mix=30; ST Chorus:Speed=26,Depth=60; Studio Reverb:Mix=42,Size=70,Tone=100
 Trunk Test | Heavy low end. | EQ3-M:Low=7,High=2; DIGI Comp:Threshold=-20,Ratio=5; Clean Limiter:Threshold=-7,Input=-8 | -5
 Half Asleep | Slow vibrato and tape. | VibeToo:Speed=1.2,Depth=2.4; Tape Simulator:Drive=48,Flutter=46; Studio Reverb:Mix=30,Tone=45
-@From Our Artists
+@From LabBand
 First Verse | The sound for a verse. | Noise Gate:Threshold=-44; EQ3-M:Low=-4,High=3; FBK Compressor:Threshold=4,Ratio=4,Gain=1.5; Studio Reverb:Mix=10 | 2
 Big Chorus | The sound for a chorus. | EQ3-M:Low=-4,High=4; Vocal Doubler:Depth=40; FBK Compressor:Threshold=5,Gain=1; Studio Reverb:Mix=26,Size=50; Ping Pong Delay:Mix=16 | 5
 Ad Lib Space | Far away words between lines. | EZ EQ:High Pass=300,Frequency=2600,Gain=3,Low Pass=7000; Ping Pong Delay:Mix=46,Feedback=48; Studio Reverb:Mix=40,Size=70 | 2
@@ -177,14 +177,15 @@ for (const line of TEXT.trim().split('\n')) {
 /** Builds a chain from words. It runs on the phone, no server is needed. */
 const RULES: [RegExp, number, string][] = [
   [/nois|clean|clear|crisp|podcast|speech|tight/, 0, 'Noise Gate:Threshold=-44'],
-  [/crisp|bright|shin|clear|air|modern|glass|pop/, 1, 'EQ3-M:Low=-4,High=4'],
+  [/crisp|bright|shin|clear|clarity|air|modern|glass|pop/, 1, 'EQ3-M:Low=-4,High=4'],
   [/warm|soft|smooth|velvet|soul|jazz/, 1, 'EQ3-M:Low=2,High=-2'],
+  [/lowcut/, 1, 'EQ3-M:Low=-4'],
   [/dark|deep|moody|night/, 1, 'EQ3-M:Low=3,High=-4'],
   [/phone|radio|small|thin|lo-?fi|old/, 1, 'EZ EQ:High Pass=380,Frequency=1800,Gain=5,Width=2,Low Pass=4200'],
   [/bass|low end|808|boom|heavy/, 1, 'EQ3-M:Low=6,Mid=-2,Mid Sweep=400'],
   [/vocal|voice|sing|rap|balanced|sibil|harsh/, 2, 'DeEsser:Threshold=-24'],
   [/presence|upfront|enhanc|sparkl/, 2, 'Vocal Enhancer:Mix=68'],
-  [/punch|loud|trap|hip ?hop|drill|rap|cut|balanced|release|mix/, 3, 'BL 1176:Input=8,Output=-2.5'],
+  [/punch|loud|trap|hip ?hop|drill|rap|cut|balanced|release|mix|compress|profession/, 3, 'BL 1176:Input=8,Output=-2.5'],
   [/close|intimate|whisper|even|level/, 3, 'TecLab BA-2A:Gain=84,Squeeze=78'],
   [/^(?!.*high octave).*octave|monster|demon|deep voice/, 4, 'Pitch Shifter:Shift=-12,Mix=40'],
   [/high (?:voice|pitch|octave)|higher|angel|chipmunk|choir|harmon/, 4, 'Pitch Shifter:Shift=12,Mix=30'],
@@ -197,32 +198,40 @@ const RULES: [RegExp, number, string][] = [
   [/phas|psyche|spin/, 6, 'Phase 72:Speed=2.4'],
   [/echo|delay|repeat|bounce/, 7, 'Ping Pong Delay:Mix=34,Feedback=42'],
   [/space|spacious|ambient|wet|hall|church|cathedral|dream|huge|atmos|ether/, 8, 'Studio Reverb:Mix=44,Size=80'],
-  [/room|natural|real|live|release|balanced/, 8, 'Studio Reverb:Mix=14,Size=25'],
-  [/loud|master|release/, 9, 'Clean Limiter:Input=-5.5,Threshold=-5'],
+  [/room|natural|real|live|release|balanced|profession/, 8, 'Studio Reverb:Mix=14,Size=25'],
+  [/reverb/, 8, 'Studio Reverb:Mix=28,Size=50'],
+  [/loud|master|release|profession/, 9, 'Clean Limiter:Input=-5.5,Threshold=-5'],
 ]
 /** The effects that the words ask for, in the order of a good chain. */
 const wanted = (words: string) => { const seen = new Set<string>(); return RULES.filter(([r]) => r.test(words)).sort((a, b) => a[1] - b[1]).map(r => ({ at: r[1], fx: chainOf(r[2])[0] })).filter(({ fx: [n] }) => !seen.has(n) && seen.add(n)) }
+const GONE = /\b(?:no|not(?! so| too| enough)|without|remove|drop|delete|kill|(?:don'?t|do not) (?:want|add|use|like|need))\s+(?:(?:the|any|all|more|an?|very|too|much)\s+)*([\w-]+)/g, LESS = /\b(?:less|reduce|lower|softer|fewer|not so|not too)\s+(?:(?:of|the|much)\s+)*([\w-]+)/g
+/** "No noise" and "less harsh" ask for the effect that takes this away. */
+const CURE: [RegExp, string][] = [[/^(nois|hiss|hum|back)/, 'noise'], [/^(harsh|sibil|sharp|shrill)/, 'harsh'], [/^(mud|box|boom)/, 'lowcut']], cure = (w: string) => CURE.find(([r]) => r.test(w))?.[1] ?? ''
+/** The words without the things that the person does not want. */
+const left = (p: string) => p.replace(GONE, (_, w) => ` ${cure(w)} `).replace(LESS, (_, w) => ` ${cure(w)} `)
+/** The English words. With an English app, a text in Spanish or Portuguese is heard too. */
+const inEnglish = (prompt: string) => { const p = english(prompt, SOUND); return wanted(left(p)).length || left(p) !== p ? p : english(prompt, SOUND, true) }
+/** An empty chain: no word is known. */
 export function fromWords(prompt: string): Preset['chain'] {
-  const hits = wanted(english(prompt, SOUND)).map(x => x.fx).slice(0, 6), has = (n: string, k: string, over: number) => hits.some(([x, vals]) => x === n && Number(vals[k]) > over)
+  const hits = wanted(left(inEnglish(prompt))).map(x => x.fx).slice(0, 6), has = (n: string, k: string, over: number) => hits.some(([x, vals]) => x === n && Number(vals[k]) > over)
   // The big hall takes 2 dB from the voice and the echo adds 2 dB. The compressor evens it out.
   const even = (has('Studio Reverb', 'Mix', 30) ? 2 : 0) - (has('Ping Pong Delay', 'Mix', 30) ? 2 : 0)
-  return hits.length ? hits.map(([n, vals]) => [n, n === 'BL 1176' ? { ...vals, Output: Number(vals.Output) + even } : vals]) : chainOf('EQ3-M:Low=-3,High=3; FBK Compressor:Threshold=4,Ratio=4,Gain=3; Studio Reverb:Mix=18')
+  return hits.map(([n, vals]) => [n, n === 'BL 1176' ? { ...vals, Output: Number(vals.Output) + even } : vals])
 }
-const WET = ['Reverb', 'Delay'], GONE = /\b(?:no|without|remove|drop|delete|kill)\s+(?:the\s+|any\s+|all\s+)?([\w-]+)/g, LESS = /\b(?:less|reduce|lower|softer|fewer|not so|not too)\s+(?:of\s+)?(?:the\s+)?([\w-]+)/g
+const WET = ['Reverb', 'Delay']
 type Part = { name: string; vals: Record<string, number | string>; on: boolean }
 /** 60 % of the way to the goal. A value that is already past the goal goes a little further. */
 const toward = (name: string, key: string, at: number, goal: number) => {
   const p = FX[name]?.params.find(q => q.n === key), min = p?.min ?? 0, max = p?.max ?? 100, way = key === 'Mix' ? 1 : Math.sign(goal - Number(p?.d ?? 0)) || 1
   return Number(Math.min(max, Math.max(min, (at - goal) * way >= 0 ? at + way * (max - min) * .12 : at + (goal - at) * .6)).toFixed(p?.dec ?? 0))
 }
-/** Changes a chain with words: "less" and "no" come first, then each wanted effect moves nearer to its goal or comes in new. */
+/** Changes a chain with words: "less" and "no" come first, then each wanted effect moves nearer to its goal or comes in new. The same chain comes back when no word is known. */
 export function refine<L extends Part>(chain: L[], prompt: string, make: (name: string, vals: Part['vals']) => L): L[] {
-  const p = english(prompt, SOUND), names = (r: RegExp) => [...p.matchAll(r)].map(m => m[1].replace(/s$/, '')), gone = names(GONE), less = names(LESS), dry = /\bdry|\bdrier|upfront|up front|closer/.test(p)
+  const p = inEnglish(prompt), names = (r: RegExp) => [...p.matchAll(r)].map(m => m[1].replace(/s$/, '')).filter(w => !cure(w)), gone = names(GONE), less = names(LESS), dry = /\bdry|\bdrier|upfront|up front|closer/.test(p)
   const is = (l: L, words: string[]) => words.some(w => w.length > 1 && (l.name.toLowerCase().includes(w) || (FX[l.name]?.cat ?? '').toLowerCase().includes(w) || wanted(w).some(x => x.fx[0] === l.name)))
   const now = (l: L, k: string) => Number(l.vals[k] ?? FX[l.name]?.params.find(q => q.n === k)?.d ?? 0), wet = (l: L) => WET.some(w => (FX[l.name]?.cat ?? '').includes(w))
   let out = chain.filter(l => !is(l, gone)).map(l => (is(l, less) || dry && wet(l)) && FX[l.name]?.params.some(q => q.n === 'Mix') ? { ...l, vals: { ...l.vals, Mix: Math.round(now(l, 'Mix') / 2) } } : l)
-  const goals = wanted(p.replace(GONE, ' ').replace(LESS, ' ')), all = goals.length || gone.length || less.length || dry ? goals : wanted('bright punch')
-  for (const { at, fx } of all) {
+  for (const { at, fx } of wanted(left(p))) {
     // A chain with a compressor keeps it: that one works harder, and the level of a loud voice stays. A limiter gets 3 dB more.
     const press = fx[0] === 'BL 1176', digi = press && out.find(l => l.name === 'DIGI Comp'), fet = press && out.find(l => l.name === 'BL 1176')
     const [name, vals] = digi ? ['DIGI Comp', { Threshold: -22, Ratio: 5 }] : fx
@@ -238,7 +247,7 @@ export const MOST = 20
 const SKIP = new Set('a an the and or for of to in on with that this my me i it is be as at by so very more most make give want get sound sounds sounding like ready through cuts cut bring out up get tone feel quality high track'.split(' ')), NOUN = /^(vocals?|voices?|guitars?|drums?|bass|keys|piano|intro|chorus|verse|hook|echo|reverb)$/
 /** A short title from the words: "Make my vocals sound crisp, balanced" gives "Crisp Balanced Vocals". */
 export function titleFrom(prompt: string, taken: string[]) {
-  const words = [...new Set(english(prompt, SOUND).match(/[a-z][a-z'-]+/g) ?? [])].filter(w => !SKIP.has(w)), noun = words.find(w => NOUN.test(w)), kind = words.filter(w => !NOUN.test(w)).slice(0, noun ? 2 : 3)
+  const words = [...new Set(inEnglish(prompt).match(/[a-z][a-z'-]+/g) ?? [])].filter(w => !SKIP.has(w)), noun = words.find(w => NOUN.test(w)), kind = words.filter(w => !NOUN.test(w)).slice(0, noun ? 2 : 3)
   const base = [...kind, noun].filter(Boolean).map(w => w![0].toUpperCase() + w!.slice(1)).join(' ').slice(0, 40) || 'New Preset'
   let name = base
   for (let n = 2; taken.includes(name); n++) name = `${base} (${n})`

@@ -70,7 +70,6 @@ export interface StudioPlugin {
 declare global { interface Window { __core?: boolean; /** Android: a touch without the queue of the commands. False = not taken. */ studioFingers?: { touch(track: string, note: number, vel: number): boolean } } }
 /** The core is there: on a phone, or in a test browser with scripts/drive.mjs --sound. */
 export const isPhone = Capacitor.isNativePlatform() || !!window.__core
-/** The iPhone part has no Audio Safe Mode yet. */
 export const isIphone = Capacitor.getPlatform() === 'ios'
 export const plugin = registerPlugin<StudioPlugin>('Studio', window.__core ? { web: () => import('./host').then(m => m.host) } : {})
 

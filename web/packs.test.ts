@@ -1,0 +1,48 @@
+// Sounds and beats: a pack holds real sounds, a list has a true order, every genre tile has beats, and no old clip gets another name.
+import { strict as is } from 'node:assert'
+import { readFileSync } from 'node:fs'
+import { createServer } from 'vite'
+
+const none = () => {}, events = { addEventListener: none, removeEventListener: none }, box = new Map<string, string>()
+Object.assign(globalThis, events, { window: globalThis, location: { hash: '' }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
+console.warn = none
+const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
+const [{ PACKS, BEAT_PACKS, packOf, count, order, shuffle, topBeats }, { SAMPLES }, { BEATS, libClip, exampleOf }, { shelf }] = await Promise.all(['/packs/beats/packs.ts', '/packs/beats/samples.ts', '/packs/beats/library.ts', '/store.ts'].map(f => vite.ssrLoadModule(f)))
+const page = readFileSync(`${import.meta.dirname}/packs/beats/browse.tsx`, 'utf8'), names = SAMPLES.map((s: { n: string }) => s.n)
+type Pack = { name: string; by: 'genre' | 'inst' | 'char'; tags: string[]; list: string[] }
+
+// The clip name makes the sound, so the names of version 0.1.22 must stay.
+is.deepEqual(BEATS.slice(0, 11).map((b: [string]) => libClip(b[0], 8, { tempo: 100 })), ['Daybreak|8|100||Hip Hop', 'Lantern|8|100||Hip Hop', 'Rooks|8|100||Trap', 'Rooftops|8|100||R&B & Soul', 'Basilica|8|100||Trap', 'If You Stay|8|100||R&B & Soul', 'Rosewater|8|100||Trap', 'Say It Twice|8|100||Dance & EDM', 'Turning Back|8|100||Rock', 'Like Coming Home Again|8|100||Pop', 'Small Hours|8|100||Lofi'].map(c => `lib:${c}`))
+is.equal(exampleOf('hero'), 'lib:Rooftops|8|85||R&B & Soul')
+is.equal(names.length, 114)
+
+for (const p of PACKS as Pack[]) {
+  is.ok(p.list.length > 3, `${p.name} has sounds`)
+  is.ok(p.list.every(n => names.includes(n)) && new Set(p.list).size === p.list.length, `${p.name}: sounds of the app, each one time`)
+  for (const t of p.tags) is.ok(SAMPLES.some((s: Record<string, string>) => s[p.by] === t && p.list.includes(s.n)), `${p.name} has ${t}`)
+}
+is.equal(new Set(PACKS.map((p: Pack) => p.name)).size, PACKS.length)
+for (const n of names) { is.ok(packOf(n)?.list.includes(n), `${n} has its pack`); is.equal(PACKS.filter((p: Pack) => p.by === 'genre' && p.list.includes(n)).length, 1) }
+
+// The words of the page.
+for (const w of ['NEW<', '>New<', 'Popular', 'Claimed', 'Downloaded', 'Free sounds', 'Fresh sounds', 'Monday', 'SATIN', 'Satin', '"cloud" s={15}', '5 beats']) is.ok(!page.includes(w), `the page does not say ${w}`)
+
+// The order of a list.
+const by = (o: string) => order(['b', 'c', 'a'], o, (x: string) => [x])
+is.deepEqual([by('Name'), by('Newest'), by('Most used')], [['a', 'b', 'c'], ['a', 'c', 'b'], ['a', 'b', 'c']])
+count('c'); count('c'); count('b')
+is.deepEqual([by('Most used'), shelf.get().extra.uses], [['c', 'b', 'a'], { c: 2, b: 1 }])
+is.deepEqual(order([['x', 'a'], ['y', 'c'], ['z', 'b']], 'Most used', (x: string[]) => x).map((x: string[]) => x[0]), ['y', 'z', 'x'], 'a pack counts the uses of its sounds')
+const some = () => order(names, 'Random', (x: string) => [x]).join(), first = some()
+is.equal(some(), first, 'the order stays while the page is open'); is.notEqual(first, names.join()); shuffle(); is.notEqual(some(), first)
+is.deepEqual(first.split(',').sort(), [...names].sort())
+
+// Beats.
+is.deepEqual(topBeats(), [])
+count('Rooks'); count('Lantern'); count('Rooks'); is.deepEqual(topBeats().map((b: [string]) => b[0]), ['Rooks', 'Lantern'])
+const tiles = /TILES = (\[.*?\])/.exec(page)
+is.ok(tiles, 'the genre tiles')
+for (const g of eval(tiles![1])) is.ok(BEATS.some((b: string[]) => b[1] === g), `${g} has beats`)
+is.deepEqual(BEAT_PACKS.map((p: Pack) => p.list.length > 1), BEAT_PACKS.map(() => true)); is.equal(BEAT_PACKS[0].list.length, 5)
+await vite.close()
+console.log('packs ok')

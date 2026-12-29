@@ -54,6 +54,7 @@ Acoustic
 Acoustic Pop
 Afro
 Afro Latin Percussion
+Afro Sun
 Afrobeats
 Afrostep Pocket
 AirDrop or iCloud Drive
@@ -118,7 +119,10 @@ Bitcrusher
 Bitcrusher:Bits=6,Intensity=60,Mix=70
 Bits
 Bitz
+Black & White Keys
 Blip
+Block Party
+Blue Hour
 Blues
 Bm
 Bollywood
@@ -141,7 +145,6 @@ Campus Steps
 Canyon Roamer
 Cello
 Cello Bed
-Celsius
 Chamber
 Cherry Siren
 Chicago House
@@ -159,6 +162,7 @@ Chorus Ensemble
 Christian & Gospel
 Church
 Cinematic
+Circuit Board
 Clap
 Clarity
 Classic American
@@ -172,8 +176,10 @@ Clave
 Clean
 Clean Limiter
 Clean Limiter:Input=-5.5,Threshold=-5
+Clean Slate
 Clipper
 Closed Hat
+Club Floor
 Coast_Muted_F#min_Guitar
 Comet Kid
 Compander
@@ -216,6 +222,7 @@ Dirty
 Disco
 Distorted
 Distortion
+Distortion Room
 Distortion++
 Dm
 DnB
@@ -230,6 +237,8 @@ Drop A
 Drop A♭
 Drop C
 Drop D
+Drop Zone
+Drum Hits
 Dual Octaver
 Dubstep
 Ducking
@@ -242,6 +251,7 @@ EDM
 EQ
 EQ3-M
 EQ3-M:Low=-3,High=3; FBK Compressor:Threshold=4,Ratio=4,Gain=3; Studio Reverb:Mix=18
+EQ3-M:Low=-4
 EQ3-M:Low=-4,High=4
 EQ3-M:Low=2,High=-2
 EQ3-M:Low=3,High=-4
@@ -278,8 +288,6 @@ Filter Echo +
 Fire
 Fire Clean
 Fire Dirty
-Flip This: Back to Club House
-Flip This: Late Night Garage House
 Flute
 Flutter
 Folk
@@ -306,7 +314,6 @@ Gm
 Golden Flame
 Gorgon
 Grand Piano
-Granite
 Granite Outlaw
 Graphic EQ
 Grit Bass
@@ -324,6 +331,7 @@ Hall
 Halo
 Harbor Drill Pocket
 Hard
+Hard Hitters
 Hardcore & Rave Pocket
 Harp
 Hi-Hat
@@ -349,14 +357,18 @@ Keys
 Knee
 Krafty
 K–Pop
+LABBAND
 LNR_K2L_Pluck_Koto_4bars
 LPF
 LabBand
 LabBand * on *, * x *
+LabBand • R&B & Soul
+Lagoon Lights
 Lantern
 Large Hall
 Large Room
 Late Night Bard
+Late Night Soul
 Latin
 Lead
 Leveller
@@ -370,6 +382,7 @@ Long Plate
 Looper
 Loud
 Low Brass
+Low End
 Low Tom
 Lowpass
 Lowshelf
@@ -379,12 +392,12 @@ M-Dual Rect Ch1
 M-Dual Rect Ch2
 M-Dual Rect Ch3
 MIDI
+Main Stage
 Major
 Major Pentatonic
 Mandolin
 Marble Knight
 Marimba
-Marlo Vee Presents Warm Winter Vocals
 Medium Ambience
 Melodic Metal
 Melody
@@ -408,10 +421,10 @@ Multi-Band Comp
 Muted Trumpet
 NFKD
 Natural
-Nectar
 Neon Saw
 Night Bus Garage
 Night Drive
+Night Heat
 Night Lead
 Night Rider
 Noise Gate
@@ -425,6 +438,7 @@ Open A
 Open D
 Open G
 Open Hat
+Open Road
 Organ
 Original
 Overdrive
@@ -435,7 +449,6 @@ Pad
 Pad **
 Pages: *
 Paper Lofi Pocket
-Paper Moths
 Peak
 Peaking
 Percussion
@@ -454,6 +467,7 @@ Play Card
 Pluck
 Pocket Dub
 Pop
+Pop Colors
 Preset
 Problems: *
 Progressive Rock
@@ -464,14 +478,12 @@ Punch
 Punchy
 Punk
 Quick Share, Google Drive or a cable
+Quiet Hours
 R&B & Soul
 Radio Code
 Ratio
 Rave_Percussive_155_G
-Real Keys: Coast Trap
 Real Keys: Drill Trap
-Real Keys: Frosty 808s
-Real Keys: Night Emo Trap
 Real Keys: Sunline Plug Pocket
 Red Light Drill
 Reggae
@@ -492,15 +504,12 @@ Rose Meadow
 Rosewater
 Round Bass
 Ruby Voyager
-SATIN
 SNDDrums_Full_BoomBap_84
 ST Chorus
 ST Chorus:Speed=28,Depth=55
 ST Tremolo
 Sampler
-Satin
 Satin Ghost
-Satin • R&B & Soul
 Saturation
 Sax
 Sax Lead
@@ -510,8 +519,8 @@ Shaper
 Shimmer
 Sick Synth FX 03
 Side-stick
-Sidewalk
 Simulacrum
+Six Strings
 Skate Punk
 Slack Key
 Small Ambience
@@ -521,10 +530,10 @@ Small Room
 Smooth
 Snap to Grid is *
 Snare 2
-Soda Glitch Vol. 1
-Soda Glitch Vol. 2
+Soft Focus
 Soft Square
 SongStarter
+Soul & Groove
 Sound: *
 Space Maker
 Spatial
@@ -539,12 +548,16 @@ Standard
 Stereowise
 Stone
 Storm Rocker
+Strings & Brass
 Studio Grand
 Studio Reverb
 Studio Reverb:Mix=14,Size=25
+Studio Reverb:Mix=28,Size=50
 Studio Reverb:Mix=44,Size=80
 Sub Drop
 Subtle Clean
+Sun & Sand
+Sunday Market
 Sunset Outlaw
 Suspended 5th
 Sustain
@@ -561,6 +574,10 @@ Techno
 Telephone
 Tenor_Sax_Rising_High_Ab
 Test Phone
+Trap & Drill
+Unplugged
+Voices
+Wide Screen
 Test Box
 USB
 Third
@@ -608,7 +625,7 @@ Vox
 WAV
 Warm
 Warm Section
-Winter Block Hip-Hop
+Winter Block
 Women's Institute
 World
 Yummy

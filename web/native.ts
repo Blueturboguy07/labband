@@ -361,8 +361,8 @@ export async function open() {
   tune()
   // Each way out of the Studio. A page that starts again finds the switch as the core still has it.
   for (const s of [ui, device]) s.on(() => phone.calm())
-  // Audio Safe Mode: the phone opens its sound again, in the plain way with large buffers.
-  project.on(() => { if (!isIphone && safe() !== calm) { calm = safe(); device.set({ mic: null, fault: '' }); engineOn = engineOn.then(() => start(false)).then(() => {}, tell) } })
+  // Audio Safe Mode: the phone opens its sound again, in the plain way with large buffers. An iPhone does it after a take that runs.
+  project.on(() => { if (safe() !== calm) { calm = safe(); device.set({ mic: null, fault: '' }); engineOn = engineOn.then(() => start(false)).then(() => {}, tell) } })
   // The Studio opens: now the phone asks for the microphone, like the reference app.
   let asked = false
   const look = () => { if (!asked && ui.get().screen !== 'create') { asked = true; if (!device.get().fault) askMic() } }

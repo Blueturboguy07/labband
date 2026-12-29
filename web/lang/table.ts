@@ -276,7 +276,6 @@ Save as | Guardar como | Salvar como
 Video | = | Vídeo
 Image | Imagen | Imagem
 The image could not be saved | No se pudo guardar la imagen | Não deu para salvar a imagem
-* is not ready | *: aún no está listo | *: ainda não está pronto
 Delete this project forever? | ¿Eliminar este proyecto para siempre? | Excluir este projeto para sempre?
 Project deleted forever | Proyecto eliminado para siempre | Projeto excluído para sempre
 Delete this project? | ¿Eliminar este proyecto? | Excluir este projeto?
@@ -547,6 +546,7 @@ The levels already fit together. | Los niveles ya combinan bien. | Os níveis j�
 * remains untouched. | * sigue igual. | * continua igual.
 * remain untouched. | * siguen igual. | * continuam iguais.
 AutoMix applied. Skipped muted, silent, or fully automated tracks. | AutoMix aplicado. Sin las pistas en silencio, vacías o ya automatizadas. | AutoMix aplicado. Sem as faixas silenciadas, vazias ou já automatizadas.
+AutoMix found no wish that it knows. Try "louder vocals", "less drums" or "wider". | AutoMix no reconoce este pedido. Prueba "voz más fuerte", "menos batería" o "más amplio". | O AutoMix não reconhece esse pedido. Tente "voz mais alta", "menos bateria" ou "mais aberto".
 AutoMix applied | AutoMix aplicado | AutoMix aplicado
 View changes | Ver cambios | Ver mudanças
 Mixing your project... | Mezclando tu proyecto... | Mixando seu projeto...
@@ -576,7 +576,18 @@ Discard changes without applying? | ¿Descartar los cambios sin aplicarlos? | De
 Your Mastering changes won’t be saved. | No se guardarán los cambios de la masterización. | As mudanças da masterização não serão salvas.
 Apply Changes | Aplicar cambios | Aplicar mudanças
 Discard Changes | Descartar cambios | Descartar mudanças
-Designed by award–winning engineers. | Creado por ingenieros premiados. | Criado por engenheiros premiados.
+Eight presets for a finished sound. | Ocho presets para tu canción. | Oito presets para a sua música.
+It is the last step of a song. It sets the lows, the highs, the width and the loudness of the whole mix. | Es el último paso de una canción. Ajusta los graves, los agudos, la amplitud y el volumen de toda la mezcla. | É o último passo de uma música. Ajusta os graves, os agudos, a largura e o volume da mix inteira.
+A little more highs and a light compression. | Un poco más de agudos y una compresión suave. | Um pouco mais de agudos e uma compressão leve.
+Much more deep bass, less mids and a large room. Very loud at Heavy. | Mucho más grave profundo, menos medios y una sala grande. Con la intensidad Fuerte suena muy alto. | Muito mais grave profundo, menos médios e uma sala grande. Com a intensidade Forte, soa muito alto.
+Less bass and mids, and more highs. | Menos graves y medios, y más agudos. | Menos graves e médios, e mais agudos.
+More mids and highs, with added harmonics. Louder than most presets. | Más medios y agudos, con armónicos. Suena más fuerte que la mayoría. | Mais médios e agudos, com harmônicos. Mais alto que a maioria.
+Less mids and highs for a soft tone. The compression keeps the level even. | Menos medios y agudos para un tono suave. La compresión mantiene parejo el nivel. | Menos médios e agudos para um timbre suave. A compressão deixa o nível uniforme.
+A wider stereo picture and a small room. Less bass and more highs. | Un estéreo más amplio y una sala pequeña. Menos graves y más agudos. | Um estéreo mais aberto e uma sala pequena. Menos graves e mais agudos.
+The quietest preset. Less bass and mids, and a little more highs. | El preset más bajo. Menos graves y medios, y un poco más de agudos. | O preset mais baixo. Menos graves e médios, e um pouco mais de agudos.
+The loudest preset. Very wide, with strong highs and deep bass. | El preset más fuerte. Muy amplio, con agudos marcados y grave profundo. | O preset mais alto. Muito aberto, com agudos fortes e grave profundo.
+Intensity and EQ | Intensidad y EQ | Intensidade e EQ
+Intensity mainly sets the loudness. With EQ you set Low, Mid and High yourself. | La intensidad cambia sobre todo el volumen. Con el EQ ajustas tú los graves, medios y agudos. | A intensidade muda sobretudo o volume. Com o EQ você mesmo ajusta graves, médios e agudos.
 Import Your Track | Importa tu tema | Importe sua música
 Select any audio or video file | Elige cualquier archivo de audio o video | Escolha qualquer arquivo de áudio ou vídeo
 Import new track | Importar otro tema | Importar outra música
@@ -668,10 +679,11 @@ SPEED | VELOCIDAD | VELOCIDADE
 PITCH | TONO | TOM
 Import new song | Otra canción | Outra música
 Reset tooltips | Ver ayudas | Ver dicas
+The introduction shows again next time | La introducción se verá la próxima vez | A introdução aparece na próxima vez
 Share link | Compartir enlace | Compartilhar link
 What is AudioStretch? | ¿Cómo funciona? | Como funciona?
 Transcribe and learn any song with AudioStretch | Saca cualquier canción con AudioStretch | Tire qualquer música com o AudioStretch
-Use AudioStretch to speed up or slow down any audio or video file without changing the pitch. Add markers for easy reference. Live–scrub audio or even freeze it at zero speed to work out tricky passages. Identify any note with the spectrum keyboard. | Con AudioStretch aceleras o frenas cualquier audio o video sin cambiar el tono. Pon marcadores para ubicarte. Arrastra el audio o congélalo a velocidad cero para sacar las partes difíciles. El teclado de espectro te muestra cada nota. | Com o AudioStretch você acelera ou desacelera qualquer áudio ou vídeo sem mudar o tom. Coloque marcadores para se achar. Arraste o áudio ou congele em velocidade zero para tirar as partes difíceis. O teclado de espectro mostra cada nota.
+Use AudioStretch to speed up or slow down any audio or video file without changing the pitch. Add markers for easy reference. Drag the wave to find a tricky passage and loop it between A and B. Move the pitch up or down without changing the speed. | Con AudioStretch aceleras o frenas cualquier audio o video sin cambiar el tono. Pon marcadores para ubicarte. Arrastra la onda hasta la parte difícil y repítela entre A y B. Sube o baja el tono sin cambiar la velocidad. | Com o AudioStretch você acelera ou desacelera qualquer áudio ou vídeo sem mudar o tom. Coloque marcadores para se achar. Arraste a onda até a parte difícil e repita entre A e B. Suba ou desça o tom sem mudar a velocidade.
 Don’t show again | No mostrar más | Não mostrar mais
 Get Started | Empezar | Começar
 Jumpstart your next hit | Arranca tu próximo éxito | Comece seu próximo hit
@@ -721,17 +733,17 @@ Would you like to learn the basics of Studio? It only takes a minute. | ¿Quiere
 Learn The Basics | Aprender lo básico | Aprender o básico
 Skip Tutorial | Omitir tutorial | Pular tutorial
 1. Make a track | 1. Crea una pista | 1. Crie uma faixa
-Tap "+ Add Track". Choose Voice/Audio to sing, or an instrument to play with your fingers. | Toca "+ Agregar pista". Elige Voz/Audio para cantar o un instrumento para tocar con los dedos. | Toque em "+ Adicionar faixa". Escolha Voz/Áudio para cantar ou um instrumento para tocar com os dedos.
+Tap the + on the left. Choose Voice/Audio to sing, or an instrument to play with your fingers. | Toca el + de la izquierda. Elige Voz/Audio para cantar o un instrumento para tocar con los dedos. | Toque no + à esquerda. Escolha Voz/Áudio para cantar ou um instrumento para tocar com os dedos.
 2. Record | 2. Graba | 2. Grave
-Tap the red button. A count-in plays first. Tap the button again to stop. | Toca el botón rojo. Primero suena la cuenta previa. Toca otra vez para parar. | Toque no botão vermelho. Primeiro toca a contagem. Toque de novo para parar.
+Tap the red button. Tap it again to stop. With Count In in the Settings, one or two bars play first. | Toca el botón rojo. Toca otra vez para parar. Con la Cuenta previa de los Ajustes suenan antes uno o dos compases. | Toque no botão vermelho. Toque de novo para parar. Com a Contagem nos Ajustes, tocam antes um ou dois compassos.
 3. Hear it | 3. Escúchalo | 3. Ouça
-Tap Play. The arrow button goes back to the start. Drag the ruler to go to another place. | Toca Reproducir. El botón de la flecha vuelve al inicio. Arrastra la regla para ir a otro lugar. | Toque em Tocar. O botão da seta volta ao início. Arraste a régua para ir a outro lugar.
+Tap Play. The arrow button goes back to the place where you tapped Play, then to the start. Drag the ruler to go to another place. | Toca Reproducir. El botón de la flecha vuelve al lugar donde tocaste Reproducir y después al inicio. Arrastra la regla para ir a otro lugar. | Toque em Tocar. O botão da seta volta ao lugar onde você tocou em Tocar e depois ao início. Arraste a régua para ir a outro lugar.
 4. Make it sound good | 4. Haz que suene bien | 4. Deixe com um som bom
-Open a track and tap "+FX" for effects. On a voice track, AutoPitch puts wrong notes in tune. | Abre una pista y toca "+FX" para poner efectos. En una pista de voz, AutoPitch afina las notas malas. | Abra uma faixa e toque em "+FX" para pôr efeitos. Em uma faixa de voz, o AutoPitch afina as notas erradas.
+Tap "+FX" on a track for effects. On a voice track, AutoPitch puts wrong notes in tune. | Toca "+FX" en una pista para poner efectos. En una pista de voz, AutoPitch afina las notas malas. | Toque em "+FX" em uma faixa para pôr efeitos. Em uma faixa de voz, o AutoPitch afina as notas erradas.
 5. Move the parts | 5. Mueve las partes | 5. Mova as partes
 Tap a region to choose it. Drag it to move it. Drag an end to make it shorter. The small bar has more tools. | Toca una región para elegirla. Arrástrala para moverla. Arrastra un borde para acortarla. La barra pequeña tiene más herramientas. | Toque em uma região para escolher. Arraste para mover. Arraste uma borda para encurtar. A barra pequena tem mais ferramentas.
 6. Save and share | 6. Guarda y comparte | 6. Salve e compartilhe
-Tap the cloud at the top right. Save keeps the project in your Library. Export makes a sound file. | Toca la nube de arriba a la derecha. Guardar deja el proyecto en tu Biblioteca. Exportar crea un archivo de audio. | Toque na nuvem no alto à direita. Salvar deixa o projeto na sua Biblioteca. Exportar cria um arquivo de áudio.
+Tap the cloud at the top right. Save keeps the project in your Library. For a sound file, open the project in the Library and tap the download arrow. | Toca la nube de arriba a la derecha. Guardar deja el proyecto en tu Biblioteca. Para un archivo de audio, abre el proyecto en la Biblioteca y toca la flecha de descarga. | Toque na nuvem no alto à direita. Salvar deixa o projeto na sua Biblioteca. Para um arquivo de áudio, abra o projeto na Biblioteca e toque na seta de download.
 Use wired headphones | Usa auriculares con cable | Use fone com fio
 Then the microphone does not record the other tracks, and you can hear yourself with Monitoring. | Así el micrófono no graba las otras pistas y puedes escucharte con el Monitoreo. | Assim o microfone não grava as outras faixas, e você pode se ouvir com o Monitoramento.
 Late recordings? | ¿Grabaciones atrasadas? | Gravações atrasadas?
@@ -744,7 +756,7 @@ Pinch | Pellizca | Pince
 Two fingers make the time wider or narrower. | Con dos dedos haces el tiempo más ancho o más angosto. | Com dois dedos você deixa o tempo mais largo ou mais estreito.
 Record on a sampler pad | Graba en un pad del Sampler | Grave em um pad do Sampler
 Tap an empty pad, then hold the microphone. Pull up to close the lock. | Toca un pad vacío y mantén presionado el micrófono. Desliza hacia arriba para cerrar el candado. | Toque em um pad vazio e segure o microfone. Puxe para cima para fechar o cadeado.
-Every change has an undo step. A wrong tap is no problem. | Puedes deshacer cada cambio. Un toque equivocado no es problema. | Dá para desfazer cada mudança. Um toque errado não é problema.
+Undo takes back changes of tracks, regions, tempo and key. A wrong tap is no problem. | Deshacer revierte cambios de pistas, regiones, tempo y tonalidad. Un toque equivocado no es problema. | Desfazer reverte mudanças de faixas, regiões, andamento e tom. Um toque errado não é problema.
 Switch back to Auto mode here | Vuelve al modo automático aquí | Volte ao modo automático aqui
 Change the number of beats here | Cambia aquí los tiempos | Mude os tempos aqui
 Scroll to access more presets | Desliza para ver más presets | Deslize para ver mais presets
@@ -822,7 +834,6 @@ Drum Pads | Pads de batería | Pads de bateria
 Synth Basses | Bajos synth | Baixos synth
 Synth Leads | Leads synth | Leads synth
 Synths | = | =
-Downloaded | Descargados | Baixados
 No instruments found | No hay instrumentos | Nenhum instrumento
 View All | Ver todo | Ver tudo
 Looper Packs | Packs de Looper | Packs de Looper
@@ -859,19 +870,17 @@ Studio Picks | Elegidos del Studio | Escolhas do Studio
 All Packs | Todos los packs | Todos os packs
 All Samples | Todos los samples | Todos os samples
 Filters | Filtros | Filtros
-Popular | Populares | Populares
+Most used | Más usados | Mais usados
 Random | Al azar | Aleatório
 My Sounds | Mis sonidos | Meus sons
 Type | Tipo | Tipo
 Instruments | Instrumentos | Instrumentos
-Free sounds | Sonidos gratis | Sons grátis
 Show less | Ver menos | Ver menos
 # more | # más | mais #
 Clear All | Borrar todo | Limpar
 Show # results | Ver # resultados | Ver # resultados
 Similar Sounds | Sonidos parecidos | Sons parecidos
 More Like This | Más como este | Mais como este
-From the pack * | Del pack * | Do pack *
 Find Similar Sounds | Buscar sonidos parecidos | Buscar sons parecidos
 Go to Pack | Ir al pack | Ir para o pack
 Add to Collection | Agregar a colección | Adicionar à coleção
@@ -883,11 +892,10 @@ Added to * | Agregado a * | Adicionado a *
 New Collection | Colección nueva | Nova coleção
 Remove from Collection | Quitar de la colección | Tirar da coleção
 You don’t have favorites yet. | Todavía no tienes favoritos. | Você ainda não tem favoritos.
-You don’t have claimed sounds yet. | Todavía no tienes sonidos obtenidos. | Você ainda não tem sons obtidos.
+Sounds that you use show here. | Aquí verás los sonidos que uses. | Aqui aparecem os sons que você usar.
 You don’t have uploads yet. | Todavía no subiste sonidos. | Você ainda não enviou sons.
 This collection is empty. | Esta colección está vacía. | Esta coleção está vazia.
 You don’t have collections yet. | Todavía no tienes colecciones. | Você ainda não tem coleções.
-Claimed | Obtenidos | Obtidos
 Uploads | Subidos | Enviados
 Collections | Colecciones | Coleções
 1 collection | 1 colección | 1 coleção
@@ -900,8 +908,8 @@ Upload | Subir | Enviar
 No sounds found | No hay sonidos | Nenhum som
 Latest Packs | Últimos packs | Últimos packs
 New | Nuevo | Novo
-Fresh sounds every week | Sonidos nuevos cada semana | Sons novos toda semana
-Try new samples, use them in Studio, and upload your own sounds. | Prueba samples nuevos, úsalos en el Studio y sube tus propios sonidos. | Teste samples novos no Studio e envie seus próprios sons.
+# free sounds | # sonidos gratis | # sons grátis
+Try samples, use them in Studio, and upload your own sounds. | Prueba samples, úsalos en el Studio y sube tus propios sonidos. | Teste samples, use no Studio e envie seus próprios sons.
 Browse Samples | Explorar samples | Explorar samples
 Find Similar | Buscar parecidos | Buscar parecidos
 Quickly search for loops and samples in a similar style. | Encuentra rápido loops y samples de un estilo parecido. | Ache rápido loops e samples de um estilo parecido.
@@ -912,11 +920,15 @@ All Beats | Todos | Todos
 Trending | Populares | Em alta
 My Beats | Mis beats | Meus beats
 Use | Usar | Usar
-Monday Releases | Estrenos del lunes | Novos de segunda
+Latest Beats | Beats nuevos | Beats novos
+My Top 10 | Mi top 10 | Meu top 10
+# beats | = | =
+LabBand • * • * BPM | = | =
 Genres | Géneros | Gêneros
 No beats found | No hay beats | Nenhum beat
 No favorites yet | Todavía no hay favoritos | Ainda não há favoritos
 Beats you have favorited will show up here | Aquí verás tus beats favoritos | Seus beats favoritos aparecem aqui
+Beats that you use show here. | Aquí verás los beats que uses. | Aqui aparecem os beats que você usar.
 Show Trending | Ver tendencias | Ver em alta
 Explore Trending | Ver tendencias | Ver em alta
 Find matching loops on Studio | Loops que combinan | Loops que combinam
@@ -1158,7 +1170,7 @@ Show all | Ver todo | Ver tudo
 No results | Sin resultados | Nada encontrado
 Results | Resultados | Resultados
 Recommended | Recomendados | Recomendados
-From Our Artists | De nuestros artistas | Dos nossos artistas
+From LabBand | De LabBand | Do LabBand
 You can add up to # effects | Puedes agregar hasta # efectos | Você pode adicionar até # efeitos
 This picture does not open | Esta imagen no se abre | Esta imagem não abre
 Preset Details | Detalles del preset | Detalhes do preset
@@ -1172,6 +1184,8 @@ Old radio voice for an intro | Voz de radio vieja para una intro | Voz de rádio
 More spacious and atmospheric, push the depth and room around it | Más espacioso y atmosférico, con más profundidad y ambiente | Mais espaçoso e atmosférico, com mais profundidade e ambiente
 Brighter and more open, bring out the airy top end | Más brillante, con mucho más aire arriba | Mais brilhante, com bem mais ar em cima
 Punchier and more upfront, increase perceived loudness and presence | Más pegada y más adelante, con más volumen y presencia | Mais punch e mais na frente, com mais volume e presença
+No known sound in this text. Try "bright", "deep", "echo" or "robot". | No hay un sonido conocido en este texto. Prueba "brillante", "grave", "eco" o "robot". | Nenhum som conhecido neste texto. Tente "brilhante", "grave", "eco" ou "robô".
+Nothing changed. Try "brighter", "less echo" or "more room". | Nada cambió. Prueba "más brillante", "menos eco" o "más espacio". | Nada mudou. Tente "mais brilhante", "menos eco" ou "mais espaço".
 FX Preset Generator | Generador de presets FX | Gerador de presets FX
 Prompt | Texto | Texto
 Describe the changes you want to make | Describe los cambios que quieres | Descreva as mudanças que você quer

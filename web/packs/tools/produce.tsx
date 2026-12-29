@@ -7,13 +7,14 @@ import { exportItems } from '../../formats'
 import { Reference } from '../edit/reference'
 import { clockText, deck, fileSong, load as pickFile, pause, put, seek, shareFile, toggle } from './deck'
 import { at, B, Box, c, Head, Ic, Para, PAUSE, Peaks, Pop, T, Tri, tx, Wave } from './parts'
+import { Help } from './more'
 import { own } from '../../lang'
 
 export const corners = (col: string) => <>
   <i style={{ position: 'absolute', right: 0, top: 0, width: '33%', height: 118, background: col, clipPath: 'polygon(0 25%,100% 0,100% 100%,62% 30%)' }} />
   <i style={{ position: 'absolute', left: 0, bottom: 0, width: '33%', height: 100, background: col, clipPath: 'polygon(0 45%,44% 0,30% 52%,100% 55%,0 100%)' }} />
 </>
-export function ImportCard({ y, h, color, accent, title, sub, cy, r, run }: { y: number; h: number; color: string; accent: string; title: string; sub: string; cy: number; r: number; run: () => void }) {
+export function ImportCard({ y, h, color, accent, title, sub, cy, r, run }: { y: number; h: number | string; color: string; accent: string; title: string; sub: string; cy: number; r: number; run: () => void }) {
   return <>
     <button aria-label={title} onClick={run} style={{ ...at(24, y, 354, h), maxHeight: `calc(100% - ${y + 16}px)`, background: color, borderRadius: 8, overflow: 'hidden' }}>{corners(accent)}</button>
     <span style={{ position: 'absolute', left: `calc(50% - ${r}px)`, top: cy - r, width: 2 * r, height: 2 * r, borderRadius: r, background: c('text'), color, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}><Ic n="close" s={0} /><svg width="28" height="28" viewBox="0 0 28 28" stroke="currentColor" strokeWidth="2.5"><path d="M2 14h24M14 2v24" /></svg></span>
@@ -36,11 +37,11 @@ export function Mastering({ close }: SlotProps) {
     <Head title="Mastering" sub={loaded ? own(d.file?.name ?? 'beat120') : undefined} onBack={close} />
     <B x={350} y={28} label="View More" run={() => tx.set({ menu: 'more' })}><Ic n="close" s={0} /><svg width="24" height="24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg></B>
     {!loaded ? <>
-      <Para y={89} s={16} h={22} color={c('muted')}>Designed by award–winning engineers.</Para>
-      <ImportCard y={134} h={609} color={c('track-3')} accent={c('link')} title="Import Your Track" sub="" cy={400} r={48} run={load} />
+      <Para y={89} s={16} h={22} color={c('muted')}>Eight presets for a finished sound.</Para>
+      <ImportCard y={134} h="max(402px, min(609px, 100% - 193px))" color={c('track-3')} accent={c('link')} title="Import Your Track" sub="" cy={400} r={48} run={load} />
       <T center y={475} h={24} s={20} w={600} style={{ pointerEvents: 'none' }}>Import Your Track</T>
       <T center y={507} h={19} s={14} style={{ pointerEvents: 'none' }}>Select any audio or video file</T>
-      <T center y={766} h={19} s={14} w={620} color={c('muted')}>Learn More</T>
+      <B x={141} y={752} w={120} run={() => tx.set({ sheet: 'help' })} style={{ top: 'max(528px, min(752px, 100% - 50px))', fontSize: 14, fontWeight: 620, color: c('muted') }}>Learn More</B>
     </> : <>
       <B x={302} y={28} label="Volume" on={!s.master} run={() => tx.set({ master: !s.master })}><Ic n="vol" /></B>
       <Reference style={{ position: 'absolute', left: 16, top: 88, right: 16 }} onOpen={setOpen} playing={d.playing} quiet={pause} own={() => d.file ? engine.measure(d.file.clip) : engine.mix(true)}
@@ -80,7 +81,8 @@ export function Mastering({ close }: SlotProps) {
       {s.toast && <button onClick={() => tx.set({ toast: null })} style={{ ...at(16, 794, 370, 48), background: c('surface-2'), borderRadius: 8, gap: 12, justifyContent: 'flex-start', padding: '0 20px' }}><Ic n="download" s={18} />{s.toast}</button>}
     </>}
     {s.menu === 'formats' && d.file && <div className="tx-low" style={{ zIndex: 6, height: 'auto', bottom: 0 }}><Pop x={150} y={766 - 48 * 5} w={236} items={exportItems(f => { void shareFile(`${d.file!.name} (Mastered)`, f) }, songEnd(source()))} /></div>}
-    {s.menu === 'more' && <Pop x={212} y={76} w={174} items={[{ label: 'What is mastering?', run: () => ui.set({ toast: 'Mastering makes the final mix loud and clear' }) }, { label: 'Share' }]} />}
+    {s.menu === 'more' && <Pop x={212} y={76} w={174} items={[{ label: 'What is mastering?', run: () => ui.set({ toast: 'Mastering makes the final mix loud and clear' }) }, { label: 'Share', run: () => { if (d.file) void shareFile(`${d.file.name} (Mastered)`, 'm4a'); else ui.set({ toast: 'Import a song first' }) } }]} />}
+    {s.sheet === 'help' && <Help title="Mastering" close={() => tx.set({ sheet: null })} />}
   </div>
 }
 

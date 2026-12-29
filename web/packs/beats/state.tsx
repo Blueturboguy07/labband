@@ -18,7 +18,7 @@ export const initial = {
   // sampler and looper
   pad: 0, editing: false, edit: 'wave' as 'wave' | 'knobs' | 'color', fx: 'pads' as 'pads' | 'fx',
   // browsers
-  tab: '' as string, sort: 'Random', like: null as Like | null, mine: '' as '' | 'Favorites' | 'Claimed' | 'Uploads' | 'Collections', pins: [] as string[],
+  tab: '' as string, sort: 'Random', packSort: 'Newest', like: null as Like | null, pack: '', mine: '' as '' | 'Favorites' | 'Recent' | 'Uploads' | 'Collections', pins: [] as string[],
   genre: 'Pop', bpm: '84 BPM', pkey: 'G♯ Minor', chosen: false,
 }
 export type S = typeof initial
