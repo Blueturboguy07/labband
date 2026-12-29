@@ -6,7 +6,8 @@ import { enter, leave } from './deck'
 import { Metronome, Tuner } from './tools'
 import { Mastering } from './produce'
 import { SplitRegion, Splitter } from './split'
-import { SongStarter, Stretch, VoiceTrainer, Welcome, HelpPage } from './more'
+import { SongStarter, Stretch, Welcome, HelpPage } from './more'
+import { VoiceTrainer } from './trainer'
 import { Library } from './library'
 
 /** Closing a tool forgets its view state. */

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { Icon, Sheet, Slider } from '../../ui'
+import { Sheet, Slider } from '../../ui'
 import { drag, still, useBack } from '../../feel'
 import { newProject, saveProject } from '../../keep'
 import { edit, freshId, nextColor, project, songEnd, ui } from '../../store'
@@ -159,41 +159,6 @@ export function SongStarter({ close }: SlotProps) {
       <T x={315} y={232} h={31} s={14} style={{ background: c('surface-2'), padding: '0 9px', borderRadius: 4 }}>{s.tempo} <span style={{ color: c('muted') }}>bpm</span></T>
       <div className="tx-range" style={at(16, 272, 370, 24)}><Slider label="Tempo" value={(s.tempo - 60) / 120} onChange={v => tx.set({ tempo: Math.round(60 + v * 120) })} /></div>
     </Sheet>}
-  </div>
-}
-
-const SURVEY: [string, string[]][] = [
-  ['Which of the following best describes\nyour current singing level?', ['I’m a professional vocalist looking to refine\nmy skills', 'I’m an aspiring rockstar playing in a band,\nor seriously considering joining one', 'I’m a regular at the karaoke bar', 'I sing, but only in the shower', 'I don’t usually sing, but want to start']],
-  ['What do you want to improve first?', ['Pitch accuracy', 'Breath control', 'Vocal range', 'Tone', 'Confidence']],
-  ['How often do you want to practice?', ['Every day', 'A few times a week', 'Once a week', 'Now and then']],
-  ['How long is a session for you?', ['5 minutes', '10 minutes', '20 minutes', '30 minutes or more']],
-  ['What is your voice range?', ['Low', 'Middle', 'High', 'I am not sure']],
-]
-export function VoiceTrainer({ close }: SlotProps) {
-  const s = tx.use()
-  const [q, options] = SURVEY[Math.min(4, s.step)]
-  return <div className="tx-screen" data-top="card">
-    <Box x={0} y={0} w={402} h={80} style={{ background: c('light-card') }} />
-    <div style={{ color: c('light-text') }}><Head title="VoiceTrainer" light onBack={close} /></div>
-    {s.page === '' ? <>
-      <Box x={62} y={227} w={300} h={260} style={{ background: c('surface-1'), clipPath: 'polygon(0 12%,100% 0,92% 100%,7% 100%)', opacity: .9 }} />
-      <Box x={112} y={200} w={178} h={260} style={{ border: `1px solid ${c('text', 70)}`, borderBottom: 0, borderRadius: '24px 24px 0 0', background: c('bg') }} />
-      <div style={{ position: 'absolute', left: 'calc(50% - 32px)', top: 317 }}><Ic n="fork" s={64} w={1.2} /></div>
-      {([['danger', 'fork', 272, 257], ['track-7', 'music', 80, 305], ['pink', 'updown', 296, 393]] as const).map(([col, i, x, y]) => <Box key={col} x={x} y={y} w={44} h={44} style={{ borderRadius: 22, background: c(col), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{i === 'fork' ? <Icon name="mic" size={22} /> : <Ic n={i} s={22} />}</Box>)}
-      <Para y={526} s={20} h={28} style={{ fontWeight: 600 }}>{'Ready to take your singing to the next\nlevel?'}</Para>
-      <Para y={589} s={16} h={24} color={c('muted')}>{'Whether you’re practicing for a gig, warming up\nbefore recording, or out to impress at your next\nkaraoke session, VoiceTrainer is here to help\nwith vocal exercises crafted just for you.'}</Para>
-      <B x={40} y={710} w={322} run={() => tx.set({ page: 'survey', step: 0, answer: -1 })} style={{ borderRadius: 24, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>I’m In</B>
-    </> : s.step > 4 ? <>
-      <Para y={360} s={20} h={28}>{'Your plan is ready.'}</Para>
-      <B x={40} y={666} w={322} run={close} style={{ borderRadius: 24, background: c('text'), color: c('ink'), fontSize: 16 }}>Done</B>
-    </> : <>
-      <Para y={200} s={18} h={28} style={{ fontWeight: 600 }}>{q}</Para>
-      <div style={{ ...at(24, 280, 354), border: `1px solid ${c('line-strong')}`, borderRadius: 8, padding: '4px 0' }}>
-        {options.map((o, i) => <button key={o} aria-pressed={s.answer === i} onClick={() => tx.set({ answer: i })} style={{ width: '100%', minHeight: o.includes('\n') ? 76 : 52, padding: '0 16px', justifyContent: 'flex-start', textAlign: 'left', whiteSpace: o.includes('\n') ? 'pre' : 'normal', fontSize: 16, lineHeight: '24px', background: s.answer === i ? c('surface-3') : 'none' }}>{o}</button>)}
-      </div>
-      {SURVEY.map((_, i) => <i key={i} style={{ position: 'absolute', top: 626, left: `calc(50% + ${(i - 2) * 16 - 4}px)`, width: 8, height: 8, borderRadius: 4, background: i === s.step ? c('text') : c('tick') }} />)}
-      <B x={40} y={666} w={322} run={() => s.answer >= 0 && tx.set({ step: s.step + 1, answer: -1 })} style={{ borderRadius: 24, background: s.answer >= 0 ? c('text') : c('surface-1'), color: s.answer >= 0 ? c('ink') : c('faint'), fontSize: 16 }}>Next</B>
-    </>}
   </div>
 }
 

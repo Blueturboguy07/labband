@@ -1,0 +1,54 @@
+/* VoiceTrainer. The pages are lists from top to bottom, not fixed places, so large text and small phones move things and cut nothing. */
+.vt { position: absolute; inset: 80px 0 0; display: flex; flex-direction: column; font-weight: 430; }
+:where(.vt p, .vt h1, .vt h2) { margin: 0; }
+.vt-in { flex: 1 1 0; min-height: 0; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 0 16px; }
+.vt-in > * { flex: none; } .vt-in > .vt-h:first-child { margin-top: clamp(4px, 96px - var(--short), 40px); }
+.vt-in.center { align-items: center; text-align: center; } .vt-in.center::before, .vt-in.center::after { content: ''; flex: 1 1 0; }
+.vt-in.fixed > .vt-chart { flex: 1 1 200px; min-height: 130px; }
+/* --low: the free place under the button on a phone with the height of the reference. */
+.vt-foot { flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px 24px max(16px, var(--low, 24px) - var(--short)); }
+.vt-main, .vt-soft { min-height: 48px; padding: 8px 20px; border-radius: 24px; gap: 8px; font-size: 16px; line-height: 1.3; font-weight: 600; background: var(--text); color: var(--ink); }
+.vt-foot > .vt-main { width: calc(100% - 32px); } .vt-soft { background: var(--surface-3); color: var(--text); }
+.vt-main:disabled { background: var(--surface-1); color: var(--faint); }
+.vt-two { display: flex; gap: 12px; width: 100%; } .vt-two > * { flex: 1 1 0; min-width: 0; }
+.vt-link { min-height: 40px; padding: 0 16px; font-size: 14px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.vt-h { font-size: 20px; line-height: 1.4; font-weight: 600; text-align: center; } .vt-h.small { font-size: 18px; line-height: 1.556; }
+.vt-p { margin-top: 7px; font-size: 16px; line-height: 1.5; text-align: center; color: var(--muted); }
+.vt-fine { font-size: 13px; line-height: 1.4; color: var(--muted); text-align: center; }
+.vt-next { margin-top: 28px; font-size: 16px; line-height: 1.4; } .vt-next small { display: block; font-size: 13px; color: var(--muted); }
+.vt-pic { flex: 0 1 446px !important; min-height: 120px; margin: 0 -16px; width: calc(100% + 32px); }
+/* The widths make the lines of the reference. */
+.vt-pic ~ * { margin-left: -12px; margin-right: -12px; align-self: center; } .vt-pic ~ .vt-p { max-width: 366px; } .vt-gap + .vt-h { align-self: center; max-width: 356px; }
+.vt-gap { flex: 0 1 120px !important; min-height: 8px; }
+.vt-list { margin: 24px 8px 0; border: 1px solid var(--line-strong); border-radius: 8px; padding: 4px 0; }
+.vt-list button { width: 100%; min-height: 52px; padding: 14px 6px 14px 16px; justify-content: space-between; gap: 12px; text-align: left; font-size: 16px; line-height: 24px; font-weight: 620; }
+.vt-list button[aria-pressed=true] { background: var(--surface-3); } .vt-list small { padding-right: 10px; font-size: 14px; color: var(--muted); font-weight: 455; }
+.vt-dots { display: flex; gap: 8px; margin-bottom: clamp(4px, 68px - var(--short), 20px); } .vt-dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--tick); } .vt-dots i.on { background: var(--text); }
+
+.vt-card { margin-bottom: 12px; padding: 16px; border-radius: 8px; background: var(--surface-2); display: flex; flex-direction: column; gap: 8px; }
+.vt-card h2 { display: flex; justify-content: space-between; gap: 12px; font-size: 16px; line-height: 1.4; font-weight: 600; } .vt-card h2 small, .vt-card p { font-size: 14px; line-height: 1.4; font-weight: 455; color: var(--muted); }
+.vt-big { font-size: 32px; line-height: 1.2; font-weight: 700; } .vt-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .vt-pills button { flex: 1 1 auto; min-height: 40px; padding: 8px 14px; border-radius: 20px; background: var(--line-strong); font-size: 14px; line-height: 1.3; }
+.vt-row { display: flex; align-items: center; justify-content: flex-start; gap: 12px; min-height: 52px; padding: 6px 0; text-align: left; font-size: 16px; line-height: 1.35; } .vt-row > span { flex: 1; min-width: 0; } .vt-row b { display: block; font-weight: 500; } .vt-row small { font-size: 13px; font-weight: 455; color: var(--muted); }
+.vt-row > i { flex: none; width: 24px; height: 24px; border-radius: 12px; border: 1px solid var(--tick); display: flex; align-items: center; justify-content: center; } .vt-row > i.on { border-color: var(--track-4); background: var(--track-4); color: var(--ink); } .vt-row > svg { flex: none; color: var(--tick-bar); }
+.vt-mic { margin: auto 0; align-items: center; text-align: center; font-size: 16px; line-height: 1.4; } .vt-mic b { font-weight: 600; }
+
+/* From low to high, like the lines of the tuner */
+.vt-ladder { position: relative; height: 72px; margin: 8px 12px 0; }
+.vt-ladder i { position: absolute; bottom: 24px; width: 2px; margin-left: -1px; height: 22px; background: var(--tick-bar); } .vt-ladder i.half { height: 12px; background: var(--tick); } .vt-ladder i.c { height: 34px; background: var(--text); }
+.vt-ladder i.band { height: 44px; margin: 0; border-radius: 4px; background: color-mix(in srgb, var(--track-4) 22%, transparent); } .vt-ladder i.found { width: 4px; margin-left: -2px; height: 46px; border-radius: 2px; background: var(--track-4); } .vt-ladder i.now { width: 4px; margin-left: -2px; height: 46px; border-radius: 2px; background: var(--warn); transition: left .09s linear; }
+.vt-ladder small { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 12px; line-height: 18px; color: var(--muted); }
+.vt-note { margin: auto 0 0; min-height: 96px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 72px; line-height: 1.2; font-weight: 700; color: var(--muted); } .vt-in.center .vt-note { margin: 0; }
+.vt-fill { width: 160px; height: 6px; margin: 8px auto; border-radius: 3px; background: var(--surface-3); overflow: hidden; } .vt-fill i { display: block; height: 100%; border-radius: 3px; background: var(--track-4); }
+.vt-say { min-height: 4.2em; font-size: 16px; line-height: 1.4; text-align: center; } .vt-in.center .vt-say { min-height: 0; margin-bottom: 24px; color: var(--muted); } .vt-say + .vt-ladder { margin-bottom: auto; }
+
+.vt-how, .vt-say, .vt-fine, .vt-state span { text-wrap: balance; } .vt-how { font-size: 15px; line-height: 1.4; text-align: center; color: var(--muted); }
+.vt-rounds { display: flex; justify-content: center; gap: 6px; margin: 14px 0; } .vt-rounds i { width: 28px; height: 4px; border-radius: 2px; background: var(--line-strong); } .vt-rounds i.done { background: var(--track-4); } .vt-rounds i.on { background: var(--text); }
+.vt-state { min-height: 62px; margin-bottom: 8px; text-align: center; } .vt-state b { display: block; font-size: 24px; line-height: 1.3; font-weight: 620; } .vt-state span { display: block; min-height: 1.4em; font-size: 15px; line-height: 1.4; color: var(--muted); } .vt-state span.warn { color: var(--warn); }
+.vt-chart { display: flex; gap: 8px; } .vt-chart .tones { position: relative; width: 34px; } .vt-chart .tones small { position: absolute; right: 0; transform: translateY(-50%); font-size: 12px; line-height: 1; color: var(--muted); }
+.vt-chart .notes { position: relative; flex: 1; border-radius: 8px; background: var(--surface-1); overflow: hidden; } .vt-chart .notes > * { position: absolute; }
+.vt-chart .notes > i { border-radius: 4px; background: var(--tick); } .vt-chart .notes > i.now { background: var(--tick-bar); } .vt-chart .notes > i.good { background: color-mix(in srgb, var(--track-4) 55%, transparent); }
+.vt-chart svg { inset: 0; width: 100%; height: 100%; } .vt-chart path { fill: var(--tick); } .vt-chart path.now { fill: var(--tick-bar); } .vt-chart path.good { fill: color-mix(in srgb, var(--track-4) 55%, transparent); }
+.vt-chart .voice { fill: none; stroke: var(--warn); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; } .vt-chart .voice.good { stroke: var(--track-4); }
+.vt-chart b { top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); }
+.vt-tempo { display: flex; padding: 3px; border-radius: 20px; background: var(--surface-1); } .vt-tempo button { min-width: 88px; min-height: 36px; padding: 4px 14px; border-radius: 18px; font-size: 14px; color: var(--muted); } .vt-tempo button[aria-pressed=true] { background: var(--surface-3); color: var(--text); }
+.vt-breath { position: relative; width: min(260px, 38dvh); aspect-ratio: 1; margin: 20px 0; border-radius: 50%; border: 2px solid var(--line-strong); display: flex; align-items: center; justify-content: center; } .vt-breath i { position: absolute; inset: 0; border-radius: 50%; background: color-mix(in srgb, var(--link) 38%, var(--bg)); } .vt-breath b { position: relative; font-size: 48px; line-height: 1; font-weight: 600; }

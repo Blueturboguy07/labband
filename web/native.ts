@@ -16,9 +16,9 @@ const tell = (e: unknown) => ui.set({ toast: say(e) })
 const NOTES = new Set(['instrument', 'sampler', 'looper', 'drums'])
 
 let hushed = isIphone
-/** Once for each start of the app: the user plays, and the phone is silent. */
+/** Once for each start of the app: the user plays, and the phone is silent. VoiceTrainer says it on its own page. */
 const hush = async () => {
-  if (hushed) return
+  if (hushed || ui.get().slot === 'voiceTrainer') return
   const { volume } = await plugin.volume().catch(() => ({ volume: 1 }))
   if (volume === 0 && !hushed) { hushed = true; ui.set({ toast: 'Your phone’s media volume is 0' }) }
 }
@@ -354,9 +354,9 @@ export async function open() {
   engineOn = plugin.start({ mic: false, safe: calm }).then(r => { const { state } = read(r.reply); phone.state(state); device.set({ on: true, ...(r.mic ? { mic: true } : {}), fault: r.fault ?? '' }) }).catch(tell)
   project.on(() => phone.sync())
   phone.sync()
-  // The detector of the tuner costs more than a page with pads. It runs only while the tuner shows.
+  // The detector of the tuner costs more than a page with pads. It runs only while the tuner or VoiceTrainer shows.
   let tuner: boolean | null = null
-  const tune = () => { const on = ui.get().slot === 'tuner'; if (on !== tuner) { tuner = on; run('ear.set', { on }).catch(() => {}) } }
+  const tune = () => { const on = /^(tuner|voiceTrainer)$/.test(ui.get().slot ?? ''); if (on !== tuner) { tuner = on; run('ear.set', { on }).catch(() => {}) } }
   ui.on(tune)
   tune()
   // Each way out of the Studio. A page that starts again finds the switch as the core still has it.

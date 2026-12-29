@@ -710,7 +710,93 @@ I am not sure | No lo sé | Não sei
 Ready to take your singing to the next level? | ¿Listo para cantar mejor? | Pronto para cantar melhor?
 Whether you’re practicing for a gig, warming up before recording, or out to impress at your next karaoke session, VoiceTrainer is here to help with vocal exercises crafted just for you. | Si te preparas para un show, calientas antes de grabar o quieres lucirte en el karaoke, VoiceTrainer tiene ejercicios de voz para ti. | Para se preparar para um show, aquecer antes de gravar ou arrasar no karaokê, o VoiceTrainer tem exercícios de voz para você.
 I’m In | Me apunto | Tô dentro
-Your plan is ready. | Tu plan está listo. | Seu plano está pronto.
+LabBand needs the microphone to hear you sing. | LabBand necesita el micrófono para oírte cantar. | O LabBand precisa do microfone para ouvir você cantar.
+Nothing is recorded, nothing is sent. No question comes? Allow the microphone in the phone settings. | No se graba ni se envía nada. ¿No aparece la pregunta? Permite el micrófono en los ajustes del teléfono. | Nada é gravado nem enviado. A pergunta não aparece? Permita o microfone nos ajustes do celular.
+Allow the microphone | Permitir el micrófono | Permitir o microfone
+Vocal range test | Test de rango vocal | Teste de extensão vocal
+Sing your lowest note and hold it | Canta tu nota más grave y mantenla | Cante sua nota mais grave e segure
+Sing your highest note and hold it | Canta tu nota más aguda y mantenla | Cante sua nota mais aguda e segure
+This is your range | Este es tu rango | Esta é a sua extensão
+Hold it | Mantenla | Segure
+Hold it… | Mantenla… | Segure…
+Sing “ah” for a second or two | Canta “ah” uno o dos segundos | Cante “ah” por um ou dois segundos
+I hear a sound, but no clear note. Sing “ah” and hold it. | Oigo un sonido, pero no una nota clara. Canta “ah” y mantenla. | Ouço um som, mas não uma nota clara. Cante “ah” e segure.
+Got it. This is your lowest note. | Listo. Esta es tu nota más grave. | Pronto. Esta é a sua nota mais grave.
+This note is lower than your lowest note. Sing it higher, as high as you can. | Esta nota es más grave que tu nota más grave. Canta más agudo, lo más agudo que puedas. | Esta nota é mais grave que a sua nota mais grave. Cante mais agudo, o mais agudo que puder.
+These two notes are very close. Sing the low one as low as you can, and the high one as high as you can. | Las dos notas están muy cerca. Canta la grave lo más grave que puedas y la aguda lo más aguda que puedas. | As duas notas estão muito perto. Cante a grave o mais grave que puder e a aguda o mais agudo que puder.
+# half steps | # semitonos | # semitons
+Start over | Reiniciar | Recomeçar
+Try again | Repetir | Repetir
+Skip the test | Saltar el test | Pular o teste
+Nothing is recorded, nothing is sent. | No se graba ni se envía nada. | Nada é gravado nem enviado.
+You can take the test later. Then the exercises fit your own voice. | Puedes hacer el test después. Así los ejercicios se ajustan a tu voz. | Você pode fazer o teste depois. Assim os exercícios se ajustam à sua voz.
+Your range | Tu rango | Sua extensão
+Take the test | Hacer el test | Fazer o teste
+Take the test again | Repetir el test | Refazer o teste
+Change my answers | Cambiar mis respuestas | Mudar minhas respostas
+Plan of today | Plan de hoy | Plano de hoje
+Your plan for today is done. | Terminaste el plan de hoy. | Você terminou o plano de hoje.
+Practice days in the last 7: # | Días de práctica en los últimos 7: # | Dias de prática nos últimos 7: #
+Practice days in the last 7: # of # | Días de práctica en los últimos 7: # de # | Dias de prática nos últimos 7: # de #
+# of # | # de # | # de #
+Best #% | Mejor: #% | Melhor: #%
+Best # s | Mejor: # s | Melhor: # s
+Begin | Empezar | Começar
+Again | Otra vez | De novo
+Up next | Sigue | A seguir
+Warm-Up | Calentamiento | Aquecimento
+Breathing | Respiración | Respiração
+Conditioning | Entrenamiento | Treino
+Humming | Tarareo | Boca fechada
+Lip trill slide | Trino de labios | Vibração de lábios
+Five-note scale | Escala de cinco notas | Escala de cinco notas
+4-4-8 breathing | Respiración 4-4-8 | Respiração 4-4-8
+Long “sss” | “Sss” largo | “Sss” longo
+Hold a note | Mantener una nota | Segurar uma nota
+Major scale | Escala mayor | Escala maior
+Octave jumps | Saltos de octava | Saltos de oitava
+Copy the tune | Copia la melodía | Copie a melodia
+Close your lips and hum “mmm” on these five notes. | Cierra los labios y canta “mmm” en estas cinco notas. | Feche os lábios e cante “mmm” nestas cinco notas.
+Let your lips flutter, or sing “oo”. Slide up and down without a step. | Haz vibrar los labios o canta “uu”. Sube y baja sin escalones. | Faça os lábios vibrarem ou cante “uu”. Suba e desça sem degraus.
+Sing “ah” up five notes and down again. | Canta “ah” cinco notas hacia arriba y de vuelta. | Cante “ah” subindo cinco notas e descendo.
+Breathe in with the circle, hold, and let the air out slowly. | Toma aire con el círculo, aguanta y suelta el aire despacio. | Inspire com o círculo, segure e solte o ar devagar.
+Take a deep breath. Tap the circle and hold a long, even “sss”. Tap again when your air is out. | Respira hondo. Toca el círculo y haz un “sss” largo y parejo. Toca otra vez cuando se acabe el aire. | Respire fundo. Toque no círculo e faça um “sss” longo e igual. Toque de novo quando o ar acabar.
+Sing “ah” and keep the note steady to its end. | Canta “ah” y mantén la nota firme hasta el final. | Cante “ah” e mantenha a nota firme até o fim.
+Sing “la” up the scale and down again. | Canta “la” por la escala hacia arriba y de vuelta. | Cante “lá” subindo a escala e descendo.
+Sing “no” and jump to the high note and back. | Canta “no”, salta a la nota aguda y vuelve. | Cante “nô”, pule para a nota aguda e volte.
+Listen to the short tune and sing it back on “la”. | Escucha la melodía corta y cántala con “la”. | Ouça a melodia curta e cante com “lá”.
+Listen first, then sing | Primero escucha, luego canta | Primeiro ouça, depois cante
+Listen | Escucha | Ouça
+Sing | Canta | Cante
+Get ready | Prepárate | Prepare-se
+Paused | En pausa | Pausado
+Once more | Una vez más | Mais uma vez
+Turn up the volume to hear the notes | Sube el volumen para oír las notas | Aumente o volume para ouvir as notas
+I did not hear you. Come closer to the phone. | No te oí. Acércate al teléfono. | Não ouvi você. Chegue mais perto do celular.
+Great, in tune | Muy bien, afinado | Muito bem, afinado
+Nearly. Keep each note steady. | Casi. Mantén firme cada nota. | Quase. Mantenha cada nota firme.
+Listen again and follow the notes. | Escucha otra vez y sigue las notas. | Ouça de novo e siga as notas.
+Too low. Listen again. | Muy grave. Escucha otra vez. | Grave demais. Ouça de novo.
+Too high. Listen again. | Muy agudo. Escucha otra vez. | Agudo demais. Ouça de novo.
+A little low | Un poco grave | Um pouco grave
+A little high | Un poco agudo | Um pouco agudo
+in tune | afinado | afinado
+Great singing | Cantaste muy bien | Você cantou muito bem
+Good work | Buen trabajo | Bom trabalho
+Keep going. It gets better each day. | Sigue así. Cada día sale mejor. | Continue. Cada dia fica melhor.
+Well done | Bien hecho | Muito bem
+Round # of # | Ronda # de # | Rodada # de #
+# rounds | # rondas | # rodadas
+calm rounds | rondas de calma | rodadas de calma
+Sit or stand straight | Siéntate o párate derecho | Sente-se ou fique em pé, reto
+Breathe in | Toma aire | Inspire
+Hold | Aguanta | Segure
+Breathe out | Suelta el aire | Solte o ar
+Tap to begin | Toca para empezar | Toque para começar
+Tap when your air is out | Toca cuando se acabe el aire | Toque quando o ar acabar
+That was very short. Try again. | Fue muy corto. Prueba otra vez. | Foi muito curto. Tente de novo.
+with one breath | con una respiración | com uma respiração
+Your longest time | Tu mejor tiempo | Seu maior tempo
 Video recording is not available yet | Grabar video aún no está disponible | Gravar vídeo ainda não está disponível
 Video Mix needs access to your camera to record video. | Video Mix necesita tu cámara // para grabar video. | O Video Mix precisa da sua // câmera para gravar vídeo.
 While using the app | Mientras uso la app | Durante o uso do app
