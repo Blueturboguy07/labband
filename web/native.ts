@@ -285,7 +285,23 @@ class Phone implements Sound {
     return r.result.medianMs
   }
   async setDelay(ms: number | null) { this.state((await run('latency.set', { ms })).state) }
-  async monitor(on: boolean) { if (on && !await askMic()) throw noMic(); this.state((await run('monitor.set', { on })).state) }
+  /** The newest wish. The person can leave the Studio before the question for the microphone or the core answers. */
+  private hears = false
+  async monitor(on: boolean) {
+    this.hears = on
+    if (on && !await askMic()) throw noMic()
+    if (this.hears !== on) return
+    const { state } = await run('monitor.set', { on })
+    this.state({ ...state, monitor: state.monitor && this.hears })
+  }
+  /** On the first pages nobody hears the microphone: the reference app closes its sound engine with the Studio. Only Video Mix has its own headphones button there. In the Studio it stays off until the person switches it on again. */
+  calm() {
+    const u = ui.get()
+    if (u.screen !== 'create' || u.slot === 'videoMix' || !this.hears && !device.get().monitor) return
+    this.hears = false
+    device.set({ monitor: false })
+    run('monitor.set', { on: false }).catch(() => {})
+  }
 
   // ---- reports ----
   heard(l: Live) {
@@ -341,6 +357,8 @@ export async function open() {
   const tune = () => { const on = ui.get().slot === 'tuner'; if (on !== tuner) { tuner = on; run('ear.set', { on }).catch(() => {}) } }
   ui.on(tune)
   tune()
+  // Each way out of the Studio. A page that starts again finds the switch as the core still has it.
+  for (const s of [ui, device]) s.on(() => phone.calm())
   // Audio Safe Mode: the phone opens its sound again, in the plain way with large buffers.
   project.on(() => { if (!isIphone && safe() !== calm) { calm = safe(); device.set({ mic: null, fault: '' }); engineOn = engineOn.then(() => start(false)).then(() => {}, tell) } })
   // The Studio opens: now the phone asks for the microphone, like the reference app.

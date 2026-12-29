@@ -83,5 +83,6 @@ export const noMic = () => new Error(device.get().fault ? 'mic_failed' : 'mic_de
 export function toggleMonitor() {
   const { headphones, bluetooth, monitor } = device.get()
   if (!headphones || bluetooth) return ui.set({ toast: bluetooth ? TEXT.monitor_bluetooth : TEXT.monitor_needs_headphones })
-  engine.monitor(!monitor).then(() => ui.set({ toast: monitor ? 'Monitoring disabled' : 'Monitoring enabled' }), e => ui.set({ toast: say(e) }))
+  // It stays off when the person left the Studio in between.
+  engine.monitor(!monitor).then(() => { if (device.get().monitor !== monitor) ui.set({ toast: monitor ? 'Monitoring disabled' : 'Monitoring enabled' }) }, e => ui.set({ toast: say(e) }))
 }

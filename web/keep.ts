@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, unmark, type Link, type Project, type Shelf, type Track } from './store'
 import { engine, source } from './engine'
 import { camera } from './camera'
+import { device } from './device'
 import { isPhone, run } from './studio'
 import { clipsIn } from './spec'
 import { FX } from './packs/voice/data'
@@ -129,6 +130,8 @@ const settled = (t: Track): Track => !t.regions.some(r => r.clip && Math.abs(r.s
 }) }
 export function load(song: Partial<Song>) {
   const p = project.get()
+  // An import can open its song over the open one. Like after an exit, the person switches Monitoring on again.
+  if (device.get().monitor) engine.monitor(false).catch(() => {})
   project.set({ ...emptyProject, ...prefsOf(p), ...song, ...song.tracks && { tracks: song.tracks.map(settled) }, selectedTrack: song.tracks?.[0]?.id ?? null })
   clock.set(0)
   unmark()
