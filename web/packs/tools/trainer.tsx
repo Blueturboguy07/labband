@@ -169,7 +169,7 @@ function Test({ close }: SlotProps) {
         {bad ? <><button className="vt-soft" onClick={() => again(true)}>Start over</button><button className="vt-main" onClick={() => again()}>Try again</button></>
           : <><button className="vt-soft" onClick={() => again(first)}>Try again</button><button className="vt-main" onClick={() => first ? setWhich(1) : done()}>{first ? 'Next' : 'Done'}</button></>}
       </div>}
-      <p className="vt-fine">Nothing is recorded, nothing is sent.</p>
+      {mic.on && <p className="vt-fine">Nothing is recorded, nothing is sent.</p>}
       {here === null && <button className="vt-link" onClick={() => go('skip')}>Skip the test</button>}
     </div>
   </Page>

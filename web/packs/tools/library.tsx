@@ -199,7 +199,7 @@ function ProjectPage({ p, open, back }: { p: Saved; open: (o: Opened) => void; b
       <T x={16} y={396} w={620}>Current Version</T>
       {version(438, p.revs[0])}
       {chip(16, 'Publish', 'globe', () => say('Publishing is not ready'), true)}
-      {chip(76, 'Download', 'download', () => tx.set({ sheet: 'saveas' }))}
+      {chip(76, 'Download', 'download', () => tx.set({ sheet: 'saveas', rev: undefined }))}
       {chip(137, 'Distribute', 'record', () => say('Distribution is not ready'))}
       <B x={282} y={502} w={104} h={39} run={() => openSaved(p.id)} style={{ borderRadius: 20, background: c('brand'), color: c('on-brand'), gap: 9, fontSize: 16, fontWeight: 600 }}><Ic n="tracks" s={18} w={2.2} />Studio</B>
       {p.revs.length > 1 && <T x={16} y={565}>Version History</T>}
@@ -227,15 +227,15 @@ export function Library(_: SlotProps) {
     {menu && <Drop at={menu.at} w={menu.kind === 'sort' ? 175 : menu.kind === 'filter' ? 160 : menu.kind === 'project' ? 213 : 177} onClose={() => open(null)} items={
       menu.kind === 'filter' ? pick('filter', ['All', 'Public', 'Private', 'Forked']) : menu.kind === 'sort' ? pick('sort', ['Date Modified', 'Name', 'Date Created'])
         : menu.kind === 'deleted' ? [{ label: 'Restore', icon: 'history', run: () => { restoreProject(menu.id!).then(() => say('Project restored')) } }, { label: 'Delete Forever', icon: 'trash', danger: true, run: () => setKill(menu.id!) }]
-        : menu.kind === 'version' ? [{ label: 'Download', run: () => tx.set({ sheet: 'saveas' }) }, { label: 'Open in Studio', run: () => { openSaved(menu.id!, menu.rev) } }, { label: 'Publish', run: () => say('Publishing is not ready') }]
+        : menu.kind === 'version' ? [{ label: 'Download', run: () => tx.set({ sheet: 'saveas', rev: menu.rev }) }, { label: 'Open in Studio', run: () => { openSaved(menu.id!, menu.rev) } }, { label: 'Publish', run: () => say('Publishing is not ready') }]
           : projectItems(menu.id!, menu.kind === 'project')} />}
     {s.sheet === 'audio' && p && dialog(<>
       <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Audio</span>
-      {exportItems(panel => { shut(); openSaved(p.id).then(() => ui.set({ slot: 'exportAudio', target: null, panel })) }, p.seconds).map(i => <button key={i.label} onClick={i.run} style={LINE}><span className="t">{i.label}</span>{i.note && <small className="note">{i.note}</small>}</button>)}
+      {exportItems(panel => { shut(); openSaved(p.id, s.rev).then(() => ui.set({ slot: 'exportAudio', target: null, panel })) }, p.seconds).map(i => <button key={i.label} onClick={i.run} style={LINE}><span className="t">{i.label}</span>{i.note && <small className="note">{i.note}</small>}</button>)}
     </>)}
     {s.sheet === 'saveas' && dialog(<>
       <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Save As</span>
-      {['Audio', 'Video', 'Image'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Audio' && p) tx.set({ sheet: 'audio' }); else if (t === 'Image' && p) shareCover(p).catch(() => say('The image could not be saved')); else say(`${t} is not ready`) }} style={LINE}>{t}</button>)}
+      {['Audio', 'Video', 'Image'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Audio' && p) tx.set({ sheet: 'audio' }); else if (t === 'Image' && p) shareCover(p).catch(() => say('The image could not be saved')); else if (p) openSaved(p.id, s.rev).then(() => { if (ui.get().screen === 'studio') ui.set({ slot: 'videoMix', panel: 'song' }) }) }} style={LINE}>{t}</button>)}
     </>)}
     {kill && <Ask light title="Delete this project forever?" onClose={() => setKill(null)} buttons={[['Cancel', () => setKill(null)], ['Delete', () => { setKill(null); deleteForever(kill).then(() => say('Project deleted forever')) }, true]]} />}
     {s.sheet === 'delete' && p && <Ask light title="Delete this project?" onClose={shut} buttons={[['Cancel', shut], ['Delete', () => { tx.set({ sheet: null, page: '' }); deleteProject(p.id).then(() => say('Project deleted')) }, true]]} />}

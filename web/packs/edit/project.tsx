@@ -60,9 +60,9 @@ function Form({ publish, start, close }: { publish: boolean; start: number; clos
   // A name that the user does not change is saved in English.
   const [first] = useState(() => t(own(p.name ?? 'Untitled'))), [name, setName] = useState(first), [about, setAbout] = useState('')
   const [genre, setGenre] = useState(publish ? '' : 'Other'), [more, setMore] = useState(start > 300 && !publish || start >= 450)
-  const [flags, setFlags] = useState([false, false]), [style, setStyle] = useState(0), [cover, setCover] = useState<string>()
-  const file = library.get().find(f => f.id === p.file), mine = usePicture(file ?? { id: '' }), shown = cover ?? mine
-  const done = () => { if (publish) ui.set({ toast: 'Publishing is not available yet' }); else save(name === first ? p.name ?? 'Untitled' : name.trim() || 'Untitled', { about, genre, forks: flags[0] }, cover); close() }
+  const file = library.get().find(f => f.id === p.file)
+  const [flags, setFlags] = useState([publish && !!file?.explicit, false]), [style, setStyle] = useState(0), [cover, setCover] = useState<string>(), mine = usePicture(file ?? { id: '' }), shown = cover ?? mine
+  const done = () => { if (publish) ui.set({ toast: 'Publishing is not available yet' }); else save(name === first ? p.name ?? 'Untitled' : name.trim() || 'Untitled', { about, genre, forks: flags[0], explicit: flags[1] }, cover); close() }
   const flag = (k: number, label: string, top: number) => <div style={{ position: 'absolute', right: 28, top }}><Toggle label={label} checked={flags[k]} onChange={v => setFlags(flags.map((f, j) => j === k ? v : f))} /></div>
   // Positions are the screen positions of the reference at scroll 0. On a phone on its side, the page is 648 px wide in the middle; `up`: the genres need less height there.
   const g = publish ? 137 : 0, wide = useWide(), up = wide ? 90 : 0, full = wide ? 'calc(100% - 32px)' : pc(370)
@@ -91,7 +91,7 @@ function Form({ publish, start, close }: { publish: boolean; start: number; clos
         <Label y={535 + (publish ? 170 : 0)}>Genres</Label>
         <Genres dy={publish ? 166 : g} value={genre} pick={setGenre} />
         <T x={0} y={(publish ? 1040 : 874) - up} size={12} line={16} color="var(--muted)" style={{ left: publish ? 16 : '50%', transform: publish ? undefined : 'translateX(-50%)' }}>Choose the right genre to find your target audience.</T>
-        {publish && <><Label y={1071 - up}>Mastering</Label><Row top={1094 - up} label={p.mastering ?? 'Universal'} icon="note" onClick={() => ui.set({ slot: 'studioMastering' })} /></>}
+        {publish && <><Label y={1071 - up}>Mastering</Label><Row top={1094 - up} label={p.mastering ?? 'None'} icon="note" onClick={() => ui.set({ slot: 'studioMastering' })} /></>}
         <button style={at(16, (publish ? 1158 : 926) - (wide ? 97 : 0), { right: 16, height: wide ? 33 : 19, justifyContent: 'space-between' })} onClick={() => setMore(!more)}><span className="t" style={{ fontWeight: 450 }}>Additional Settings</span><Icon name={more ? 'up' : 'down'} size={16} /></button>
         {more && !publish && <div className="ed-card" style={at(16, 953 - up, { right: 16, height: 200 })}>
           <T x={16} y={12} size={16} line={22}>Allow Forks</T><span style={{ position: 'absolute', left: 16, top: 36, width: 270, color: 'var(--muted)', fontSize: 12, lineHeight: '16px' }}>Enabling forks lets others start their projects using your published revisions and feature them in their videos, helping your music reach more listeners.</span>

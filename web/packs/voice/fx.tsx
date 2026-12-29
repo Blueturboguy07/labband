@@ -389,7 +389,11 @@ function Generator() {
     }, 900)
     return () => clearTimeout(t)
   }, [busy])
-  const word = old ? 'Refine' : 'Generate'
+  const word = old ? 'Refine' : 'Generate', go = () => {
+    (document.activeElement as HTMLElement | null)?.blur()
+    const words = v.query.trim(), known = old ? JSON.stringify(refine(v.chain, words, (n, vals) => link(n, true, vals))) !== JSON.stringify(v.chain) : fromWords(words).length > 0
+    if (known) setBusy(true); else ui.set({ toast: old ? 'Nothing changed. Try "brighter", "less echo" or "more room".' : 'No known sound in this text. Try "bright", "deep", "echo" or "robot".' })
+  }
   return <Sheet top={502} onClose={close}>
     <B x={4} y={12} w={48} h={48} label="Close" onClick={close}><I n="x" /></B>
     <T x={60} r={60} y={24} h={23} cls="vx-h">FX Preset Generator</T>
@@ -398,6 +402,6 @@ function Generator() {
     {old && <div className="vx-used" style={at({ x: 16, r: 80, y: 202, h: 19 })}><i style={{ background: cover(v.preset ?? 'Custom') }} /><b>{v.preset ? asIs(titleOf(v.preset)) : 'Custom'}</b> <span>used as reference</span></div>}
     <T r={16} y={204} h={15} cls="vx-help">{v.query.length}/260</T>
     <div className="vx-scroll-x vx-ideas">{(old ? TWEAKS : IDEAS).map(s => <button key={s} className="vx-sugg" onClick={() => set({ query: t(s) })}><span>{s}</span></button>)}</div>
-    <B x={16} r={16} y={308} h={48} cls={`vx-wide ${v.query.trim() && !busy ? 'go' : 'vx-mute'}`} off={!v.query.trim() || busy} onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); setBusy(true) }}>{busy ? <i className="vx-spin" style={{ width: 20, height: 20 }} /> : <><I n="spark" size={20} /><span style={{ marginLeft: 8 }}>{word}</span></>}</B>
+    <B x={16} r={16} y={308} h={48} cls={`vx-wide ${v.query.trim() && !busy ? 'go' : 'vx-mute'}`} off={!v.query.trim() || busy} onClick={go}>{busy ? <i className="vx-spin" style={{ width: 20, height: 20 }} /> : <><I n="spark" size={20} /><span style={{ marginLeft: 8 }}>{word}</span></>}</B>
   </Sheet>
 }

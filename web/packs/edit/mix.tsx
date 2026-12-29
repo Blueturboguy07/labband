@@ -2,10 +2,10 @@
 import { useState } from 'react'
 import { Icon, Sheet } from '../../ui'
 import type { SlotProps } from '../../routes'
-import { shelf } from '../../store'
+import { project, shelf, ui } from '../../store'
 import { colorVar } from '../../screens/Timeline'
 import { TrackIcon } from '../../screens/Mixer'
-import { GENRES, IDEAS, autoMix, mixed } from './automix'
+import { GENRES, IDEAS, autoMix, heard, mixed, wishOf } from './automix'
 import { own, t } from '../../lang'
 
 const MOST = 2000
@@ -13,7 +13,10 @@ const MOST = 2000
 const KEY = 'mixGenre'
 export function AutoMix({ close }: SlotProps) {
   const [genre, setGenre] = useState(() => Math.max(0, GENRES.findIndex(g => g.name === shelf.get().extra[KEY]))), [text, setText] = useState('')
-  const go = () => { shelf.set({ extra: { ...shelf.get().extra, [KEY]: GENRES[genre].name } }); close(); void autoMix(GENRES[genre], text) }
+  const go = () => {
+    if (text.trim() && !heard(wishOf(text, project.get().tracks))) return ui.set({ toast: 'AutoMix found no wish that it knows. Try "louder vocals", "less drums" or "wider".' })
+    shelf.set({ extra: { ...shelf.get().extra, [KEY]: GENRES[genre].name } }); close(); void autoMix(GENRES[genre], text)
+  }
   return <Sheet top={414} onClose={close}>
     <button className="ai-x" aria-label="Close" style={{ top: 16, left: 4 }} onClick={close}><Icon name="close" size={24} /></button><span className="sheet-title" style={{ top: 28 }}>AutoMix</span>
     <span className="t mx-label" style={{ top: 84 }}>Genre</span>

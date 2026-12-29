@@ -24,27 +24,37 @@ export const GENRES: Genre[] = [
 ]
 /** The suggestions under the text field. */
 export const IDEAS = ['Soften the mix', 'Louder bass', 'Louder drums', 'Make it brighter', 'More prominent vocals', 'Less crowded', 'Wider stereo field', 'Make it more balanced']
+const NOT = /\b(?:not|no|without)\b/, WANT_NOT = /\b(?:i )?(?:don'?t|do not) (?:want|like|need)\b/g, LEAVE = /\b(?:don'?t|do not|never)\b/, OTHER = /\b(?:reverb|echo|delay|auto-?tune|effects?|compress\w*|distort\w*|tempo|speed|faster|slower)\b/
 /** What the words of the user ask for: dB for a part or for one track by its name, and the width. */
 export type Wish = { db: [number, number, number, number]; tracks: Map<string, number>; bright: number; side: number; even: boolean }
 const PARTS: [RegExp, number][] = [[/\b(vocals?|voices?|vox|sing(er|ing)?|rap|lead|hook|verse)\b/, 0], [/\b(drums?|beat|kick|snare|hats?|hi-?hats?|percussion|claps?|cymbals?)\b/, 1], [/\b(bass|808s?|sub|low end)\b/, 2], [/\b(guitars?|piano|keys|synths?|pads?|melod(y|ies)|instruments?|samples?|strings?|chords?|loops?|music)\b/, 3]]
 const UP = /\b(louder|loud|more|up|raise|boost|increase|bring out|prominent|forward|upfront|stronger|heavier|bigger|turn up|punch(y|ier)?)\b/, DOWN = /\b(quieter|quiet|less|lower|down|reduce|decrease|softer|soften|pull back|back|cut|smaller|too loud|too much)\b/
-export function wishOf(words: string, tracks: Pick<Track, 'id' | 'name'>[]): Wish {
+/** False: no word of the text is known. */
+export const heard = (w: Wish) => w.db.some(Boolean) || w.tracks.size > 0 || !!w.bright || w.side !== 1 || w.even
+/** With an English app, a text in Spanish or Portuguese is heard too. */
+export function wishOf(words: string, tracks: Pick<Track, 'id' | 'name'>[]): Wish { const w = read(words, tracks); return heard(w) ? w : read(words, tracks, true) }
+function read(words: string, tracks: Pick<Track, 'id' | 'name'>[], any = false): Wish {
   const w: Wish = { db: [0, 0, 0, 0], tracks: new Map(), bright: 0, side: 1, even: false }
-  for (const line of english(words, MIX).split(/[.,;\n]| and (?=[^,.]*\b(?:louder|quieter|more|less|lower|raise|boost|reduce|wider|softer)\b)| but /)) {
-    if (!line.trim()) continue
+  for (const part of english(words, MIX, any).split(/[.,;\n]| and (?=[^,.]*\b(?:louder|quieter|more|less|lower|raise|boost|reduce|wider|softer)\b)| but /)) {
+    // "not loud enough" is "more loud", "less quiet" is "louder", "I don't want" is "not". A line about a thing that AutoMix cannot change, or with "don't", changes nothing.
+    const line = part.replace(WANT_NOT, 'not').replace(/\bnot (\w+ )?enough\b/, (_, w = '') => 'more ' + w).replace(/\bmore (quiet|soft)\b/, 'quieter').replace(/\bless (quiet|soft)\b/, 'louder')
+    if (!line.trim() || LEAVE.test(line) || OTHER.test(line)) continue
     const slight = /\b(a bit|slightly|a little|little)\b/.test(line) ? .5 : /\b(much|a lot|way|very|really)\b/.test(line) ? 1.7 : 1
-    const too = /\btoo (loud|much|strong)\b/.test(line), low = /\btoo (quiet|soft|low)\b/.test(line), by = (low || !too && UP.test(line) && !/\bless\b/.test(line) ? 2.5 : too || DOWN.test(line) ? -2.5 : 0) * slight
+    const not = NOT.test(line), too = /\btoo (loud|much|strong)\b/.test(line), low = /\b(?:too|not so) (quiet|soft|low)\b/.test(line), soft = too || DOWN.test(line.replace(/\btoo loud\b/, ''))
+    const by = (low || !too && UP.test(line) && !/\bless\b/.test(line) && !not ? 2.5 : soft || not && UP.test(line) ? -2.5 : 0) * slight
+    // "less bright", "not so bright" and "too bright" ask for the other side.
+    const turn = not || /\b(?:less|too)\b/.test(line) ? -1 : 1
     const own = tracks.filter(t => t.name.trim().length > 1 && line.includes(english(t.name.trim(), MIX)))
     if (by && own.length) { for (const t of own) w.tracks.set(t.id, (w.tracks.get(t.id) ?? 0) + by); continue }
     const parts = PARTS.filter(p => p[0].test(line))
     if (by && parts.length) { for (const [, i] of parts) w.db[i] += by; continue }
-    if (/\b(wide|wider|width|spread|stereo|spacious|open)\b/.test(line)) w.side = Math.min(2.2, w.side * (by < 0 || /\b(narrow|mono)\b/.test(line) ? .4 : 1 + .7 * slight))
+    if (/\b(wide|wider|width|spread|stereo|spacious|open)\b/.test(line)) w.side = Math.min(2.2, w.side * (turn < 0 || by < 0 || /\b(narrow|mono)\b/.test(line) ? .4 : 1 + .7 * slight))
     else if (/\b(narrow|narrower|mono|centered)\b/.test(line)) w.side = 0
-    if (/\b(bright|brighter|crisp|airy|air|sparkle|clear|clearer)\b/.test(line)) w.bright += 1.5 * slight
-    if (/\b(dark|darker|warm|warmer|mellow)\b/.test(line)) w.bright -= 1.5 * slight
-    if (/\b(crowded|muddy|cluttered|busy|space|room)\b/.test(line)) { w.db[3] -= 2 * slight; w.side = Math.min(2.2, w.side * 1.3) }
-    if (/\b(soften|softer|gentle|calm|smooth|smoother)\b/.test(line)) { w.db[1] -= 2 * slight; w.db[3] -= 1 * slight }
-    if (/\b(punch|punchy|punchier|hard|harder|energy|energetic)\b/.test(line)) { w.db[1] += 1.5 * slight; w.db[2] += 1 * slight }
+    if (/\b(bright|brighter|crisp|airy|air|sparkle|clear|clearer)\b/.test(line)) w.bright += 1.5 * slight * turn
+    if (/\b(dark|darker|warm|warmer|mellow)\b/.test(line)) w.bright -= 1.5 * slight * turn
+    if (/\b(crowded|muddy|cluttered|busy|space|room|clean|cleaner)\b/.test(line)) { w.db[3] -= 2 * slight; w.side = Math.min(2.2, w.side * 1.3) }
+    if (/\b(soften|softer|gentle|calm|smooth|smoother)\b/.test(line)) { w.db[1] -= 2 * slight * turn; w.db[3] -= 1 * slight * turn }
+    if (/\b(punch|punchy|punchier|hard|harder|energy|energetic)\b/.test(line)) { w.db[1] += 1.5 * slight * turn; w.db[2] += 1 * slight * turn }
     if (/\b(balanced?|even|level|equal|flat)\b/.test(line)) w.even = true
   }
   return w

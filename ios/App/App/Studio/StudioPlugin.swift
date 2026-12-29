@@ -78,7 +78,7 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     // MARK: - Methods
 
     @objc func start(_ call: CAPPluginCall) {
-        audio.start(mic: call.getBool("mic") ?? false) { result in
+        audio.start(mic: call.getBool("mic") ?? false, safe: call.getBool("safe") ?? false) { result in
             switch result {
             case .success(let (reply, mic)): call.resolve(["reply": reply, "mic": mic])
             case .failure(let failure): call.reject(failure.rawValue, failure.rawValue)

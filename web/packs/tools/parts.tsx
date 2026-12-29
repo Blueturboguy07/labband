@@ -4,7 +4,7 @@ import { Icon, type IconName } from '../../ui'
 import './tx.css'
 
 export type Tx = {
-  page: string; id?: string; menu: string | null; sheet: string | null; tip: string | null
+  page: string; id?: string; /** The version to download. Without it: the newest. */ rev?: string; menu: string | null; sheet: string | null; tip: string | null
   auto: boolean; string: number; mode: string; open: string | null; freq: boolean; chime: boolean
   playing: boolean; beat: number; bpm: number; beats: number; note: number; sub: number; sound: string
   preset: string; master: boolean; eq: boolean; eqOn: boolean; knobs: number[]; intensity: number; scroll: number
@@ -13,7 +13,7 @@ export type Tx = {
   tab: string; filter: string; sort: string; /** The text of the Library search. null = closed. */ find: string | null; name: string; desc: string; extra: boolean; forks: boolean; step: number; toast: string | null
 }
 const start: Tx = {
-  page: '', id: undefined, menu: null, sheet: null, tip: null, auto: true, string: -1, mode: 'Guitar Standard', open: null, freq: true, chime: true,
+  page: '', id: undefined, rev: undefined, menu: null, sheet: null, tip: null, auto: true, string: -1, mode: 'Guitar Standard', open: null, freq: true, chime: true,
   playing: false, beat: 0, bpm: 120, beats: 4, note: 4, sub: 1, sound: 'Side-stick',
   preset: 'Universal', master: true, eq: false, eqOn: true, knobs: [.5, .5, .5], intensity: 5, scroll: 0,
   split: 0, speed: 1, pitch: 0, loop: false, mutes: [], progress: 28, live: true,

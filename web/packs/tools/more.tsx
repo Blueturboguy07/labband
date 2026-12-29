@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { Sheet, Slider } from '../../ui'
 import { drag, still, useBack } from '../../feel'
 import { newProject, saveProject } from '../../keep'
-import { edit, freshId, nextColor, project, songEnd, ui } from '../../store'
+import { edit, freshId, nextColor, project, shelf, songEnd, ui } from '../../store'
 import { source } from '../../engine'
 import { deck, fileSong, load, pause, put, retime, seek, shareFile, toggle } from './deck'
 import { exportItems } from '../../formats'
@@ -31,6 +31,9 @@ export function Stretch({ close }: SlotProps) {
     put(song())
     if (looped && b > a + .05 && (here > b || here < a)) seek(a / s.speed)
   }, [f, s.speed, s.pitch, s.marks])
+  // The intro opens by itself until the person ticks "Don't show again". "Reset tooltips" brings it back.
+  const quiet = (on: boolean) => shelf.set({ extra: { ...shelf.get().extra, stretch: on } }), intro = () => tx.set({ sheet: 'intro', check: !!shelf.get().extra.stretch }), known = () => { quiet(s.check); tx.set({ sheet: null }) }
+  useEffect(() => { if (!still() && !shelf.get().extra.stretch) intro() }, [])
   const speed = (by: number) => { const next = step(s.speed, by, .25, 2); if (next === s.speed) return; tx.set({ speed: next }); if (f) retime(s.speed / next) }
   const open = () => { load().then(ok => { if (ok) { ab.current = {}; marks.current = []; tx.set({ marks: [], speed: 1, pitch: 0 }) } }) }
   const mark = (k: string) => {
@@ -87,17 +90,17 @@ export function Stretch({ close }: SlotProps) {
     <T center x={-90} y={746} h={16} s={12} color={c('muted')}>SPEED</T><T center x={90} y={746} h={16} s={12} color={c('muted')}>PITCH</T>
     </div>
     {s.menu === 'formats' && f && <Pop x={118} y={132} w={236} items={exportItems(format => { void shareFile(f.name, format) }, songEnd(source()))} />}
-    {s.menu === 'more' && <Pop x={157} y={76} w={229} items={[{ label: 'Import new song', icon: 'plus', run: open }, { label: 'Settings', icon: 'hex' }, { label: 'Reset tooltips', icon: 'reset' }, { label: 'Share link', icon: 'share' }, { label: 'What is AudioStretch?', icon: 'help', run: () => tx.set({ sheet: 'intro' }) }]} />}
-    {s.sheet === 'intro' && <Sheet top={252} onClose={() => tx.set({ sheet: null })}>
+    {s.menu === 'more' && <Pop x={157} y={76} w={229} items={[{ label: 'Import new song', icon: 'plus', run: open }, { label: 'Settings', icon: 'hex' }, { label: 'Reset tooltips', icon: 'reset', run: () => { quiet(false); ui.set({ toast: 'The introduction shows again next time' }) } }, { label: 'Share link', icon: 'share' }, { label: 'What is AudioStretch?', icon: 'help', run: intro }]} />}
+    {s.sheet === 'intro' && <Sheet top={252} onClose={known}>
       <Para y={44} s={20} h={28} style={{ fontWeight: 600 }}>{'Transcribe and learn any song with\nAudioStretch'}</Para>
       <Box x={32} y={115} w={338} h={179} style={{ background: c('link'), clipPath: 'polygon(0 11%,100% 0,93% 100%,3% 100%)' }} />
       <Box x={68} y={154} w={265} h={140} style={{ background: c('bg'), borderRadius: '16px 16px 0 0' }} />
       <T center y={165} h={19} s={14}>AudioStretch</T>
       <Wave x={68} y={198} w={265} h={24} color={c('text')} /><Wave x={200} y={270} w={133} h={24} color={c('tick-bar')} />
-      <Para y={310} h={24} s={16}>{'Use AudioStretch to speed up or slow down\nany audio or video file without changing the\npitch. Add markers for easy reference.\nLive–scrub audio or even freeze it at zero\nspeed to work out tricky passages. Identify\nany note with the spectrum keyboard.'}</Para>
+      <Para y={310} h={24} s={16} style={{ maxHeight: 148, overflowY: 'auto' }}>{'Use AudioStretch to speed up or slow down\nany audio or video file without changing the\npitch. Add markers for easy reference.\nDrag the wave to find a tricky passage and\nloop it between A and B. Move the pitch up\nor down without changing the speed.'}</Para>
       <button role="checkbox" aria-checked={s.check} aria-label="Don’t show again" onClick={() => tx.set({ check: !s.check })} style={at(16, 462, 48, 48)}><i style={{ width: 16, height: 16, borderRadius: 3, border: `1px solid ${c('tick')}`, background: s.check ? c('link') : c('surface-2') }} /></button>
       <T x={60} y={477} h={19} s={14}>Don’t show again</T>
-      <B x={32} y={519} w={338} run={() => tx.set({ sheet: null })} style={{ borderRadius: 24, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Get Started</B>
+      <B x={32} y={519} w={338} run={known} style={{ borderRadius: 24, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Get Started</B>
     </Sheet>}
   </div>
 }
@@ -174,12 +177,12 @@ export function Welcome({ close }: SlotProps) {
 
 const HELP: Record<string, [string, string][]> = {
   'Getting Started': [
-    ['1. Make a track', 'Tap "+ Add Track". Choose Voice/Audio to sing, or an instrument to play with your fingers.'],
-    ['2. Record', 'Tap the red button. A count-in plays first. Tap the button again to stop.'],
-    ['3. Hear it', 'Tap Play. The arrow button goes back to the start. Drag the ruler to go to another place.'],
-    ['4. Make it sound good', 'Open a track and tap "+FX" for effects. On a voice track, AutoPitch puts wrong notes in tune.'],
+    ['1. Make a track', 'Tap the + on the left. Choose Voice/Audio to sing, or an instrument to play with your fingers.'],
+    ['2. Record', 'Tap the red button. Tap it again to stop. With Count In in the Settings, one or two bars play first.'],
+    ['3. Hear it', 'Tap Play. The arrow button goes back to the place where you tapped Play, then to the start. Drag the ruler to go to another place.'],
+    ['4. Make it sound good', 'Tap "+FX" on a track for effects. On a voice track, AutoPitch puts wrong notes in tune.'],
     ['5. Move the parts', 'Tap a region to choose it. Drag it to move it. Drag an end to make it shorter. The small bar has more tools.'],
-    ['6. Save and share', 'Tap the cloud at the top right. Save keeps the project in your Library. Export makes a sound file.'],
+    ['6. Save and share', 'Tap the cloud at the top right. Save keeps the project in your Library. For a sound file, open the project in the Library and tap the download arrow.'],
   ],
   'Quick Tips': [
     ['Use wired headphones', 'Then the microphone does not record the other tracks, and you can hear yourself with Monitoring.'],
@@ -188,14 +191,27 @@ const HELP: Record<string, [string, string][]> = {
     ['Choose many regions', 'Tap a region, then hold other regions. Move, copy or delete them together.'],
     ['Pinch', 'Two fingers make the time wider or narrower.'],
     ['Record on a sampler pad', 'Tap an empty pad, then hold the microphone. Pull up to close the lock.'],
-    ['Undo', 'Every change has an undo step. A wrong tap is no problem.'],
+    ['Undo', 'Undo takes back changes of tracks, regions, tempo and key. A wrong tap is no problem.'],
+  ],
+  // What the presets do with the mix (edit/master-sound.ts).
+  Mastering: [
+    ['What is mastering?', 'It is the last step of a song. It sets the lows, the highs, the width and the loudness of the whole mix.'],
+    ['Universal', 'A little more highs and a light compression.'],
+    ['Fire', 'Much more deep bass, less mids and a large room. Very loud at Heavy.'],
+    ['Clarity', 'Less bass and mids, and more highs.'],
+    ['Tape', 'More mids and highs, with added harmonics. Louder than most presets.'],
+    ['Natural', 'Less mids and highs for a soft tone. The compression keeps the level even.'],
+    ['Spatial', 'A wider stereo picture and a small room. Less bass and more highs.'],
+    ['Cinematic', 'The quietest preset. Less bass and mids, and a little more highs.'],
+    ['Punch', 'The loudest preset. Very wide, with strong highs and deep bass.'],
+    ['Intensity and EQ', 'Intensity mainly sets the loudness. With EQ you set Low, Mid and High yourself.'],
   ],
 }
 /** The help texts of this app. */
-export function HelpPage({ close }: SlotProps) {
-  const title = ui.use(u => u.panel) ?? 'Getting Started'
+export function Help({ title, close }: { title: string; close: () => void }) {
   useBack(close)
   return <div className="page tx-help"><button className="abs" aria-label="Go Back" style={{ left: 4, top: 4, width: 48, height: 48 }} onClick={close}><Ic n="back" /></button>
     <span className="t abs" style={{ left: 52, top: 16, fontSize: 18, lineHeight: '24px', fontWeight: 600 }}>{title}</span>
     <div className="list">{(HELP[title] ?? []).map(([h, p]) => <section key={h}><h2>{h}</h2><p>{p}</p></section>)}</div></div>
 }
+export const HelpPage = ({ close }: SlotProps) => <Help title={ui.use(u => u.panel) ?? 'Getting Started'} close={close} />
