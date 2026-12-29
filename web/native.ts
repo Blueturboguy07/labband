@@ -70,8 +70,8 @@ class Phone implements Sound {
   // ---- transport ----
   private go(at: number) { this.base = at; this.since = performance.now(); this.trust = this.since + 250; this.moving = true; cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(this.tick) }
   /** Levels that nobody heard yet: when, left, right. */
-  private loud: [number, number, number][] = []
-  private halt() { this.moving = false; cancelAnimationFrame(this.frame); this.loud = []; levels.left = levels.right = 0; levels.tones = null }
+  private loud: [number, Live][] = []
+  private halt() { this.moving = false; cancelAnimationFrame(this.frame); this.loud = []; levels.left = levels.right = 0; levels.tones = levels.bars = levels.cut = null }
   private now() { return this.base + (performance.now() - this.since) / 1000 }
   private place(when: number) {
     const p = source(), bar = p.beats * (60 / p.tempo) * (4 / p.note), end = p.cycleTo * bar, t = this.base + (when - this.since) / 1000
@@ -206,7 +206,7 @@ class Phone implements Sound {
     this.jam.text = text
     run('live.loop', { track: t.id, ...loop }).catch(() => {})
   }
-  scope(track: string | null, slot = 0) { levels.tones = null; run('scope.set', { track, slot }).catch(() => {}) }
+  scope(track: string | null, slot = 0) { this.loud = []; levels.tones = levels.bars = levels.cut = null; run('scope.set', { track, slot }).catch(() => {}) }
   private field = ''
   live(track: string, name: string, x?: number, y?: number) {
     const text = JSON.stringify({ cmd: 'live.fx', track, name, x, y })
@@ -309,10 +309,10 @@ class Phone implements Sound {
   // ---- reports ----
   heard(l: Live) {
     const now = performance.now()
-    // The core is ahead of the loudspeaker: the master level waits until the person hears it. A report comes each 33 ms.
-    this.loud.push([now + device.get().latency.outMs - 16, l.left, l.right])
-    while (this.loud[0]?.[0] <= now) [, levels.left, levels.right] = this.loud.shift()!
-    levels.input = l.input; levels.done = l.progress; levels.tones = l.tones ?? null
+    // The core is ahead of the loudspeaker: the master level and the picture of an effect wait until the person hears it. A report comes each 33 ms.
+    this.loud.push([now + device.get().latency.outMs - 16, l])
+    while (this.loud[0]?.[0] <= now) { const { left, right, tones = null, bars = null, cut = null } = this.loud.shift()![1]; Object.assign(levels, { left, right, tones, bars, cut }) }
+    levels.input = l.input; levels.done = l.progress
     Object.assign(ear, l.tuner)
     if (!this.moving) return
     if (now < this.trust && !(l.playing && Math.abs(l.position - this.now()) < .3)) return

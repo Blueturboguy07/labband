@@ -101,6 +101,13 @@ export const faderDb = (t: number) => t <= .0005 ? -Infinity : 6 + 40 * Math.log
 export const dbText = (db: number, plus = true) => db === -Infinity ? '-∞ dB' : `${plus && db > .049 ? '+' : ''}${(Math.abs(db) < .05 ? 0 : db).toFixed(1)} dB`
 /** The level of the master, like in the reference: the green part is as long as the sound is high, and 0 dB is its end. `ms`: time since the sound was over 0 dB. The red part stays on for 300 ms and goes out in 200 ms. */
 export const meterOf = (v: number, ms: number) => ({ green: Math.min(1, v), red: Math.min(1, Math.max(0, (500 - ms) / 200)) })
+/** The four bars of Clean Limiter, like in the reference: left and right before it, left and right behind it. A bar is the loudness on 60 dB, and behind it the top is -4 dB.
+ *  Over the top the bar is red for 1.5 s, and again while the sound stays there. `over` keeps the two moments when that began. */
+export const limiterBars = (db: number[] | null, over: number[], now: number) => [0, 1, 2, 3].map(k => {
+  const v = db ? 1 + (db[k] + (k > 1 ? 4 : 0)) / 60 : 0, red = () => k > 1 && now < over[k - 2] + 1500
+  if (k > 1 && v > 1 && !red()) over[k - 2] = now
+  return { high: Math.min(1, Math.max(0, v)), red: red() }
+})
 /** The new place of card `i` when a finger holds it `dy` px away from its place: its middle passed the border of the next cards. */
 export function placeOf(rows: number[], i: number, dy: number) {
   const top = (k: number) => rows.slice(0, k).reduce((a, h) => a + h, 0), middle = top(i) + rows[i] / 2 + dy

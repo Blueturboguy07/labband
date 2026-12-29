@@ -14,7 +14,7 @@ export type Live = {
   input: number; left: number; right: number
   tuner: { voiced: boolean; sung: number; target: number }
   xruns: number; callbacks: number; bufferFrames: number; fault: boolean; progress: number
-  /** Only while the picture of an effect is open (`scope.set`). */ tones?: number[]
+  /** Only while the picture of an effect is open (`scope.set`). */ tones?: number[]; bars?: number[]; cut?: number[]
 }
 type Reply<T> = { ok: true; result: T; state: State } | { ok: false; error: string }
 /** `file`: its place for the core. `name`: what the user sees. */

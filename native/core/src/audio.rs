@@ -76,28 +76,33 @@ impl Fingers {
     }
 }
 
-/// The sound behind one effect of one track, for the line in the picture of Visual EQ. While nobody looks, nothing is kept.
+/// The sound at one effect of one track, for its picture: before it (left, right) and behind it. While nobody looks, nothing is kept.
 #[derive(Default)]
-pub struct Scope { /** 0 = nobody looks. */ track: AtomicU64, slot: AtomicU32, at: AtomicU32, tape: OnceLock<Box<[AtomicU32]>>, lab: OnceLock<Lab> }
+pub struct Scope { /** 0 = nobody looks. */ track: AtomicU64, slot: AtomicU32, at: AtomicU32, tape: OnceLock<Box<[AtomicU32]>>, cut: [AtomicU32; 4], lab: OnceLock<Lab> }
+/// What the picture shows: the loudness in dB of 121 tones behind the effect (`Lab::tones`), the loudness in dB of its four sounds, and how far its bands are held down in dB.
+pub struct Seen { pub tones: Vec<f64>, pub bars: [f64; 4], pub cut: [f32; 4] }
 impl Scope {
     pub fn look(&self, to: Option<(u64, u32)>) {
         self.track.store(0, Release);
-        for x in self.tape.get_or_init(|| (0..N).map(|_| AtomicU32::new(0)).collect()).iter() { x.store(0, Relaxed) }
+        for x in self.tape.get_or_init(|| (0..4 * N).map(|_| AtomicU32::new(0)).collect()).iter() { x.store(0, Relaxed) }
         if let Some((track, slot)) = to { self.slot.store(slot, Relaxed); self.track.store(track, Release) }
     }
     fn slot(&self, track: u64) -> Option<usize> { (self.track.load(Acquire) == track).then(|| self.slot.load(Relaxed) as usize) }
-    fn put(&self, x: &[f32]) {
+    fn put(&self, x: &[[f32; CHUNK]; 4], n: usize, cut: &[f32; 4]) {
         let Some(tape) = self.tape.get() else { return };
         let at = self.at.load(Relaxed) as usize;
-        for (i, s) in x.iter().enumerate() { tape[(at + i) % N].store(s.to_bits(), Relaxed) }
-        self.at.store(((at + x.len()) % N) as u32, Release);
+        for (x, tape) in x.iter().zip(tape.chunks(N)) { for (i, s) in x[..n].iter().enumerate() { tape[(at + i) % N].store(s.to_bits(), Relaxed) } }
+        for (to, c) in self.cut.iter().zip(cut) { to.store(c.to_bits(), Relaxed) }
+        self.at.store(((at + n) % N) as u32, Release);
     }
-    /// The newest 43 ms as loudness in dB of 121 tones (`Lab::tones`). Not for the audio thread.
-    pub fn tones(&self) -> Option<Vec<f64>> {
+    /// The newest 43 ms. Not for the audio thread.
+    pub fn seen(&self) -> Option<Seen> {
         if self.track.load(Acquire) == 0 { return None }
         let (tape, at) = (self.tape.get()?, self.at.load(Acquire) as usize);
-        let x: Vec<f32> = (0..N).map(|i| f32::from_bits(tape[(at + i) % N].load(Relaxed))).collect();
-        Some(self.lab.get_or_init(Lab::new).tones(&x))
+        let x = |k: usize, i: usize| f32::from_bits(tape[k * N + (at + i) % N].load(Relaxed));
+        let behind: Vec<f32> = (0..N).map(|i| (x(2, i) + x(3, i)) * 0.5).collect();
+        let bars = std::array::from_fn(|k| 10.0 * ((0..N).map(|i| (x(k, i) as f64).powi(2)).sum::<f64>() / N as f64).max(1e-10).log10());
+        Some(Seen { tones: self.lab.get_or_init(Lab::new).tones(&behind), bars, cut: std::array::from_fn(|k| f32::from_bits(self.cut[k].load(Relaxed))) })
     }
 }
 
@@ -328,9 +333,9 @@ impl Audio {
         for t in &mut self.plan.tracks {
             let mine = t.id == self.armed;
             let look = self.shared.scope.slot(t.id);
-            if let Some(s) = &mut t.strip { s.tap = look; if look.is_some() { s.heard = [0.0; CHUNK] } }
+            if let Some(s) = &mut t.strip { s.tap = look; if look.is_some() { (s.heard, s.cut) = ([[0.0; CHUNK]; 4], [0.0; 4]) } }
             t.render(now, self.taking == Some(t.id) && !t.pieces.is_empty(), (hear && mine).then_some(&wet[..n]), self.plan.beat, left, right);
-            if let Some(s) = t.strip.as_ref().filter(|_| look.is_some()) { self.shared.scope.put(&s.heard[..n]) }
+            if let Some(s) = t.strip.as_ref().filter(|_| look.is_some()) { self.shared.scope.put(&s.heard, n, &s.cut) }
             busy |= t.strip.as_ref().is_some_and(|s| s.voices.busy());
         }
         for t in self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)) {

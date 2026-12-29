@@ -2,7 +2,7 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { device, toggleMonitor } from '../../device'
-import { cardAfter } from '../../rules'
+import { cardAfter, limiterBars } from '../../rules'
 import { Icon, Pop, Slider, Toggle } from '../../ui'
 import { OUT, SLOP, drag, hold, still, useTwice } from '../../feel'
 import { BANDS, FX, MS, ONE_KNOB, START, dropsOf, help, standard, type Drop, type Param } from './data'
@@ -250,24 +250,49 @@ const DOTS = [1, 2, 3, 4].flatMap(j => Array.from({ length: 9 }, (_, i) => `M${(
 /** A white round handle with two small arrows. */
 const Grip = ({ x, y, side }: { x: number; y: number; side?: boolean }) => <g transform={`translate(${x} ${y})${side ? ' rotate(90)' : ''}`}><circle r="22" fill="transparent" /><circle r="8" fill="var(--text)" /><path d="M-2.500 -1.800 0 -4.300 2.500 -1.800M-2.500 1.800 0 4.300 2.500 1.800" fill="none" stroke="var(--ink)" strokeWidth="1.200" /></g>
 const TYPE: Record<string, string> = { Lowshelf: 'M1 3h4c5 0 5 5 10 5M1 13h4c5 0 5-5 10-5', Highshelf: 'M15 3h-4c-5 0-5 5-10 5M15 13h-4c-5 0-5-5-10-5', Peak: 'M1 8c4 0 4-5 7-5s3 5 7 5M1 8c4 0 4 5 7 5s3-5 7-5', Lowpass: 'M1 4h7c4 0 4 4 6 9', Highpass: 'M15 4H8c-4 0-4 4-6 9', Notch: 'M1 4h3c3 0 2 9 4 9s1-9 4-9h3' }
-/** The sound behind the open effect as one thin line. A full sine reaches the top, the lower edge is -72 dB. */
-function Tones({ uid }: { uid: number }) {
-  const path = useRef<SVGPathElement>(null), slot = vx.view(() => vx.isOpen(uid) ? (current()?.chain ?? []).filter(l => FX[l.name]).findIndex(l => l.uid === uid) : -1), track = current()?.id
+/** The picture of the open effect moves with its sound. `start` gives what draws one frame.
+ *  Android paints the whole page again for each write, also for the same value. So `put` writes only what is new. */
+function useSound(uid: number, start: () => (put: (e: Element | null, name: string, value: string) => void, now: number) => void) {
+  const slot = vx.view(() => vx.isOpen(uid) ? (current()?.chain ?? []).filter(l => FX[l.name]).findIndex(l => l.uid === uid) : -1), track = current()?.id
   useEffect(() => {
     if (slot < 0 || !track) return
     engine.scope(track, slot)
-    const now = Array<number>(121).fill(H)
-    let drawn = ''
-    let frame = requestAnimationFrame(function draw() {
-      now.forEach((y, i) => { now[i] = y + (limit((levels.tones?.[i] ?? -72) * -H / 72, 0, H) - y) * .4 })
-      const line = `M${now.map((y, i) => `${(i * W / 120).toFixed(1)} ${Math.min(H - .5, y).toFixed(1)}`).join('L')}`
-      // Android paints the whole page again for each write, also for the same line. A line that stands is not written.
-      if (line !== drawn) path.current?.setAttribute('d', drawn = line)
-      frame = requestAnimationFrame(draw)
-    })
+    const draw = start(), put = (e: Element | null, name: string, value: string) => { if (e && e.getAttribute(name) !== value) e.setAttribute(name, value) }
+    let frame = requestAnimationFrame(function next(now) { draw(put, now); frame = requestAnimationFrame(next) })
     return () => { cancelAnimationFrame(frame); engine.scope(null) }
   }, [slot, track])
+}
+/** The sound behind the open effect as one thin line. A full sine reaches the top, the lower edge is -72 dB. */
+function Tones({ uid }: { uid: number }) {
+  const path = useRef<SVGPathElement>(null)
+  useSound(uid, () => {
+    const now = Array<number>(121).fill(H)
+    return put => {
+      now.forEach((y, i) => { now[i] = y + (limit((levels.tones?.[i] ?? -72) * -H / 72, 0, H) - y) * .4 })
+      put(path.current, 'd', `M${now.map((y, i) => `${(i * W / 120).toFixed(1)} ${Math.min(H - .5, y).toFixed(1)}`).join('L')}`)
+    }
+  })
   return <path ref={path} className="tones" d={`M0 ${H - .5}H${W}`} />
+}
+/** Clean Limiter: how loud the sound goes in and out, left and right. The word "Out" is red as long as one of its bars. */
+function Bars({ uid }: { uid: number }) {
+  const g = useRef<SVGGElement>(null)
+  useSound(uid, () => {
+    const over = [-1e9, -1e9]
+    return (put, now) => {
+      const all = limiterBars(levels.bars, over, now)
+      all.forEach(({ high, red }, k) => { const e = g.current!.children[k]; put(e, 'y', (H - high * H).toFixed(1)); put(e, 'height', (high * H).toFixed(1)); put(e, 'fill', `url(#vx-${red ? 'over' : 'bar'})`) })
+      put(g.current, 'class', all.some(b => b.red) ? 'over' : '')
+    }
+  })
+  return <><g ref={g}>{[0, 1, 2, 3].map(k => <rect key={k} x={k * W / 4} y={H} width={W / 4} height="0" />)}{['In', 'Out'].map((t, i) => <text key={t} x={W * (i * 2 + 1) / 4} y="178" className="c" fontSize="14" fontWeight="600">{t}</text>)}</g>
+    {['bar', 'over'].map((id, i) => <linearGradient key={id} id={`vx-${id}`} gradientUnits="userSpaceOnUse" x2="0" y2={H}>{[[0, .5], [.33, .31], [.67, .146], [1, .08]].map(([at, o]) => <stop key={at} offset={at} stopColor={i ? 'var(--rec)' : 'var(--wave)'} stopOpacity={o} />)}</linearGradient>)}</>
+}
+/** Multi-Band Comp: how far each band is held down now, from the top. `X`: the borders of the bands. */
+function Cuts({ uid, X }: { uid: number; X: number[] }) {
+  const g = useRef<SVGGElement>(null)
+  useSound(uid, () => put => levels.cut?.forEach((db, k) => put(g.current!.children[k], 'height', limit(db * H / 30, 0, H).toFixed(1))))
+  return <g ref={g} fill="var(--wave)" opacity=".2">{[0, 1, 2, 3].map(k => <rect key={k} x={X[k]} width={Math.max(0, X[k + 1] - X[k])} height="0" />)}</g>
 }
 /** The pictures of some effects are controls: a pad, an EQ curve, bands, two level lines. */
 function Special({ uid, name, get, put, band, setBand }: { uid: number; name: string; get: Get; put: (v: Link['vals']) => void; band: number; setBand: (b: number) => void }) {
@@ -299,9 +324,9 @@ function Special({ uid, name, get, put, band, setBand }: { uid: number; name: st
   }
   if (name === 'Multi-Band Comp') {
     const cross = [1, 2, 3].map(n => Number(get(`${n}: Crossover`))), X = [0, ...cross.map(LOG), W], Y = (db: number) => limit(-db * H / 30, 0, H)
-    return svg(<><path d={TICKS + lines(H / 6)} className="g" />
+    return svg(<><path d={TICKS + lines(H / 6)} className="g" /><Cuts uid={uid} X={X} />
       {[0, 1, 2, 3].map(i => { const n = i + 1, y = Y(Number(get(`${n}: Threshold`))), sel = n === band; return <g key={n} onPointerDown={grab((_, py) => put({ [`${n}: Threshold`]: near(limit(-py * 30 / H, -30, 0), 1) }), () => setBand(n))}>
-        <rect x={X[i]} y="-20" width={Math.max(0, X[n] - X[i])} height={H + 20} fill="transparent" /><rect x={X[i]} y={y} width={Math.max(0, X[n] - X[i])} height={H - y} fill="var(--wave)" opacity={sel ? .5 : .07} /><path d={`M${X[i]} ${y}H${X[n]}`} stroke={sel ? 'var(--text)' : 'var(--wave)'} strokeWidth="2" /><text x={X[i] + 10} y="15" className="c" fontSize="14">{n}</text></g> })}
+        <rect x={X[i]} y="-20" width={Math.max(0, X[n] - X[i])} height={H + 20} fill="transparent" /><rect x={X[i]} y={y} width={Math.max(0, X[n] - X[i])} height={H - y} fill="var(--wave)" opacity={sel ? .5 : .07} /><path d={`M${X[i]} ${y}H${X[n]}`} stroke={sel ? 'var(--text)' : 'var(--wave)'} strokeWidth="2" /><text x={X[i] + 10} y={Math.min(y + 15, H - 5)} className="c" fontSize="14">{n}</text></g> })}
       {[-5, -10, -15, -20, -25].map(db => <text key={db} className="e" x={364} y={Y(db) - 4}>{db}</text>)}<Hertz />
       {cross.map((_, i) => { const near2 = i === band - 1 || i === band - 2; return <g key={i} onPointerDown={grab(px => put({ [`${i + 1}: Crossover`]: near(HZ(limit(px, (X[i] || 0) + 12, X[i + 2] - 12)), 0) }))}><path d={`M${X[i + 1]} 0V${H}`} stroke={near2 ? 'var(--text)' : '#324145'} />{near2 && <Grip x={X[i + 1]} y={177} side />}</g> })}
       <g pointerEvents="none"><Grip x={(X[band - 1] + X[band]) / 2} y={Y(Number(get(`${band}: Threshold`)))} /></g>
@@ -309,10 +334,10 @@ function Special({ uid, name, get, put, band, setBand }: { uid: number; name: st
   }
   if (name === 'Clean Limiter') {
     const half = (k: string, x: number, min: number, max: number) => { const y = H * (max - Number(get(k))) / (max - min); return <g onPointerDown={grab((_, py) => put({ [k]: near(limit(max - py * (max - min) / H, min, max), 1) }))}>
-      <rect x={x} y="-20" width={W / 2} height={H + 20} fill="transparent" /><path d={`M${x} ${y}h${W / 2}`} stroke="var(--text)" strokeWidth="2" /><Grip x={x + W / 4} y={y} /><text x={x + W / 4} y="178" className="c" fontSize="14" fontWeight="600">{x ? 'Out' : 'In'}</text></g> }
+      <rect x={x} y="-20" width={W / 2} height={H + 20} fill="transparent" /><path d={`M${x} ${y}h${W / 2}`} stroke="var(--text)" strokeWidth="2" /><Grip x={x + W / 4} y={y} /></g> }
     return svg(<><path d={`M${W / 2} 0V${H}M0 ${H}H${W}`} className="g" />
       {['+24 dB', '+12', '0', '-12'].map((t, i) => <text key={t} className="s" x={6} y={15 + i * H / 4}>{t}</text>)}{['0 dB', '-6', '-12', '-18'].map((t, i) => <text key={t} className="e" x={364} y={15 + i * H / 4}>{t}</text>)}
-      {half('Input', 0, -24, 24)}{half('Threshold', W / 2, -24, 0)}</>, { overflow: 'visible' })
+      <Bars uid={uid} />{half('Input', 0, -24, 24)}{half('Threshold', W / 2, -24, 0)}</>, { overflow: 'visible' })
   }
   return null
 }

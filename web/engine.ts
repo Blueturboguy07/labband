@@ -96,6 +96,8 @@ export const levels = { input: 0, left: 0, right: 0, take: [] as number[], round
   wave: [] as number[], since: 0,
   /** The sound behind the open effect: dB of 121 tones from 20 Hz to 20 kHz, 40 in each decade. */
   tones: null as number[] | null,
+  /** The loudness in dB at the open effect: left and right before it, left and right behind it. And how many dB each of its bands is held down. */
+  bars: null as number[] | null, cut: null as number[] | null,
   /** Part of slow work that is done, 0..100. */
   done: 0 }
 

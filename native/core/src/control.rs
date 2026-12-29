@@ -173,7 +173,7 @@ impl Engine {
             "fault": s.panicked.load(Relaxed), "revived": s.revived.load(Relaxed), "progress": s.progress.load(Relaxed),
         });
         s.read.store(true, Relaxed);
-        if let Some(t) = s.scope.tones() { live["tones"] = json!(t) }
+        if let Some(x) = s.scope.seen() { (live["tones"], live["bars"], live["cut"]) = (json!(x.tones), json!(x.bars), json!(x.cut)) }
         live.to_string()
     }
 }
