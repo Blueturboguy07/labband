@@ -1,11 +1,14 @@
 // The wishes that a person writes for AutoMix and for the FX Preset Generator: "not" and "no" turn a wish around, the words work in the three languages, and an unknown text is not a wish.
 import { strict as is } from 'node:assert'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { createServer } from 'vite'
 
 const none = () => {}, events = { addEventListener: none, removeEventListener: none }, box = new Map<string, string>()
-Object.assign(globalThis, events, { window: globalThis, location: { hash: '' }, document: { ...events, hidden: false, documentElement: {} }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
+Object.assign(globalThis, events, { window: globalThis, location: { hash: '' }, document: { ...events, hidden: false, documentElement: {}, querySelector: () => null }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
 console.warn = none
+// The pages are drawn as text here (see update.test.ts).
+createRequire(import.meta.url)('react').useSyncExternalStore = (_: unknown, get: () => unknown) => get()
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 const [{ wishOf, heard, IDEAS }, { fromWords, refine }, { speak, t }, { link }] = await Promise.all(['/packs/edit/automix.ts', '/packs/voice/presets.ts', '/lang/index.ts', '/packs/voice/state.ts'].map(f => vite.ssrLoadModule(f)))
 const sign = Math.sign, mix = (text: string) => { const w = wishOf(text, []); return [...w.db.map(sign), sign(w.bright), sign(w.side - 1)].join() }
@@ -54,5 +57,21 @@ for (const [file, key] of [['packs/edit/mix.tsx', 'AutoMix found'], ['packs/voic
   }
 }
 for (const l of ['en', 'es', 'pt']) { speak(l); for (const i of IDEAS) is.ok(heard(wishOf(t(i), [])), `${l}: ${i}`) }
+// LabBand has no service for other people. No page names one, and an old project keeps the values that a page wrote for it before 0.1.25.
+speak('en'); Object.assign(globalThis, { innerWidth: 360 })
+const { createElement } = await import('react'), { renderToStaticMarkup } = await import('react-dom/server')
+const [{ Create }, { Library }, { Save }, { tx }, keep, { project, ui }] = await Promise.all(['/screens/Create.tsx', '/packs/tools/library.tsx', '/packs/edit/project.tsx', '/packs/tools/parts.tsx', '/keep.ts', '/store.ts'].map(f => vite.ssrLoadModule(f)))
+const values = { genre: 'Rock', forks: true, explicit: true, band: 'b1' }, saved = () => { const p = keep.library.get()[0]; return { genre: p.genre, forks: p.forks, explicit: p.explicit, band: p.band } }
+box.set('studio/library.json', JSON.stringify([{ id: 'old', name: 'Old song', date: 1, made: 1, revs: [{ id: 'r1', date: 1 }], tracks: 0, seconds: 0, tempo: 120, key: '-', ...values }])); box.set('studio/song-r1.json', '{"tracks":[],"tempo":120}')
+await keep.start()
+const see = (page: unknown) => renderToStaticMarkup(createElement(page as () => null, { close: none } as object)), pages = [see(Create)]
+for (const view of [{ page: '' }, { page: '', find: 'zz' }, { page: 'folder', id: 'My Projects' }, { page: 'folder', id: 'Deleted Projects' }, { page: 'project', id: 'old' }, { page: 'settings', id: 'old' }]) { tx.reset(view); pages.push(see(Library)) }
+for (const panel of [null, 'form']) { ui.set({ panel }); pages.push(see(Save)) }
+const SOCIAL = /publish|distribut|collab|album|playlist|\bbands?\b|communit|liked|purchased|fork|quiz|AI Video|hot now|\bfeed\b|\bposts?\b|\bpublic\b|audience|copy link|unlisted/i
+for (const page of pages) { is.ok(page.length > 300); is.equal(SOCIAL.exec(page.replace(/ (class|style|d)="[^"]*"/g, ''))?.[0], undefined) }
+is.equal(await keep.openProject('old'), true); is.equal(project.get().name, 'Old song')
+await keep.editSaved('old', { name: 'New name', about: 'x' }); is.deepEqual(saved(), values)
+await keep.saveProject('New name'); is.deepEqual(saved(), values); is.equal(keep.library.get()[0].revs.length, 2)
+await keep.duplicateProject('old'); is.deepEqual(saved(), values)
 await vite.close()
 console.log('words ok')

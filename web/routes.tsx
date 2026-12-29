@@ -2,7 +2,6 @@
 // No other file needs a change. A component gets `close` and draws itself (use <Sheet> or a full overlay).
 import type { ComponentType } from 'react'
 import { Sheet } from './ui'
-import { Feed, Home } from './screens/Create'
 import { TakesHelp } from './screens/Takes'
 import { SetKey } from './screens/Panel'
 import { Hello } from './screens/Report'
@@ -46,10 +45,6 @@ export const slots = {
   metronomeTool: slot('Metronome'),
   voiceTrainer: slot('VoiceTrainer'),
   videoMix: slot('Video Mix'),
-  aiVideo: slot('AI Video'),
-  musicQuiz: slot('Music Quiz'),
-  home: slot('Home', Home),
-  feed: slot('Feed', Feed),
   library: slot('Library'),
   takes: slot('Takes', TakesHelp),
   setKey: slot('Set Key', SetKey),

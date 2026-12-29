@@ -189,10 +189,6 @@ Mastering | Masterización | Masterização
 Palette | Paleta | Paleta
 Tuner | Afinador | Afinador
 Metronome | Metrónomo | Metrônomo
-AI Video | Video con IA | Vídeo com IA
-Music Quiz | Quiz musical | Quiz musical
-Home | Inicio | Início
-Feed | = | =
 Sounds | Sonidos | Sons
 Library | Biblioteca | Biblioteca
 Just now | Ahora | Agora
@@ -201,70 +197,28 @@ Just now | Ahora | Agora
 #d ago | hace # d | há # d
 Today | Hoy | Hoje
 Yesterday | Ayer | Ontem
-Hot Now | Lo más popular | Em alta
-Following | Siguiendo | Seguindo
-No posts yet | Todavía no hay publicaciones | Ainda não há posts
-Songs from other people come here later. | Aquí verás canciones de otras personas más adelante. | As músicas de outras pessoas vão aparecer aqui depois.
 Project Settings | Ajustes del proyecto | Ajustes do projeto
-Invite Collaborators | Invitar colaboradores | Convidar colaboradores
-Collaboration is not ready | La colaboración aún no está lista | A colaboração ainda não está pronta
-Collaborators | Colaboradores | Colaboradores
 Project duplicated | Proyecto duplicado | Projeto duplicado
-Distribute | Distribuir | Distribuir
-Distribution is not ready | La distribución aún no está lista | A distribuição ainda não está pronta
 Projects | Proyectos | Projetos
-Albums | Álbumes | Álbuns
-Playlists | Listas | Playlists
-Bands | Bandas | Bandas
-Communities | Grupos | Grupos
 My Projects | Míos | Meus
-Collaborations | Colaboraciones | Colaborações
-Band Projects | De la banda | Da banda
-Liked Music | Me gusta | Curtidas
 Deleted Projects | Eliminados | Excluídos
-Purchased Albums | Comprados | Comprados
-Liked Albums | Me gustan | Curtidos
-Liked Playlists | Me gustan | Curtidas
-My Albums | Mis álbumes | Meus álbuns
-Put your best tracks together for everyone to hear. | Reúne tus mejores temas para todos. | Reúna suas melhores músicas para todos.
-Create playlists with all the tracks you fancy. | Crea listas con todos los temas que te gusten. | Crie playlists com todas as músicas que você curte.
-Create or join one to meet other users who share your taste in music. | Crea un grupo o únete a uno que toque lo tuyo. | Crie um grupo ou entre em um do seu gosto.
 Search... | Buscar... | Buscar...
 Search | Buscar | Buscar
 Filter | Filtrar | Filtrar
 Sort by | Ordenar por | Ordenar por
-* are not ready | *: aún no está listo | *: ainda não está pronto
-Bands are not ready | Las bandas aún no están listas | As bandas ainda não estão prontas
-Links are not ready | Los enlaces aún no están listos | Os links ainda não estão prontos
 You | Tú | Você
 No results found | Sin resultados | Nada encontrado
-No projects in this filter | No hay proyectos con este filtro | Nenhum projeto neste filtro
 Your saved projects show here | Aquí verás tus proyectos guardados | Seus projetos salvos aparecem aqui
 Bring songs from BandLab | Traer canciones de BandLab | Trazer músicas do BandLab
-Ready to start your Bands journey? | ¿Listo para tener tu banda? | Pronto para ter sua banda?
-Collaborate with bandmates, expand your creativity, and grow your audience through a combined fanbase. | Colabora con tu banda, prueba ideas nuevas y suma los seguidores de todos. | Colabore com a banda, teste ideias novas e some os fãs de todos.
 My Profile | Mi perfil | Meu perfil
-Here you’ll find the projects you’ve joined from other users and bands. | Aquí verás los proyectos de otras personas y bandas a los que te uniste. | Aqui ficam os projetos de outras pessoas e bandas em que você entrou.
-Start a new project, or transfer an existing project to your band from project settings. | Empieza un proyecto o pasa uno a tu banda desde los ajustes del proyecto. | Comece um projeto ou passe um para sua banda nos ajustes do projeto.
-Save your favorites and we’ll show them here. | Guarda tus favoritos y los verás aquí. | Salve seus favoritos e eles aparecem aqui.
 Deleted projects will be stored here for 30 days. | Los proyectos eliminados se quedan aquí 30 días. | Os projetos excluídos ficam aqui por 30 dias.
-Albums that you buy show here. | Aquí verás los álbumes que compres. | Os álbuns que você comprar aparecem aqui.
 Deleted * | Eliminado: * | Excluído: *
 Description | Descripción | Descrição
 Description text | Texto de la descripción | Texto da descrição
-You have no band yet | Todavía no tienes banda | Você ainda não tem banda
-Anyone with this link can edit this project. | Quien tenga el enlace puede editar. | Quem tem o link pode editar.
-permissions | permisos | permissões
-Copy Link | Copiar | Copiar
 Current Version | Versión actual | Versão atual
-Publishing is not ready | Publicar aún no está listo | Publicar ainda não está pronto
-Publishing is not available yet | Publicar aún no está disponible | Publicar ainda não está disponível
 Download | Descargar | Baixar
 Version History | Historial de versiones | Histórico de versões
 Project | Proyecto | Projeto
-Public | Público | Público
-Private | Privado | Privado
-Forked | Con forks | Com forks
 Name | Nombre | Nome
 Date Modified | Fecha de cambio | Data de edição
 Date Created | Fecha de creación | Data de criação
@@ -468,19 +422,7 @@ Select the sampler track to use region as a pad. | Elige la pista del Sampler pa
 Project saved | Proyecto guardado | Projeto salvo
 Stop recording first | Primero detén la grabación | Pare a gravação primeiro
 View | Ver | Ver
-Cover style | Estilo de portada | Estilo da capa
-Swipe to pick how your track will look in Feed and Track Page | Desliza y elige cómo se verá tu tema en el Feed | Deslize e escolha como sua música aparece no Feed
-Choose the right genre to find your target audience. | Elige el género correcto para encontrar a tu público. | Escolha o gênero certo para encontrar seu público.
-Additional Settings | Más ajustes | Mais ajustes
-Allow Forks | Permitir forks | Permitir forks
-Enabling forks lets others start their projects using your published revisions and feature them in their videos, helping your music reach more listeners. | Con los forks, otras personas pueden empezar un proyecto desde lo que publicas y usarlo en sus videos. Así tu música llega a más gente. | Com os forks, outras pessoas podem começar um projeto a partir do que você publica e usar nos vídeos delas. Assim sua música chega a mais gente.
-Explicit Content | Contenido explícito | Conteúdo explícito
-Select Band | Elegir banda | Escolher banda
-Unlisted | No listado | Não listado
-An unlisted track will be public but it won’t appear in public feeds. | Un tema no listado es público, pero no aparece en los feeds. | Uma música não listada é pública, mas não aparece nos feeds.
 Learn More | Saber más | Saiba mais
-Publish Revision | Publicar revisión | Publicar revisão
-Publish | Publicar | Publicar
 Record Video | Grabar video | Gravar vídeo
 Discard all changes? | ¿Descartar todos los cambios? | Descartar todas as mudanças?
 All your changes will be lost. | Vas a perder todos los cambios. | Você vai perder todas as mudanças.
@@ -681,7 +623,6 @@ PITCH | TONO | TOM
 Import new song | Otra canción | Outra música
 Reset tooltips | Ver ayudas | Ver dicas
 The introduction shows again next time | La introducción se verá la próxima vez | A introdução aparece na próxima vez
-Share link | Compartir enlace | Compartilhar link
 What is AudioStretch? | ¿Cómo funciona? | Como funciona?
 Transcribe and learn any song with AudioStretch | Saca cualquier canción con AudioStretch | Tire qualquer música com o AudioStretch
 Use AudioStretch to speed up or slow down any audio or video file without changing the pitch. Add markers for easy reference. Drag the wave to find a tricky passage and loop it between A and B. Move the pitch up or down without changing the speed. | Con AudioStretch aceleras o frenas cualquier audio o video sin cambiar el tono. Pon marcadores para ubicarte. Arrastra la onda hasta la parte difícil y repítela entre A y B. Sube o baja el tono sin cambiar la velocidad. | Com o AudioStretch você acelera ou desacelera qualquer áudio ou vídeo sem mudar o tom. Coloque marcadores para se achar. Arraste a onda até a parte difícil e repita entre A e B. Suba ou desça o tom sem mudar a velocidade.
@@ -851,7 +792,6 @@ Scroll to access more presets | Desliza para ver más presets | Deslize para ver
 File saved to Downloads | Archivo guardado en Descargas | Arquivo salvo em Downloads
 Drag the handles to adjust the loop region | Arrastra los bordes del loop | Arraste as bordas do loop
 Feel free to minimize the app and we‘ll let you know once your tracks are ready | Puedes minimizar la app. Te // avisamos cuando tus pistas // estén listas | Pode minimizar o app. Avisamos // quando suas faixas estiverem // prontas
-Publish this version 🙌 | Publica esta versión 🙌 | Publique esta versão 🙌
 
 # Splitter, tuner, metronome
 Vocals | Voz | Voz

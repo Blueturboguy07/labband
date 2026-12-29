@@ -1,4 +1,4 @@
-// The pages outside the Studio that share the bottom bar: Home, Feed, Create.
+// The Create page, and the bar at the bottom of the pages outside the Studio. LabBand has no Home and no Feed: no service brings posts.
 import { NewVersion } from './NewVersion'
 import { UpdateCard } from './Update'
 import { useSyncExternalStore, type CSSProperties } from 'react'
@@ -6,27 +6,26 @@ import { Badge, BugButton, Icon, type IconName } from '../ui'
 import { Cover } from './Crop'
 import { ui } from '../store'
 import { library, newProject, openSaved } from '../keep'
-import type { SlotId, SlotProps } from '../routes'
+import type { SlotId } from '../routes'
 import { newVoice } from './tracks'
 import { locale, own } from '../lang'
 
-type Tool = [string, IconName, SlotId, string, string, ('AI' | 'BETA' | 'NEW')?]
+type Tool = [string, IconName, SlotId, string, string, ('AI' | 'BETA')?]
 const TOOLS: Tool[] = [
   ['Mastering', 'sliders', 'mastering', '--track-3', 'Produce'], ['Splitter', 'splitter', 'splitter', '--brand', 'Practice', 'AI'],
   ['AudioStretch', 'stretch', 'audioStretch', '--track-2', 'Practice'], ['Palette', 'palette', 'palette', '--pink', 'Compose'],
   ['SongStarter', 'dice', 'songStarter', '--track-7', 'Compose', 'AI'], ['Tuner', 'tuner', 'tuner', '--track-4', 'Practice'],
   ['Metronome', 'metronome', 'metronomeTool', '--track-5', 'Practice'], ['VoiceTrainer', 'trainer', 'voiceTrainer', '--track-3', 'Practice', 'BETA'],
-  ['Video Mix', 'video', 'videoMix', '--pink', 'Produce'], ['AI Video', 'video', 'aiVideo', '--track-3', 'Produce', 'AI'],
-  ['Music Quiz', 'game', 'musicQuiz', '--track-7', 'Practice', 'NEW'],
+  ['Video Mix', 'video', 'videoMix', '--pink', 'Produce'],
 ]
 const COLS = [16, 108, 201, 293], WIDTHS = [92, 93, 92, 93]
 /** x in the 402 px wide design, scaled to the real width. */
 const x = (n: number) => `${(n / 402) * 100}%`
 
-const NAV: [string, IconName, SlotId | null, number][] = [['Home', 'home', 'home', 0], ['Feed', 'feed', 'feed', 81], ['Create', 'plus', null, 161], ['Sounds', 'beats', 'sounds', 241], ['Library', 'library', 'library', 322]]
-export function Nav({ on, dark }: { on: string; dark?: boolean }) {
-  return <nav className={dark ? 'nav dark' : 'nav'}>
-    {NAV.map(([label, icon, slot, left]) => <button key={label} className="abs" aria-label={label} aria-current={label === on || undefined} style={{ left: x(left), width: x(label === 'Create' || label === 'Feed' ? 80 : 81) }} onClick={() => { if (label !== on) ui.set({ slot, screen: 'create', panel: null }) }}>
+const NAV: [string, IconName, SlotId | null][] = [['Sounds', 'beats', 'sounds'], ['Create', 'plus', null], ['Library', 'library', 'library']]
+export function Nav({ on }: { on: string }) {
+  return <nav className="nav">
+    {NAV.map(([label, icon, slot], i) => <button key={label} className="abs" aria-label={label} aria-current={label === on || undefined} style={{ left: x(134 * i), width: x(134) }} onClick={() => { if (label !== on) ui.set({ slot, screen: 'create', panel: null }) }}>
       <span className={label === on ? 'on' : ''}>{slot ? <Icon name={icon} size={28} stroke={1.8} /> : <i className={label === on ? 'plus' : 'plus far'}><Icon name="plus" size={20} /></i>}</span></button>)}
   </nav>
 }
@@ -83,19 +82,3 @@ export function Create() {
     <Nav on="Create" />
   </div>
 }
-
-/** Home and Feed need a server and other people. Until then they say so. */
-function Social({ title, tab }: { title: string; tab: string }) {
-  return <div className="page bar24 create">
-    <span className="t abs" style={{ left: 16, top: 37, fontSize: 22, lineHeight: '30px', fontWeight: 620 }}>{title}</span>
-    <BugButton />
-    <div className="abs" style={{ left: 0, right: 0, top: 90, bottom: 58, borderRadius: 16, background: 'var(--surface-1)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-      <span style={{ color: 'var(--muted)' }}><Icon name="note" size={48} stroke={1.4} /></span>
-      <span className="t" style={{ fontSize: 18, lineHeight: '24px', fontWeight: 620 }}>No posts yet</span>
-      <span className="t" style={{ color: 'var(--muted)' }}>Songs from other people come here later.</span>
-    </div>
-    <Nav on={tab} dark />
-  </div>
-}
-export const Home = (_: SlotProps) => <Social title="Hot Now" tab="Home" />
-export const Feed = (_: SlotProps) => <Social title="Following" tab="Feed" />
