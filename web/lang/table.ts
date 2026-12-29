@@ -623,7 +623,6 @@ PITCH | TONO | TOM
 Import new song | Otra canción | Outra música
 Reset tooltips | Ver ayudas | Ver dicas
 The introduction shows again next time | La introducción se verá la próxima vez | A introdução aparece na próxima vez
-Share link | Compartir enlace | Compartilhar link
 What is AudioStretch? | ¿Cómo funciona? | Como funciona?
 Transcribe and learn any song with AudioStretch | Saca cualquier canción con AudioStretch | Tire qualquer música com o AudioStretch
 Use AudioStretch to speed up or slow down any audio or video file without changing the pitch. Add markers for easy reference. Drag the wave to find a tricky passage and loop it between A and B. Move the pitch up or down without changing the speed. | Con AudioStretch aceleras o frenas cualquier audio o video sin cambiar el tono. Pon marcadores para ubicarte. Arrastra la onda hasta la parte difícil y repítela entre A y B. Sube o baja el tono sin cambiar la velocidad. | Com o AudioStretch você acelera ou desacelera qualquer áudio ou vídeo sem mudar o tom. Coloque marcadores para se achar. Arraste a onda até a parte difícil e repita entre A e B. Suba ou desça o tom sem mudar a velocidade.

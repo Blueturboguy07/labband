@@ -90,7 +90,7 @@ export function Stretch({ close }: SlotProps) {
     <T center x={-90} y={746} h={16} s={12} color={c('muted')}>SPEED</T><T center x={90} y={746} h={16} s={12} color={c('muted')}>PITCH</T>
     </div>
     {s.menu === 'formats' && f && <Pop x={118} y={132} w={236} items={exportItems(format => { void shareFile(f.name, format) }, songEnd(source()))} />}
-    {s.menu === 'more' && <Pop x={157} y={76} w={229} items={[{ label: 'Import new song', icon: 'plus', run: open }, { label: 'Settings', icon: 'hex' }, { label: 'Reset tooltips', icon: 'reset', run: () => { quiet(false); ui.set({ toast: 'The introduction shows again next time' }) } }, { label: 'Share link', icon: 'share' }, { label: 'What is AudioStretch?', icon: 'help', run: intro }]} />}
+    {s.menu === 'more' && <Pop x={157} y={76} w={229} items={[{ label: 'Import new song', icon: 'plus', run: open }, { label: 'Settings', icon: 'hex' }, { label: 'Reset tooltips', icon: 'reset', run: () => { quiet(false); ui.set({ toast: 'The introduction shows again next time' }) } }, { label: 'What is AudioStretch?', icon: 'help', run: intro }]} />}
     {s.sheet === 'intro' && <Sheet top={252} onClose={known}>
       <Para y={44} s={20} h={28} style={{ fontWeight: 600 }}>{'Transcribe and learn any song with\nAudioStretch'}</Para>
       <Box x={32} y={115} w={338} h={179} style={{ background: c('link'), clipPath: 'polygon(0 11%,100% 0,93% 100%,3% 100%)' }} />
