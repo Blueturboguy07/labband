@@ -568,18 +568,26 @@ impl Control {
                 for n in list(&v["drop"]).iter().filter_map(Value::as_str) { if n.starts_with("file-") { self.clips.remove(n); let _ = fs::remove_file(self.dir.join("clips").join(format!("{}.wav", safe(n)?))); } }
                 for f in list(&v["files"]).iter().filter_map(Value::as_str) { if f.starts_with("import/") { let _ = fs::remove_file(self.dir.join(safe(f)?)); } }
             }
-            // A part of a sound with work on it, as a new file: cleaner, other voice.
+            // A part of a sound with work on it, as a new file: less noise, cleaner, other voice.
             "clip.print" => {
-                let c = self.worked(text(&v, "clip")?, 1.0, 0.0, v["quiet"] == true)?;
+                let old = text(&v, "clip")?;
+                let c = self.worked(old, 1.0, 0.0, v["quiet"] == true)?;
                 let (from, to) = (samples(or(&v, "from", 0.0)).clamp(0, c.frames() as i64), samples(or(&v, "to", 1e6)).clamp(0, c.frames() as i64));
                 if to - from < 480 { return Err("nothing_to_export".into()) }
                 let ch = if c.stereo { 2 } else { 1 };
-                let mut part = Clip { audio: c.audio[from as usize * ch..to as usize * ch].to_vec().into(), stereo: c.stereo };
+                // A whole sound needs no copy.
+                let mut part = if to - from == c.frames() as i64 { c } else { Arc::new(Clip { audio: c.audio[from as usize * ch..to as usize * ch].to_vec().into(), stereo: c.stereo }) };
                 shared.progress.store(0, Relaxed);
                 let tell = |x: f32| shared.progress.store((x * 100.0) as u32, Relaxed);
-                if let Some(k) = v["clean"].as_object() { let on = |n: &str| k.get(n).is_some_and(|x| *x == true); part = lab::clean(&part, lab::Clean { noise: on("noise"), echo: on("echo"), tone: on("tone") }, &tell) }
-                if v["voice"].is_object() { let g = |n: &str| or(&v["voice"], n, 0.0) as f32; part = lab::voice(&part, lab::Voice { semis: g("semis").clamp(-24.0, 24.0), throat: g("throat").clamp(-12.0, 12.0), air: g("air").clamp(0.0, 2.0), grit: g("grit").clamp(0.0, 1.0), bright: g("bright").clamp(-12.0, 12.0), double: g("double").clamp(0.0, 1.0) }, &tell) }
-                let (name, seconds) = self.keep(part)?;
+                // Denoise. The song sees the new sound as it saw the old one: a take keeps its short fade at its end.
+                if v["soft"] == true {
+                    let (name, seconds) = self.store(if old.starts_with("take-") { "take" } else { "file" }, part.stereo, |put| lab::denoise(&part, &tell, put))?;
+                    shared.progress.store(100, Relaxed);
+                    return Ok(json!({"clip": name, "seconds": seconds}));
+                }
+                if let Some(k) = v["clean"].as_object() { let on = |n: &str| k.get(n).is_some_and(|x| *x == true); part = Arc::new(lab::clean(&part, lab::Clean { noise: on("noise"), echo: on("echo"), tone: on("tone") }, &tell)) }
+                if v["voice"].is_object() { let g = |n: &str| or(&v["voice"], n, 0.0) as f32; part = Arc::new(lab::voice(&part, lab::Voice { semis: g("semis").clamp(-24.0, 24.0), throat: g("throat").clamp(-12.0, 12.0), air: g("air").clamp(0.0, 2.0), grit: g("grit").clamp(0.0, 1.0), bright: g("bright").clamp(-12.0, 12.0), double: g("double").clamp(0.0, 1.0) }, &tell)) }
+                let (name, seconds) = self.store("file", part.stereo, |put| part.audio.chunks(1 << 16).try_for_each(put))?;
                 shared.progress.store(100, Relaxed);
                 return Ok(json!({"clip": name, "seconds": seconds}));
             }
@@ -773,15 +781,14 @@ impl Control {
         }
         Ok(Value::Null)
     }
-    /// Writes a sound as a new file and keeps it in memory.
-    fn keep(&mut self, c: Clip) -> Res<(String, f64)> {
-        let name = self.fresh("file");
-        let mut w = wav::FloatWriter::create(&self.dir.join("clips").join(format!("{name}.wav")), if c.stereo { 2 } else { 1 }).map_err(err)?;
-        for part in c.audio.chunks(1 << 16) { w.write(part).map_err(err)?; }
-        w.commit().map_err(err)?;
-        let seconds = c.frames() as f64 / SR as f64;
+    /// Writes a new sound file. `fill` gives the sound part by part. A file that does not get its end goes away.
+    fn store(&mut self, kind: &str, stereo: bool, fill: impl FnOnce(&mut dyn FnMut(&[f32]) -> std::io::Result<()>) -> std::io::Result<()>) -> Res<(String, f64)> {
+        let name = self.fresh(kind);
+        let path = self.dir.join("clips").join(format!("{name}.wav"));
+        let write = || { let mut w = wav::FloatWriter::create(&path, if stereo { 2 } else { 1 })?; fill(&mut |part| w.write(part))?; w.commit() };
+        if let Err(e) = write() { let _ = fs::remove_file(&path); return Err(err(e)) }
         // From now on the sound lives on the disk.
-        self.clip(&name)?;
+        let seconds = self.clip(&name)?.frames() as f64 / SR as f64;
         Ok((name, seconds))
     }
     /// A file in the folder `import`.
