@@ -720,7 +720,8 @@ This is your range | Este es tu rango | Esta é a sua extensão
 Hold it | Mantenla | Segure
 Hold it… | Mantenla… | Segure…
 Sing “ah” for a second or two | Canta “ah” uno o dos segundos | Cante “ah” por um ou dois segundos
-I hear a sound, but no clear note. Sing “ah” and hold it. | Oigo un sonido, pero no una nota clara. Canta “ah” y mantenla. | Ouço um som, mas não uma nota clara. Cante “ah” e segure.
+I hear a sound, but no clear note. Sing “ah” a little higher and hold it. | Oigo un sonido, pero no una nota clara. Canta “ah” un poco más agudo y mantén la nota. | Ouço um som, mas não uma nota clara. Cante “ah” um pouco mais agudo e segure.
+I hear a sound, but no clear note. Sing “ah” a little lower and hold it. | Oigo un sonido, pero no una nota clara. Canta “ah” un poco más grave y mantén la nota. | Ouço um som, mas não uma nota clara. Cante “ah” um pouco mais grave e segure.
 Got it. This is your lowest note. | Listo. Esta es tu nota más grave. | Pronto. Esta é a sua nota mais grave.
 This note is lower than your lowest note. Sing it higher, as high as you can. | Esta nota es más grave que tu nota más grave. Canta más agudo, lo más agudo que puedas. | Esta nota é mais grave que a sua nota mais grave. Cante mais agudo, o mais agudo que puder.
 These two notes are very close. Sing the low one as low as you can, and the high one as high as you can. | Las dos notas están muy cerca. Canta la grave lo más grave que puedas y la aguda lo más aguda que puedas. | As duas notas estão muito perto. Cante a grave o mais grave que puder e a aguda o mais agudo que puder.

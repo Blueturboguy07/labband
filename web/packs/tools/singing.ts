@@ -43,6 +43,12 @@ export function clean(l: Heard[]): Heard[] {
     return [t, sum / count]
   })
 }
+/** A fan or a refrigerator hums one note all the time. A voice is 2 times louder than the quietest moment before it. `level` 0..1, `t` in seconds. */
+export function overRoom() {
+  const MOST = .02
+  let room = MOST, last = 0
+  return (level: number, t: number) => { if (level > 0) room = Math.min(MOST, level, room * 1.05 ** (t - last)); last = t; return level > room * 2 }
+}
 /** The note that is held now and for how long. Speech moves too much, and a cough is too short. */
 export function held(l: Heard[]): { seconds: number; note: number } | null {
   const now = l.at(-1)?.[0] ?? 0, notes: number[] = []
@@ -76,17 +82,18 @@ const row = (list: [half: number, beats: number][]): Step[] => { let at = 0; ret
 /** Equal notes, the last one is longer. What does not fit into the range is left out. */
 const run = (list: number[], room: number, len: number) => row(list.filter(n => n <= room).filter((n, i, l) => n !== l[i - 1]).map((n, i, l) => [n, i === l.length - 1 ? 2 : len]))
 const dice = (seed: number) => () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
-/** A short tune of the major pentatonic, in small steps from its lowest note. */
+/** A short tune of the major pentatonic, in small steps. The next seed begins on another note, so it is another tune. */
 function tune(room: number, level: Level, seed: number) {
-  const rnd = dice(seed), pool = [0, 2, 4, 7, 9, 12].filter(n => n <= Math.min(room, [7, 9, 12][level])), list: [number, number][] = [[0, 1]]
-  let i = 0
+  const rnd = dice(seed), pool = [0, 2, 4, 7, 9, 12].filter(n => n <= Math.min(room, [7, 9, 12][level]))
+  let i = seed % pool.length
+  const list: [number, number][] = [[pool[i], 1]]
   for (let beats = 1; beats < [3, 4, 5][level];) {
     const ways = [-2, -1, 1, 2].filter(d => pool[i + d] !== undefined && (level > 0 || Math.abs(d) < 2)), len = level > 0 && rnd() < .4 ? .5 : 1
     i += ways[Math.floor(rnd() * ways.length)]
     beats += len
     list.push([pool[i], len])
   }
-  return row([...list, [pool[Math.max(0, i - 1)], 2]])
+  return row([...list, [pool[i ? i - 1 : 1], 2]])
 }
 export const EXERCISES: Exercise[] = [
   { id: 'hum', name: 'Humming', part: 'Warm-Up', place: .3, how: 'Close your lips and hum “mmm” on these five notes.', make: room => run([0, 2, 4, 2, 0], room, 1) },

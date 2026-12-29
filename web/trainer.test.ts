@@ -4,7 +4,7 @@ import { strict as is } from 'node:assert'
 import { createRequire } from 'node:module'
 import { createServer } from 'vite'
 import { TABLE } from './lang/table.ts'
-import { beatsOf, clean, EXERCISES, exercise, finish, held, NEW, noteOf, NORMAL, normal, PARTS, plan, readKept, rounds, score, tempoOf, today, total, week, words, wrong, type Heard, type Level, type Range, type Step } from './packs/tools/singing.ts'
+import { beatsOf, clean, EXERCISES, exercise, finish, held, NEW, noteOf, NORMAL, normal, overRoom, PARTS, plan, readKept, rounds, score, tempoOf, today, total, week, words, wrong, type Heard, type Level, type Range, type Step } from './packs/tools/singing.ts'
 
 const RATE = 30, near = (a: number, b: number, by: number, what: string) => is.ok(Math.abs(a - b) <= by, `${what}: ${a}, not ${b}`)
 /** `note(t)` in seconds. */
@@ -34,6 +34,14 @@ is.equal(noteOf(60), 'C4'); is.equal(noteOf(69), 'A4'); is.equal(noteOf(40), 'E2
   near(held(falls)!.note, 64, .1, 'the note of a breathy voice'); is.ok(held(falls)!.seconds > 1)
   is.deepEqual(clean(voice(1, t => t < .5 ? 48 : 60)).map(([, n]) => Math.round(n!)), voice(1, t => t < .5 ? 48 : 60).map(([, n]) => n), 'a sung octave stays')
 }
+{ // A fan in the room hums B2. Nobody sings, so it is no note; a voice over it is one, also a soft one and a long one.
+  const loud = overRoom(), all = (from: number, to: number, level: (i: number) => number) => Array.from({ length: (to - from) * RATE }, (_, i) => loud(level(i), from + i / RATE))
+  is.ok(all(0, 9, i => .005 + (i % 7) * .0003).every(x => !x), 'a fan is no voice')
+  is.ok(all(9, 26, i => .06 + (i % 5) * .02).every(x => x), 'a voice over the fan, 17 s without a breath')
+  is.ok(all(26, 40, () => .005).every(x => !x), 'only the fan again')
+  const quiet = overRoom(); is.ok([.001, 0, 0, .012].map((l, i) => quiet(l, i / RATE)).at(-1), 'a soft voice in a quiet room')
+  is.ok(overRoom()(.1, 900), 'the person sings when the page opens')
+}
 
 // ---- the range ----
 is.equal(wrong([45, 64]), null); is.equal(wrong([50, 47]), 'under'); is.equal(wrong([50, 50]), 'small'); is.equal(wrong([50, 54]), 'small'); is.equal(wrong([50, 55]), null)
@@ -54,6 +62,10 @@ for (const level of LEVELS) for (const range of [...NORMAL, [50, 55], [52, 60], 
 is.deepEqual(rounds(exercise('five')!, [45, 64], 1).map(r => r.root), [48, 49, 50, 51])
 is.deepEqual(rounds(exercise('five')!, [45, 64], 1)[0].steps.map(s => s.from), [0, 2, 4, 5, 7, 5, 4, 2, 0])
 is.notDeepEqual(rounds(exercise('tune')!, [45, 64], 1, 1), rounds(exercise('tune')!, [45, 64], 1, 2), 'another day, another tune')
+for (const level of LEVELS) for (const range of [[50, 55], [48, 67]] as Range[]) { // For a beginner it was the same tune again and again.
+  const all = Array.from({ length: 30 }, (_, day) => rounds(exercise('tune')!, range, level, 2_000_000 + day * 100).map(r => JSON.stringify(r.steps)))
+  is.ok(all.every(l => l.every((x, i) => x !== l[i - 1])), 'the next round brings another tune'); is.ok(new Set(all.flat()).size >= 6, `level ${level}: many tunes`)
+}
 is.ok(LEVELS.every(l => tempoOf(l, true) < tempoOf(l, false)))
 
 // ---- the score ----
@@ -97,7 +109,7 @@ for (const x of [undefined, null, 7, 'x', [], { answers: 'x', range: [60], done:
 
 // ---- the words ----
 const lines = new Set(TABLE.split('\n').map(l => l.split(' | ')[0]))
-for (const text of [...PARTS, ...EXERCISES.flatMap(e => [e.name, e.how]), 'Sing your lowest note and hold it', 'Sing your highest note and hold it', 'I hear a sound, but no clear note. Sing “ah” and hold it.', 'These two notes are very close. Sing the low one as low as you can, and the high one as high as you can.']) is.ok(lines.has(text), `its own line in table.ts: ${text}`)
+for (const text of [...PARTS, ...EXERCISES.flatMap(e => [e.name, e.how]), 'Sing your lowest note and hold it', 'Sing your highest note and hold it', 'I hear a sound, but no clear note. Sing “ah” a little higher and hold it.', 'I hear a sound, but no clear note. Sing “ah” a little lower and hold it.', 'These two notes are very close. Sing the low one as low as you can, and the high one as high as you can.']) is.ok(lines.has(text), `its own line in table.ts: ${text}`)
 
 // ---- the pages ----
 const none = () => {}, events = { addEventListener: none, removeEventListener: none }, detector: boolean[] = [], reply = (result: unknown) => ({ reply: JSON.stringify({ ok: true, result, state: { recording: false, monitor: false, notice: null, route: { name: '', headphones: false, bluetooth: false }, latency: {} } }) })
@@ -114,6 +126,7 @@ const draw = (trainer?: object, page = {}) => { shelf.set({ extra: trainer ? { t
 device.set({ mic: true })
 const mine = { ...NEW, answers: answers(1, 0, 0), range: [45, 64], tested: true, day: today(), done: ['five'], days: [today()], best: { five: 88 } }
 is.match(draw(), /I’m In/, 'the first time: the intro')
+is.match(draw(undefined, { page: 'survey', step: 0 }), /"Close"/); is.match(draw(undefined, { page: 'survey', step: 2 }), /"Go Back".*How often/s, 'back goes to the question before')
 is.match(draw({ answers: mine.answers }), /Sing your lowest note and hold it.*Nothing is recorded, nothing is sent\..*Skip the test/s, 'after the questions: the range test')
 is.match(draw(mine), /A2 – E4.*19 half steps.*Take the test again.*Change my answers.*Plan of today.*1 of 3.*Continue.*Best 88%.*Copy the tune/s, 'the next time: the plan')
 for (const e of EXERCISES) is.match(draw(mine, { page: 'do', id: e.id }), new RegExp(`${e.name}.*${e.id === 'sss' ? 'Tap to begin' : 'Begin'}`, 's'), e.name)

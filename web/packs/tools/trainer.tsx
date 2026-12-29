@@ -13,7 +13,7 @@ import { Icon } from '../../ui'
 import { keysData } from '../beats/song'
 import { deck, pause, put, toggle } from './deck'
 import { Box, c, Head, Ic, PAUSE, STOP, Tri, tx } from './parts'
-import { beatsOf, beside, clean, doneOn, exercise, EXERCISES, finish, held, inTune, levelOf, match, NORMAL, normal, noteOf, PARTS, plan, readKept, rounds, score, tempoOf, today, total, week, words, wrong, type Exercise, type Heard, type Kept, type Range, type Round, type Score } from './singing'
+import { beatsOf, beside, clean, doneOn, exercise, EXERCISES, finish, held, inTune, levelOf, match, NORMAL, normal, noteOf, overRoom, PARTS, plan, readKept, rounds, score, tempoOf, today, total, week, words, wrong, type Exercise, type Heard, type Kept, type Range, type Round, type Score } from './singing'
 import './trainer.css'
 
 const kept = () => readKept(shelf.get().extra.trainer)
@@ -54,7 +54,9 @@ function useQuiet() {
   }, [])
   return quiet
 }
-const tone = () => isPhone && ear.voiced ? ear.sung : null
+const loud = overRoom()
+/** The note of the voice now. The loops of the pages ask for it all the time, so it knows the room. */
+const tone = () => loud(levels.input, performance.now() / 1000) && isPhone && ear.voiced ? ear.sung : null
 const Page = ({ title, back, close, children }: { title: string; back?: boolean; close: () => void; children: ReactNode }) => <div className="tx-screen"><Head title={title} back={back} onBack={close} /><div className="vt">{children}</div></div>
 
 // ---- the first two pages ----
@@ -65,10 +67,10 @@ const SURVEY: [string, string[]][] = [
   ['How long is a session for you?', ['5 minutes', '10 minutes', '20 minutes', '30 minutes or more']],
   ['What is your voice range?', ['Low', 'Middle', 'High', 'I am not sure']],
 ]
-function First({ close, children }: SlotProps & { children: ReactNode }) {
+function First({ back, close, children }: SlotProps & { back?: boolean; children: ReactNode }) {
   return <div className="tx-screen" data-top="card">
     <Box x={0} y={0} w={402} h={80} style={{ background: c('light-card') }} />
-    <div style={{ color: c('light-text') }}><Head title="VoiceTrainer" light onBack={close} /></div>
+    <div style={{ color: c('light-text') }}><Head title="VoiceTrainer" light back={back} onBack={close} /></div>
     <div className="vt">{children}</div>
   </div>
 }
@@ -96,7 +98,7 @@ function Survey({ close }: SlotProps) {
     keep({ answers, ...(k.range && !k.tested ? { range: normal(answer) } : {}) })
     go('')
   }
-  return <First close={k.range ? () => go('') : close}>
+  return <First back={step > 0 || !!k.range} close={step ? () => tx.set({ step: step - 1 }) : k.range ? () => go('') : close}>
     <div className="vt-in">
       <i className="vt-gap" />
       <h1 className="vt-h small">{q}</h1>
@@ -136,12 +138,13 @@ function Test({ close }: SlotProps) {
       while (heard[0][0] < t - 2.5) heard.shift()
       const h = held(heard)
       if (h && h.seconds >= 1) { setGot(g => g.map((x, i) => i === which ? Math.round(h.note) : x)); return }
-      if (levels.input > 0) zero = t
+      // While the question of the phone is open, there is no sound yet.
+      if (levels.input > 0 || !device.get().mic) zero = t
       if (levels.input < .02) quiet = t
       if (h) clear = t
       // The note stays a moment, so that it does not flicker.
       const note = h ? h.note : t - clear < .6 ? shown.note : null
-      setNow(shown = { note, part: h ? h.seconds : 0, hint: t - zero > 2 ? 'mic_silent' : t - Math.max(clear, quiet) > 1.5 ? 'unclear' : '' })
+      setNow(shown = { note, part: h ? h.seconds : 0, hint: t - zero > 2 ? 'mic_silent' : t - Math.max(clear, quiet) > 1.5 || t - quiet > 5 ? 'unclear' : '' })
     }, 33)
     return () => clearInterval(timer)
   }, [here, which, mic.on])
@@ -157,7 +160,7 @@ function Test({ close }: SlotProps) {
         <p className="vt-say">{bad === 'under' ? 'This note is lower than your lowest note. Sing it higher, as high as you can.' : bad ? 'These two notes are very close. Sing the low one as low as you can, and the high one as high as you can.'
           : here !== null ? first ? 'Got it. This is your lowest note.' : `${here - got[0]!} half steps`
           : now.hint === 'mic_silent' ? 'The microphone gives no sound. Turn on microphone access in the phone settings, or close other apps that use it'
-          : now.hint ? 'I hear a sound, but no clear note. Sing “ah” and hold it.' : now.note !== null ? 'Hold it…' : 'Sing “ah” for a second or two'}</p>
+          : now.hint ? first ? 'I hear a sound, but no clear note. Sing “ah” a little higher and hold it.' : 'I hear a sound, but no clear note. Sing “ah” a little lower and hold it.' : now.note !== null ? 'Hold it…' : 'Sing “ah” for a second or two'}</p>
         <Ladder range={got} now={here === null ? now.note : null} />
       </> : <NoMic mic={mic} />}
     </div>
@@ -281,8 +284,8 @@ function Sing({ e }: { e: Exercise }) {
     const timer = setInterval(() => {
       // The phone stopped the sound: a call, or the headphones came out.
       if (!deck.get().playing) return halt()
-      const t = engine.heardAt(performance.now())
-      if (t >= start - .1) { heard.current.push([t - start - LATE, tone()]); loud.current = Math.max(loud.current, levels.input) }
+      const t = engine.heardAt(performance.now()), note = tone()
+      if (t >= start - .1) { heard.current.push([t - start - LATE, note]); loud.current = Math.max(loud.current, levels.input) }
       setAt(t)
       if (t < end + .25) return
       pause()
@@ -300,7 +303,8 @@ function Sing({ e }: { e: Exercise }) {
     return () => clearTimeout(timer)
   }, [phase])
   const value = total(scores.current) ?? 0, sings = at >= start, counts = at >= beats * beat && !sings, runs = phase === 'run', voice = useMemo(() => clean(heard.current), [at, phase])
-  const tempo = (slow: boolean) => { keep({ slow }); if (runs) play(n) }
+  // The line of the voice belongs to the old tempo.
+  const tempo = (slow: boolean) => { keep({ slow }); if (runs) play(n); else { heard.current = []; setAt(0) } }
   if (phase === 'end') return <End e={e} big={`${value}%`} sub="in tune" text={value >= 85 ? 'Great singing' : value >= 60 ? 'Good work' : 'Keep going. It gets better each day.'} again={again} />
   return <>
     <div className="vt-in fixed">
@@ -315,7 +319,7 @@ function Sing({ e }: { e: Exercise }) {
     {mic.on && <div className="vt-foot">
       <div className="vt-tempo" role="group" aria-label="Tempo">{[true, false].map(slow => <button key={String(slow)} aria-pressed={k.slow === slow} onClick={() => { if (k.slow !== slow) tempo(slow) }}>{slow ? 'Slow' : 'Normal'}</button>)}</div>
       {phase === 'ready' ? <button className="vt-main" onClick={again}>Begin</button>
-        : <div className="vt-two"><button className="vt-soft" onClick={() => { pause(); setPhase('ready'); setN(0); setAt(0); setWhy('') }}><Tri s={18} d={STOP} />Stop</button>
+        : <div className="vt-two"><button className="vt-soft" onClick={() => { pause(); scores.current = []; setPhase('ready'); setN(0); setAt(0); setWhy('') }}><Tri s={18} d={STOP} />Stop</button>
           {phase === 'paused' ? <button className="vt-main" onClick={() => { misses.current = 0; on() }}><Tri s={18} />Continue</button> : <button className="vt-main" onClick={() => halt()}><Tri s={18} d={PAUSE} />Pause</button>}</div>}
     </div>}
   </>
