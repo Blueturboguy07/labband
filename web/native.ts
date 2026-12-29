@@ -42,6 +42,9 @@ class Phone implements Sound {
   private rescued: Take | null | undefined
   /** `stop` waits for the answer of the core. */
   private ending = false
+  /** Play or Record waits for the core, and this is its place. The core can be at other work for seconds (Denoise, a large song). Until its answer the line stands still
+   *  and no report counts: they still say "not playing". Stop takes the wish back. */
+  private due: { at: number } | null = null
 
   // ---- the song ----
   sync() { if (this.changed() && !this.timer) this.timer = window.setTimeout(() => { this.timer = 0; this.push() }, PACE) }
@@ -87,9 +90,21 @@ class Phone implements Sound {
     return levels.round && p.cycle && t < p.cycleFrom * bar ? t + (p.cycleTo - p.cycleFrom) * bar : t
   }
   play(at: number) {
-    this.go(at)
+    this.halt()
     this.jam = null
-    this.push().then(() => run('transport.play', { at })).then(hush).catch(e => { tell(e); engine.tell().stopped() })
+    const due = this.due = { at }, wanted = () => this.due === due
+    const start = async () => {
+      await this.push()
+      // The song can change while it waits.
+      if (this.changed()) await this.push()
+      if (!wanted()) return
+      await run('transport.play', { at: due.at })
+      if (!wanted()) return
+      this.due = null
+      this.go(due.at)
+      await hush()
+    }
+    start().catch(e => { if (wanted()) { this.due = null; tell(e); engine.tell().stopped() } })
   }
   /** The sound came back after another app had it. Its first reports still show the old state. */
   woke() { this.trust = performance.now() + 250 }
@@ -98,6 +113,7 @@ class Phone implements Sound {
   retime(k: number) {
     this.scale *= k
     if (this.aim !== null) this.aim *= k
+    if (this.due) this.due.at *= k
     if (this.moving) { this.base = this.now() * k; this.since = performance.now(); this.trust = this.since + 250 }
   }
   private aim: number | null = null
@@ -105,6 +121,7 @@ class Phone implements Sound {
   /** A drag of the song sends many places: only the newest one counts. */
   seek(at: number) {
     this.aim = at
+    if (this.due) this.due.at = at
     if (this.moving) { this.base = at; this.since = performance.now(); this.trust = this.since + 250 }
     if (this.seeking) return
     this.seeking = true
@@ -125,16 +142,21 @@ class Phone implements Sound {
     const notes = NOTES.has(project.get().tracks.find(t => t.id === track)?.kind ?? '')
     levels.take = []; levels.wave = []; levels.since = 0; levels.round = 0; this.rounds = 0; this.jam = null; this.rescued = undefined
     this.counting = lead > 0
+    const due = this.due = { at }, wanted = () => this.due === due
     try {
       if (!notes && !await askMic()) throw noMic()
       await this.push()
+      if (!wanted()) return
       // The picture waits for the sound: the recording starts a few hundredths after the tap.
       await run('record.start', { track, at, lead, notes })
+      if (!wanted()) return
+      this.due = null
       this.go(at - lead)
-    } catch (e) { tell(e); this.rescued = null; engine.tell().stopped() }
+    } catch (e) { if (!wanted()) return; this.due = null; tell(e); this.rescued = null; engine.tell().stopped() }
   }
   async stop(was: Transport): Promise<Take | null> {
     this.halt()
+    this.due = null
     this.counting = false
     try {
       if (this.rescued !== undefined) return this.rescued

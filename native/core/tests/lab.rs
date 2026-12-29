@@ -177,3 +177,65 @@ fn autopitch_harmonies_are_the_named_ones() {
     }
     for name in ["Classic", "Natural", "Telephone", "Bitz", "Amped"] { let out = run(name); for t in [-12.0, -7.0, -5.0, -4.0, 3.0, 5.0, 7.0] { assert!(voice(&out, t) < 0.05 * voice(&out, 0.0), "{name} {t}") } }
 }
+
+/// The new Denoise as the song gets it.
+fn denoised(c: &Clip) -> Vec<f32> { let mut out = vec![]; denoise(c, &|_| {}, |p| { out.extend_from_slice(p); Ok(()) }).unwrap(); assert_eq!(out.len(), c.audio.len()); out }
+/// The voice against everything else in the places where the person sings (dB).
+fn clear(dry: &[f32], x: &[f32]) -> f32 {
+    let at: Vec<usize> = (48_000..dry.len()).filter(|i| (3_000..21_000).contains(&(i % 48_000))).collect();
+    let (dot, own) = at.iter().fold((0.0f64, 0.0f64), |(d, o), i| (d + dry[*i] as f64 * x[*i] as f64, o + (dry[*i] as f64).powi(2)));
+    let g = dot / own; let rest: f64 = at.iter().map(|i| (x[*i] as f64 - g * dry[*i] as f64).powi(2)).sum();
+    10.0 * (g * g * own / rest).log10() as f32
+}
+/// Report 4c171906: "my voice could not be denoised". The old Denoise left the noise under the voice, made it even louder there, and heard only the left side.
+#[test]
+fn denoise_takes_the_noise_and_leaves_the_voice() {
+    let dry = singer(150.0, 8);
+    // The noise gets 14 dB louder after 3 s, and the voice is only on the right side.
+    let mut n = noise(7); let hiss: Vec<f32> = (0..dry.len()).map(|i| n() * if i < 144_000 { 0.002 } else { 0.01 }).collect();
+    let c = Clip { audio: dry.iter().zip(&hiss).flat_map(|(s, n)| [n * 0.5, s + n]).collect::<Vec<_>>().into(), stereo: true };
+    let out = denoised(&c);
+    let side = |x: &[f32], k: usize| x[k..].iter().step_by(2).copied().collect::<Vec<f32>>();
+    let (was, is) = (side(&c.audio, 1), side(&out, 1));
+    let gap = |x: &[f32], s: usize| dbs(rms(&x[s * 48_000 + 28_000..s * 48_000 + 46_000]));
+    for s in [1, 4, 6] { println!("pause {s}: {:.1} -> {:.1} dB", gap(&was, s), gap(&is, s)); assert!(gap(&is, s) < gap(&was, s) - 10.0) }
+    println!("voice against the rest {:.1} -> {:.1} dB", clear(&dry, &was), clear(&dry, &is));
+    assert!(clear(&dry, &is) > clear(&dry, &was) + 4.0);
+    // Both sides have the same factor, so the picture stays: the left one is still half of the noise.
+    let (l, r) = (rms(&side(&out, 0)[28_000..46_000]), rms(&is[28_000..46_000]));
+    assert!((l / r - 0.5).abs() < 0.01, "{}", l / r);
+    // A clean voice stays as it is, and so does a sound that is shorter than one window.
+    let clean = denoised(&mono(dry.clone()));
+    println!("clean voice: {:.1} dB, level {:.3} dB", clear(&dry, &clean), dbs(rms(&clean)) - dbs(rms(&dry)));
+    assert!(clear(&dry, &clean) > 40.0 && (dbs(rms(&clean)) - dbs(rms(&dry))).abs() < 0.2);
+    assert_eq!(denoised(&mono(vec![0.1; 100])).len(), 100);
+    // A chord that never stops is music, not a hum.
+    let organ: Vec<f32> = (0..6 * 48_000).map(|i| [220.0, 277.2, 329.6].iter().map(|f| (TAU * (f * i as f32 / 48_000.0).fract()).sin() * 0.1).sum()).collect();
+    let held = denoised(&mono(organ.clone()));
+    println!("organ: level {:.3} dB", dbs(rms(&held)) - dbs(rms(&organ)));
+    assert!((dbs(rms(&held)) - dbs(rms(&organ))).abs() < 0.2);
+}
+/// One word or one drum hit has no quiet moment. The tool took the sound itself for noise and made it up to 12 dB quieter.
+#[test]
+fn a_short_sound_is_not_noise() {
+    let word = singer(110.0, 1)[1_000..9_000].to_vec();
+    for (name, x) in [("hat", drum("909", 6).audio.to_vec()), ("snare", drum("Boom Bap", 3).audio.to_vec()), ("word", word)] {
+        let c = mono(x);
+        let half = c.frames() / 2;
+        for (tool, y) in [("denoise", denoised(&c)), ("remover", clean(&c, Clean { noise: true, ..Default::default() }, &|_| {}).audio.to_vec())] {
+            let (all, end) = (dbs(rms(&y) / rms(&c.audio)), dbs(rms(&y[half..]) / rms(&c.audio[half..])));
+            println!("{name} {tool}: {all:.1} dB, second half {end:.1} dB");
+            assert!(all.abs() < 0.1 && end.abs() < 0.1, "{name} {tool}: {all:.1} dB, second half {end:.1} dB");
+        }
+    }
+}
+/// Regions from before 0.1.24 have the mark `denoised`. Their sound must not change.
+#[test]
+fn the_old_mark_keeps_the_old_sound() {
+    let dry = singer(150.0, 4); let mut n = noise(7);
+    let out = studio_core::clip::denoise(&mono(dry.iter().map(|s| s + n() * 0.012).collect()));
+    let is: Vec<f32> = (0..12).map(|i| out.audio[20_011 + i * 14_143]).collect();
+    println!("{is:?}");
+    let was = [0.012684356, 0.00022597585, -0.02033146, 0.12122205, 0.0013386279, 0.0003913319, -0.017263934, -0.06381692, -3.154343e-5, 0.024295567, -0.009989586, 0.00024906313f32];
+    for (a, b) in is.iter().zip(was) { assert!((a - b).abs() < 2e-5, "{is:?}") }
+}

@@ -15,6 +15,7 @@ import { openEditor } from '../../screens/tracks'
 import { Range, T, at } from './common'
 import { own } from '../../lang'
 import { jobs, merge } from './merge'
+import { cleaning, denoise } from './denoise'
 import { appBox, useTurned, useWide } from '../../wide'
 
 const set = (panel: string | null) => ui.set({ panel })
@@ -146,11 +147,7 @@ export function RegionTools({ close }: SlotProps) {
   const paste = panel === 'paste' && pasteAt
   const gone = mixer || screen !== 'studio' || !r && !paste && panel !== 'denoise'
   useEffect(() => { if (gone) close() }, [gone, close])
-  useEffect(() => {
-    if (panel !== 'denoise' || !r || still()) return
-    const h = setTimeout(() => { editRegions(sounds().map(q => q.id), { denoised: true }); close() }, 1500)
-    return () => clearTimeout(h)
-  }, [panel, r, close])
+  const cleaned = cleaning.use(c => c.part)
   /** The part of Merge that is done. null = it does not run. */
   const [part, setPart] = useState<number | null>(null)
   const inside = useClock(s => !!r && s > r.start + .05 && s < r.start + r.dur - .05)
@@ -198,13 +195,13 @@ export function RegionTools({ close }: SlotProps) {
     </Pop></div>
   }
   if (!r || !t) return null
-  if (panel === 'denoise') return <Busy text="Removing noise..." />
+  if (panel === 'denoise') return cleaned === null && !still() ? null : <Busy text="Removing noise..." part={cleaned ?? undefined} />
   if (panel && !['menu', 'ai', 'toolbar'].includes(panel)) return <div className="ed"><Panel r={r} kind={panel} close={close} /></div>
 
   type Item = [string, IconName, () => void, boolean?]
   const items: Item[] = panel === 'ai'
     ? [['Voice Cleaner', 'cleaner', () => ui.set({ slot: 'voiceCleaner', panel: null }), true], ['Voice Changer', 'changer', () => ui.set({ slot: 'voiceChanger', panel: null }), true], ['Harmonizer', 'mic', () => ui.set({ slot: 'harmonizer', panel: null }), true], ['Splitter', 'splitter', () => ui.set({ slot: 'splitRegion', panel: null }), true], ['Audio-to-MIDI', 'retune', () => { close(); toNotes(t.id) }], ['Similar Sounds', 'wave', () => { bx.set({ like: { label: t.name, clip: r.clip, seconds: r.dur, region: true }, mine: '' }); ui.set({ slot: 'sounds', panel: null }) }, true]]
-    : [['Gain', 'speaker', () => set('gain'), true], ['Normalize', 'normalize', () => { close(); normalize(sounds()) }], ['Transpose', 'transpose', () => set('transpose'), true], ['Timestretch', 'stretch', () => set('timestretch'), true], ['Shift', 'shift', () => set('shift'), true], ['Fade', 'fade', () => set('fade'), true], ['Denoise', 'wand', () => set('denoise')], ['Reverse', 'reverse', () => { change(sounds(), q => ({ reversed: !q.reversed })); close() }]]
+    : [['Gain', 'speaker', () => set('gain'), true], ['Normalize', 'normalize', () => { close(); normalize(sounds()) }], ['Transpose', 'transpose', () => set('transpose'), true], ['Timestretch', 'stretch', () => set('timestretch'), true], ['Shift', 'shift', () => set('shift'), true], ['Fade', 'fade', () => set('fade'), true], ['Denoise', 'wand', () => { set('denoise'); denoise(sounds()).then(() => { if (ui.get().panel === 'denoise') close() }) }], ['Reverse', 'reverse', () => { change(sounds(), q => ({ reversed: !q.reversed })); close() }]]
   const takes = panel === 'menu' && !!r.takes && !many
   if (takes) items.splice(6, 0, ['Remove Takes', 'trash', () => { close(); dropTakes(r.id) }])
   if (panel === 'menu' && (many || pattern || midi)) { const all = many && sounds().length > 0; items.splice(0, items.length, ...items.filter(([label]) => label === 'Shift' || label === 'Transpose' && midi && !many && t.kind === 'instrument' || all && ['Normalize', 'Denoise', 'Reverse'].includes(label))) }

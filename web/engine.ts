@@ -5,8 +5,8 @@ import type { Project, Transport } from './store'
 
 export type Take = { clip?: string; seconds: number; /** The clock of the phone (ms) when the microphone heard the first sample, for Video Mix. null = the phone does not know it. */ firstMs?: number | null }
 export type Clip = { clip: string; name: string; seconds: number }
-/** Work on a part of a sound file (s). "clean": the switches of the Voice Cleaner. "voice": another singer (native/core/src/lab.rs). */
-export type Print = { from: number; to: number; quiet?: boolean; clean?: { noise: boolean; echo: boolean; tone: boolean }; voice?: Partial<Record<'semis' | 'throat' | 'air' | 'grit' | 'bright' | 'double', number>> }
+/** Work on a part of a sound file (s). "soft": Denoise. "clean": the switches of the Voice Cleaner. "voice": another singer (native/core/src/lab.rs). */
+export type Print = { from: number; to: number; quiet?: boolean; soft?: boolean; clean?: { noise: boolean; echo: boolean; tone: boolean }; voice?: Partial<Record<'semis' | 'throat' | 'air' | 'grit' | 'bright' | 'double', number>> }
 /** Loudness, low, middle and high tones, distance to the peaks (dB) and width 0..1. */
 export type Look = { loud: number; low: number; mid: number; high: number; punch: number; wide: number; /** The highest peak (dB). */ peak: number }
 export type Listener = {
