@@ -222,7 +222,8 @@ const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])))
 function filmIn(p) {
   const paper = p.color(p.w * .09, p.h * .45), is = (x, y) => far(p.color(x, y), paper) < Math.max(...paper) / 2.5, x = Math.floor(p.w * .09)
   let up = 0, down = p.h - 1, left = 0, right = p.w - 1
-  while (up < p.h && !is(x, up)) up++
+  // The film begins where a whole strip has its color. One pixel alone can be the edge of a digit of the phone's clock.
+  while (up < p.h - 24 && ![0, 8, 16, 24].every(d => is(x, up + d))) up++
   while (down > up && !is(x, down)) down--
   const y = Math.floor(up + (down - up) * .9)
   while (left < p.w && !is(left, y)) left++
