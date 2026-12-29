@@ -669,6 +669,8 @@ peak * dB
 only zeros
 peak unknown
 *, *, not in the song now
+*, *, no song open
+other sound in its place
 track muted
 another track solo
 track volume 0
