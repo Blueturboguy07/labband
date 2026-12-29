@@ -4,13 +4,14 @@ import { picked } from '../../screens/Timeline'
 import { project, type Region, type Track } from '../../store'
 import { current } from './state'
 
-/** Seconds of sound that stay on each side, so the ends of the new region can still be pulled out a little. */
-const MORE = 2
-type Made = { clip: string; from: number; seconds: number }
+/** Seconds of sound that stay on each side, so the ends of the new region can still be pulled out a little. Denoise takes a normal recording as a whole: its parts stay parts of one sound. */
+const MORE = 2, WHOLE = 300
+export type Made = { clip: string; from: number; seconds: number }
 const kept = new Map<string, Promise<Made>>()
 /** Asks the core one time for the same work on the same part. */
-export function printed(r: Region, how: Pick<Print, 'clean' | 'voice'>, tell?: (part: number) => void): Promise<Made> {
-  const off = r.offset ?? 0, end = off + r.dur * (r.speed ?? 1), long = r.len ?? end, from = Math.max(0, off - MORE), to = Math.min(long, end + MORE), quiet = !!r.denoised
+export function printed(r: Region, how: Pick<Print, 'soft' | 'clean' | 'voice'>, tell?: (part: number) => void): Promise<Made> {
+  const more = how.soft ? WHOLE : MORE
+  const off = r.offset ?? 0, end = off + r.dur * (r.speed ?? 1), long = r.len ?? end, from = Math.max(0, off - more), to = Math.min(long, end + more), quiet = !!r.denoised
   const key = JSON.stringify([r.clip, from, to, quiet, how])
   const old = kept.get(key)
   if (old) return old

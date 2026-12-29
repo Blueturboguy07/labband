@@ -455,6 +455,7 @@ Reverse | Invertir | Inverter
 AI Tools | Herramientas IA | Ferramentas IA
 Add to Sampler | Al Sampler | Ao Sampler
 Removing noise... | Quitando ruido... | Tirando o ruído...
+Success | Listo | Pronto
 Harmonizer | Armonizador | Harmonizador
 Audio-to-MIDI | Audio a MIDI | Áudio para MIDI
 Timestretch | Estirar tiempo | Esticar tempo

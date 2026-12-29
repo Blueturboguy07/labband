@@ -200,15 +200,17 @@ export function Menu({ left, top, origin, items, onClose }: { left: number; top:
   </Pop>
 }
 
-export type Message = string | { text: string; label: string; run: () => void }
-/** It comes up from the bottom bar in 300 ms, stays 3 s and goes down again. It can hold one button. */
+/** `good`: the green bar at the top of the screen after work that was done. */
+export type Message = string | { text: string; label: string; run: () => void } | { text: string; good: true }
+/** It comes up from the bottom bar in 300 ms, stays 3 s and goes down again. It can hold one button. A good one comes from the top. */
 export function Toast({ text: message, bottom, ms, dark, onClose }: { text: Message; dark?: boolean; bottom: number | string; ms?: number; onClose: () => void }) {
-  const text = t(typeof message === 'string' ? message : message.text)
+  const text = t(typeof message === 'string' ? message : message.text), good = typeof message === 'object' && 'good' in message, away = `translateY(${good ? -100 : 100}%)`
   const ref = useRef<HTMLDivElement>(null)
-  useMotion(ref, () => [[{ transform: 'translateY(100%)', opacity: 0 }, { transform: 'none', opacity: 1 }], 300, OUT], () => [[{ transform: 'none', opacity: 1 }, { transform: 'translateY(100%)', opacity: 0 }], 250, IN])
+  useMotion(ref, () => [[{ transform: away, opacity: 0 }, { transform: 'none', opacity: 1 }], 300, OUT], () => [[{ transform: 'none', opacity: 1 }, { transform: away, opacity: 0 }], 250, IN])
   const close = useRef(onClose)
   close.current = onClose
   useEffect(() => { if (!ms) return; const t = setTimeout(() => close.current(), ms); return () => clearTimeout(t) }, [ms])
+  if (good) return <div ref={ref} className="toast good" role="status" onClick={onClose}><span className="t">{text}</span><button aria-label="Close"><Icon name="close" size={24} /></button></div>
   return <div ref={ref} className={['toast', dark && 'dark', typeof message === 'object' && text.length > 40 && 'two'].filter(Boolean).join(' ')} role="status" style={{ bottom }} onClick={onClose}><span className="t">{text}</span>{typeof message === 'object' && <button onClick={message.run}>{message.label}</button>}</div>
 }
 
