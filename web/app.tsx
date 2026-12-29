@@ -14,7 +14,7 @@ import { isPhone, plugin } from './studio'
 import { lang, own, speak, t } from './lang'
 import { hasTakes, showTakes, takeRows } from './screens/Takes'
 import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, shelf, songEnd, stop, ui, type UI } from './store'
-import { changed, language, leaveStudio, start, tidy, wipe } from './keep'
+import { changed, language, leaveStudio, mayLeave, start, tidy, wipe } from './keep'
 import { useSound } from './engine'
 import { open, phone, rescue } from './native'
 import { applyRef } from './refs'
@@ -94,9 +94,8 @@ function Toasts() {
 
 /** As in BandLab: a recording must stop first, a song that plays pauses. */
 const exit = () => {
-  const was = project.get().transport
-  if (was === 'recording' || was === 'countin') return ui.set({ toast: 'Stop recording first' })
-  if (was === 'playing') stop()
+  if (!mayLeave()) return
+  if (project.get().transport === 'playing') stop()
   if (changed()) ui.set({ slot: 'exit', sheet: null, menu: null, panel: null }); else leaveStudio()
 }
 const openTab = (id: string) => ui.set({ screen: id as UI['screen'], trackView: null, slot: null, mini: false })

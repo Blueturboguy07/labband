@@ -5,7 +5,7 @@ import type { SlotProps } from '../../routes'
 import { still, useBack } from '../../feel'
 import { engine } from '../../engine'
 import type { Format } from '../../formats'
-import { keepPicture, leaveStudio, library, newProject, saveProject, usePicture, type Saved } from '../../keep'
+import { keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, usePicture, type Saved } from '../../keep'
 import { PickCover } from '../../screens/Crop'
 import { chooseInput, device, inputs, lookInputs, say } from '../../device'
 import { edit, freshId, nextColor, project, stop, track, ui } from '../../store'
@@ -28,7 +28,7 @@ async function save(name: string, more?: Partial<Saved>, cover?: string, view = 
     ui.set({ toast: 'The project could not be saved' })
     return false
   }
-  ui.set({ toast: view ? { text: 'Project saved', label: 'View', run: () => { tx.set({ page: 'project', id }); ui.set({ screen: 'create', slot: 'library', trackView: null, mixer: false }) } } : 'Project saved' })
+  ui.set({ toast: view ? { text: 'Project saved', label: 'View', run: () => { if (!mayLeave()) return; tx.set({ page: 'project', id }); ui.set({ screen: 'create', slot: 'library', trackView: null, mixer: false }) } } : 'Project saved' })
   return true
 }
 /** The name of a new song that leaves with "Save", as in BandLab: "Untitled Dec 27, 2026, 7:52 AM". */

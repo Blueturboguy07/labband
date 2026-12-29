@@ -300,7 +300,8 @@ class Phone implements Sound {
     if (u.screen !== 'create' || u.slot === 'videoMix' || !this.hears && !device.get().monitor) return
     this.hears = false
     device.set({ monitor: false })
-    run('monitor.set', { on: false }).catch(() => {})
+    // An older report of the phone can say "on" before this answer.
+    run('monitor.set', { on: false }).then(({ state }) => this.state({ ...state, monitor: state.monitor && this.hears }), () => {})
   }
 
   // ---- reports ----

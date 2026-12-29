@@ -139,6 +139,13 @@ export function load(song: Partial<Song>) {
 const page = () => ui.get().slot === 'library' ? 'library' : null
 export const newProject = () => { load({}); ui.set({ screen: 'studio', mixer: false, trackView: null, from: page(), slot: null, zoom: 1 }) }
 export const openSaved = async (id: string, rev?: string) => { ui.set(await openProject(id, rev) ? { screen: 'studio', from: page(), slot: null, mixer: false, trackView: null, panel: null, zoom: 1 } : { toast: 'This project does not open' }) }
+/** As in BandLab: a recording must stop before the person can leave the Studio. */
+export const mayLeave = () => {
+  const now = project.get().transport
+  if (now !== 'recording' && now !== 'countin') return true
+  ui.set({ toast: 'Stop recording first' })
+  return false
+}
 export const leaveStudio = () => ui.set({ screen: 'create', slot: ui.get().from, panel: null, sheet: null, menu: null, trackView: null, mixer: false })
 
 let timer = 0, wrote = '', wrotePrefs = '', off = false

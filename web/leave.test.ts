@@ -5,11 +5,11 @@ import { createServer } from 'vite'
 const none = () => {}, events = { addEventListener: none, removeEventListener: none }, box = new Map<string, string>(), hears: Record<string, (d: unknown) => void> = {}, asked: string[] = [], files = new Map<string, string>()
 const core = { recording: false, monitor: true, notice: null, route: { name: 'usb', headphones: true, bluetooth: false }, latency: {} }, reply = (result: unknown) => JSON.stringify({ ok: true, result, state: core })
 /** The person did not answer the question for the microphone yet. */
-let question = Promise.resolve()
+let question = Promise.resolve(), busy = Promise.resolve()
 const calls: Record<string, (o: any) => Promise<unknown>> = {
   command: async ({ json }) => {
     const v = JSON.parse(json)
-    if (v.cmd === 'monitor.set') { asked.push(`monitor ${v.on}`); core.monitor = v.on }
+    if (v.cmd === 'monitor.set') { asked.push(`monitor ${v.on}`); await busy; core.monitor = v.on }
     if (v.cmd === 'record.start') core.recording = true
     if (v.cmd === 'record.stop') { core.recording = false; asked.push('record.stop'); return { reply: reply({ clip: 'take-a-1', seconds: 3 }) } }
     if (v.cmd === 'file.write') { files.set(v.name, v.text); return { reply: reply(null) } }
@@ -70,8 +70,16 @@ check('Video Mix over the Studio', now(), [true, true])
 
 // A recording never loses its sound: only the switch of the headphones goes.
 asked.length = 0; store.clock.set(0); await store.record(); await wait(300); toggleMonitor(); await wait(); check('the take runs without it', [core.recording, core.monitor], [true, false])
-await store.stop(); await wait(); keep.leaveStudio(); await wait()
+check('nobody leaves a recording', [keep.mayLeave?.(), ui.get().toast], [false, 'Stop recording first'])
+ui.set({ toast: null })
+await store.stop(); await wait(); check('after it the way is free', keep.mayLeave?.(), true); keep.leaveStudio(); await wait()
 check('the take is in the song', project.get().tracks[0].regions.map((r: { clip: string }) => r.clip), ['take-a-1'])
+
+// The core is busy, and an older report of the phone ("on") waits before the answer to the exit. Then Video Mix opens: its button tells the truth.
+await inside(); const old = reply(null); let free = none
+busy = new Promise<void>(r => { free = r }); keep.leaveStudio(); await wait(); ui.set({ slot: 'videoMix' }); hears.state({ reply: old }); free(); await wait()
+check('Video Mix after a late report', now(), [false, false])
+ui.set({ slot: null }); await wait()
 
 await vite.close()
 is.deepEqual(faults, [])
