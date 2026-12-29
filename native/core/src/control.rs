@@ -174,6 +174,7 @@ impl Engine {
         });
         s.read.store(true, Relaxed);
         if let Some(x) = s.scope.seen() { (live["tones"], live["bars"], live["cut"]) = (json!(x.tones), json!(x.bars), json!(x.cut)) }
+        if let Some(x) = s.head.seen() { live["pad"] = json!(x) }
         live.to_string()
     }
 }
@@ -500,6 +501,7 @@ impl Control {
             "live.touch" => self.send(Msg::Touch { track: id(&v), note: num(&v, "note")? as i32, vel: num(&v, "vel")? as f32 }),
             "ear.set" => shared.deaf.store(v["on"] == false, Relaxed),
             "scope.set" => shared.scope.look(v["track"].is_string().then(|| (id(&v), or(&v, "slot", 0.0) as u32))),
+            "pad.watch" => shared.head.look(v["track"].is_string().then(|| (id(&v), or(&v, "note", 0.0) as u32))),
             "live.loop" => { let len = samples(or(&v, "seconds", 0.0)); let jam = (len > 480).then(|| Box::new(Jam { track: id(&v), len, hits: hits(&v["hits"]), pos: 0 })); self.send(Msg::Jam(jam)) }
             "live.fx" => { let which = match text(&v, "name")? { "Filter" => 0, "Gater" => 1, "Repeat" => 2, _ => 3 }; let at = v["x"].as_f64().map(|x| (x as f32, or(&v, "y", 0.0) as f32)); self.send(Msg::Live { track: id(&v), which, at }) }
             "live.preview" => { let c = match v["clip"].as_str() { Some(c) => Some(self.clip(c)?), None => None }; let seconds = c.as_ref().map(|c| c.frames() as f64 / SR as f64); self.send(Msg::Preview(c, v["clip"].as_str().is_some_and(|n| n.starts_with("click:")))); self.turn += 1; self.tidy_after_preview(); return Ok(json!({"seconds": seconds})) }

@@ -492,6 +492,14 @@ pub struct Voices { tones: Vec<Tone>, shots: [Shot; SHOTS], next: usize, last: O
 impl Voices {
     pub fn new(keys: bool) -> Self { Self { tones: if keys { (0..TONES).map(|_| Tone::new()).collect() } else { vec![] }, shots: [Shot { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, x: 0.0, env: 0.0, lp: [0.0; 2], f: Svf::default() }; SHOTS], next: 0, last: None, song: 0, tail: [[0.0; FADE]; 2], fade: 0 } }
     pub fn busy(&self) -> bool { self.fade > 0 || self.tones.iter().any(|t| t.on) || self.shots.iter().any(|s| s.on) }
+    /// The newest sound of a pad: the part 0..1 of its cut that is over, and how much of it one second takes. An older sound of the same pad is always further on.
+    pub fn place(&self, sound: &Sound, note: i32) -> Option<[f32; 2]> {
+        let Sound::Pads(pads) = sound else { return None };
+        let p = pads.get((note - 36) as usize)?.as_ref()?;
+        let len = (p.to - p.from) * p.clip.frames() as f64;
+        let x = self.shots.iter().filter(|s| s.on && s.wait == 0 && s.note == note).map(|s| s.x).reduce(f64::min)?;
+        (len > 0.0).then(|| [(x / len).min(1.0) as f32, (p.rate * FS as f64 / len) as f32])
+    }
     /// `left` = length in samples. `live` notes stay until `off`.
     pub fn on(&mut self, sound: &Sound, note: i32, vel: f32, wait: usize, left: i64, live: bool) {
         match sound {

@@ -8,7 +8,8 @@ const none = () => {}, page = new EventTarget(), box = new Map<string, string>()
 /** The page finds the pad at x: 100 px for each pad. */
 const padAt = (x: number) => ({ closest: (s: string) => s === '[data-pad]' && x >= 0 ? { dataset: { pad: String(Math.floor(x / 100)) } } : null })
 const on = { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), dispatchEvent: page.dispatchEvent.bind(page) }
-Object.assign(globalThis, on, { window: globalThis, innerWidth: 411, innerHeight: 800, location: { hash: '' }, document: { ...on, hidden: false, elementFromPoint: padAt, querySelector: () => ({ getBoundingClientRect: () => ({ width: 411 }) }) }, matchMedia: () => ({ matches: false, ...on }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
+class Pointer extends Event { pointerId: number; constructor(type: string, how: { pointerId: number }) { super(type); this.pointerId = how.pointerId } }
+Object.assign(globalThis, on, { PointerEvent: Pointer, window: globalThis, innerWidth: 411, innerHeight: 800, location: { hash: '' }, document: { ...on, hidden: false, elementFromPoint: padAt, querySelector: () => ({ getBoundingClientRect: () => ({ width: 411 }) }) }, matchMedia: () => ({ matches: false, ...on }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
 const [store, { engine }, song, view, pads] = await Promise.all(['/store.ts', '/engine.ts', '/packs/beats/song.ts', '/packs/beats/state.tsx', '/packs/beats/pads.tsx'].map(f => vite.ssrLoadModule(f))), { project, ui, shelf, undo } = store, { bx } = view
@@ -114,6 +115,23 @@ await check('the page closes under a finger', () => {
     press(pad(0), 2, 50); send('up', 2, 50); is.deepEqual(sent.slice(2), [[36, .8], [36, 0]], 'the next finger stops the pad')
     engine.touch = touch
   }
+})
+
+await check('a still finger on a dial: its value for the other pads', async () => {
+  start(song.newPad('One', { knobs: [.2, .5, .5, 0, .2, .5] }), song.newPad('Two', { group: '1' }), null, { ...song.newPad('Old'), knobs: [.9, .2, .5, 0, .2, .5], law: undefined })
+  bx.set({ pad: 0, editing: true, mode: 'keys', edit: 'knobs' })
+  const s = open(() => pads.Sampler()), el = all(s.draw()).find(e => e.type?.name === 'PadEditor'), editor = open(() => el.type({ ...el.props, pad: padsNow()[0] }))
+  const dial = (k: number) => all(editor.draw()).filter(e => e.type?.name === 'Knob')[k], sheet = () => all(editor.draw()).find(e => e.type?.name === 'Sheet'), svg = (k: number) => { const e = dial(k); return all(open(() => e.type(e.props)).draw()).find(e => e.type === 'svg') }
+  const still = () => new Promise(r => setTimeout(r, 430)), values = (k: number) => padsNow().slice(0, 4).map((p: any) => p?.knobs[k])
+  press(svg(0), 1, 50); send('move', 1, 59); await still(); is.equal(sheet(), undefined, 'a finger that moves 9 px turns the dial'); send('up', 1, 59)
+  press(svg(0), 1, 50); send('up', 1, 50); await still(); is.equal(sheet(), undefined, 'a tap')
+  press(svg(0), 1, 50); await still(); is.equal(all(sheet()).find(e => e.type === 'span').props.children, 'Volume')
+  page.dispatchEvent(finger('pointermove', 1, 50, 0, { clientY: 80 })); send('up', 1, 50); is.deepEqual(values(0), [.2, .7, undefined, .9], 'the finger turns nothing after the sheet opened')
+  const copy = () => all(sheet()).find(e => e.type === 'button').props.onClick()
+  copy(); is.deepEqual([sheet(), values(0), values(1)], [undefined, [.2, .2, undefined, .2], [.5, .5, undefined, .2]], 'only this value, and no sound on an empty pad')
+  is.deepEqual(padsNow().slice(0, 4).map((p: any) => p?.law), [63, 63, undefined, 1], 'an old pad gets the new way of this dial only')
+  undo(); is.deepEqual(values(0), [.2, .7, undefined, .9], 'one Undo'); is.equal(project.get().past.length, 0)
+  press(svg(2), 1, 50); await still(); is.equal(all(sheet()).find(e => e.type === 'span').props.children, 'Pitch'); send('up', 1, 50); sheet().props.onClose(); is.equal(sheet(), undefined)
 })
 
 await check('own kits', () => {

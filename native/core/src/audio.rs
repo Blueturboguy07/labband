@@ -12,6 +12,7 @@ use std::sync::{Arc, OnceLock};
 pub struct Shared {
     pub fingers: Fingers,
     pub scope: Scope,
+    pub head: Head,
     /// Nobody looks at the note of the microphone, so its detector rests.
     pub deaf: AtomicBool,
     pub position: AtomicI64,
@@ -103,6 +104,24 @@ impl Scope {
         let behind: Vec<f32> = (0..N).map(|i| (x(2, i) + x(3, i)) * 0.5).collect();
         let bars = std::array::from_fn(|k| 10.0 * ((0..N).map(|i| (x(k, i) as f64).powi(2)).sum::<f64>() / N as f64).max(1e-10).log10());
         Some(Seen { tones: self.lab.get_or_init(Lab::new).tones(&behind), bars, cut: std::array::from_fn(|k| f32::from_bits(self.cut[k].load(Relaxed))) })
+    }
+}
+
+/// The place of the sound of one pad, for the white line in its wave. While nobody looks, nothing is kept.
+#[derive(Default)]
+pub struct Head { /** 0 = nobody looks. */ track: AtomicU64, note: AtomicU32, /** Two f32: the part 0..1 that is over, and how much of it one second takes. 0 = silent. */ at: AtomicU64 }
+impl Head {
+    pub fn look(&self, to: Option<(u64, u32)>) {
+        self.track.store(0, Release);
+        self.at.store(0, Relaxed);
+        if let Some((track, note)) = to { self.note.store(note, Relaxed); self.track.store(track, Release) }
+    }
+    fn note(&self, track: u64) -> Option<i32> { (self.track.load(Acquire) == track).then(|| self.note.load(Relaxed) as i32) }
+    fn put(&self, x: Option<[f32; 2]>) { self.at.store(x.map_or(0, |[at, pace]| (at.to_bits() as u64) << 32 | pace.to_bits() as u64), Relaxed) }
+    /// The note, the place and the pace.
+    pub fn seen(&self) -> Option<(u32, f32, f32)> {
+        let (track, x) = (self.track.load(Acquire), self.at.load(Relaxed));
+        (track > 0 && x > 0).then(|| (self.note.load(Relaxed), f32::from_bits((x >> 32) as u32), f32::from_bits(x as u32)))
     }
 }
 
@@ -336,6 +355,7 @@ impl Audio {
             if let Some(s) = &mut t.strip { s.tap = look; if look.is_some() { (s.heard, s.cut) = ([[0.0; CHUNK]; 4], [0.0; 4]) } }
             t.render(now, self.taking == Some(t.id) && !t.pieces.is_empty(), (hear && mine).then_some(&wet[..n]), self.plan.beat, left, right);
             if let Some(s) = t.strip.as_ref().filter(|_| look.is_some()) { self.shared.scope.put(&s.heard, n, &s.cut) }
+            if let Some(note) = self.shared.head.note(t.id) { self.shared.head.put(t.strip.as_ref().and_then(|s| s.voices.place(&t.sound, note))) }
             busy |= t.strip.as_ref().is_some_and(|s| s.voices.busy());
         }
         for t in self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)) {

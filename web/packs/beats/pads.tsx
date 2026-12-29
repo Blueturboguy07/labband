@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerE
 import { Ask, Dialog, DialogButtons, Field, Icon, Knob, Menu, Sheet } from '../../ui'
 import { SLOP, drag, haptic, muteClick } from '../../feel'
 import { edit, gesture, makeStore, project, shelf, stop, taping, ui, type Track } from '../../store'
-import { engine } from '../../engine'
+import { engine, levels } from '../../engine'
 import { say } from '../../device'
 import { openReport } from '../../report'
 import { Panel } from '../../screens/Panel'
@@ -12,7 +12,7 @@ import { selected, useTrack } from '../../screens/tracks'
 import { KNOBS, kitPads, loopPack, newPad, newLooper, sampler, setData, setPad, touchNote, type Pad } from './song'
 import { Head, I, T, at, bx, pop } from './state'
 import { Browser, KitPage } from './browse'
-import { FINE, WAY, dialText, notch, pinched, zoomed, type Zoom } from './dials'
+import { FINE, WAY, copied, dialText, marked, marks, notch, pinched, zoomed, type Zoom } from './dials'
 import { packInfo } from './library'
 import { NoteEditor } from './notes'
 import { appBox, useWide } from '../../wide'
@@ -25,6 +25,7 @@ export function PackDialog({ pack }: { pack: string }) {
 
 const COLORS = ['--track-2', '--track-7', '--track-3', '--track-4']
 const NOTE = 36
+const DIALS = ['Volume', 'Pan', 'Pitch', 'Attack', 'Release', 'Tone']
 const SHAPES = [[1, 1.6], [1, 9], [1, 5], [.9, 6], [.7, .6], [.7, .7], [.7, .9], [.35, 1.6], [.8, 14], [.7, 7], [.7, 2.6], [.7, 5], [.8, 1.2], [.8, 1.2], [.8, 1.2], [.8, 1.2]]
 /** Short sounds have few values: the line between them is straight. */
 const between = (v: Uint8Array, x: number) => { const p = x * (v.length - 1), i = Math.floor(p), a = v[i] ?? 0; return a + ((v[i + 1] ?? a) - a) * (p - i) }
@@ -198,15 +199,35 @@ export const Pads = ({ t, small, style }: { t: Track; small?: boolean; style?: C
 const Seg = ({ list, value, pick, style }: { list: string[]; value: string; pick: (v: string) => void; style: CSSProperties }) =>
   <div className="bx-seg" style={{ position: 'absolute', left: 16, right: 16, height: 31, ...style }}>{list.map(l => <button key={l} aria-pressed={value === l} className={value === l ? 'on' : ''} onClick={() => pick(l)}>{l}</button>)}</div>
 
+/** The white line at the place that sounds now, as far as the pad plays: by a finger, or by the song. It moves without React. */
+function Now({ i, pad }: { i: number; pad: Pad }) {
+  const ref = useRef<HTMLElement>(null), now = useRef(pad), id = selected().id
+  now.current = pad
+  useEffect(() => {
+    let frame = 0, on = false
+    const put = () => {
+      frame = requestAnimationFrame(put)
+      const line = ref.current!, s = levels.pad?.note === NOTE + i ? levels.pad : null
+      if (on !== !!s) { on = !!s; line.style.opacity = on ? '1' : '0' }
+      if (!s) return
+      const [a, b] = marks(now.current), x = Math.max(0, s.x + (performance.now() - s.at) / 1000 * s.pace)
+      line.style.transform = `translateX(${(a + (b - a) * (now.current.trig === 'Loop' ? x % 1 : Math.min(1, x))) * line.parentElement!.clientWidth}px)`
+    }
+    engine.watch(id, NOTE + i)
+    put()
+    return () => { cancelAnimationFrame(frame); engine.watch(null) }
+  }, [id, i])
+  return <b ref={ref} style={{ opacity: 0 }} aria-hidden />
+}
 /** The sound of the pad. Two fingers make it up to 8 times wider, one finger moves it, and a tap puts the start marker there. A marker goes with one finger: the second finger puts it back. */
 export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
   const box = useRef<HTMLDivElement>(null), [see, setSee] = useState<Zoom>({ z: 1, x: 0 }), now = useRef(see), fingers = useRef(new Map<number, number>()), base = useRef({ z: 1, x: 0, d: 1, mid: 0 }), tap = useRef(true), marker = useRef<(() => void) | null>(null)
-  const set = (p: Partial<Pad>) => setPad(selected(), i, p), show = (v: Zoom) => { now.current = v; setSee(v) }
-  const pull = (e: ReactPointer, end: 'start' | 'end') => {
+  const set = (p: Partial<Pad>) => setPad(selected(), i, p), show = (v: Zoom) => { now.current = v; setSee(v) }, [a, b] = marks(pad)
+  const pull = (e: ReactPointer, side: 0 | 1) => {
     e.stopPropagation()
     if (e.button) return
-    const w = box.current!.clientWidth * see.z, from = pad[end]
-    if (!fingers.current.size) marker.current = drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set({ [end]: end === 'start' ? Math.max(0, Math.min(pad.end - .02, from + dx / w)) : Math.min(1, Math.max(pad.start + .02, from + dx / w)) }), end: gesture.end })
+    const w = box.current!.clientWidth * see.z
+    if (!fingers.current.size) marker.current = drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set(marked(pad, side, (side ? b : a) + dx / w)), end: gesture.end })
     down(e)
   }
   const down = (e: ReactPointer) => {
@@ -228,7 +249,7 @@ export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
       if (f.size) return hold()
       if (marker.current) { marker.current = null; return }
       const pad = sampler(selected()).pads[i]
-      if (tap.current && m.type === 'pointerup' && pad) set({ start: Math.max(0, Math.min(pad.end - .02, (at(m.clientX) + now.current.x) / now.current.z)) })
+      if (tap.current && m.type === 'pointerup' && pad) set(marked(pad, 0, (at(m.clientX) + now.current.x) / now.current.z))
     }
     if (f.size && marker.current) { marker.current(); gesture.drop(); marker.current = null }
     f.set(id, at(x0)); tap.current = f.size === 1; hold()
@@ -236,9 +257,9 @@ export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
   }
   const n = 220 * 2 ** Math.ceil(Math.log2(see.z)), wave = useMemo(() => <PadWave pad={pad} n={n} whole />, [pad, n])
   return <div ref={box} className={see.z > 1 ? 'bx-wavebox wider' : 'bx-wavebox'} style={{ '--p': `var(${COLORS[pad.color]})` } as CSSProperties} onPointerDown={down}><div className="all" style={{ left: `${-see.x * 100}%`, width: `${see.z * 100}%` }}>{wave}
-    <u style={{ left: 0, width: `${pad.start * 100}%` }} /><u style={{ right: 0, width: `${(1 - pad.end) * 100}%` }} />
-    <i className="a" role="slider" aria-label="Sample start" aria-valuenow={Math.round(pad.start * 100)} style={{ left: `${pad.start * 100}%` }} onPointerDown={e => pull(e, 'start')} />
-    <i className="z" role="slider" aria-label="Sample end" aria-valuenow={Math.round(pad.end * 100)} style={{ left: `${pad.end * 100}%` }} onPointerDown={e => pull(e, 'end')} /></div></div>
+    <u style={{ left: 0, width: `${a * 100}%` }} /><u style={{ right: 0, width: `${(1 - b) * 100}%` }} /><Now i={i} pad={pad} />
+    <i className="a" role="slider" aria-label="Sample start" aria-valuenow={Math.round(a * 100)} style={{ left: `${a * 100}%` }} onPointerDown={e => pull(e, 0)} />
+    <i className="z" role="slider" aria-label="Sample end" aria-valuenow={Math.round(b * 100)} style={{ left: `${b * 100}%` }} onPointerDown={e => pull(e, 1)} /></div></div>
 }
 /** The box in place of the editor while a pad is on the finger. */
 const Bin = () => { const over = carry.use(c => c.to === BIN); return <div data-bin className={over ? 'bx-waste hot' : 'bx-waste'}><Icon name="trash" size={26} /><span className="t">{over ? 'Release to delete' : 'Drag here to delete'}</span></div> }
@@ -262,7 +283,7 @@ function EditBar({ t, i, none }: { t: Track; i: number; none: boolean }) {
   </div>
 }
 function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
-  const [ask, setAsk] = useState<null | 'slice' | number[]>(null)
+  const [ask, setAsk] = useState<null | 'slice' | number[]>(null), [held, setHeld] = useState(-1)
   const wide = useWide(), tab = bx.use(s => s.edit), [fine, setFine] = useState(false), carried = carry.use(c => c.from >= 0), set = (p: Partial<Pad>) => setPad(selected(), i, p)
   const turn = (k: number, v: number) => {
     const now = sampler(selected()).pads[i]
@@ -291,6 +312,8 @@ function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
   }
   return <>
     {ask === 'slice' && <Ask title="AutoSlice" text="Automatically slice the sample and assign to other pads in the Sampler." onClose={() => setAsk(null)} buttons={[['Cancel', () => setAsk(null)], ['Slice Now', slice]]} />}
+    {held >= 0 && <Sheet top={734} onClose={() => setHeld(-1)}><span className="sheet-title" style={{ top: 15 }}>{DIALS[held]}</span>
+      <button className="bx-copy" onClick={() => { const now = sampler(selected()); setHeld(-1); if (now.pads[i]) setData(t.id, { edited: !!now.kit, pads: copied(now.pads, i, held) }) }}>Copy value to other pads</button></Sheet>}
     {Array.isArray(ask) && <Ask title="Overwrite Existing Pads?" text="There are more slices than empty pads in the Sampler. Would you like to fill in only empty pads or overwrite?" onClose={() => setAsk(null)} buttons={[['Fill In Pads', () => put(ask, false)], ['Overwrite', () => put(ask, true)]]} />}
     {carried ? <div className="bx-edit"><Bin /></div> : <div key={tab} className="bx-edit">
     {tab === 'wave' && <>
@@ -298,8 +321,8 @@ function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
       <WaveBox key={i} i={i} pad={pad} />
       <div className="bx-tools4">{([['norm', 'Normalize', () => set({ loud: true })], ['crop', 'Crop', () => set({ start: 0, end: 1, range: cut(pad) })], ['rev', 'Reverse', () => set({ reversed: !pad.reversed })], ['cut', 'AutoSlice', () => setAsk('slice')]] as const).map(([n, label, run]) => <button key={n} aria-label={label} onClick={run}><I n={n} s={22} /></button>)}</div>
     </>}
-    {tab === 'knobs' && ['Volume', 'Pan', 'Pitch', 'Attack', 'Release', 'Tone'].map((l, k) => <div key={l} className="bx-padknob" style={wide ? { left: `${(k % 3 * 2 + 1) / .06}%`, top: k < 3 ? 36 : 128 } : { left: `${(72 + (k % 3) * 129) / 4.02}%`, top: k < 3 ? 227 : 381 }}>
-      <Knob label={l} size={58} ticks={11} value={pad.knobs[k]} start={KNOBS[k]} way={k === 2 && fine ? FINE : WAY} tip={dialText(k, pad.knobs[k])} onChange={v => turn(k, v)} />
+    {tab === 'knobs' && DIALS.map((l, k) => <div key={l} className="bx-padknob" style={wide ? { left: `${(k % 3 * 2 + 1) / .06}%`, top: k < 3 ? 36 : 128 } : { left: `${(72 + (k % 3) * 129) / 4.02}%`, top: k < 3 ? 227 : 381 }}>
+      <Knob label={l} size={58} ticks={11} value={pad.knobs[k]} start={KNOBS[k]} way={k === 2 && fine ? FINE : WAY} tip={dialText(k, pad.knobs[k])} onChange={v => turn(k, v)} onHold={() => setHeld(k)} />
       {k === 2 ? <button className="t" onClick={() => setFine(!fine)}>{fine ? 'Pitch (Fine)' : l}<Icon name="chevron" size={11} /></button> : <span className="t">{l}</span>}</div>)}
     {tab === 'color' && <>
       <Seg list={['None', '1', '2', '3', '4']} value={pad.group} pick={group => set({ group })} style={wide ? { top: 12, left: 8, right: 8 } : { top: 173 }} />

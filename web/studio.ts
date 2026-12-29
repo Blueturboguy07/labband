@@ -14,6 +14,7 @@ export type Live = {
   input: number; left: number; right: number
   tuner: { voiced: boolean; sung: number; target: number }
   xruns: number; callbacks: number; bufferFrames: number; fault: boolean; progress: number
+  /** Only while the watched pad sounds (`pad.watch`): its note, the part 0..1 of its cut that is over, and the part of one second. */ pad?: [number, number, number]
   /** Only while the picture of an effect is open (`scope.set`). */ tones?: number[]; bars?: number[]; cut?: number[]
 }
 type Reply<T> = { ok: true; result: T; state: State } | { ok: false; error: string }

@@ -1013,6 +1013,7 @@ Start recording | Empezar a grabar | Começar a gravar
 Drag here to delete | Arrastra aquí para eliminar | Arraste aqui para excluir
 Release to delete | Suelta para eliminar | Solte para excluir
 Pitch (Fine) | Tono (fino) | Tom (fino)
+Copy value to other pads | Copiar valor a los otros pads | Copiar valor para os outros pads
 Sample start | Inicio del sample | Início do sample
 Sample end | Fin del sample | Fim do sample
 Normalize | Normalizar | Normalizar
