@@ -407,7 +407,7 @@ fn a_left_out_part_changes_nothing_after_it() {
         let at = place(); d.say(json!({"cmd": "transport.stop"})); d.hear(4.0); (x, at)
     };
     let (mut bad, mut crack) = (vec![], 0.0f32);
-    for (name, sound, note, exact) in [("Bars", keys("Studio Grand"), 60, false), ("String", keys("pluck"), 50, false), ("Waves", keys("Solo Violin"), 60, false), ("Fm", keys("Glass Sim"), 60, false), ("Boom, one voice", keys("Glass 808"), 40, false),
+    for (name, sound, note, exact) in [("Bars", keys("Studio Grand"), 60, false), ("String", keys("pluck"), 50, false), ("Waves", keys("Solo Violin"), 60, false), ("Fm", keys("Glass Sim"), 60, false), ("Boom, one voice", keys("Glass 808"), 40, false), ("Plain", keys("Sine"), 60, false),
         ("Drums", json!({"k": "drums", "kit": "Trap"}), 0, true), ("Looper", pack.clone(), 36, true), ("Looper, once", pack, 59, true), ("Pad, one shot", pad(1, 0.4), 36, true), ("Pad, held", pad(0, 0.7), 36, true), ("Pad, loop", pad(2, 0.07), 36, true)] {
         for cycle in [json!(null), json!([0.0, 1.5])] {
             let mut t = d.track("a", &json!([])); t["sound"] = sound.clone(); t["audio"] = json!([]);

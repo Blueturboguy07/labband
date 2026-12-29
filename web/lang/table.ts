@@ -1041,6 +1041,11 @@ Repeat * | Repetir * | Repetir *
 Stop the loops | Detener los loops | Parar os loops
 Cutoff | = | =
 Resonance | Resonancia | Ressonância
+Detune | = | =
+Sine | Seno | Seno
+Triangle | Triángulo | Triângulo
+Square | Cuadrada | Quadrada
+Saw | Sierra | Serra
 Depth | Profundidad | Profundidade
 Rate | Velocidad | Velocidade
 Keyboard | Teclado | Teclado

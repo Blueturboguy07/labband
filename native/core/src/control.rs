@@ -274,7 +274,7 @@ impl Control {
     }
 
     // ---- sounds ----
-    /// `take-…` and `file-…` are files. `lib:NAME|bars|tempo|key|genre` comes from our own loop maker.
+    /// `take-…` and `file-…` are files. `lib:NAME|bars|tempo|key|genre` comes from our own loop maker. `|full` at the end = a beat with all its parts; without it a song from before 0.1.25 keeps its sound.
     fn clip(&mut self, name: &str) -> Res<Arc<Clip>> {
         if let Some(c) = self.clips.get_mut(name) { c.used = self.turn; return Ok(c.clip.clone()) }
         let clip = if let Some(rest) = name.strip_prefix("lib:") {
@@ -283,7 +283,8 @@ impl Control {
             let bars = p.next().and_then(|s| s.parse().ok()).unwrap_or(0usize);
             let tempo = p.next().and_then(|s| s.parse().ok()).unwrap_or(120.0f64).clamp(30.0, 300.0);
             let key = p.next().and_then(loops::Key::read).unwrap_or(loops::Key { root: 9, minor: true });
-            loops::library(title, bars, tempo, key, p.next().unwrap_or(""))
+            let genre = p.next().unwrap_or("");
+            if p.next() == Some("full") { loops::beat(title, bars, tempo, key, genre) } else { loops::library(title, bars, tempo, key, genre) }
         } else if let Some(rest) = name.strip_prefix("play:") {
             // A short example: `play:keys|drums|kit|pack|NAME|tempo|key|genre`. An instrument has its knobs in the last place.
             let p: Vec<&str> = rest.split('|').collect();
@@ -353,7 +354,7 @@ impl Control {
         let key = v["key"].as_str().and_then(loops::Key::read).unwrap_or(loops::Key { root: 4, minor: true });
         let name = |k: &str| v[k].as_str().unwrap_or("").to_string();
         let sound = match v["k"].as_str() {
-            Some("keys") => Sound::Keys(match v["dials"].as_array() { Some(d) => dialed(&name("inst"), [0, 1, 2, 3].map(|i| d.get(i).and_then(Value::as_f64).unwrap_or(0.5) as f32)), None => patch(&name("inst")) }),
+            Some("keys") => Sound::Keys(match v["dials"].as_array() { Some(d) => dialed(&name("inst"), &d.iter().map(|x| x.as_f64().unwrap_or(0.5) as f32).collect::<Vec<_>>()), None => patch(&name("inst")) }),
             Some("drums") => { let kit = name("kit"); Sound::Drums((0..DRUMS).map(|i| Arc::new(drum(&kit, i))).collect()) }
             Some("loops") => Sound::Loops(loops::pack(&name("pack"), or(v, "tempo", 110.0), key, &name("genre"))),
             Some("pads") => {

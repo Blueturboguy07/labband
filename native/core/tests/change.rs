@@ -61,9 +61,9 @@ fn items(d: &mut Desk) -> Vec<Item> {
     let mut all = vec![];
     let mut add = |name: &str, sound: Value, note: i32| all.push(Item { name: name.into(), sound, note, top: 0.0, soon: 0.0, high: 0.0 });
     for i in ["Studio Grand", "Grand Piano", "Dark Grand", "Bright Piano", "Electric Keys", "Glass 808", "Glass Sim", "Radio Code", "Suspended 5th", "Rewind Bass", "Acid Bass", "Round Bass", "Grit Bass", "Sub Drop", "Neon Saw", "Soft Square", "Night Lead", "Glide Lead",
-        "Warm Section", "Solo Violin", "Pizzicato", "Cello Bed", "Horn Stack", "Muted Trumpet", "Low Brass", "Sax Lead", "pluck", "guitar", "bell", "pad", "vox", "sub", "house bass", "stab", "lead"] { add(i, json!({"k": "keys", "inst": i}), 48) }
+        "Warm Section", "Solo Violin", "Pizzicato", "Cello Bed", "Horn Stack", "Muted Trumpet", "Low Brass", "Sax Lead", "pluck", "guitar", "bell", "pad", "vox", "sub", "house bass", "stab", "lead", "Sine", "Saw"] { add(i, json!({"k": "keys", "inst": i}), 48) }
     // The knobs of web/packs/beats/song.ts, and one of them at another place.
-    for (i, v) in [("Glass 808", [0.35, 0.0, 0.57, 0.43]), ("Radio Code", [1.0, 0.83, 0.0, 0.0]), ("Suspended 5th", [0.8, 0.17, 1.0, 0.67]), ("Rewind Bass", [0.31, 0.0, 0.31, 0.0]), ("Rewind Bass", [0.9, 1.0, 0.31, 0.5])] { add(&format!("{i} {v:?}"), json!({"k": "keys", "inst": i, "dials": v}), 48) }
+    for (i, v) in [("Glass 808", [0.35, 0.0, 0.57, 0.43]), ("Radio Code", [1.0, 0.83, 0.0, 0.0]), ("Suspended 5th", [0.8, 0.17, 1.0, 0.67]), ("Rewind Bass", [0.31, 0.0, 0.31, 0.0]), ("Rewind Bass", [0.9, 1.0, 0.31, 0.5]), ("Saw", [0.6, 0.7, 0.0, 0.2])] { add(&format!("{i} {v:?}"), json!({"k": "keys", "inst": i, "dials": v}), 48) }
     for kit in ["808", "909", "Brush Jazz"] { add(kit, json!({"k": "drums", "kit": kit}), 0) }
     for pack in ["Pack 1", "Pack 2"] { add(pack, json!({"k": "loops", "pack": pack, "tempo": 120, "key": "A Minor", "genre": "Trap"}), 44) }
     let pads = |kit: &str, trig: u8| json!({"k": "pads", "kit": kit, "key": "F Minor", "pads": (0..16).map(|v| json!({"voice": 15 - v, "trig": trig})).collect::<Vec<_>>()});
@@ -125,7 +125,7 @@ fn another_instrument_while_a_note_sounds() {
 #[test]
 fn no_voice_gives_a_wrong_number() {
     use studio_core::synth::{patch, Sound, Voices};
-    let names = ["Studio Grand", "Electric Keys", "Glass 808", "Radio Code", "Acid Bass", "Neon Saw", "Suspended 5th", "Pizzicato", "guitar", "bell", "Rewind Bass"];
+    let names = ["Studio Grand", "Electric Keys", "Glass 808", "Radio Code", "Acid Bass", "Neon Saw", "Suspended 5th", "Pizzicato", "guitar", "bell", "Rewind Bass", "Sine", "Saw"];
     for a in names { for b in names { for note in [21, 48, 108] {
         let (a, b, mut v) = (Sound::Keys(patch(a)), Sound::Keys(patch(b)), Voices::new(true));
         let mut top = 0.0f32;

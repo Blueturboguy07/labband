@@ -69,7 +69,7 @@
 .chipsbar .bx-letters button { position: static; flex: none; width: 36px; height: 36px; border-radius: 4px; background: var(--surface-2); color: var(--muted); font-weight: 620; } .chipsbar .bx-letters button.on { background: var(--text); color: var(--ink); } .bx-letters i { flex: none; width: 18px; }
 .bx-patlist { position: absolute; left: 16px; right: 16px; border-radius: 8px; overflow: hidden; background: var(--surface-2); } .bx-patlist button { position: relative; display: block; width: 100%; height: 48px; } .bx-patlist button + button { border-top: 1px solid var(--line); } .bx-patlist svg { position: absolute; left: 18px; top: 14px; } .bx-patlist .t { position: absolute; left: 56px; top: 14px; line-height: 20px; } .bx-patlist .now { position: absolute; right: 16px; top: 2px; width: 16px; height: 44px; color: var(--c, var(--text)); } .bx-patlist .now svg { left: 0; }
 /* Keyboard */
-.bx-dials { position: absolute; left: 19px; right: 19px; top: 151px; display: flex; } .bx-dial { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; } .bx-dial svg { touch-action: none; }
+.bx-dials { position: absolute; left: 19px; right: 19px; top: 151px; display: flex; } .bx-dial { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; } .bx-dial svg { touch-action: none; } .five .bx-dial { min-width: 0; }
 .bx-dial > span { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; }
 .bx-dial b { position: absolute; z-index: 6; top: -38px; left: calc(50% - 30px); width: 60px; height: 30px; border-radius: 3px; background: var(--text); color: var(--ink); font-size: 13px; line-height: 30px; font-weight: 600; text-align: center; pointer-events: none; } .bx-dial b::after { content: ''; position: absolute; left: 26px; top: 30px; border: 4px solid transparent; border-top-color: var(--text); border-bottom: 0; }
 .bx-headpills { position: absolute; right: 47px; top: 101px; display: flex; gap: 8px; } .bx-headpills .bx-pill { height: 31px; font-weight: 620; } .bx-headpills .bx-oct { font-weight: 450; }
@@ -185,7 +185,7 @@
 .bx-over .menu, .bx-over [role=menu] { width: 176px; }
 
 /* The keys on a phone on its side: the knobs stand at the left of the keys, the notes and the scales are one row that scrolls. */
-.wide .bx-dials { left: 8px; right: auto; width: 240px; top: 149px; bottom: 8px; align-items: center; }
+.wide .bx-dials { left: 8px; right: auto; width: 240px; top: 149px; bottom: 8px; align-items: center; } .wide .five { width: 280px; } .wide .five svg { width: 54px; height: 54px; } .wide .five span { font-size: 11px; }
 .wide .bx-pop.bx-keys { display: flex; top: 141px !important; height: 60px !important; padding: 7px 0; overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; }
 .wide .bx-keys > div { flex: none; overflow: visible; padding: 0 0 0 8px; }
 .wide .bx-inst > .bx-top > .bx-sound { margin-top: 3px; } .wide .bx-inst > .bx-top > button:not(.bx-sound) { margin-top: 4px; color: var(--muted); }
