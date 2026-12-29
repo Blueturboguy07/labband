@@ -205,10 +205,9 @@ internal class Studio private constructor(private val context: Context) {
         startStream("microphone")
     }
     /** The phone gives us silence and not the microphone: another app uses it, or the user switched it off for all apps. */
-    private fun blocked() = audio.isMicrophoneMute || Build.VERSION.SDK_INT >= 29 && mic && audio.activeRecordingConfigurations.any {
-        // The list also holds the recordings of other apps, without names.
-        it.isClientSilenced && it.clientAudioSource == if (way == 1 || way == 2) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.VOICE_PERFORMANCE
-    }
+    private fun blocked() = audio.isMicrophoneMute || Build.VERSION.SDK_INT >= 29 && mic && audio.activeRecordingConfigurations
+        // The list also holds the recordings of other apps, without names. One of them can be silent because we record: then ours is not.
+        .filter { it.clientAudioSource == MediaRecorder.AudioSource.VOICE_RECOGNITION }.let { all -> all.isNotEmpty() && all.all { it.isClientSilenced } }
 
     /** Runs `clip.import` for a decoded file. */
     private fun load(raw: File, format: BeatDecoder.Result, name: String): String = command(

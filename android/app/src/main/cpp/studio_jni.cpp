@@ -166,10 +166,11 @@ public:
             ->setAudioApi(api)
             ->setPerformanceMode(plain ? oboe::PerformanceMode::None : speed)
             ->setSharingMode(sharing)
-            // Made for live singing: the low-latency path without echo cancel, noise suppression or automatic gain.
-            // Unprocessed is optional on phones and often very quiet. Oboe uses VoiceRecognition before Android 10.
-            // The other ways take VoiceRecognition: each phone must have it, also without those three.
-            ->setInputPreset(fast ? oboe::InputPreset::VoicePerformance : oboe::InputPreset::VoiceRecognition)
+            // The same on all ways, and the same as BandLab. Android asks each phone for one level here (90 dB SPL = RMS 2500 of
+            // 32768) and for no noise suppression and no automatic gain: Compatibility Definition 5.4.2. It is the normal preset
+            // of AAudio and Oboe, "the lowest latency on many platforms". VoicePerformance has no rule for the level: on Samsung
+            // phones a voice was at -30 to -67 dB (report 198e9858). Unprocessed can be missing, and it is often very quiet.
+            ->setInputPreset(oboe::InputPreset::VoiceRecognition)
             // Android gives the fast path only up to 4096 frames.
             ->setBufferCapacityInFrames(!plain ? std::min(self->out->getBufferCapacityInFrames() * 2, 4096) : kSafeBuffer * 4);
         if (device > 0) input.setDeviceId(device); // OpenSL ES does not know it

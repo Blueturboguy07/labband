@@ -57,6 +57,7 @@ struct Phone {
     bool waits = false;         // the plain mixer of Android: a late app stops the song, and the song goes on later
     int stamp = 1;              // the phone says when the microphone heard a frame: 1 = right, 0 = not at all, 2 = 3 s wrong, 3 = the time of another clock
     double way_in = 0;          // so much later a frame of the microphone comes to the app
+    InputPreset preset{};       // what the app asked the last microphone for
     int channels = 1, channel = 1; // a box with so many sockets, and the one that the person sings into (0 = into the first two)
     bool ghosts = false;        // the exclusive way counts a gap for each block, although none is there
 };
@@ -170,7 +171,7 @@ public:
     AudioStreamBuilder *setAudioApi(AudioApi) { return this; }
     AudioStreamBuilder *setUsage(Usage) { return this; }
     AudioStreamBuilder *setContentType(ContentType) { return this; }
-    AudioStreamBuilder *setInputPreset(InputPreset) { return this; }
+    AudioStreamBuilder *setInputPreset(InputPreset p) { phone.preset = p; return this; }
     AudioStreamBuilder *setBufferCapacityInFrames(int n) { s.asked = n; return this; }
     AudioStreamBuilder *setFramesPerDataCallback(int) { return this; }
     AudioStreamBuilder *setDataCallback(std::shared_ptr<AudioStreamDataCallback>) { return this; }

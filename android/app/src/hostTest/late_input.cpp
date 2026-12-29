@@ -467,5 +467,14 @@ int main() {
             check(same(r, one) && take.sound.size() == length && loud > 100, "the take is the same as from the microphone of the phone");
         }
     }
+
+    // Report 198e9858: the fast way was very quiet on Samsung phones. VoicePerformance has no rule for the level.
+    for (int way : {kFast, kSafe, kOld, kShared}) {
+        phone = {};
+        auto d = std::make_shared<Duplex>(nullptr);
+        Duplex::open(d, true, way, 0);
+        printf("way %d: %s\n", way, phone.preset == oboe::InputPreset::VoiceRecognition ? "VoiceRecognition" : "another preset");
+        check(phone.preset == oboe::InputPreset::VoiceRecognition, "each way hears the voice with the level that Android asks for");
+    }
     return bad ? 1 : 0;
 }
