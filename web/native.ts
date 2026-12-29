@@ -1,13 +1,13 @@
 // The sound of the phone: gives the song to the Rust core and brings back position, levels, takes and notices.
 import type { Format } from './formats'
 import { engine, levels, source, type Clip, type Look, type Print, type Sound, type Take } from './engine'
-import { barSeconds, clock, endTake, lastTake, project, ui, type Track, type Transport } from './store'
+import { barSeconds, clock, endTake, lastTake, project, ui, type Project, type Track, type Transport } from './store'
 import { lineAfter } from './rules'
 import { patternHits } from './midi'
 import { specOf } from './spec'
 import { flush } from './keep'
 import { device, ear, inputs, lookInputs, noMic, say } from './device'
-import { during, isIphone, plugin, read, run, type Live, type State } from './studio'
+import { back, during, isIphone, plugin, read, run, shareOut, type Live, type State } from './studio'
 
 const swing = (text: string) => Float32Array.from(atob(text), c => (c.charCodeAt(0) - 128) / 127)
 /** The core tells the place of a pad after each block of sound, and a block has 2 to 85 ms: small differences are its jitter. Large ones are a new start or the next round. */
@@ -273,18 +273,18 @@ class Phone implements Sound {
   private files = new Map<string, Promise<void>>()
   private last: Promise<void> = Promise.resolve()
   /** The same request again waits for the file that is on its way. Another request comes after it, with the song of the moment of its tap. */
-  share(name: string, format: Format, track?: string) {
-    const song = JSON.stringify(specOf(source())), key = JSON.stringify([name, format, track, song])
+  share(name: string, format: Format, track?: string, saved?: Project) {
+    const song = JSON.stringify(specOf(saved ?? source())), key = JSON.stringify([name, format, track, song])
     let file = this.files.get(key)
     if (!file) {
-      file = during(this.last.then(() => this.send(song, name, format, track))).finally(() => { this.files.delete(key) })
+      file = during(this.last.then(() => this.send(song, name, format, track, saved && 'Audio saved'))).finally(() => { this.files.delete(key) })
       this.files.set(key, file)
       this.last = file.catch(() => {})
     }
     return file
   }
   /** The core writes all files but M4A: the phone makes that one from a WAV. */
-  private async send(song: string, name: string, format: Format, track?: string) {
+  private async send(song: string, name: string, format: Format, track?: string, message?: string) {
     // Another song in the core would break a recording that started in between.
     if (/recording|countin/.test(project.get().transport)) throw new Error('recording')
     const m4a = format === 'm4a'
@@ -297,7 +297,7 @@ class Phone implements Sound {
     const [{ result }] = await Promise.all([run<{ path: string }>('export.render', { format: m4a ? 'wav' : format, title: name, name: name.replace(/[/\\:]/g, '-').replace(/^\.+/, '').trim() || 'Untitled', track }), given])
     // A share sheet does not open while another app is on the screen.
     if (document.hidden) await new Promise<void>(r => document.addEventListener('visibilitychange', () => r(), { once: true }))
-    await plugin.share({ path: result.path, m4a })
+    await shareOut({ path: result.path, m4a }, message)
   }
   async render(name: string, seconds: number, progress: (part: number) => void) { await this.push(); return (await this.slow(run<{ path: string }>('export.render', { name, from: 0, to: seconds }), progress)).path }
   async bring(path: string, name: string, raw?: { rate: number; channels: number }) {
@@ -375,7 +375,7 @@ const listen = async () => {
   await plugin.addListener('live', d => phone.heard(JSON.parse(d.json)))
   await plugin.addListener('state', d => { try { const r = read<Take | null>(d.reply); phone.state(r.state); if (r.result && 'clip' in r.result) phone.ended(r.result) } catch { /* the core is not open */ } })
   await plugin.addListener('inputs', d => inputs.set(d))
-  await plugin.addListener('saved', ({ fault }) => fault ? tell({ code: fault }) : ui.set({ toast: 'File saved to Downloads' }))
+  await plugin.addListener('saved', ({ fault }) => { const words = back(); if (fault) tell({ code: fault }); else ui.set({ toast: words }) })
   await plugin.addListener('stream', d => {
     device.set({ on: d.running, ...(d.running && d.mic === false && device.get().mic ? { mic: false } : {}) })
     if (d.running) phone.woke()

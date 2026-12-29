@@ -4,8 +4,9 @@ import { Ask, BugButton, Fade, Pop } from '../../ui'
 import { Cover, PickCover, shareCover, useCover } from '../../screens/Crop'
 import { useBack } from '../../feel'
 import { ui } from '../../store'
-import { exportItems } from '../../formats'
-import { keepPicture, deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, library, newProject, openSaved, type Saved } from '../../keep'
+import { exportItems, type Format } from '../../formats'
+import { say as told } from '../../device'
+import { keepPicture, deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, exportSaved, library, newProject, openSaved, type Saved } from '../../keep'
 import { Nav, ago } from '../../screens/Create'
 import { UpdateCard } from '../../screens/Update'
 import { Account } from '../../screens/Account'
@@ -19,6 +20,11 @@ const Dots = () => <svg width="24" height="24" fill="currentColor"><circle cx="1
 const Plus = ({ s = 14 }) => <svg width={s} height={s} viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.8"><path d="M1 7h12M7 1v12" /></svg>
 const ME = 'linear-gradient(160deg, var(--track-6), var(--track-2) 45%, var(--track-3))'
 const say = (toast: string) => ui.set({ toast })
+/** The box stays until the file is ready, or until the person closes it. */
+const mixdown = (p: Saved, rev: string | undefined, format: Format) => {
+  tx.set({ sheet: 'mixdown' })
+  exportSaved(p.id, rev, format).catch(e => say(told(e))).finally(() => { if (tx.get().sheet === 'mixdown') tx.set({ sheet: null }) })
+}
 const when = (t: number) => { const d = new Date(t), same = d.toDateString() === new Date().toDateString(); return `${same ? 'Today' : d.toLocaleDateString(locale(), { month: 'short', day: 'numeric' })}, ${d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })}` }
 
 type Item = { label: string; icon?: P; danger?: boolean; check?: boolean; run?: () => void }
@@ -183,8 +189,9 @@ export function Library(_: SlotProps) {
           : projectItems(menu.id!, menu.kind === 'project')} />}
     {s.sheet === 'audio' && p && dialog(<>
       <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Audio</span>
-      {exportItems(panel => { shut(); openSaved(p.id, s.rev).then(() => ui.set({ slot: 'exportAudio', target: null, panel })) }, p.seconds).map(i => <button key={i.label} onClick={i.run} style={LINE}><span className="t">{i.label}</span>{i.note && <small className="note">{i.note}</small>}</button>)}
+      {exportItems(format => mixdown(p, s.rev, format), p.seconds).map(i => <button key={i.label} onClick={i.run} style={LINE}><span className="t">{i.label}</span>{i.note && <small className="note">{i.note}</small>}</button>)}
     </>)}
+    {s.sheet === 'mixdown' && <Ask light text="Generating your mixdown. It might take some time, just wait a bit and do not leave this page in the meantime." onClose={shut} buttons={[['Got It', shut]]} />}
     {s.sheet === 'saveas' && dialog(<>
       <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Save As</span>
       {['Audio', 'Video', 'Image'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Audio' && p) tx.set({ sheet: 'audio' }); else if (t === 'Image' && p) shareCover(p).catch(() => say('The image could not be saved')); else if (p) openSaved(p.id, s.rev).then(() => { if (ui.get().screen === 'studio') ui.set({ slot: 'videoMix', panel: 'song' }) }) }} style={LINE}>{t}</button>)}

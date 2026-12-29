@@ -7,6 +7,7 @@ import { camera } from './camera'
 import { device } from './device'
 import { isPhone, run } from './studio'
 import { clipsIn } from './spec'
+import type { Format } from './formats'
 import { FX } from './packs/voice/data'
 
 const web = { read: (k: string) => localStorage.getItem('studio/' + k), write: (k: string, v: string | null) => v === null ? localStorage.removeItem('studio/' + k) : localStorage.setItem('studio/' + k, v) }
@@ -80,9 +81,15 @@ export async function openProject(id: string, rev = saved.find(s => s.id === id)
   return true
 }
 /** A saved project for a tool that plays it. The open project stays as it is. */
-export async function readProject(id: string): Promise<Project | null> {
-  const old = saved.find(s => s.id === id), song = parse<Song>(await read(`song-${old?.revs[0]?.id}.json`))
+export async function readProject(id: string, rev?: string): Promise<Project | null> {
+  const old = saved.find(s => s.id === id), song = parse<Song>(await read(`song-${rev ?? old?.revs[0]?.id}.json`))
   return song && { ...emptyProject, ...songFrom(song), tracks: songFrom(song).tracks.map(settled), name: old!.name }
+}
+/** The mix of a saved project as a file, from its page in the Library. As in BandLab the person stays there. */
+export async function exportSaved(id: string, rev: string | undefined, format: Format) {
+  const song = await readProject(id, rev)
+  if (!song) throw new Error('song_gone')
+  await engine.share(song.name!, format, undefined, song)
 }
 export const editSaved = (id: string, patch: Partial<Saved>) => setLibrary(saved.map(s => s.id === id ? { ...s, ...patch } : s))
 // The user's own covers, project id -> data address. One file per project. They load when a page shows them.

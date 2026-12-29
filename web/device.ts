@@ -70,6 +70,7 @@ const TEXT: Record<string, string> = {
   not_midi: 'This is not a MIDI file',
   empty_file: 'This file has no sound',
   not_found: 'The file is gone. Choose it again',
+  song_gone: 'This project does not open',
   phone_full: 'The phone is full. Free some space and try again',
   too_long: 'This song is too long for so many tracks. Choose fewer tracks',
 }

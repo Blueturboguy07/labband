@@ -218,6 +218,8 @@ Description text | Texto de la descripción | Texto da descrição
 Current Version | Versión actual | Versão atual
 Download | Descargar | Baixar
 Version History | Historial de versiones | Histórico de versões
+Generating your mixdown. It might take some time, just wait a bit and do not leave this page in the meantime. | Creando tu mezcla. Puede tardar un poco. Espera un momento y no salgas de esta página. | Criando sua mix. Pode demorar um pouco. Espere um momento e não saia desta página.
+Audio saved | Audio guardado | Áudio salvo
 Project | Proyecto | Projeto
 Name | Nombre | Nome
 Date Modified | Fecha de cambio | Data de edição

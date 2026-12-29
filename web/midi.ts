@@ -2,7 +2,7 @@
 import { barSeconds, beatSeconds, loopSeconds, project, songEnd, type Track } from './store'
 import { source } from './engine'
 import { drums, force, stepSeconds } from './packs/beats/song'
-import { isPhone, plugin, run } from './studio'
+import { isPhone, run, shareOut } from './studio'
 
 /** Sounds of our drum rows as General MIDI drum notes. */
 const GM = [36, 37, 38, 39, 40, 41, 42, 45, 46, 63, 49, 56]
@@ -42,7 +42,7 @@ export function midiFile(t: Track): Uint8Array {
 export async function shareFile(name: string, bytes: Uint8Array, type: string) {
   if (isPhone) {
     const { result } = await run<{ path: string }>('file.write', { name: `export/${name}`, base64: btoa(Array.from(bytes, b => String.fromCharCode(b)).join('')) })
-    return plugin.share({ path: result.path })
+    return shareOut({ path: result.path })
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type })); a.download = name; a.click(); URL.revokeObjectURL(a.href)
 }

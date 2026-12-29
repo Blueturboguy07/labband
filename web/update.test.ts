@@ -84,14 +84,20 @@ await stops('the name of a song', () => tx.set({ page: 'settings' }), () => tx.s
 // Sign out starts the page again. The phone must hear "not free" before that, or Android closes LabBand during the next sign-in.
 await stops('My Profile', () => tx.set({ page: 'me' }), () => tx.set({ page: '' }))
 ui.set({ slot: null }); await wait(1100)
-// An export goes on after the person left the Studio, until the share sheet has the file.
+// An export goes on after the person left the Studio. Another app reads the file from LabBand, so an update also waits until the person is back from the share sheet.
 let sent = none
 hold = new Promise(r => { sent = r })
 const file = phone.share('Song', 'wav')
 await wait(700)
 is.equal(free, false, 'an export')
 sent(); await file; await wait(700)
+is.equal(free, false, 'the share sheet is open')
+const { back } = await vite.ssrLoadModule('/studio.ts')
+is.equal(back(), 'File saved to Downloads'); ui.set({ toast: null }); await wait(700)
 is.equal(free, true, 'after an export')
+calls.Studio.share = async () => { throw new Error('no sheet') }
+await phone.share('Song', 'wav').catch(none); await wait(700)
+is.equal(free, true, 'after an export without a sheet')
 
 // ---- Android closed LabBand behind the photo picker: its film comes to the new page ----
 const { late, waitForFilm } = await vite.ssrLoadModule('/late.ts')

@@ -7,7 +7,7 @@ import { job } from './packs/voice/job'
 import { tx } from './packs/tools/parts'
 import { report } from './report'
 import { makeStore, project, ui } from './store'
-import { work } from './studio'
+import { words, work } from './studio'
 
 export type News = {
   /** False: the app came from a store. */ offered: boolean
@@ -37,7 +37,7 @@ export const shows = (n = news.get()) => n.offered && (n.done !== null || n.card
 export const runs = () => {
   const u = ui.get(), r = report.get(), l = late.get()
   return u.screen !== 'create' || !!u.slot && u.slot !== 'library' || u.slot === 'library' && (tx.get().page === 'settings' || tx.get().page === 'me')
-    || project.get().transport !== 'stopped' || !!job.get().text || work.open() > 0
+    || project.get().transport !== 'stopped' || !!job.get().text || work.open() > 0 || !!words
     || r.open || r.state === 'sending' || !!r.text.trim() || r.pictures.length > 0
     || !!l.film || l.coming
 }

@@ -6,10 +6,12 @@ const none = () => {}, events = { addEventListener: none, removeEventListener: n
 const state = { recording: false, monitor: false, notice: null, route: { name: '', headphones: false, bluetooth: false }, latency: {} }, reply = (result: unknown) => JSON.stringify({ ok: true, result, state })
 /** The core of the test does one command after the other, and an export takes 200 ms. It exports the song that it has. */
 let queue: Promise<unknown> = Promise.resolve(), has = '', broken = 0, renders = 0
-const files: string[] = [], songs: string[] = []
+const files: string[] = [], songs: string[] = [], kept = new Map<string, string>()
 const work = async (json: string) => {
   const v = JSON.parse(json)
   if (v.cmd === 'session.set') { has = v.song.tracks.map((t: { id: string }) => t.id).join(); songs.push(has) }
+  if (v.cmd === 'file.write') { kept.set(v.name, v.text); return reply({ path: v.name }) }
+  if (v.cmd === 'file.read') return reply({ text: kept.get(v.name) ?? null })
   if (v.cmd !== 'export.render') return reply(null)
   renders++
   await wait(200)
@@ -25,7 +27,7 @@ Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform:
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }] }],
   nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: (_: string, __: string, o: { eventName: string }, f: (d: unknown) => void) => { hear[o.eventName] = f; return '1' } }, document: { ...events, hidden: false }, requestAnimationFrame: () => 0, cancelAnimationFrame: none, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
-const [{ project, track, ui }, native, { engine, stage, useSound }] = await Promise.all(['/store.ts', '/native.ts', '/engine.ts'].map(f => vite.ssrLoadModule(f)))
+const [{ project, track, ui }, native, { engine, stage, useSound }, keep, midi] = await Promise.all(['/store.ts', '/native.ts', '/engine.ts', '/keep.ts', '/midi.ts'].map(f => vite.ssrLoadModule(f)))
 useSound(native.phone)
 await native.open()
 const open = (...ids: string[]) => project.set({ tracks: ids.map(id => track(id, id, 1, [])) }), made = () => files.splice(0)
@@ -72,6 +74,20 @@ project.set({ transport: 'stopped' })
 // Reports da96ce86 and f1cfb398: nobody found an exported file. Android writes a copy into Downloads, and the page says so when the share sheet is closed.
 const says = (fault: string) => { ui.set({ toast: null }); hear.saved({ fault }); return ui.get().toast }
 is.deepEqual(['', 'files_denied', 'disk_full'].map(says), ['File saved to Downloads', 'Allow storage in the phone settings to save files to Downloads', 'The phone is full. Free some space and try again'])
+
+// The mix of a saved project goes out from its page in the Library. As in BandLab the person stays there, and the song that is open and not saved stays open.
+open('old'); await keep.saveProject('Old song')
+open('old', 'more'); await keep.saveProject('Old song')
+const [saved] = keep.library.get(), older = saved.revs[1].id
+keep.newProject(); open('mine'); ui.set({ screen: 'create', slot: 'library' }); made()
+const before = project.get(), out = [keep.exportSaved(saved.id, undefined, 'wav'), keep.exportSaved(saved.id, older, 'm4a')]
+await Promise.all(out); await wait(80)
+is.deepEqual(made().sort(), ['old,more/all/Old song.wav', 'old/all/Old song.wav as m4a'], 'the newest version, and an older one')
+is.deepEqual([project.get() === before, ui.get().screen, ui.get().slot, has], [true, 'create', 'library', 'mine'])
+is.deepEqual(['', 'disk_full'].map(says), ['Audio saved', 'The phone is full. Free some space and try again'], 'the words of BandLab, only for a file that is there')
+await midi.exportMidi(project.get().tracks[0])
+is.equal(says(''), 'File saved to Downloads', 'the next file is no mix')
+await is.rejects(keep.exportSaved('gone', undefined, 'wav'), /song_gone/)
 
 await vite.close()
 console.log('exports ok')
