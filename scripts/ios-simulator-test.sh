@@ -32,8 +32,8 @@ xcrun simctl privacy "$phone" grant photos-add "$bundle"
 test_app() {
   local text="$out/$1" taken=" " trips=0 test timer name
   shift
-  # The app writes pictures of its films to $PICTURES: an app of the simulator can use the disk of the Mac.
-  SIMCTL_CHILD_PICTURES="$out" xcrun simctl launch --console "$phone" "$bundle" "$@" >"$text" 2>&1 & test=$!
+  # The app writes pictures of its films to $PICTURES and reads two small films from $FILMS: an app of the simulator can use the disk of the Mac.
+  SIMCTL_CHILD_PICTURES="$out" SIMCTL_CHILD_FILMS="$root/ios/test-films" xcrun simctl launch --console "$phone" "$bundle" "$@" >"$text" 2>&1 & test=$!
   ( sleep 1200; kill "$test" 2>/dev/null ) & timer=$!
   # The test waits at each line "PICTURE <name>".
   while kill -0 "$test" 2>/dev/null; do
