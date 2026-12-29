@@ -1,20 +1,22 @@
 // The bug report: the text and the pictures of the person go to publik, for the people who build LabBand.
 // Nothing of a song goes with it. The page shows everything that is sent.
-import { makeStore, shelf, ui } from './store'
+import { clock, lastRecorded, makeStore, project, shelf, ui, type Region } from './store'
+import { engine } from './engine'
 import { aboutPhone, sendReport } from './publik'
 import { faults } from './device'
 import { isPhone, plugin } from './studio'
 
 export const MOST = 4000, LEAST = 10, PICTURES = 3
-type Report = { open: boolean; text: string; email: string; pictures: string[]; phone: string; sound: string; state: '' | 'sending' | 'sent'; error: string }
+type Report = { open: boolean; text: string; email: string; pictures: string[]; phone: string; take: string; sound: string; state: '' | 'sending' | 'sent'; error: string }
 /** The text stays here when the page closes, until it is sent. */
-export const report = makeStore<Report>({ open: false, text: '', email: '', pictures: [], phone: '', sound: '', state: '', error: '' })
+export const report = makeStore<Report>({ open: false, text: '', email: '', pictures: [], phone: '', take: '', sound: '', state: '', error: '' })
 
 const pages: string[] = [], messages: string[] = []
 const keep = (list: string[], text: string, most: number) => { if (text && list.at(-1) !== text) list.push(text.slice(0, 160)); if (list.length > most) list.shift() }
 ui.on(() => {
   const u = ui.get(), said = typeof u.toast === 'string' ? u.toast : ''
-  keep(pages, [u.screen, u.slot ?? (u.mixer ? 'mixer' : u.trackView && 'track') ?? u.sheet].filter(Boolean).join('/'), 8)
+  // The tools of a region are one slot: the panel says which one the person used.
+  keep(pages, [u.screen, u.slot ?? (u.mixer ? 'mixer' : u.trackView && 'track') ?? u.sheet, u.slot === 'regionToolbar' && u.panel?.replace(/:.*/, '')].filter(Boolean).join('/'), 8)
   if (/could not|cannot|failed|not open|error/i.test(said)) keep(messages, said, 5)
 })
 window.addEventListener('error', e => keep(messages, e.message, 5))
@@ -24,11 +26,29 @@ let broken = ''
 /** A page broke (broken.tsx): the error, the page, and the place in the app file. */
 export const broke = (e: unknown) => { broken = [String(e), pages.at(-1), e instanceof Error && /[\w-]+\.js:\d+:\d+/.exec(e.stack ?? '')?.[0]].filter(Boolean).join(', ').slice(0, 240) }
 
-export const details = () => [report.get().phone, broken && `Broken page: ${broken}`, report.get().sound && `Sound: ${report.get().sound}`, `Pages: ${pages.join(' > ')}`, faults.length && `Problems: ${faults.join(' | ')}`, messages.length && `Messages: ${messages.join(' | ')}`].filter(Boolean).join('\n').slice(0, 950)
+/** Why a person may not hear the last take. No names of songs or tracks, and no sound. */
+async function takeFacts() {
+  const last = lastRecorded
+  if (!last) return 'none'
+  const long = `${last.seconds.toFixed(1)} s`
+  if (last.notes) return `${long}, notes of an instrument, no microphone`
+  if (!last.clip) return `${long}, no sound file`
+  const peak = await engine.measure(last.clip).then(m => m.peak > -119 ? `peak ${Math.round(m.peak)} dB` : 'only zeros', () => 'peak unknown')
+  const { tracks } = project.get(), has = (r: Region) => r.clip === last.clip || !!r.takes?.some(k => k.clip === last.clip)
+  const track = tracks.find(t => t.regions.some(has))
+  if (!track) return `${long}, ${peak}, not in the song now`
+  const r = track.regions.find(has)!
+  return [long, peak, track.muted && 'track muted', !track.solo && tracks.some(t => t.solo) && 'another track solo', track.vol === 0 && 'track volume 0',
+    clock.get() >= r.start + r.dur - .05 && 'play line after it'].filter(Boolean).join(', ')
+}
+
+// The last take comes early: the text is cut at its end.
+export const details = () => [report.get().phone, broken && `Broken page: ${broken}`, report.get().take && `Last take: ${report.get().take}`, report.get().sound && `Sound: ${report.get().sound}`, `Pages: ${pages.join(' > ')}`, faults.length && `Problems: ${faults.join(' | ')}`, messages.length && `Messages: ${messages.join(' | ')}`].filter(Boolean).join('\n').slice(0, 950)
 
 export function openReport() {
   report.set({ open: true, error: '', state: report.get().state === 'sending' ? 'sending' : '' })
   aboutPhone().then(phone => report.set({ phone }))
+  takeFacts().then(take => report.set({ take }))
   if (isPhone) plugin.facts().then(r => report.set({ sound: r.text.slice(0, 500) }), () => { /* the report goes without it */ })
 }
 /** From the menu of the app's icon: a text field below the page must not keep the keyboard. */

@@ -663,3 +663,14 @@ LIVE
 TURN IT UP
 SOUND ON
 *Hz
+*, notes of an instrument, no microphone
+*, no sound file
+peak * dB
+only zeros
+peak unknown
+*, *, not in the song now
+track muted
+another track solo
+track volume 0
+play line after it
+Last take: *
