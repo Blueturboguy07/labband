@@ -25,6 +25,8 @@
 .ruler button.band { position: absolute; top: 0; height: 24px; background: var(--brand-band); }
 .ruler button.band.on { background: var(--brand-band-on); }
 .ruler .grab { position: absolute; top: 0; bottom: 0; width: 24px; }
+.ruler .grab::before { content: ""; position: absolute; left: 10px; top: 0; width: 6px; height: 6px; background: var(--brand); clip-path: polygon(0 0, 100% 0, 0 100%); }
+.ruler .grab:last-child::before { left: 8px; clip-path: polygon(0 0, 100% 0, 100% 100%); }
 .mark { position: absolute; left: 50%; top: 0; bottom: calc(var(--bar) + 52px); width: 0; z-index: 2; pointer-events: none; }
 .mark div { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255, 255, 255, .11); }
 /* The box that chooses regions, and the line around the chosen ones. */

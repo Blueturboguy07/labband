@@ -88,6 +88,14 @@ export function touched(tracks: { high: number; size: number; regions: { id: str
     return at < end && at + t.high > top ? t.regions.filter(r => r.from < to && r.to > from).map(r => r.id) : []
   })
 }
+/** So near to the edge of the lanes (px), a finger that holds something scrolls the song: -1 = back, 1 = on. */
+export const EDGE = 28
+export const edgeWay = (x: number, left: number, right: number) => x < left + EDGE ? -1 : x > right - EDGE ? 1 : 0
+/** The new place (in bars) of one end of the cycle band, 0 = its start. With Snap it goes in beats. The band stays one beat long. */
+export function bandEnd([from, to]: [number, number], end: 0 | 1, at: number, beats: number, snap: boolean) {
+  const x = snap ? Math.round(at * beats) / beats : at
+  return end ? Math.max(from + 1 / beats, x) : Math.max(0, Math.min(to - 1 / beats, x))
+}
 /** Fader position (0..1) to dB: 0 dB at .708, +6 dB at the right end, silence at the left end. */
 export const faderDb = (t: number) => t <= .0005 ? -Infinity : 6 + 40 * Math.log10(t)
 export const dbText = (db: number, plus = true) => db === -Infinity ? '-∞ dB' : `${plus && db > .049 ? '+' : ''}${(Math.abs(db) < .05 ? 0 : db).toFixed(1)} dB`
