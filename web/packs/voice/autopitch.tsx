@@ -5,6 +5,7 @@ import { Icon, Pop, Slider } from '../../ui'
 import { PITCH_SETS, pitchGlyph } from '../../ui/art'
 import { drag, SLOP, still } from '../../feel'
 import { engine } from '../../engine'
+import { say } from '../../device'
 import type { SlotProps } from '../../routes'
 import { Panel, closePanel, low } from '../../screens/Panel'
 import { ALL, current, vx } from './state'
@@ -100,7 +101,7 @@ export function AutoPitch(_: SlotProps) {
       if (!live) return
       vx.set(k ? { detect: false, keyRoot: ROOTS[k.root], scale: k.minor ? 'Minor' : 'Major' } : { detect: false })
       if (!k) ui.set({ toast: 'No key found on this track' })
-    }, () => live && vx.set({ detect: false }))
+    }, e => { if (live) { vx.set({ detect: false }); ui.set({ toast: say(e) }) } })
     return () => { live = false }
   }, [v.detect])
   // The chosen root and scale are in sight when the card opens.

@@ -191,6 +191,12 @@ fn text<'a>(v: &'a Value, key: &str) -> Res<&'a str> { v[key].as_str().ok_or(for
 fn samples(seconds: f64) -> i64 { (seconds * SR as f64).round() as i64 }
 fn hash(x: impl Hash) -> u64 { let mut h = DefaultHasher::new(); x.hash(&mut h); h.finish().max(2) }
 fn list(v: &Value) -> &[Value] { v.as_array().map_or(&[], Vec::as_slice) }
+/// The parts of `part` samples in which this track plays.
+fn played(t: &Track, part: i64) -> Vec<i64> {
+    let spans: Vec<(i64, i64)> = t.pieces.iter().map(|p| (p.at, p.at + p.len)).chain(t.hits.iter().map(|h| (h.at, h.at + h.len))).collect();
+    let end = spans.iter().map(|s| s.1).max().unwrap_or(0);
+    (0..end / part + 1).map(|i| i * part).filter(|a| spans.iter().any(|(x, y)| *x < a + part && y > a)).collect()
+}
 fn hits(v: &Value) -> Vec<Hit> {
     let mut out: Vec<Hit> = list(v).iter().filter_map(|h| Some(Hit { at: samples(h[0].as_f64()?), len: samples(h[1].as_f64()?).max(1), note: h[2].as_i64()? as i32, vel: h[3].as_f64()? as f32 })).collect();
     out.sort_by_key(|h| h.at);
@@ -628,7 +634,7 @@ impl Control {
                     shared.progress.store((n * 100 / all) as u32, Relaxed);
                     (t.vol, t.pan, t.silent) = (0.707_945_8, 0.5, false); t.volume.clear(); t.pans.clear();
                     // At most 32 s, spread over the parts where the track plays.
-                    let busy: Vec<i64> = (0..end / PART + 1).map(|i| i * PART).filter(|a| t.pieces.iter().map(|p| (p.at, p.at + p.len)).chain(t.hits.iter().map(|h| (h.at, h.at + h.len))).any(|(x, y)| x < a + PART && y > *a)).collect();
+                    let busy = played(t, PART);
                     let mut audio = vec![];
                     for i in 0..busy.len().min(8) {
                         let from = busy[i * busy.len() / busy.len().min(8)];
@@ -666,14 +672,21 @@ impl Control {
                 let song = std::mem::take(&mut self.song);
                 let (mut plan, _) = self.plan(&song, true);
                 self.song = song;
-                let want = id(&v);
-                let Some(t) = plan.tracks.iter_mut().find(|t| t.id == want) else { return Ok(Value::Null) };
-                let end = t.pieces.iter().map(|p| p.at + p.len).chain(t.hits.iter().map(|h| h.at + h.len)).max().unwrap_or(0).min(SR * 240);
+                let (want, key) = (id(&v), cmd == "clip.key");
+                let Some(t) = plan.tracks.iter_mut().find(|t| t.id == want) else { return if key { Err("track_empty".into()) } else { Ok(Value::Null) } };
+                // Regions, but no sound for any of them.
+                if key && t.pieces.is_empty() && t.hits.is_empty() && list(&self.song["tracks"]).iter().any(|t| t["id"] == v["track"] && !list(&t["audio"]).is_empty()) { return Err("clip_missing".into()) }
+                let end = t.pieces.iter().map(|p| p.at + p.len).chain(t.hits.iter().map(|h| h.at + h.len)).max().unwrap_or(0).min(if key { i64::MAX } else { SR * 240 });
+                // 4 minutes are enough. The key takes them from the places where the track plays, spread over the whole track.
+                const PART: i64 = SR * 4;
+                let mut parts = if key { played(t, PART) } else { (0..end).step_by(PART as usize).collect() };
+                if parts.len() > 60 { parts = (0..60).map(|i| parts[i * parts.len() / 60]).collect() }
                 t.tune = None; t.vol = 0.707_945_8; t.pan = 0.5; t.silent = false; t.volume.clear(); t.pans.clear(); t.fx.clear();
                 t.strip = Some(Box::new(Strip::new(matches!(*t.sound, Sound::Keys(_)), None, vec![], false)));
-                let mut mono = Vec::with_capacity(end as usize);
-                let mut pos = 0;
-                while pos < end { let n = CHUNK.min((end - pos) as usize); let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); t.render(Now::file(pos), false, None, 24_000.0, &mut l[..n], &mut r[..n]); for i in 0..n { mono.push((l[i] + r[i]) * 0.5) } pos += n as i64 }
+                // Two sides that cancel each other still have a key.
+                let right = if key { 0.6 } else { 1.0 };
+                let mut mono = Vec::with_capacity(parts.len() * PART as usize);
+                for from in parts { let (mut pos, end) = (from, end.min(from + PART)); while pos < end { let n = CHUNK.min((end - pos) as usize); let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); t.render(Now::file(pos), false, None, 24_000.0, &mut l[..n], &mut r[..n]); for i in 0..n { mono.push((l[i] + r[i] * right) * 0.5) } pos += n as i64 } }
                 if cmd == "clip.notes" { return Ok(json!(clip::notes(&mono))) }
                 if cmd == "clip.midi" {
                     // Drums have hits but almost no steady tones.
@@ -685,6 +698,7 @@ impl Control {
                     let beat = drums.len() >= 3 && sung < 0.3 * loud;
                     return Ok(json!({"kind": if beat { "drums" } else { "voice" }, "notes": if beat { drums } else { notes }}));
                 }
+                if mono.iter().all(|s| s.abs() < 1e-4) { return Err("track_empty".into()) }
                 return Ok(clip::key(&mono).map_or(Value::Null, |(root, minor)| json!({"root": root, "minor": minor})));
             }
             // Sound files that no project uses any more.

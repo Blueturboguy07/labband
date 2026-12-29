@@ -173,37 +173,63 @@ pub fn denoise(c: &Clip) -> Clip {
     Clip { audio: out.into(), stereo: c.stereo }
 }
 
-/// Finds the key from the strength of the twelve notes. None = no clear notes.
-pub fn key(pieces: &[f32]) -> Option<(i32, bool)> {
-    const LOW: usize = 40; const COUNT: usize = 48; const LEN: usize = 8192;
-    let mut chroma = [0.0f64; 12];
-    let waves: Vec<f64> = (0..COUNT).map(|k| std::f64::consts::TAU * 440.0 * (((LOW + k) as f64 - 69.0) / 12.0).exp2() / FS as f64).collect();
-    let fade: Vec<f32> = (0..LEN).map(|i| window(i as f32 / LEN as f32)).collect();
-    // At most 240 windows, spread over the whole sound.
-    let step = (pieces.len() / 240).max(LEN);
-    let mut heard = 0;
-    for start in (0..pieces.len().saturating_sub(LEN)).step_by(step) {
-        let w = &pieces[start..start + LEN];
-        let loud = (w.iter().map(|s| s * s).sum::<f32>() / LEN as f32).sqrt();
-        if loud < 0.004 { continue }
-        heard += 1;
-        let mut power = [0.0f64; COUNT];
-        for (k, wave) in waves.iter().enumerate() {
-            let turn = 2.0 * (wave * 2.0).cos(); // every second sample
-            let (mut a, mut b) = (0.0f64, 0.0f64);
-            for (i, s) in w.iter().enumerate().step_by(2) { let y = (*s * fade[i]) as f64 + turn * a - b; b = a; a = y }
-            power[k] = (a * a + b * b - turn * a * b).max(0.0).sqrt();
+/// Finds the key: the tones that stand out in each moment, put on the twelve notes and compared with the use of the notes in real music. None = no clear notes.
+pub fn key(x: &[f32]) -> Option<(i32, bool)> {
+    const N: usize = 4096; const BIN: f32 = FS / 4.0 / N as f32;
+    // The tones up to 3 kHz are enough, so every fourth sample is enough.
+    let mut low = [0.541, 1.307].map(|q| Bq::new(Shape::Low, 4600.0, q, 0.0));
+    let x: Vec<f32> = x.iter().enumerate().filter_map(|(i, s)| { let y = low[0].run(0, *s); let y = low[1].run(0, y); (i % 4 == 0).then_some(y) }).collect();
+    let power = |p: &[f32]| p.iter().map(|s| s * s).sum::<f32>() / p.len() as f32;
+    // A quiet take counts as much as a loud one: only what is 40 dB below its loudest part is silence.
+    let quiet = (x.chunks(N).map(power).fold(0.0, f32::max) * 1e-4).max(1e-12);
+    let mut fft: Box<dsp::rfft::FftTables<{ N / 2 + 1 }>> = unsafe { Box::<dsp::rfft::FftTables<{ N / 2 + 1 }>>::new_zeroed().assume_init() };
+    fft.init(N);
+    let fade: Vec<f32> = (0..N).map(|i| window(i as f32 / N as f32)).collect();
+    let [mut a, mut s1, mut s2] = [(); 3].map(|_| vec![0.0f32; N]);
+    let [mut re, mut im, mut near] = [(); 3].map(|_| vec![0.0f32; N / 2 + 1]);
+    // The tones of each moment: note number and weight.
+    let mut heard: Vec<Vec<(f32, f32)>> = vec![];
+    for p in x.windows(N).step_by((x.len() / 1500).max(N / 4)) {
+        if power(p) < quiet { continue }
+        for i in 0..N { a[i] = p[i] * fade[i] }
+        fft.forward(&a, &mut re, &mut im, &mut s1, &mut s2);
+        for i in 0..re.len() { re[i] = re[i].hypot(im[i]) }
+        let (from, to) = ((65.0 / BIN) as usize, (3000.0 / BIN) as usize);
+        let top = re[from..to].iter().copied().fold(0.0, f32::max);
+        let mut tones = vec![];
+        for i in from..to {
+            if re[i] < top * 0.01 || re[i] <= re[i - 1] || re[i] < re[i + 1] { continue }
+            // Drums, breath and the noise of a room fill the space between the tones: they are the floor.
+            let wide = 24.max(i / 6); let near = &mut near[..wide + i.min(wide)]; near.copy_from_slice(&re[i - i.min(wide)..i + wide]);
+            let mid = near.len() / 2;
+            let over = re[i] - 8.0 * *near.select_nth_unstable_by(mid, f32::total_cmp).1;
+            if over <= 0.0 { continue }
+            let [l, m, r] = [re[i - 1], re[i], re[i + 1]].map(|v| v.max(1e-12).ln());
+            let at = i as f32 + (0.5 * (l - r) / (l - 2.0 * m + r).min(-1e-6)).clamp(-0.5, 0.5);
+            tones.push((69.0 + 12.0 * (at * BIN / 440.0).log2(), over));
         }
-        let sum: f64 = power.iter().sum::<f64>().max(1e-9);
-        for (k, p) in power.iter().enumerate() { chroma[(LOW + k) % 12] += (p / sum).powi(2) }
+        let top = tones.iter().map(|t| t.1).fold(0.0, f32::max);
+        for t in &mut tones { t.1 = (t.1 / top).powf(0.4) }
+        if !tones.is_empty() { heard.push(tones) }
     }
-    if heard == 0 { return None }
-    const MAJ: [f64; 12] = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
-    const MIN: [f64; 12] = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
-    let mean = chroma.iter().sum::<f64>() / 12.0;
-    let mut best = (f64::MIN, 0, false);
+    // How far the whole sound is beside the tuning of a piano (-0.5..0.5 notes).
+    let (c, s) = heard.iter().flatten().fold((0.0, 0.0), |(c, s), (n, w)| { let a = n * std::f32::consts::TAU; (c + a.cos() * w, s + a.sin() * w) });
+    let off = f32::atan2(s, c) / std::f32::consts::TAU;
+    let mut chroma = [0.0f32; 12];
+    for tones in &heard {
+        let mut one = [0.0f32; 12];
+        // A tone can be a note, or one of the first five harmonics of a lower note.
+        for (n, w) in tones { let mut w = *w; for step in [0.0, 12.0, 19.02, 24.0, 27.86] { let n = n - off - step; one[n.round().rem_euclid(12.0) as usize % 12] += w * (1.0 - 2.0 * (n - n.round()).abs()); w *= 0.5 } }
+        let sum: f32 = one.iter().sum();
+        for i in 0..12 { chroma[i] += one[i] / sum.max(1e-9) }
+    }
+    // How often each step is used in major and in minor (Albrecht and Shanahan 2013, counted in about 1000 pieces).
+    const MAJ: [f32; 12] = [0.238, 0.006, 0.111, 0.006, 0.137, 0.094, 0.016, 0.214, 0.009, 0.080, 0.008, 0.081];
+    const MIN: [f32; 12] = [0.220, 0.006, 0.104, 0.123, 0.019, 0.103, 0.012, 0.214, 0.062, 0.022, 0.061, 0.052];
+    let mean = chroma.iter().sum::<f32>() / 12.0;
+    let mut best = (f32::MIN, 0, false);
     for root in 0..12 { for (minor, shape) in [(false, MAJ), (true, MIN)] {
-        let m = shape.iter().sum::<f64>() / 12.0;
+        let m = shape.iter().sum::<f32>() / 12.0;
         let (mut dot, mut x, mut y) = (0.0, 0.0, 0.0);
         for i in 0..12 { let (a, b) = (chroma[(i + root) % 12] - mean, shape[i] - m); dot += a * b; x += a * a; y += b * b }
         let score = dot / (x * y).sqrt().max(1e-12);

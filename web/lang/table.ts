@@ -1041,6 +1041,7 @@ Formant-Preserving (Beta) | Conserva los formantes (Beta) | Preserva os formante
 Changes the pitch and keeps the natural color of the voice. | Cambia el tono y conserva el color natural de la voz. | Muda o tom e mantém a cor natural da voz.
 Customize the scale: | Personaliza la escala: | Personalize a escala:
 No key found on this track | No se encontró la tonalidad de esta pista | Não achamos o tom desta faixa
+There is no sound on this track yet | Todavía no hay sonido en esta pista | Ainda não há som nesta faixa
 AutoPitch settings | Ajustes de AutoPitch | Ajustes do AutoPitch
 AutoPitch Settings | Ajustes de AutoPitch | Ajustes do AutoPitch
 Detecting the key... | Buscando la tonalidad... | Buscando o tom...

@@ -57,6 +57,7 @@ const TEXT: Record<string, string> = {
   encode_failed: 'The file could not be made',
   no_notes: 'No notes found in this sound',
   no_sound: 'There is no sound to mix yet',
+  track_empty: 'There is no sound on this track yet',
   clip_missing: 'A sound file of this song is missing, so its part is silent',
   zip_damaged: 'This ZIP is damaged. Download it again',
   zip_locked: 'This ZIP has a password. Unpack it first',
