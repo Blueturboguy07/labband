@@ -1,12 +1,19 @@
 // The mixer and the mastering as measured in BandLab 11.39: the level of the master, the order of the tracks, and the gain before the mastering.
 import { strict as is } from 'node:assert'
 import { createServer } from 'vite'
-import { meterOf, placeOf } from './rules.ts'
+import { limiterBars, meterOf, placeOf } from './rules.ts'
 import { GAIN0, autoGain, masterChain } from './packs/edit/master-sound.ts'
 
 // The green part is as long as the sound is high, and 0 dB is its full length. The red part is on only over 0 dB: 300 ms longer than the sound, and 200 ms to go out.
 is.deepEqual([0, .1, .5, .989, 1].map(v => meterOf(v, 1e9).green), [0, .1, .5, .989, 1])
 is.deepEqual([0, 300, 400, 500, 1e9].map(ms => meterOf(1, ms).red), [1, 1, .5, 0, 0])
+
+// Clean Limiter, filmed in BandLab with a tone of -12 dB (left) and -14 dB (right), so -15 and -17 dB of loudness: the bars before it stand at .75 and .717, and behind it (8 dB louder) at .95 and .917.
+const over = [-1e9, -1e9], bars = (l: number, r: number, now: number) => limiterBars([l, r, l + 8, r + 8], over, now)
+is.deepEqual(bars(-15, -17, 0).map(b => +b.high.toFixed(3)), [.75, .717, .95, .917])
+is.deepEqual([null, [-100, -100, -100, -100]].map(db => limiterBars(db, over, 0).map(b => b.high)), [[0, 0, 0, 0], [0, 0, 0, 0]], 'no sound')
+// -8 dB on the left goes over the top, -10 dB on the right does not. The red stays for 1.5 s, and again 1.5 s when it is still too loud then.
+is.deepEqual([[-11, 0], [-11, 1499], [-11, 1500], [-90, 2999], [-90, 3000]].map(([l, now]) => bars(l, -13, now).map(b => +b.red).join('')), ['0010', '0010', '0010', '0010', '0000'])
 
 // A held card: the other cards go out of its way when its middle passes their border. Rows can have different heights.
 const rows = [84, 84, 32, 84]

@@ -186,3 +186,27 @@ fn the_picture_shows_the_sound_behind_the_effect() {
     d.say(json!({"cmd": "scope.set"}));
     assert!(tones().is_none());
 }
+
+/// The pictures of Clean Limiter and Multi-Band Comp: how loud the sound is before and behind the effect, left and right, and how far each band is held down.
+#[test]
+fn the_picture_shows_how_loud_the_sound_goes_in_and_out() {
+    let d = Deck::new("bars");
+    let look = |name: &str, v: &[f64]| {
+        d.song(json!([{"name": name, "v": v}]), json!({}), json!({}));
+        d.say(json!({"cmd": "scope.set", "track": "a", "slot": 0})); d.say(json!({"cmd": "transport.play", "at": 1.0})); d.hear(0.6);
+        let seen: Value = serde_json::from_str(&d.engine.poll()).unwrap();
+        d.say(json!({"cmd": "transport.stop"})); d.hear(0.5);
+        let still: Value = serde_json::from_str(&d.engine.poll()).unwrap();
+        assert!(still["bars"].as_array().unwrap().iter().all(|x| x.as_f64().unwrap() < -90.0) && still["cut"][0].as_f64().unwrap() < 0.1, "{still}");
+        let list = |k: &str| (0..4).map(|i| seen[k][i].as_f64().unwrap()).collect::<Vec<_>>();
+        (list("bars"), list("cut"))
+    };
+    // The tone has 0.05 = -26 dB, so its loudness is -29 dB. The limiter gives 8 dB, and here 6 dB more.
+    let (bars, cut) = look("Clean Limiter", &[6.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    for (x, want) in bars.iter().zip([-29.0, -29.0, -15.0, -15.0]) { assert!((x - want).abs() < 0.3, "{bars:?}") }
+    assert_eq!(cut, [0.0; 4]);
+    let bands = |threshold: f64| { let mut v = vec![]; for hz in [1000.0, 3000.0, 6000.0, 0.0] { v.extend([threshold, hz, 5.0, 100.0, 4.0, 0.0]) } v.extend([0.0, 0.0]); look("Multi-Band Comp", &v) };
+    let ((free, none), (held, cut)) = (bands(0.0), bands(-40.0));
+    assert!(none.iter().all(|x| x.abs() < 0.1) && (8.0..12.0).contains(&cut[0]) && cut[3] < 0.1, "{none:?} {cut:?}");
+    assert!((free[2] - held[2] - cut[0]).abs() < 0.5, "the picture shows what the ear hears: {free:?} {held:?} {cut:?}");
+}

@@ -305,6 +305,25 @@ fn an_ended_take_comes_back_until_a_song_has_it() {
     assert_eq!(next(), Value::Null, "a pad");
 }
 
+/// A phone with a large buffer asks for 4096 frames at once, and the screen reads the levels three times in between.
+#[test]
+fn the_level_stays_between_two_large_blocks() {
+    let mut p = Phone::new("level", 480, 0.0, 1.0, silent());
+    p.halt();
+    let clip = p.file(|i| (i as f32 * 440.0 / 48_000.0 * std::f32::consts::TAU).sin() * 0.5, 48_000, 48_000);
+    p.song(song_of(vec![track("a", json!({"audio": [{"clip": clip, "at": 0.0, "dur": 1.0}]}))], json!({})));
+    p.engine.command(r#"{"cmd": "transport.play", "at": 0.0}"#);
+    let mut seen = vec![];
+    for block in 0..16 {
+        p.engine.process(Some(&[0.1; 4096]), &mut [0.0; 8192]);
+        if block == 2 { std::thread::sleep(std::time::Duration::from_millis(100)) }
+        for _ in 0..3 { let l: Value = serde_json::from_str(&p.engine.poll()).unwrap(); seen.push((l["position"].as_f64().unwrap(), l["left"].as_f64().unwrap(), l["input"].as_f64().unwrap())) }
+    }
+    let sound: Vec<_> = seen.iter().filter(|x| (0.2..0.95).contains(&x.0)).collect();
+    assert!(sound.len() > 9 && sound.iter().all(|x| (x.1 - 0.5).abs() < 0.03 && (x.2 - 0.1).abs() < 1e-3), "{seen:?}");
+    assert_eq!(seen.last().unwrap().1, 0.0, "the level falls when the sound is over");
+}
+
 #[test]
 fn cycle_goes_round_and_seek_moves() {
     let p = Phone::new("cycle", 480, 0.0, 6.0, silent());

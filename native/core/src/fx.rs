@@ -10,6 +10,8 @@ pub type Vals = [f32; VALS];
 pub trait Fx: Send {
     fn set(&mut self, v: &Vals);
     fn run(&mut self, l: &mut [f32], r: &mut [f32]);
+    /// So many dB each band is held down now, for a picture.
+    fn cut(&self) -> [f32; 4] { [0.0; 4] }
 }
 
 /// A knob 0..10 where 5 changes nothing.
@@ -456,6 +458,7 @@ impl Fx for Multi {
         }
         if !self.old { for b in &mut self.tint { b.stereo(l, r) } }
     }
+    fn cut(&self) -> [f32; 4] { self.b.map(|b| -b.g) }
 }
 
 /// Louder or softer starts and tails of each hit.

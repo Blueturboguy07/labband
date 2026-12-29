@@ -33,6 +33,8 @@ pub struct Shared {
     pub input_peak: AtomicU32,
     pub left: AtomicU32,
     pub right: AtomicU32,
+    /// `poll` read the three levels. They stay until the next sound is ready: some phones ask only each 85 ms.
+    pub read: AtomicBool,
     pub sung: AtomicU32,
     pub target: AtomicU32,
     pub voiced: AtomicBool,
@@ -42,9 +44,10 @@ pub struct Shared {
     pub progress: AtomicU32,
 }
 impl Shared {
-    fn raise(cell: &AtomicU32, value: f32) {
-        // The audio thread is the only writer of larger values; `poll` swaps in 0. A lost race costs one meter frame.
-        if value > f32::from_bits(cell.load(Relaxed)) { cell.store(value.to_bits(), Relaxed) }
+    /// The loudest place since the last `poll`. A lost race costs one meter frame.
+    fn level(&self, peak: [f32; 3]) {
+        let new = self.read.swap(false, Relaxed);
+        for (cell, x) in [&self.input_peak, &self.left, &self.right].into_iter().zip(peak) { if new || x > f32::from_bits(cell.load(Relaxed)) { cell.store(x.to_bits(), Relaxed) } }
     }
 }
 
@@ -73,28 +76,33 @@ impl Fingers {
     }
 }
 
-/// The sound behind one effect of one track, for the line in the picture of Visual EQ. While nobody looks, nothing is kept.
+/// The sound at one effect of one track, for its picture: before it (left, right) and behind it. While nobody looks, nothing is kept.
 #[derive(Default)]
-pub struct Scope { /** 0 = nobody looks. */ track: AtomicU64, slot: AtomicU32, at: AtomicU32, tape: OnceLock<Box<[AtomicU32]>>, lab: OnceLock<Lab> }
+pub struct Scope { /** 0 = nobody looks. */ track: AtomicU64, slot: AtomicU32, at: AtomicU32, tape: OnceLock<Box<[AtomicU32]>>, cut: [AtomicU32; 4], lab: OnceLock<Lab> }
+/// What the picture shows: the loudness in dB of 121 tones behind the effect (`Lab::tones`), the loudness in dB of its four sounds, and how far its bands are held down in dB.
+pub struct Seen { pub tones: Vec<f64>, pub bars: [f64; 4], pub cut: [f32; 4] }
 impl Scope {
     pub fn look(&self, to: Option<(u64, u32)>) {
         self.track.store(0, Release);
-        for x in self.tape.get_or_init(|| (0..N).map(|_| AtomicU32::new(0)).collect()).iter() { x.store(0, Relaxed) }
+        for x in self.tape.get_or_init(|| (0..4 * N).map(|_| AtomicU32::new(0)).collect()).iter() { x.store(0, Relaxed) }
         if let Some((track, slot)) = to { self.slot.store(slot, Relaxed); self.track.store(track, Release) }
     }
     fn slot(&self, track: u64) -> Option<usize> { (self.track.load(Acquire) == track).then(|| self.slot.load(Relaxed) as usize) }
-    fn put(&self, x: &[f32]) {
+    fn put(&self, x: &[[f32; CHUNK]; 4], n: usize, cut: &[f32; 4]) {
         let Some(tape) = self.tape.get() else { return };
         let at = self.at.load(Relaxed) as usize;
-        for (i, s) in x.iter().enumerate() { tape[(at + i) % N].store(s.to_bits(), Relaxed) }
-        self.at.store(((at + x.len()) % N) as u32, Release);
+        for (x, tape) in x.iter().zip(tape.chunks(N)) { for (i, s) in x[..n].iter().enumerate() { tape[(at + i) % N].store(s.to_bits(), Relaxed) } }
+        for (to, c) in self.cut.iter().zip(cut) { to.store(c.to_bits(), Relaxed) }
+        self.at.store(((at + n) % N) as u32, Release);
     }
-    /// The newest 43 ms as loudness in dB of 121 tones (`Lab::tones`). Not for the audio thread.
-    pub fn tones(&self) -> Option<Vec<f64>> {
+    /// The newest 43 ms. Not for the audio thread.
+    pub fn seen(&self) -> Option<Seen> {
         if self.track.load(Acquire) == 0 { return None }
         let (tape, at) = (self.tape.get()?, self.at.load(Acquire) as usize);
-        let x: Vec<f32> = (0..N).map(|i| f32::from_bits(tape[(at + i) % N].load(Relaxed))).collect();
-        Some(self.lab.get_or_init(Lab::new).tones(&x))
+        let x = |k: usize, i: usize| f32::from_bits(tape[k * N + (at + i) % N].load(Relaxed));
+        let behind: Vec<f32> = (0..N).map(|i| (x(2, i) + x(3, i)) * 0.5).collect();
+        let bars = std::array::from_fn(|k| 10.0 * ((0..N).map(|i| (x(k, i) as f64).powi(2)).sum::<f64>() / N as f64).max(1e-10).log10());
+        Some(Seen { tones: self.lab.get_or_init(Lab::new).tones(&behind), bars, cut: std::array::from_fn(|k| f32::from_bits(self.cut[k].load(Relaxed))) })
     }
 }
 
@@ -157,12 +165,14 @@ pub struct Audio {
     pub back: f32,
     /// `Shared::clock` of this piece.
     pub clock: i64,
+    /// Peak of the microphone, left and right in this callback.
+    pub peak: [f32; 3],
 }
 
 impl Audio {
     pub fn new(inbox: Consumer<Msg>, trash: Producer<Trash>, shared: Arc<Shared>) -> Self {
         Self { inbox, trash, shared, plan: Box::new(Plan::empty()), ear: Ear::new(), master: Master::new(), recording: None, calibration: None, jam: None, preview: None,
-            playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0, back: 1.0, clock: 0 }
+            playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0, back: 1.0, clock: 0, peak: [0.0; 3] }
     }
     fn discard(&mut self, item: Trash) {
         // A full queue leaks the item. That is safer than a free on this thread.
@@ -270,6 +280,7 @@ impl Audio {
             at += n;
         }
         let s = &self.shared;
+        s.level(std::mem::take(&mut self.peak));
         s.position.store(self.pos, Relaxed);
         s.playing.store(self.playing, Relaxed);
         s.recording.store(self.taking.is_some(), Relaxed);
@@ -287,7 +298,7 @@ impl Audio {
 
     fn chunk(&mut self, mic: &[f32], out: Option<&mut [f32]>) {
         let n = mic.len();
-        Shared::raise(&self.shared.input_peak, mic.iter().fold(0.0, |p, s| p.max(s.abs())));
+        self.peak[0] = mic.iter().fold(self.peak[0], |p, s| p.max(s.abs()));
         if self.calibration.is_some() { return self.calibrate(mic, out) }
         if let Some(r) = self.recording.as_mut() {
             let skip = r.skip.min(n as i64).max(0) as usize;
@@ -322,9 +333,9 @@ impl Audio {
         for t in &mut self.plan.tracks {
             let mine = t.id == self.armed;
             let look = self.shared.scope.slot(t.id);
-            if let Some(s) = &mut t.strip { s.tap = look; if look.is_some() { s.heard = [0.0; CHUNK] } }
+            if let Some(s) = &mut t.strip { s.tap = look; if look.is_some() { (s.heard, s.cut) = ([[0.0; CHUNK]; 4], [0.0; 4]) } }
             t.render(now, self.taking == Some(t.id) && !t.pieces.is_empty(), (hear && mine).then_some(&wet[..n]), self.plan.beat, left, right);
-            if let Some(s) = t.strip.as_ref().filter(|_| look.is_some()) { self.shared.scope.put(&s.heard[..n]) }
+            if let Some(s) = t.strip.as_ref().filter(|_| look.is_some()) { self.shared.scope.put(&s.heard, n, &s.cut) }
             busy |= t.strip.as_ref().is_some_and(|s| s.voices.busy());
         }
         for t in self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)) {
@@ -347,12 +358,10 @@ impl Audio {
         self.step(n);
         self.master.run(left, right);
         if self.back < 1.0 { for i in 0..n { let w = soft(toward(&mut self.back, 1.0, RAMP * 2.0)); left[i] *= w; right[i] *= w } }
-        let mut peak = [0.0f32; 2];
         for i in 0..n {
             out[i * 2] = left[i]; out[i * 2 + 1] = right[i];
-            peak = [peak[0].max(left[i].abs()), peak[1].max(right[i].abs())];
+            self.peak = [self.peak[0], self.peak[1].max(left[i].abs()), self.peak[2].max(right[i].abs())];
         }
-        Shared::raise(&self.shared.left, peak[0]); Shared::raise(&self.shared.right, peak[1]);
     }
 
     fn clicks(&mut self, count_in: bool, left: &mut [f32], right: &mut [f32]) {

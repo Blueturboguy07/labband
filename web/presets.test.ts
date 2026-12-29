@@ -52,5 +52,7 @@ s.switchCustom(); is.ok(s.vx.get().aside); load('Soul'); is.deepEqual([s.vx.get(
 const { fromWords, refine } = await vite.ssrLoadModule('/packs/voice/presets.ts'), one = (name: string, vals: object) => refine([s.link(name, true, vals)], 'louder', (n: string, v: object) => s.link(n, true, v)).find((l: { name: string }) => l.name === name).vals
 is.deepEqual([one('Clean Limiter', { Input: 4, Threshold: -7 }), one('Clean Limiter', { Input: 23 }).Input], [{ Input: 7, Threshold: -7 }, 24])
 is.deepEqual(['rap', 'trap', 'punchy', 'rap with space'].map(w => fromWords(w).find(([n]: [string]) => n === 'BL 1176')[1].Output), [-2.5, -2.5, -2.5, -.5])
+// AutoDetect Key found a key: AutoPitch goes on, as in BandLab. The knob stays where it is, but not at zero.
+for (const knob of [.5, 0]) { s.vx.set({ on: false, knob }); s.tuneTo('C', false); const { on, keyRoot, scale, knob: now } = s.vx.get(); is.deepEqual([on, keyRoot, scale, now], [true, 'C', 'Major', knob || 1]) }
 await vite.close()
 console.log('presets ok')

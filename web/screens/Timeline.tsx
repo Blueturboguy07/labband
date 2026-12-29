@@ -10,6 +10,7 @@ import { grid, LINE } from '../grid'
 import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, pick, play, project, pulled, reach, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
 import { own } from '../lang'
 import { appBox, view } from '../wide'
+import { EDGE, bandEnd, edgeWay } from '../rules'
 
 /** `off`: no sound comes from the track (mute, or another track is solo). Then its color is almost grey. */
 export const colorVar = (t: Pick<Track, 'color'> & { frozen?: boolean }, off = false) => ({ '--c': off ? `var(--mute-${t.color})` : t.frozen ? 'var(--frozen)' : `var(--track-${t.color})` }) as CSSProperties
@@ -127,14 +128,25 @@ export const timeline = {
   },
 }
 
-/** An end of the cycle band moves in beats. The band stays at least one beat long. */
+/** An end of the cycle band moves in beats, or freely with Snap off. The band stays at least one beat long. Like in the reference, the song scrolls while the finger is at the screen edge, so the band reaches each part of a song. */
 function pullBand(e: ReactPointer, end: 'cycleFrom' | 'cycleTo', bar: number) {
   e.stopPropagation()
-  const { beats, cycleFrom, cycleTo } = project.get(), from = end === 'cycleFrom' ? cycleFrom : cycleTo
-  drag(e, { axis: 'x', move: dx => {
-    const at = Math.round((from + dx / bar) * beats) / beats
-    project.set({ [end]: end === 'cycleFrom' ? Math.max(0, Math.min(cycleTo - 1 / beats, at)) : Math.max(cycleFrom + 1 / beats, at) })
-  } })
+  const { beats, cycleFrom, cycleTo, snap } = project.get(), from = end === 'cycleFrom' ? cycleFrom : cycleTo, px = pps(), app = appBox(), grabbed = clock.get() + e.clientX / px
+  let x = e.clientX, frame = 0, last = 0, rolled = false
+  const place = () => {
+    project.set({ [end]: bandEnd([cycleFrom, cycleTo], end === 'cycleFrom' ? 0 : 1, from + (clock.get() + x / px - grabbed) * px / bar, beats, snap) })
+  }
+  const roll = (time: number) => {
+    const way = edgeWay(x, app.left + 56, app.right), at = clock.get()
+    if (way && (way > 0 || at > 0) && project.get().transport === 'stopped') { rolled = true; seek(at + way * ROLL * Math.min(50, time - last) / 1000 / px); place() }
+    last = time
+    frame = requestAnimationFrame(roll)
+  }
+  drag(e, {
+    axis: 'x', start: () => { last = performance.now(); frame = requestAnimationFrame(roll) },
+    move: (_, __, m) => { x = m.clientX; place() },
+    end: () => { cancelAnimationFrame(frame); if (rolled) release() },
+  })
 }
 
 const two = (n: number) => String(n).padStart(2, '0')
@@ -267,7 +279,8 @@ export function spanOf(p: Project, ids: string[]) {
 /** What a finger moves now: a light column marks the region, a thin line marks a cut edge. */
 type Edge = 'start' | 'end' | 'move' | 'loop' | 'stretch'
 export const moving = makeStore<{ id: string | null; edge: Edge }>({ id: null, edge: 'move' })
-const EDGE = 28
+/** px in a second, for an end of the cycle band at the screen edge. */
+const ROLL = 200
 /** Drag a region or one of its ends. A region also goes to another track (`rowAt` gives the track under a y). At the screen edge the song scrolls.
  *  With many chosen regions, all of them move, and an end that moves takes the same end of all others with it.
  *  When the finger goes up, the region cuts what it covers. One drag is one undo step. */

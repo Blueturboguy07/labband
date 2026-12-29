@@ -8,7 +8,7 @@ import { engine } from '../../engine'
 import { say } from '../../device'
 import type { SlotProps } from '../../routes'
 import { Panel, closePanel, low } from '../../screens/Panel'
-import { ALL, current, vx } from './state'
+import { ALL, current, tuneTo, vx } from './state'
 import { B, Choices, I, T, TrackHead, at, clamp } from './parts'
 import { useWide } from '../../wide'
 
@@ -99,8 +99,8 @@ export function AutoPitch(_: SlotProps) {
     let live = true
     engine.key(current()?.id ?? '').then(k => {
       if (!live) return
-      vx.set(k ? { detect: false, keyRoot: ROOTS[k.root], scale: k.minor ? 'Minor' : 'Major' } : { detect: false })
-      if (!k) ui.set({ toast: 'No key found on this track' })
+      if (k) return tuneTo(ROOTS[k.root], k.minor)
+      vx.set({ detect: false }); ui.set({ toast: 'No key found on this track' })
     }, e => { if (live) { vx.set({ detect: false }); ui.set({ toast: say(e) }) } })
     return () => { live = false }
   }, [v.detect])

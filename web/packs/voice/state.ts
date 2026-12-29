@@ -76,6 +76,8 @@ export const vx = {
   /** For the reference pictures: the view part here, the sound part into the track. */
   reset: (p: Partial<View> = {}) => { const s = { ...screen0 } as Record<string, unknown>; for (const k in screen0) if (k in p) s[k] = p[k as keyof View]; store.set(s) },
 }
+/** AutoDetect Key found a key. The voice follows it at once: AutoPitch goes on. */
+export const tuneTo = (keyRoot: string, minor: boolean) => vx.set({ detect: false, keyRoot, scale: minor ? 'Minor' : 'Major', on: true, knob: vx.get().knob || 1 })
 /** The tile "Custom" is a switch: a tap takes the own effects off, the next one brings the same ones back. */
 export const switchCustom = () => { const { aside, preset, chain } = vx.get(); vx.set(aside ?? { preset: null, chain: [], aside: { preset, chain } }) }
 export const soundPart = (p: Partial<View>): Partial<Track> => {

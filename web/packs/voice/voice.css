@@ -82,11 +82,12 @@
 .vx-chips button { height: 31px; padding: 0 10px; border-radius: 8px; background: var(--surface-3); color: var(--muted); }
 .vx-chips button.sel { background: var(--text); color: var(--ink); }
 .vx-graph { --wave: #00c6d1; display: block; width: 100%; touch-action: none; }
-.vx-graph text { fill: #4a5560; font-size: 10.5px; text-anchor: middle; }
+.vx-graph text { fill: #4a5560; text-anchor: middle; } .vx-graph text:not([font-size]) { font-size: 10.5px; }
 .vx-graph text.e { text-anchor: end; }
 .vx-graph text.s { text-anchor: start; }
 .vx-graph text.n { fill: #14171b; font-weight: 600; }
 .vx-graph text.c { fill: var(--wave); }
+.vx-graph .over text + text { fill: var(--rec); }
 .vx-graph .g { stroke: #22272d; fill: none; }
 .vx-graph.eq .g { stroke: #333a41; } .vx-graph.eq text:not(.n) { fill: #6a7584; } .vx-graph.pad text { font-size: 12px; }
 .vx-graph .tones { fill: none; stroke: #8593a6; }
