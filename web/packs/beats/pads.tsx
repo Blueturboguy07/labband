@@ -204,18 +204,19 @@ function Now({ i, pad }: { i: number; pad: Pad }) {
   const ref = useRef<HTMLElement>(null), now = useRef(pad), id = selected().id
   now.current = pad
   useEffect(() => {
-    let frame = 0, on = false
+    let frame = 0, timer = 0, on = false
     const put = () => {
-      frame = requestAnimationFrame(put)
       const line = ref.current!, s = levels.pad?.note === NOTE + i ? levels.pad : null
       if (on !== !!s) { on = !!s; line.style.opacity = on ? '1' : '0' }
-      if (!s) return
+      // In silence it looks as often as the core reports. A page that asks for each picture answers a finger later, and it costs battery.
+      if (!s) { timer = window.setTimeout(put, 33); return }
+      frame = requestAnimationFrame(put)
       const [a, b] = marks(now.current), x = Math.max(0, s.x + (performance.now() - s.at) / 1000 * s.pace)
       line.style.transform = `translateX(${(a + (b - a) * (now.current.trig === 'Loop' ? x % 1 : Math.min(1, x))) * line.parentElement!.clientWidth}px)`
     }
     engine.watch(id, NOTE + i)
     put()
-    return () => { cancelAnimationFrame(frame); engine.watch(null) }
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); engine.watch(null) }
   }, [id, i])
   return <b ref={ref} style={{ opacity: 0 }} aria-hidden />
 }
