@@ -10,6 +10,14 @@ import { device, ear, inputs, lookInputs, noMic, say } from './device'
 import { during, isIphone, plugin, read, run, type Live, type State } from './studio'
 
 const swing = (text: string) => Float32Array.from(atob(text), c => (c.charCodeAt(0) - 128) / 127)
+/** The core tells the place of a pad after each block of sound, and a block has 2 to 85 ms: small differences are its jitter. Large ones are a new start or the next round. */
+export function padAt(was: typeof levels.pad, now: Live['pad'], at: number): typeof levels.pad {
+  if (!now) return null
+  const [note, x, pace] = now
+  if (was?.note !== note || was.pace !== pace) return { note, x, pace, at }
+  const want = was.x + (at - was.at) / 1000 * pace, off = x - want
+  return { note, x: Math.abs(off) > .08 * pace ? x : want + off * .1, pace, at }
+}
 /** A drag changes the song 60 times a second. The core gets the newest state at most this often (ms). */
 const PACE = 40
 const tell = (e: unknown) => ui.set({ toast: say(e) })
@@ -229,6 +237,7 @@ class Phone implements Sound {
     run('live.loop', { track: t.id, ...loop }).catch(() => {})
   }
   scope(track: string | null, slot = 0) { this.loud = []; levels.tones = levels.bars = levels.cut = null; run('scope.set', { track, slot }).catch(() => {}) }
+  watch(track: string | null, note = 0) { levels.pad = null; run('pad.watch', { track, note }).catch(() => {}) }
   private field = ''
   live(track: string, name: string, x?: number, y?: number) {
     const text = JSON.stringify({ cmd: 'live.fx', track, name, x, y })
@@ -333,7 +342,7 @@ class Phone implements Sound {
     const now = performance.now()
     // The core is ahead of the loudspeaker: the master level and the picture of an effect wait until the person hears it. A report comes each 33 ms.
     this.loud.push([now + device.get().latency.outMs - 16, l])
-    while (this.loud[0]?.[0] <= now) { const { left, right, tones = null, bars = null, cut = null } = this.loud.shift()![1]; Object.assign(levels, { left, right, tones, bars, cut }) }
+    while (this.loud[0]?.[0] <= now) { const [at, { left, right, tones = null, bars = null, cut = null, pad }] = this.loud.shift()!; Object.assign(levels, { left, right, tones, bars, cut, pad: padAt(levels.pad, pad, at) }) }
     levels.input = l.input; levels.done = l.progress
     Object.assign(ear, l.tuner)
     if (!this.moving) return

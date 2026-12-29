@@ -45,6 +45,8 @@ export interface Sound {
   live(track: string, effect: string, x?: number, y?: number): void
   /** The picture of an effect is open: `levels.tones` shows the sound behind it. null = closed. */
   scope(track: string | null, slot?: number): void
+  /** The wave of a pad is open: `levels.pad` shows where its sound is. null = closed. */
+  watch(track: string | null, note?: number): void
   /** Plays a sound of the library by its clip name. null = stop. Gives its length in seconds. */
   preview(clip: string | null): Promise<number | void> | void
   /** Musical key of a track: root 0 = C. null = no notes found. */
@@ -98,6 +100,8 @@ export const levels = { input: 0, left: 0, right: 0, take: [] as number[], round
   tones: null as number[] | null,
   /** The loudness in dB at the open effect: left and right before it, left and right behind it. And how many dB each of its bands is held down. */
   bars: null as number[] | null, cut: null as number[] | null,
+  /** The sound of the pad whose wave is open: `at` (ms) the part `x` (0..1) of its cut was over, and one second takes the part `pace`. */
+  pad: null as { note: number; x: number; pace: number; at: number } | null,
   /** Part of slow work that is done, 0..100. */
   done: 0 }
 
@@ -129,6 +133,7 @@ class Silent implements Sound {
   loop() {}
   live() {}
   scope() {}
+  watch() {}
   preview() {}
   play(at: number) { this.counting = false; this.run(at) }
   seek(at: number) { this.at = at }
@@ -173,5 +178,5 @@ export const engine: Sound & { on: (l: Listener) => void; tell: () => Listener }
   on: l => { to = l }, tell: () => to,
   sync: p => sound.sync(p), play: at => sound.play(at), seek: at => sound.seek(at), retime: k => sound.retime(k), ready: () => sound.ready(), record: (t, at, lead) => sound.record(t, at, lead), stop: was => sound.stop(was),
   sample: on => sound.sample(on), pick: (f, how) => sound.pick(f, how), peaks: c => sound.peaks(c), ends: (c, a, b, n) => sound.ends(c, a, b, n), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), merge: (l, a, b, f) => sound.merge(l, a, b, f), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t) => sound.share(n, m, t), render: (n, s, f) => sound.render(n, s, f), bring: (p, n, r) => sound.bring(p, n, r), forget: l => sound.forget(l), delay: () => sound.delay(), setDelay: ms => sound.setDelay(ms),
-  touch: (t, n, v) => sound.touch(t, n, v), heardAt: when => sound.heardAt(when), loop: (t, n) => sound.loop(t, n), preview: n => sound.preview(n), live: (t, e, x, y) => sound.live(t, e, x, y), scope: (t, slot) => sound.scope(t, slot),
+  touch: (t, n, v) => sound.touch(t, n, v), heardAt: when => sound.heardAt(when), loop: (t, n) => sound.loop(t, n), preview: n => sound.preview(n), live: (t, e, x, y) => sound.live(t, e, x, y), scope: (t, slot) => sound.scope(t, slot), watch: (t, note) => sound.watch(t, note),
 }

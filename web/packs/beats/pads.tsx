@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerE
 import { Ask, Dialog, DialogButtons, Field, Icon, Knob, Menu, Sheet } from '../../ui'
 import { SLOP, drag, haptic, muteClick } from '../../feel'
 import { edit, gesture, makeStore, project, shelf, stop, taping, ui, type Track } from '../../store'
-import { engine } from '../../engine'
+import { engine, levels } from '../../engine'
 import { say } from '../../device'
 import { openReport } from '../../report'
 import { Panel } from '../../screens/Panel'
@@ -12,7 +12,7 @@ import { selected, useTrack } from '../../screens/tracks'
 import { KNOBS, kitPads, loopPack, newPad, newLooper, sampler, setData, setPad, touchNote, type Pad } from './song'
 import { Head, I, T, at, bx, pop } from './state'
 import { Browser, KitPage } from './browse'
-import { FINE, WAY, dialText, notch, pinched, zoomed, type Zoom } from './dials'
+import { FINE, WAY, dialText, marked, marks, notch, pinched, zoomed, type Zoom } from './dials'
 import { packInfo } from './library'
 import { NoteEditor } from './notes'
 import { appBox, useWide } from '../../wide'
@@ -198,15 +198,35 @@ export const Pads = ({ t, small, style }: { t: Track; small?: boolean; style?: C
 const Seg = ({ list, value, pick, style }: { list: string[]; value: string; pick: (v: string) => void; style: CSSProperties }) =>
   <div className="bx-seg" style={{ position: 'absolute', left: 16, right: 16, height: 31, ...style }}>{list.map(l => <button key={l} aria-pressed={value === l} className={value === l ? 'on' : ''} onClick={() => pick(l)}>{l}</button>)}</div>
 
+/** The white line at the place that sounds now, as far as the pad plays: by a finger, or by the song. It moves without React. */
+function Now({ i, pad }: { i: number; pad: Pad }) {
+  const ref = useRef<HTMLElement>(null), now = useRef(pad), id = selected().id
+  now.current = pad
+  useEffect(() => {
+    let frame = 0, on = false
+    const put = () => {
+      frame = requestAnimationFrame(put)
+      const line = ref.current!, s = levels.pad?.note === NOTE + i ? levels.pad : null
+      if (on !== !!s) { on = !!s; line.style.opacity = on ? '1' : '0' }
+      if (!s) return
+      const [a, b] = marks(now.current), x = Math.max(0, s.x + (performance.now() - s.at) / 1000 * s.pace)
+      line.style.transform = `translateX(${(a + (b - a) * (now.current.trig === 'Loop' ? x % 1 : Math.min(1, x))) * line.parentElement!.clientWidth}px)`
+    }
+    engine.watch(id, NOTE + i)
+    put()
+    return () => { cancelAnimationFrame(frame); engine.watch(null) }
+  }, [id, i])
+  return <b ref={ref} style={{ opacity: 0 }} aria-hidden />
+}
 /** The sound of the pad. Two fingers make it up to 8 times wider, one finger moves it, and a tap puts the start marker there. A marker goes with one finger: the second finger puts it back. */
 export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
   const box = useRef<HTMLDivElement>(null), [see, setSee] = useState<Zoom>({ z: 1, x: 0 }), now = useRef(see), fingers = useRef(new Map<number, number>()), base = useRef({ z: 1, x: 0, d: 1, mid: 0 }), tap = useRef(true), marker = useRef<(() => void) | null>(null)
-  const set = (p: Partial<Pad>) => setPad(selected(), i, p), show = (v: Zoom) => { now.current = v; setSee(v) }
-  const pull = (e: ReactPointer, end: 'start' | 'end') => {
+  const set = (p: Partial<Pad>) => setPad(selected(), i, p), show = (v: Zoom) => { now.current = v; setSee(v) }, [a, b] = marks(pad)
+  const pull = (e: ReactPointer, side: 0 | 1) => {
     e.stopPropagation()
     if (e.button) return
-    const w = box.current!.clientWidth * see.z, from = pad[end]
-    if (!fingers.current.size) marker.current = drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set({ [end]: end === 'start' ? Math.max(0, Math.min(pad.end - .02, from + dx / w)) : Math.min(1, Math.max(pad.start + .02, from + dx / w)) }), end: gesture.end })
+    const w = box.current!.clientWidth * see.z
+    if (!fingers.current.size) marker.current = drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set(marked(pad, side, (side ? b : a) + dx / w)), end: gesture.end })
     down(e)
   }
   const down = (e: ReactPointer) => {
@@ -228,7 +248,7 @@ export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
       if (f.size) return hold()
       if (marker.current) { marker.current = null; return }
       const pad = sampler(selected()).pads[i]
-      if (tap.current && m.type === 'pointerup' && pad) set({ start: Math.max(0, Math.min(pad.end - .02, (at(m.clientX) + now.current.x) / now.current.z)) })
+      if (tap.current && m.type === 'pointerup' && pad) set(marked(pad, 0, (at(m.clientX) + now.current.x) / now.current.z))
     }
     if (f.size && marker.current) { marker.current(); gesture.drop(); marker.current = null }
     f.set(id, at(x0)); tap.current = f.size === 1; hold()
@@ -236,9 +256,9 @@ export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
   }
   const n = 220 * 2 ** Math.ceil(Math.log2(see.z)), wave = useMemo(() => <PadWave pad={pad} n={n} whole />, [pad, n])
   return <div ref={box} className={see.z > 1 ? 'bx-wavebox wider' : 'bx-wavebox'} style={{ '--p': `var(${COLORS[pad.color]})` } as CSSProperties} onPointerDown={down}><div className="all" style={{ left: `${-see.x * 100}%`, width: `${see.z * 100}%` }}>{wave}
-    <u style={{ left: 0, width: `${pad.start * 100}%` }} /><u style={{ right: 0, width: `${(1 - pad.end) * 100}%` }} />
-    <i className="a" role="slider" aria-label="Sample start" aria-valuenow={Math.round(pad.start * 100)} style={{ left: `${pad.start * 100}%` }} onPointerDown={e => pull(e, 'start')} />
-    <i className="z" role="slider" aria-label="Sample end" aria-valuenow={Math.round(pad.end * 100)} style={{ left: `${pad.end * 100}%` }} onPointerDown={e => pull(e, 'end')} /></div></div>
+    <u style={{ left: 0, width: `${a * 100}%` }} /><u style={{ right: 0, width: `${(1 - b) * 100}%` }} /><Now i={i} pad={pad} />
+    <i className="a" role="slider" aria-label="Sample start" aria-valuenow={Math.round(a * 100)} style={{ left: `${a * 100}%` }} onPointerDown={e => pull(e, 0)} />
+    <i className="z" role="slider" aria-label="Sample end" aria-valuenow={Math.round(b * 100)} style={{ left: `${b * 100}%` }} onPointerDown={e => pull(e, 1)} /></div></div>
 }
 /** The box in place of the editor while a pad is on the finger. */
 const Bin = () => { const over = carry.use(c => c.to === BIN); return <div data-bin className={over ? 'bx-waste hot' : 'bx-waste'}><Icon name="trash" size={26} /><span className="t">{over ? 'Release to delete' : 'Drag here to delete'}</span></div> }

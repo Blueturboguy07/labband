@@ -1,6 +1,7 @@
 // The six dials of a sampler pad, measured in BandLab 11.39: how far the finger goes, the steps and the text of each value.
 // native/core/src (control.rs `Pad`, synth.rs `Tint`) makes the sound with the same laws.
 import { dbText, faderDb, panText } from '../../rules.ts'
+import type { Pad } from './song'
 
 /** px of the finger for the full way of a dial, and of Pitch (Fine). */
 export const WAY = 170, FINE = 447
@@ -26,3 +27,12 @@ export type Zoom = { z: number; x: number }
 export const zoomed = (z: number, x: number): Zoom => { const n = Math.min(8, Math.max(1, z)); return { z: n, x: Math.min(n - 1, Math.max(0, x)) } }
 /** Two fingers `d` apart with their middle at `mid` (parts of the box). `from` is the picture when the second finger came down. The place between the fingers stays between them. */
 export const pinched = (from: Zoom & { d: number; mid: number }, d: number, mid: number) => { const { z } = zoomed(from.z * d / from.d, 0); return zoomed(z, (from.mid + from.x) / from.z * z - mid) }
+
+/** The two markers in the picture of the sound (0..1). A pad that plays backwards has its picture turned around, and its markers too: the same part sounds, from the left to the right. */
+export const marks = ({ start, end, reversed }: Pick<Pad, 'start' | 'end' | 'reversed'>): [number, number] => reversed ? [1 - end, 1 - start] : [start, end]
+/** Puts the left (0) or the right (1) marker to a place in the picture. They stay 2 % apart. */
+export function marked(p: Pick<Pad, 'start' | 'end' | 'reversed'>, side: 0 | 1, x: number) {
+  let [a, b] = marks(p)
+  if (side) b = Math.min(1, Math.max(a + .02, x)); else a = Math.max(0, Math.min(b - .02, x))
+  return p.reversed ? { start: 1 - b, end: 1 - a } : { start: a, end: b }
+}
