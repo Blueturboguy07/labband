@@ -267,9 +267,9 @@ pub fn example(kind: &str, name: &str, tempo: f64, key: Key, genre: &str) -> Cli
             let b = 24_000i64;
             let mut hits: Vec<Hit> = [0, 7, 3, 12, 10, 7, 3].iter().enumerate().map(|(i, n)| Hit { at: i as i64 * b / 2, len: b / 2, note: base + n, vel: 0.75 }).collect();
             for n in if low { vec![0] } else { vec![0, 3, 7] } { hits.push(Hit { at: b * 4, len: b * 2, note: base + n, vel: 0.8 }) }
-            // Here `genre` holds the four knobs of a big instrument.
+            // Here `genre` holds the knobs of an instrument.
             let dials: Vec<f32> = genre.split(',').filter_map(|x| x.parse().ok()).collect();
-            let patch = if let [a, b, c, d] = dials[..] { dialed(name, [a, b, c, d]) } else { patch(name) };
+            let patch = if dials.is_empty() { patch(name) } else { dialed(name, &dials) };
             level(play(&Sound::Keys(patch), &hits, b as usize * 8), 0.75)
         }
     }

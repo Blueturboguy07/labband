@@ -354,7 +354,7 @@ impl Control {
         let key = v["key"].as_str().and_then(loops::Key::read).unwrap_or(loops::Key { root: 4, minor: true });
         let name = |k: &str| v[k].as_str().unwrap_or("").to_string();
         let sound = match v["k"].as_str() {
-            Some("keys") => Sound::Keys(match v["dials"].as_array() { Some(d) => dialed(&name("inst"), [0, 1, 2, 3].map(|i| d.get(i).and_then(Value::as_f64).unwrap_or(0.5) as f32)), None => patch(&name("inst")) }),
+            Some("keys") => Sound::Keys(match v["dials"].as_array() { Some(d) => dialed(&name("inst"), &d.iter().map(|x| x.as_f64().unwrap_or(0.5) as f32).collect::<Vec<_>>()), None => patch(&name("inst")) }),
             Some("drums") => { let kit = name("kit"); Sound::Drums((0..DRUMS).map(|i| Arc::new(drum(&kit, i))).collect()) }
             Some("loops") => Sound::Loops(loops::pack(&name("pack"), or(v, "tempo", 110.0), key, &name("genre"))),
             Some("pads") => {

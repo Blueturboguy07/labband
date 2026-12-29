@@ -799,7 +799,7 @@ fn finds_the_key() {
 
 #[test]
 fn every_instrument_drum_and_loop_sounds() {
-    for name in ["Glass 808", "Glass Sim", "Radio Code", "Suspended 5th", "Rewind Bass", "Studio Grand", "Grand Piano", "Dark Grand", "Bright Piano", "Acid Bass", "Round Bass", "Grit Bass", "Sub Drop", "Neon Saw", "Soft Square", "Night Lead", "Glide Lead", "Warm Section", "Solo Violin", "Pizzicato", "Cello Bed", "Horn Stack", "Muted Trumpet", "Low Brass", "Sax Lead", "guitar", "pluck", "bell"] {
+    for name in ["Glass 808", "Glass Sim", "Radio Code", "Suspended 5th", "Rewind Bass", "Studio Grand", "Grand Piano", "Dark Grand", "Bright Piano", "Acid Bass", "Round Bass", "Grit Bass", "Sub Drop", "Neon Saw", "Soft Square", "Night Lead", "Glide Lead", "Warm Section", "Solo Violin", "Pizzicato", "Cello Bed", "Horn Stack", "Muted Trumpet", "Low Brass", "Sax Lead", "Sine", "Triangle", "Square", "Saw", "guitar", "pluck", "bell"] {
         for note in [33, 60, 84] {
             let x = synth::play(&synth::Sound::Keys(synth::patch(name)), &[synth::Hit { at: 0, len: 24_000, note, vel: 0.8 }], 240_000);
             let peak = x.iter().fold(0.0f32, |a, s| a.max(s.abs()));
@@ -844,7 +844,7 @@ fn a_beat_has_more_than_drums() {
 fn every_knob_of_an_instrument_works() {
     let start = [("Glass 808", [0.35, 0.0, 0.57, 0.43]), ("Radio Code", [1.0, 0.83, 0.0, 0.0]), ("Suspended 5th", [0.8, 0.17, 1.0, 0.67]), ("Rewind Bass", [0.31, 0.0, 0.31, 0.0])];
     // Two notes that touch, then silence: glide and release can be heard.
-    let sound = |name: &str, v: [f32; 4]| synth::play(&synth::Sound::Keys(synth::dialed(name, v)), &[synth::Hit { at: 0, len: 24_000, note: 36, vel: 0.8 }, synth::Hit { at: 23_000, len: 24_000, note: 48, vel: 0.8 }], 96_000);
+    let sound = |name: &str, v: [f32; 4]| synth::play(&synth::Sound::Keys(synth::dialed(name, &v)), &[synth::Hit { at: 0, len: 24_000, note: 36, vel: 0.8 }, synth::Hit { at: 23_000, len: 24_000, note: 48, vel: 0.8 }], 96_000);
     for (name, v) in start {
         for i in 0..4 {
             let at = |x: f32| { let mut w = v; w[i] = x; sound(name, w) };
@@ -1113,7 +1113,7 @@ fn another_instrument_uses_no_memory_in_the_callback() {
     let keys = |i: &str| json!({"k": "keys", "inst": i});
     let pads = |x: f64| json!({"k": "pads", "kit": "Festival", "key": "E Minor", "pads": (0..16).map(|i| json!({"voice": i, "trig": 1, "knobs": [x]})).collect::<Vec<_>>()});
     let mut top = 0.0f32;
-    for sound in [keys("Studio Grand"), keys("Pizzicato"), keys("pluck"), keys("guitar"), keys("Neon Saw"), keys("Night Lead"), pads(0.7), pads(0.6), json!({"k": "drums", "kit": "808"}), keys("Pizzicato"), json!({"k": "loops", "pack": "Pack 1", "tempo": 120, "key": "A Minor", "genre": "Trap"}), keys("Glass 808")] {
+    for sound in [keys("Studio Grand"), keys("Pizzicato"), keys("pluck"), keys("guitar"), keys("Neon Saw"), keys("Night Lead"), pads(0.7), pads(0.6), json!({"k": "drums", "kit": "808"}), keys("Pizzicato"), json!({"k": "loops", "pack": "Pack 1", "tempo": 120, "key": "A Minor", "genre": "Trap"}), keys("Glass 808"), keys("Sine"), keys("Saw"), keys("Studio Grand")] {
         ask(json!({"cmd": "session.set", "song": song_of(vec![track("t", json!({"sound": sound}))], json!({}))}));
         for note in [2, 40, 44, 48, 60] { for _ in 0..2 {
             let mut out = [0.0f32; 384];

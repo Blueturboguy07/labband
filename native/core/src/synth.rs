@@ -2,7 +2,7 @@
 use crate::bits::*;
 use crate::fx::Svf;
 use crate::disk::Samples;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub struct Clip { pub audio: Samples, pub stereo: bool }
 impl Clip {
@@ -24,7 +24,37 @@ impl Clip {
 
 // ---- instruments ----
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Body { /** Sine partials that fall. */ Bars, /** Plucked string. */ String, /** Saw, square or pulse through a filter. */ Waves, /** Two sines, one moves the other. */ Fm, /** Low sine with a drop. */ Boom }
+pub enum Body { /** Sine partials that fall. */ Bars, /** Plucked string. */ String, /** Saw, square or pulse through a filter. */ Waves, /** Two sines, one moves the other. */ Fm, /** Low sine with a drop. */ Boom, /** One plain wave from a table without harmonics that the sample rate cannot hold. */ Plain(Form) }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Form { Sine, Triangle, Square, Saw }
+/// The plain waves have five dials (0..1): Cutoff, Resonance, Attack, Release, Detune. web/packs/beats/song.ts `DIALS` starts with the same numbers.
+pub const PLAIN: [f32; 5] = [1.0, 0.0, 0.0, 0.2, 0.0];
+/// One round of each wave, for each of 36 groups of three notes. Its harmonics end under 20 kHz, also with full Detune.
+static ROUNDS: OnceLock<[Vec<Vec<f32>>; 4]> = OnceLock::new();
+const LOWEST: i32 = 21;
+fn rounds() -> [Vec<Vec<f32>>; 4] {
+    use std::f64::consts::{PI, TAU};
+    // One sample before the start and two after the end: the curve between the samples needs them.
+    let ready = |w: &[f64]| (0..w.len() + 3).map(|k| w[(k + w.len() - 1) % w.len()] as f32).collect::<Vec<f32>>();
+    let mut all = [vec![ready(&(0..256).map(|j| (j as f64 / 256.0 * TAU).sin()).collect::<Vec<_>>())], vec![], vec![], vec![]];
+    let (mut done, mut sum, mut round) = (0, [vec![], vec![], vec![]], vec![]);
+    // From the highest notes down, so every group only adds its harmonics.
+    for i in (0..36).rev() {
+        let top = 440.0 * ((LOWEST + 3 * i + 2 - 69) as f64 / 12.0 + 0.05).exp2();
+        let most = ((20_000.0 / top) as usize).max(1);
+        let size = (most * 16).next_power_of_two().clamp(256, 4096);
+        if round.len() != size { round = (0..size).map(|j| (j as f64 / size as f64 * TAU).sin()).collect::<Vec<f64>>(); sum = [0; 3].map(|_| vec![0.0; size]); done = 0 }
+        for k in done + 1..=most {
+            let n = k as f64;
+            // Triangle, square, saw. Each begins at 0 and goes up.
+            let part = if k % 2 == 1 { [if k % 4 == 1 { 8.0 } else { -8.0 } / (PI * PI * n * n), 4.0 / (PI * n), 2.0 / (PI * n)] } else { [0.0, 0.0, -2.0 / (PI * n)] };
+            for (w, g) in sum.iter_mut().zip(part).filter(|x| x.1 != 0.0) { for (j, y) in w.iter_mut().enumerate() { *y += round[j * k & (size - 1)] * g } }
+        }
+        done = most;
+        for (list, w) in all[1..].iter_mut().zip(&sum) { list.insert(0, ready(w)) }
+    }
+    all
+}
 /// `a d s r` in seconds (`s` = level). `cut` = filter in octaves over the note, `sweep` = its movement.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Patch { pub body: Body, a: f32, d: f32, s: f32, r: f32, cut: f32, sweep: f32, q: f32, detune: f32, square: f32, sub: f32, noise: f32, vib: f32, ratio: f32, index: f32, bright: f32, ring: f32, drive: f32, gain: f32, pub mono: bool, glide: f32, crush: f32, /** Breath over the note. */ air: f32, /** Slow wave on the filter, in octaves and Hz. */ wave: f32, pace: f32 }
@@ -59,6 +89,7 @@ pub fn patch(name: &str) -> Patch {
         "Muted Trumpet" => Patch { square: 0.5, cut: 3.2, q: 2.4, a: 0.025, s: 0.85, r: 0.1, vib: 0.16, gain: 0.65, ..p },
         "Low Brass" => Patch { detune: 0.1, cut: 1.4, sweep: 1.4, a: 0.05, d: 0.4, s: 0.8, r: 0.2, sub: 0.4, gain: 0.7, ..p },
         "Sax Lead" => Patch { square: 0.55, cut: 2.6, sweep: 0.8, a: 0.03, s: 0.85, r: 0.12, vib: 0.24, noise: 0.05, gain: 0.7, ..p },
+        "Sine" | "Triangle" | "Square" | "Saw" => dialed(name, &PLAIN),
         // Sounds that only our own loops use.
         "pluck" => Patch { body: String, ring: 0.7, bright: 0.6, r: 0.2, gain: 1.1, ..p },
         "guitar" => Patch { body: String, ring: 1.0, bright: 0.4, r: 0.25, gain: 1.1, ..p },
@@ -75,10 +106,18 @@ pub fn patch(name: &str) -> Patch {
     }
 }
 
-/// The big instruments with their four knobs (0..1), in the order of the screen.
-pub fn dialed(name: &str, v: [f32; 4]) -> Patch {
+/// The instruments with knobs (0..1), in the order of the screen.
+pub fn dialed(name: &str, v: &[f32]) -> Patch {
+    let v: [f32; 5] = std::array::from_fn(|i| v.get(i).copied().unwrap_or(0.5).clamp(0.0, 1.0));
+    let plain = |form: Form, gain: f32| {
+        ROUNDS.get_or_init(rounds);
+        // 60 Hz to 20 kHz; at the end the filter is out. A high peak makes the rest quieter, so chords stay clean.
+        let (open, q) = (v[0] >= 0.999, std::f32::consts::FRAC_1_SQRT_2 * 12f32.powf(v[1]));
+        let calm = if open { 1.0 } else { (std::f32::consts::FRAC_1_SQRT_2 / q).powf(0.35 * ((1.0 - v[0]) * 8.0).min(1.0)) };
+        Patch { body: Body::Plain(form), cut: if open { 0.0 } else { 60.0 * (20_000.0f32 / 60.0).powf(v[0]) }, q, a: 0.005 + v[2] * v[2] * 2.0, s: 1.0, r: 0.03 + v[3] * v[3] * 3.0, detune: v[4] * v[4] * 0.5, gain: gain * calm, ..BASE }
+    };
+    match name { "Sine" => return plain(Form::Sine, 0.51), "Triangle" => return plain(Form::Triangle, 0.6), "Square" => return plain(Form::Square, 0.36), "Saw" => return plain(Form::Saw, 0.56), _ => {} }
     let p = patch(name);
-    let v = v.map(|x| x.clamp(0.0, 1.0));
     let glide = |x: f32| x * x * 0.6;
     match name {
         // Air, Attack, Release, Glide
@@ -97,9 +136,9 @@ const PARTIALS: usize = 12;
 const LINE: usize = 2048;
 /// One sounding note.
 struct Tone { on: bool, /** It sounded at the last change of the sound. */ was: bool, note: i32, vel: f32, wait: usize, left: i64, freed: bool, live: bool, age: u32, env: f32, stage: u8, hz: f32, from: f32,
-    ph: [f32; 4], osc: [[f32; 2]; PARTIALS], turn: [[f32; 2]; PARTIALS], place: [f32; 2], f: Svf, lfo: Lfo, rng: Rng, line: Vec<f32>, at: usize, len: f32, lp: f32, damp: f32, held: f32, count: f32 }
+    ph: [f32; 4], osc: [[f32; 2]; PARTIALS], turn: [[f32; 2]; PARTIALS], place: [f32; 2], f: Svf, lfo: Lfo, rng: Rng, line: Vec<f32>, at: usize, len: f32, lp: f32, damp: f32, held: f32, count: f32, /** Plain waves: the last sample. */ last: [f32; 2], /** What a note had when a new one took its voice. It goes to zero under the new one, so nothing jumps. */ rest: [f32; 2] }
 impl Tone {
-    fn new() -> Self { Self { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, age: 0, env: 0.0, stage: 0, hz: 0.0, from: 0.0, ph: [0.0; 4], osc: [[0.0; 2]; PARTIALS], turn: [[0.0; 2]; PARTIALS], place: [1.0; 2], f: Svf::default(), lfo: Lfo::default(), rng: Rng(77), line: vec![0.0; LINE], at: 0, len: 100.0, lp: 0.0, damp: 0.5, held: 0.0, count: 0.0 } }
+    fn new() -> Self { Self { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, age: 0, env: 0.0, stage: 0, hz: 0.0, from: 0.0, ph: [0.0; 4], osc: [[0.0; 2]; PARTIALS], turn: [[0.0; 2]; PARTIALS], place: [1.0; 2], f: Svf::default(), lfo: Lfo::default(), rng: Rng(77), line: vec![0.0; LINE], at: 0, len: 100.0, lp: 0.0, damp: 0.5, held: 0.0, count: 0.0, last: [0.0; 2], rest: [0.0; 2] } }
     /// The next samples, and the note is as before.
     fn ahead(&mut self, p: &Patch, l: &mut [f32], r: &mut [f32]) {
         let mut line = [0.0f32; LINE];
@@ -113,6 +152,7 @@ impl Tone {
     }
     fn start(&mut self, p: &Patch, note: i32, vel: f32, wait: usize, left: i64, live: bool, from: Option<f32>) {
         let hz = 440.0 * ((note as f32 - 69.0) / 12.0).exp2();
+        self.rest = if self.on { self.last } else { [0.0; 2] };
         self.on = true; self.note = note; self.vel = vel; self.wait = wait; self.left = left; self.live = live; self.freed = false; self.age = 0; self.stage = 0; self.hz = hz; self.from = from.unwrap_or(hz);
         if from.is_none() { self.was = false; self.env = 0.0; self.ph = [0.0, 0.33, 0.71, 0.0]; self.f = Svf::default(); }
         let pan = ((note - 60) as f32 / 90.0).clamp(-0.35, 0.35);
@@ -174,6 +214,7 @@ impl Tone {
         self.wait -= late;
         let n = n - late;
         if n == 0 { return }
+        (self.last, self.rest) = ([0.0; 2], [0.0; 2]);
         let own = matches!(p.body, Body::Bars | Body::String);
         let hold = if self.freed { 0 } else { (n as i64).min((self.left - 1).max(0)) as usize };
         if !self.freed { self.left -= hold as i64; if hold < n { self.free() } }
@@ -197,7 +238,49 @@ impl Tone {
             _ => {}
         }
     }
+    /// A plain wave. The level has no corners, so the start and the end of a note make no click.
+    fn plain(&mut self, form: Form, p: &Patch, l: &mut [f32], r: &mut [f32]) {
+        let Some(wave) = ROUNDS.get().map(|r| &r[form as usize]).and_then(|r| r.get(((self.note - LOWEST) / 3).clamp(0, r.len() as i32 - 1) as usize)) else { self.on = false; return };
+        let size = (wave.len() - 3) as f32;
+        let read = |x: f32| {
+            let x = x * size;
+            let i = x as usize;
+            let Some(&[a, b, c, d]) = wave.get(i..i + 4) else { return 0.0 };
+            let f = x - i as f32;
+            // A curve of the third degree through four samples.
+            let (e, g) = (c - b, (a + c) * 0.5 - b);
+            let h = ((d - a) - 3.0 * e) / 6.0;
+            b + f * (e - g - h + f * (g + f * h))
+        };
+        let (attack, release) = (1.0 / (p.a * FS), slow(p.r * 0.35));
+        let strength = (0.25 + 0.75 * self.vel * self.vel) * p.gain * 0.34;
+        let step = [0.0, 1.0, -1.0].map(|d: f32| self.hz * (d * p.detune / 12.0).exp2() / FS);
+        // Two more waves, one at each side. All together are as loud as one alone.
+        let (wide, side) = (p.detune > 0.0, soft((p.detune * 50.0).min(1.0)));
+        let all = if wide { 1.0 / (1.0 + 1.09 * side * side).sqrt() } else { 1.0 };
+        let knobs = (p.cut > 0.0).then(|| Svf::knobs(p.cut, p.q));
+        let next = |x: &mut f32, t: f32| { let y = read(*x); *x += t; *x -= x.floor(); y };
+        for (l, r) in l.iter_mut().zip(r.iter_mut()) {
+            self.rest = self.rest.map(|x| if x.abs() < 1e-6 { 0.0 } else { x * 0.99 });
+            self.last = self.rest;
+            *l += self.rest[0]; *r += self.rest[1];
+            if self.wait > 0 { self.wait -= 1; continue }
+            if !self.freed { self.left -= 1; if self.left <= 0 { self.free() } }
+            self.age += 1;
+            if self.freed { self.env -= self.env * release; if self.env < 0.004 { self.on = false; return } }
+            else if self.env < 1.0 { self.env = (self.env + attack).min(1.0) }
+            let y = next(&mut self.ph[0], step[0]);
+            let mut out = [y; 2];
+            if wide { let (a, b) = (next(&mut self.ph[1], step[1]) * side, next(&mut self.ph[2], step[2]) * side); out = [(y + a * 0.3 + b) * all, (y + a + b * 0.3) * all] }
+            if let Some(k) = knobs { out = [self.f.run(0, out[0], k)[0], self.f.run(1, out[1], k)[0]] }
+            let g = soft(self.env) * strength;
+            out = [out[0] * g * self.place[0], out[1] * g * self.place[1]];
+            *l += out[0]; *r += out[1];
+            self.last = [self.last[0] + out[0], self.last[1] + out[1]];
+        }
+    }
     fn run(&mut self, p: &Patch, l: &mut [f32], r: &mut [f32]) {
+        if let Body::Plain(form) = p.body { self.plain(form, p, l, r); return }
         let n = l.len();
         let (attack, decay, release) = (1.0 / (p.a.max(0.001) * FS), slow(p.d), slow(p.r.max(0.01) * 0.35));
         let own = matches!(p.body, Body::Bars | Body::String); // these fall by themselves
@@ -239,6 +322,7 @@ impl Tone {
                     let m = sine(self.ph[1]) * index * 0.32;
                     [sine(self.ph[0] + m), sine(self.ph[2] + m)]
                 }
+                Body::Plain(_) => [0.0; 2], // `plain` makes it.
                 Body::Boom => {
                     let f = hz * (1.0 + 2.2 * (-sec / 0.018).exp());
                     self.ph[0] = (self.ph[0] + f / FS).fract();
