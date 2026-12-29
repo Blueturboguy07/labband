@@ -52,6 +52,23 @@ toggle('a'); is.deepEqual(picked(), ['p']); toggle('p'); is.deepEqual([picked(),
 const [voice, bass, keys] = ['voice', 'bass', 'instrument'].map(k => track(k, k, [])), copied = (...kinds: string[]) => ui.set({ clip: cut('x', 0, 1), clips: kinds.map(kind => ({ track: kind, kind, region: cut('x', 0, 1) })) }), can = () => [voice, bass, keys].map(fits)
 ui.set({ clip: null, clips: null }); is.deepEqual(can(), [false, false, false])
 copied('voice', 'voice'); is.deepEqual(can(), [true, true, false]); copied('instrument'); is.deepEqual(can(), [false, false, true]); copied('voice', 'instrument'); is.deepEqual(can(), [true, true, true])
+// Slice (report f4c36bdf): one place for all chosen regions. As measured in BandLab 11.39.2.
+const { sliceRegions, cuts, redo } = store, all = () => [0, 1, 2].flatMap(i => project.get().tracks[i]?.regions ?? []), brief = () => all().map((r: any) => [r.clip ?? (r.notes ? 'notes' : 'pattern'), +r.start.toFixed(3), +r.dur.toFixed(3), +(r.offset ?? 0).toFixed(3)]), sel = () => picked().map((id: string) => { const r = all().find((r: any) => r.id === id); return [r.clip ?? (r.notes ? 'notes' : 'pattern'), +r.start.toFixed(3)] })
+const three = () => { project.set({ tracks: [track('v', 'voice', [cut('a', 0, 8, { fadeOut: 1 }), cut('far', 20, 4, { clip: 'far' })]), track('w', 'voice', [cut('b', 2, 8, { clip: 'y', offset: 0 }), cut('no', 12, 4, { clip: 'not chosen' })]), track('m', 'instrument', [{ id: 'n', start: 0, dur: 8, notes: [{ t: 0, len: 1, m: 60, v: 1 }, { t: 12, len: 1, m: 62, v: 1 }] }, { id: 'p', start: 0, dur: 8, wave: 'beat', pattern: 0 }])], past: [], future: [], tempo: 120, beats: 4, note: 4, selectedRegion: null }) }
+three(); pick(['b', 'a', 'far', 'n', 'p']); sliceRegions(picked(), 5)
+is.deepEqual(brief(), [['x', 0, 5, 1], ['x', 5, 3, 6], ['far', 20, 4, 1], ['y', 2, 3, 0], ['y', 5, 5, 3], ['not chosen', 12, 4, 1], ['notes', 0, 5, 0], ['notes', 5, 3, 5], ['pattern', 0, 8, 0]], 'the pattern and the regions that the playhead does not touch stay whole')
+is.deepEqual(sel(), [['y', 5], ['x', 5], ['far', 20], ['notes', 5], ['pattern', 0]], 'the right parts and the whole regions are chosen')
+is.deepEqual(all()[1].fadeOut, 1); is.equal(project.get().past.length, 1, 'one step')
+undo(); is.deepEqual([all().length, picked()], [6, ['b', 'a', 'far', 'n', 'p']], 'one Undo brings all back')
+redo(); is.deepEqual([all().length, sel().length], [9, 5])
+// Where the button shows: in one of the regions is enough, a drum pattern alone never.
+three(); const can2 = (id: string, at: number) => cuts(project.get(), all().find((r: any) => r.id === id), at)
+is.deepEqual([can2('a', 5), can2('b', 1), can2('a', .02), can2('p', 4)], [true, false, false, false])
+// A loop of 4.5 s that sounds two times: a cut in the first round gives three parts, one in the last round two.
+const loop = (at: number) => { project.set({ tracks: [track('v', 'voice', [cut('l', 0, 4.5, { loop: 4.5 })])], past: [], future: [] }); pick(['l']); sliceRegions(['l'], at); return [all().map((r: any) => [+r.start.toFixed(3), +r.dur.toFixed(3), +(r.offset).toFixed(3), +(r.loop ?? 0).toFixed(3)]), sel().map((x: any) => x[1])] }
+is.deepEqual(loop(2), [[[0, 2, 1, 0], [2, 2.5, 3, 0], [4.5, 4.5, 1, 0]], [2, 4.5]])
+is.deepEqual(loop(6.5), [[[0, 4.5, 1, 3.25], [6.5, 2.5, 3, 0]], [6.5]])
+is.deepEqual(loop(4.48), [[[0, 4.5, 1, 0], [4.5, 4.5, 1, 0]], [4.5]], 'no gap next to the seam')
 await vite.close()
 console.log('selection ok')
 process.exit(0)
