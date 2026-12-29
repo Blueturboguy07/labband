@@ -824,6 +824,22 @@ fn every_instrument_drum_and_loop_sounds() {
     for i in 0..16 { assert!(rms(&loops::pad("Vinyl Soul", i, key).audio) > 0.004, "pad {i}") }
 }
 
+/// "Daybreak" holds "break" and "Rooftops" holds "top": only drums played. `beat` has all parts, and an old song keeps its drums.
+#[test]
+fn a_beat_has_more_than_drums() {
+    // Between the hits of a drum it is silent. Chords and a bass fill these moments.
+    let quiet = |c: &synth::Clip| { let mut r: Vec<f32> = c.audio.chunks(4096).map(rms).collect(); r.sort_by(f32::total_cmp); r[r.len() / 10] / rms(&c.audio) };
+    let key = loops::Key { root: 9, minor: true };
+    let new = |n: &str, t: f64, g: &str| loops::beat(n, 8, t, key, g);
+    for (n, t, g) in [("Daybreak", 91.0, "Hip Hop"), ("Rooftops", 85.0, "R&B & Soul")] {
+        let (old, new) = (loops::library(n, 8, t, key, g), new(n, t, g));
+        assert!(quiet(&old) < 0.12 && quiet(&new) > 0.2, "{n}: {} {}", quiet(&old), quiet(&new));
+        assert_eq!(old.frames(), new.frames());
+    }
+    // The other beats are the same in both ways.
+    for (n, t, g) in [("Lantern", 86.0, "Hip Hop"), ("Rooks", 135.0, "Trap"), ("Sunday Market", 112.0, "Afro")] { assert!(loops::library(n, 8, t, key, g).audio[..] == new(n, t, g).audio[..], "{n}") }
+}
+
 #[test]
 fn every_knob_of_an_instrument_works() {
     let start = [("Glass 808", [0.35, 0.0, 0.57, 0.43]), ("Radio Code", [1.0, 0.83, 0.0, 0.0]), ("Suspended 5th", [0.8, 0.17, 1.0, 0.67]), ("Rewind Bass", [0.31, 0.0, 0.31, 0.0])];

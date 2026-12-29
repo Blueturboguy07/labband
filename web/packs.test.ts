@@ -11,9 +11,13 @@ const [{ PACKS, BEAT_PACKS, packOf, count, order, shuffle, topBeats }, { SAMPLES
 const page = readFileSync(`${import.meta.dirname}/packs/beats/browse.tsx`, 'utf8'), names = SAMPLES.map((s: { n: string }) => s.n)
 type Pack = { name: string; by: 'genre' | 'inst' | 'char'; tags: string[]; list: string[] }
 
-// The clip name makes the sound, so the names of version 0.1.22 must stay.
-is.deepEqual(BEATS.slice(0, 11).map((b: [string]) => libClip(b[0], 8, { tempo: 100 })), ['Daybreak|8|100||Hip Hop', 'Lantern|8|100||Hip Hop', 'Rooks|8|100||Trap', 'Rooftops|8|100||R&B & Soul', 'Basilica|8|100||Trap', 'If You Stay|8|100||R&B & Soul', 'Rosewater|8|100||Trap', 'Say It Twice|8|100||Dance & EDM', 'Turning Back|8|100||Rock', 'Like Coming Home Again|8|100||Pop', 'Small Hours|8|100||Lofi'].map(c => `lib:${c}`))
-is.equal(exampleOf('hero'), 'lib:Rooftops|8|85||R&B & Soul')
+// The clip name makes the sound, so the names of version 0.1.22 must stay. Two beats played only drums until 0.1.24: a new clip of them says "full", and an old one keeps its sound.
+is.deepEqual(BEATS.slice(0, 11).map((b: [string]) => libClip(b[0], 8, { tempo: 100 })), ['Daybreak|8|100||Hip Hop|full', 'Lantern|8|100||Hip Hop', 'Rooks|8|100||Trap', 'Rooftops|8|100||R&B & Soul|full', 'Basilica|8|100||Trap', 'If You Stay|8|100||R&B & Soul', 'Rosewater|8|100||Trap', 'Say It Twice|8|100||Dance & EDM', 'Turning Back|8|100||Rock', 'Like Coming Home Again|8|100||Pop', 'Small Hours|8|100||Lofi'].map(c => `lib:${c}`))
+is.equal(exampleOf('hero'), 'lib:Rooftops|8|85||R&B & Soul|full')
+// The core looks for words like "top" in the name of a loop and then plays only that part. A beat with such a word needs "full".
+const core = readFileSync(`${import.meta.dirname}/../native/core/src/loops.rs`, 'utf8').split('let v = rng.below(3);')[1].split('s.beat(v)')[0], words: string[] = [...core.matchAll(/"([^"]+)"/g)].map(m => m[1]).filter(w => w === w.toLowerCase())
+is.ok(words.includes('top') && words.includes('break') && words.length > 30, 'the words of the core')
+for (const [n] of BEATS) is.equal(libClip(n, 8).endsWith('|full'), words.some(w => n.toLowerCase().includes(w)), `${n} plays all its parts`)
 is.equal(names.length, 114)
 
 for (const p of PACKS as Pack[]) {
@@ -50,6 +54,7 @@ ui.set({ screen: 'studio' })
 addSound('Daybreak', 8, 91)
 const region = () => project.get().tracks[0].regions[0]
 is.deepEqual([project.get().tempo, region().dur, region().speed], [91, 8 * 240 / 91, undefined], 'a beat in an empty song')
+is.equal(region().clip, exampleOf('Daybreak'), 'the song gets the sound that the page plays')
 undo(); is.deepEqual([project.get().tempo, project.get().tracks.length], [120, 0], 'one Undo')
 await vite.close()
 console.log('packs ok')

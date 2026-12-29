@@ -274,7 +274,7 @@ impl Control {
     }
 
     // ---- sounds ----
-    /// `take-…` and `file-…` are files. `lib:NAME|bars|tempo|key|genre` comes from our own loop maker.
+    /// `take-…` and `file-…` are files. `lib:NAME|bars|tempo|key|genre` comes from our own loop maker. `|full` at the end = a beat with all its parts; without it a song from before 0.1.25 keeps its sound.
     fn clip(&mut self, name: &str) -> Res<Arc<Clip>> {
         if let Some(c) = self.clips.get_mut(name) { c.used = self.turn; return Ok(c.clip.clone()) }
         let clip = if let Some(rest) = name.strip_prefix("lib:") {
@@ -283,7 +283,8 @@ impl Control {
             let bars = p.next().and_then(|s| s.parse().ok()).unwrap_or(0usize);
             let tempo = p.next().and_then(|s| s.parse().ok()).unwrap_or(120.0f64).clamp(30.0, 300.0);
             let key = p.next().and_then(loops::Key::read).unwrap_or(loops::Key { root: 9, minor: true });
-            loops::library(title, bars, tempo, key, p.next().unwrap_or(""))
+            let genre = p.next().unwrap_or("");
+            if p.next() == Some("full") { loops::beat(title, bars, tempo, key, genre) } else { loops::library(title, bars, tempo, key, genre) }
         } else if let Some(rest) = name.strip_prefix("play:") {
             // A short example: `play:keys|drums|kit|pack|NAME|tempo|key|genre`. An instrument has its knobs in the last place.
             let p: Vec<&str> = rest.split('|').collect();

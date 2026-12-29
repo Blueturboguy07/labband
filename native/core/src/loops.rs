@@ -126,6 +126,20 @@ impl Song {
         } }
         play(&Sound::Keys(patch(name)), &hits, self.frames)
     }
+    /// A full beat: it starts small, and all parts play from the second half on.
+    fn beat(&mut self, v: usize) -> Vec<f32> {
+        let mut mix = vec![0.0f32; self.frames * 2];
+        let warm = matches!(self.style, Style::Lofi | Style::Soul | Style::BoomBap);
+        let (keys, lead) = if warm { (["Electric Keys", "Dark Grand", "guitar"][v], ["pluck", "Soft Square", "Sax Lead"][v]) } else { (["pad", "stab", "Warm Section"][v], ["bell", "pluck", "lead"][v]) };
+        add(&mut mix, &self.chords(keys, if warm { 1 } else { 0 }), 0.55);
+        add(&mut mix, &self.drums(1), 0.85);
+        add(&mut mix, &self.bass(0), 0.6);
+        let tune = self.melody(lead, 0);
+        let from = if self.bars >= 8 { self.frames } else { 0 };
+        add(&mut mix[from..], &tune[from..], 0.4);
+        for x in &mut mix { *x = (*x * 1.3).tanh() }
+        mix
+    }
     /// Risers, falls and hits.
     fn effect(&mut self, v: usize) -> Vec<f32> {
         let n = self.frames;
@@ -151,6 +165,11 @@ fn level(mut audio: Vec<f32>, top: f32) -> Clip {
     Clip { audio: audio.into(), stereo: true }
 }
 
+/// A beat with all its parts, also when its name holds a word like "top" or "break": `library` makes only drums of these.
+pub fn beat(name: &str, bars: usize, tempo: f64, key: Key, genre: &str) -> Clip {
+    let mut s = Song::new(name, bars.clamp(1, 16), tempo, Key::read(name).unwrap_or(key), style(&format!("{genre} {name}"), tempo));
+    level(s.beat(Rng::named(name).below(3)), 0.8)
+}
 /// A sound by its name. `bars` 0 = a single sound.
 pub fn library(name: &str, bars: usize, tempo: f64, key: Key, genre: &str) -> Clip {
     let low = name.to_lowercase();
@@ -183,20 +202,7 @@ pub fn library(name: &str, bars: usize, tempo: f64, key: Key, genre: &str) -> Cl
         else if has(&["sax"]) { s.melody("Sax Lead", 0) }
         else if has(&["lead", "synth", "melod"]) { s.melody("lead", v) }
         else if has(&["fx", "reverse", "riser"]) { s.effect(v) }
-        else {
-            // A full beat: it starts small, and all parts play from the second half on.
-            let mut mix = vec![0.0f32; s.frames * 2];
-            let warm = matches!(s.style, Style::Lofi | Style::Soul | Style::BoomBap);
-            let (keys, lead) = if warm { (["Electric Keys", "Dark Grand", "guitar"][v], ["pluck", "Soft Square", "Sax Lead"][v]) } else { (["pad", "stab", "Warm Section"][v], ["bell", "pluck", "lead"][v]) };
-            add(&mut mix, &s.chords(keys, if warm { 1 } else { 0 }), 0.55);
-            add(&mut mix, &s.drums(1), 0.85);
-            add(&mut mix, &s.bass(0), 0.6);
-            let tune = s.melody(lead, 0);
-            let from = if bars >= 8 { s.frames } else { 0 };
-            add(&mut mix[from..], &tune[from..], 0.4);
-            for x in &mut mix { *x = (*x * 1.3).tanh() }
-            mix
-        };
+        else { s.beat(v) };
     level(out, 0.8)
 }
 /// 24 loops of a looper pack, two bars each: beats, bass, synth, synth, lead, effects.
