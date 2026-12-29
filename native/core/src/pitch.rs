@@ -100,9 +100,11 @@ impl Pitch {
         // with the dry voice is no way to do this: the two are almost the same tone with another phase, so they take each other away (10 %
         // was up to 17 dB too quiet, and it came and went). At 100 % both laws are the same.
         let a = if old { t.amount } else { 1.0 };
+        // BandLab tunes the style Natural like Classic (measured at 23, 48 and 100 %). Ours was slow, also at 100 %.
+        let (retune, smooth) = if s.name == "Natural" && !old { (1.0, 0.0) } else { (s.retune, s.smooth) };
         v.core.set_amount(if old { (0.35 + 0.65 * a) * v.wet.sqrt() } else { 1.0 });
-        v.core.set_retune(s.retune * [1.0, 1.0, 0.85][t.algo.min(2)] * (0.45 + 0.55 * a));
-        v.core.set_smooth((s.smooth * [1.0, 0.5, 1.0][t.algo.min(2)] + [0.0, 0.0, 0.12][t.algo.min(2)] + 0.25 * (1.0 - a)).min(1.0));
+        v.core.set_retune(retune * [1.0, 1.0, 0.85][t.algo.min(2)] * (0.45 + 0.55 * a));
+        v.core.set_smooth((smooth * [1.0, 0.5, 1.0][t.algo.min(2)] + [0.0, 0.0, 0.12][t.algo.min(2)] + 0.25 * (1.0 - a)).min(1.0));
         // Formant-Preserving takes the vibrato away at each Intensity, also in BandLab.
         let slow = if old { 0.0 } else { SLOWEST * (1.0 - t.amount) };
         v.core.set_ease(if t.algo == 2 { 0.0 } else { slow });

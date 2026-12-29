@@ -458,6 +458,9 @@ fn a_low_intensity_of_autopitch_is_slow_and_complete() {
         assert!(far[0].abs() < 3.0 && far[1].abs() < 3.0, "{amount}: the note stays {:.0} and {:.0} cent wrong", far[0], far[1]);
         assert!((least..=most).contains(&tau), "{amount}: {tau} ms");
     }
+    // BandLab tunes the style Natural like Classic. Ours was slow at 100 % and left more than half of the error at 48 %.
+    for amount in [0.48, 1.0] { assert_eq!(beside("Natural", amount, &steps), beside("Classic", amount, &steps), "Natural at {amount}") }
+    assert!(beside("Natural 1", 1.0, &[1.06])[0] > 15.0, "an older song keeps its slow Natural");
     // Songs up to 0.1.24 keep their sound: a part of the correction, 74 % and 56 % of the error stay.
     for (amount, stays) in [(0.24, 29.5), (0.48, 22.4), (1.0, 0.0)] {
         let far = beside("Classic 1", amount, &[0.95, 1.95]);
