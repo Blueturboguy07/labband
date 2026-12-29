@@ -286,7 +286,7 @@ async function localVideo(name) {
 }
 
 /** A clean app with two songs of the person: "Night Drive" is one tone of -20 dBFS, "Stairs" has another height in each second. */
-const SHELF = { favs: [], presets: [], recentFx: [], favFx: [], extra: { warned: 1, moved: 1 }, verbs: 4 }
+const SHELF = { favs: [], presets: [], recentFx: [], favFx: [], extra: { warned: 1, moved: 1, feedback: 1 }, verbs: 4 }
 async function setUp([, size, density]) {
   const wave = f => Buffer.from(Float32Array.from({ length: 48000 * 20 }, (_, i) => .1 * Math.sin(2 * Math.PI * f(Math.floor(i / 48000)) * i / 48000)).buffer), songs = { tone: wave(() => TONE), stairs: wave(stair) }
   if (!LOCAL) {

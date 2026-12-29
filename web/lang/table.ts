@@ -127,14 +127,15 @@ This page has a problem | Esta página tiene un problema | Esta página tem um p
 Your songs are safe. A report tells us the reason. | Tus canciones están a salvo. Un reporte nos dice la causa. | Suas músicas estão a salvo. Um relato nos mostra a causa.
 Report sent | Reporte enviado | Relato enviado
 Thank you. It is now with the people who build LabBand. | Gracias. Ya lo tienen las personas que hacen LabBand. | Obrigado. Ele já está com as pessoas que fazem o LabBand.
-What went wrong? | ¿Qué falló? | O que deu errado?
-What did you tap? What happened? What did you expect? | ¿Qué tocaste? ¿Qué pasó? ¿Qué esperabas? | Onde você tocou? O que aconteceu? O que você esperava?
+What went wrong, or what is your idea? | ¿Qué falló, o cuál es tu idea? | O que deu errado, ou qual é a sua ideia?
+What did you do? What happened? What do you want to see? | ¿Qué hiciste? ¿Qué pasó? ¿Qué quieres ver? | O que você fez? O que aconteceu? O que você quer ver?
 Screenshots (optional) | Capturas (opcional) | Capturas de tela (opcional)
 Screenshot # | Captura # | Captura #
 Remove Screenshot # | Quitar captura # | Remover captura #
 Add Screenshot | Agregar captura | Adicionar captura
 Email (optional) | Correo (opcional) | E-mail (opcional)
-We write to you when it is fixed | Te escribimos cuando esté arreglado | Avisamos você quando estiver resolvido
+We will respond to you within 24 hours | Respondemos en menos de 24 horas | Vamos responder em até 24 horas
+We will respond to you within 24 hours. | Te responderemos en menos de 24 horas. | Vamos responder em até 24 horas.
 Also sent: | También se envía: | Também enviamos:
 We can answer to your publik account. Your songs and recordings are not sent. | Podemos responder a tu cuenta de publik. Tus canciones y grabaciones no se envían. | Podemos responder na sua conta do publik. Suas músicas e gravações não são enviadas.
 Sending... | Enviando... | Enviando...
@@ -147,6 +148,10 @@ Your report goes to the people who build LabBand. Your songs do not go with it. 
 Export the songs that are important to you. Then you always have a copy. | Exporta las canciones importantes para ti. Así siempre tienes una copia. | Exporte as músicas importantes para você. Assim você sempre tem uma cópia.
 Got it | Entendido | Entendi
 Got It | Entendido | Entendi
+Found a bug? Have an idea? | ¿Un error? ¿Una idea? | Achou um erro? Tem uma ideia?
+Press this button at the top right at any time. Tell us what is broken, what you miss, or what you think of LabBand. | Toca este botón, arriba a la derecha, cuando quieras. Dinos qué falla, qué te falta o qué piensas de LabBand. | Toque neste botão no alto à direita quando quiser. Conte o que não funciona, o que falta ou o que você acha do LabBand.
+Leave your email, and we will respond to you within 24 hours. | Déjanos tu correo y te responderemos en menos de 24 horas. | Deixe seu e-mail e vamos responder em até 24 horas.
+Send Feedback | Enviar opinión | Enviar opinião
 LabBand * is here. Iris installs the update. | Ya está LabBand *. Iris instala la actualización. | Chegou o LabBand *. O Iris instala a atualização.
 Later | Más tarde | Depois
 Update | Actualizar | Atualizar

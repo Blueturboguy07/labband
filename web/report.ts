@@ -7,7 +7,7 @@ import { faults } from './device'
 import { isPhone, plugin } from './studio'
 
 export const MOST = 4000, LEAST = 10, PICTURES = 3
-type Report = { open: boolean; text: string; email: string; pictures: string[]; phone: string; take: string; sound: string; state: '' | 'sending' | 'sent'; error: string }
+type Report = { open: boolean; text: string; email: string; pictures: string[]; phone: string; take: string; sound: string; state: '' | 'sending' | 'sent'; error: string; /** The report that was sent has a mail address. */ answer?: boolean }
 /** The text stays here when the page closes, until it is sent. */
 export const report = makeStore<Report>({ open: false, text: '', email: '', pictures: [], phone: '', take: '', sound: '', state: '', error: '' })
 
@@ -67,7 +67,7 @@ export async function send() {
   report.set({ state: 'sending', error: '' })
   try {
     await sendReport(`${text.trim()}\n\n${details()}`, email.trim(), pictures)
-    report.set({ state: 'sent', text: '', pictures: [] })
+    report.set({ state: 'sent', text: '', pictures: [], answer: !!email.trim() })
   } catch (e) { report.set({ state: '', error: `${e instanceof Error ? e.message : e} Your text stays here.` }) }
 }
 

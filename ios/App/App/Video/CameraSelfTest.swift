@@ -323,7 +323,7 @@ final class PageTestController: StudioViewController {
         let files = project.appendingPathComponent("files"), date = Int(Date().timeIntervalSince1970 * 1000)
         try? FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
         for (name, text) in [
-            ("shelf.json", #"{"favs":[],"presets":[],"recentFx":[],"favFx":[],"extra":{"warned":1,"moved":1},"verbs":4}"#),
+            ("shelf.json", #"{"favs":[],"presets":[],"recentFx":[],"favFx":[],"extra":{"warned":1,"moved":1,"feedback":1},"verbs":4}"#),
             ("library.json", #"[{"id":"p1","name":"Night Drive","date":\#(date),"made":\#(date),"revs":[{"id":"r1","date":\#(date)}],"tracks":1,"seconds":20,"tempo":120,"key":"-"},{"id":"p2","name":"Long Road","date":\#(date),"made":\#(date),"revs":[{"id":"r2","date":\#(date)}],"tracks":1,"seconds":20,"tempo":120,"key":"-"}]"#),
             ("song-r1.json", #"{"verbs":4,"tracks":[{"id":"a","name":"Beat","kind":"voice","color":1,"muted":false,"solo":false,"vol":0.7079,"pan":0.5,"fx":null,"collapsed":false,"frozen":false,"regions":[{"id":"r","start":0,"dur":2,"len":2,"offset":0,"wave":"silent","clip":"click:120|4|1|Side-stick","loop":10}]}],"tempo":120,"beats":4,"note":4,"key":"-","master":0.7079,"cycle":false,"cycleFrom":0,"cycleTo":1}"#),
             // Four clicks from 8 s on, and nothing before them: the clicks in a video tell which part of the track is in it.

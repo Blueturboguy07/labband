@@ -70,7 +70,7 @@ async function run() {
   sh(`content call --uri content://media --method scan_file --arg ${PHONE} || am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://${PHONE}`)
   sh(`pm clear ${APP}; svc wifi disable; svc data disable; cmd connectivity airplane-mode enable; input keyevent 82`)
   put('no_backup/publik/install', JSON.stringify({ key: 'pk_offline_test', installId: 'test', embedUrl: null, claimed: true }))
-  put('files/project/files/shelf.json', JSON.stringify({ favs: [], presets: [], recentFx: [], favFx: [], extra: { warned: 1, moved: 1 }, verbs: 4 }))
+  put('files/project/files/shelf.json', JSON.stringify({ favs: [], presets: [], recentFx: [], favFx: [], extra: { warned: 1, moved: 1, feedback: 1 }, verbs: 4 }))
   sh(`am start -W -n ${APP}/.MainActivity`)
   await connect()
   // 8 s after its start the page deletes the films that belong to nobody. An open Video Mix stops that, but here the test asks the phone without it.

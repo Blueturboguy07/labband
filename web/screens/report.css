@@ -31,3 +31,15 @@
 .hello ul { list-style: none; margin: 24px 0 0; padding: 0; }
 .hello li { display: flex; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); font-size: 15px; line-height: 21px; } .hello li svg { flex: none; color: var(--muted); }
 @media (max-height: 700px) { .hello main { padding-top: 150px; } .hello .arrow { height: 64px; } }
+
+/* The step "Found a bug? Have an idea?". It has the theme of the Create page. */
+.page.fstep { --page: var(--light-card); display: flex; flex-direction: column; font-size: 16px; line-height: 23px; text-align: center; }
+.fstep main { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; padding: 16px 24px; }
+.fstep main > div { margin: auto; max-width: 360px; }
+.fstep .pic { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 28px; background: var(--light-fill); }
+.fstep h1 { margin: 24px 0 0; font-size: 26px; line-height: 32px; font-weight: 600; text-wrap: balance; }
+.fstep p { margin: 12px 0 0; color: var(--muted); text-wrap: pretty; }
+.fstep p.strong { margin-top: 20px; color: var(--light-text); font-weight: 620; }
+.fstep footer { flex: none; display: grid; gap: 8px; width: 100%; max-width: 440px; box-sizing: border-box; margin: 0 auto; padding: 12px 16px max(12px, 24px - var(--sb)); }
+.fstep footer button { min-height: 48px; border-radius: 24px; background: var(--light-fill); font-weight: 600; }
+.fstep footer button.yes { background: var(--light-text); color: var(--light-ink); }

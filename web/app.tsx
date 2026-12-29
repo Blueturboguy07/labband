@@ -33,6 +33,8 @@ import { saveAndLeave } from './packs/edit/project'
 import { arrive } from './packs/move'
 import { seen } from './packs/move/bring'
 import { Report } from './screens/Report'
+import { FeedbackStep } from './screens/Feedback'
+import { step } from './step'
 import { closeReport, report, reportFromIcon, warned } from './report'
 import { exportItems } from './formats'
 import { followTheme } from './look'
@@ -147,6 +149,7 @@ function App() {
       {u.slot && u.slot !== 'lyrics' && <Safe key={u.slot} back={shut}><SlotHost id={u.slot} close={() => ui.set({ slot: null, panel: null })} /></Safe>}
       {u.menu && <TrackMenu key={u.menu} id={u.menu} />}
       {u.rename && <Rename id={u.rename} />}
+      {u.screen === 'create' && <FeedbackStep />}
     </Safe>
     {reporting && <Report />}
     <JobBar />
@@ -224,6 +227,7 @@ async function boot() {
   plugin.addListener('late', () => ui.set({ slot: 'import', panel: 'late' }))
   waitForFilm()
   if (again) rescue().catch(() => {})
+  step.set({ ready: true })
   setTimeout(() => { if (ui.get().slot !== 'move') tidy().catch(() => {}) }, 8000)
 }
 boot()
