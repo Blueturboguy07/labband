@@ -90,7 +90,7 @@ const body = (p: Project, t: Track) => {
   if (old?.p === sign) return old.v
   const x = t.pitch, v = {
     id: t.id, vol: t.vol, pan: t.pan, volume: t.auto?.volume ?? [], pans: t.auto?.pan ?? [], sound: sound(t, p),
-    audio: t.regions.flatMap(r => pieces(p, r)), hits: hitsOf(t, true).map(h => [h.at, h.dur, h.m, h.v]),
+    audio: t.regions.flatMap(r => pieces(p, r)), hits: hitsOf(t, true, p).map(h => [h.at, h.dur, h.m, h.v]),
     pitch: x?.on && x.knob > 0 ? { key: x.scale === 'Custom' ? 0 : Math.max(0, letter(x.keyRoot)), scale: x.scale === 'Custom' ? `Custom:${x.notes ?? '1'.repeat(12)}` : x.scale, amount: x.knob, effect: x.old ? `${x.effect} 1` : x.effect, harmony: x.harmony, algo: x.algo } : null,
     fx: chain(t.chain, p.tempo), blend: t.blend ?? 1, ...(t.auto?.blend?.length ? { blends: t.auto.blend } : {}),
   }

@@ -1,5 +1,5 @@
 // Writes the notes of a track as a standard MIDI file (format 0, 480 ticks a beat).
-import { barSeconds, beatSeconds, loopSeconds, project, songEnd, type Track } from './store'
+import { barSeconds, beatSeconds, loopSeconds, project, songEnd, type Project, type Track } from './store'
 import { source } from './engine'
 import { drums, force, stepSeconds } from './packs/beats/song'
 import { isPhone, run, shareOut } from './studio'
@@ -7,9 +7,9 @@ import { isPhone, run, shareOut } from './studio'
 /** Sounds of our drum rows as General MIDI drum notes. */
 const GM = [36, 37, 38, 39, 40, 41, 42, 45, 46, 63, 49, 56]
 export type Hit = { at: number; dur: number; m: number; v: number }   // song seconds
-/** All notes of a track in song time, with loops and patterns written out. `raw`: drums as the number of our sound, not as a MIDI note. */
-export function hitsOf(t: Track, raw = false): Hit[] {
-  const p = source(), beat = beatSeconds(p), step = stepSeconds(p), out: Hit[] = []
+/** All notes of a track in song time, with loops and patterns written out. `raw`: drums as the number of our sound, not as a MIDI note. `p` is the song of the track: the Library exports a song that is not open. */
+export function hitsOf(t: Track, raw = false, p: Pick<Project, 'tempo' | 'beats' | 'note' | 'tracks'> = source()): Hit[] {
+  const beat = beatSeconds(p), step = stepSeconds(p), out: Hit[] = []
   for (const r of t.regions) {
     const end = r.start + loopSeconds(p, r)
     if (r.pattern !== undefined) {

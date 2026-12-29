@@ -6,10 +6,10 @@ const none = () => {}, events = { addEventListener: none, removeEventListener: n
 const state = { recording: false, monitor: false, notice: null, route: { name: '', headphones: false, bluetooth: false }, latency: {} }, reply = (result: unknown) => JSON.stringify({ ok: true, result, state })
 /** The core of the test does one command after the other, and an export takes 200 ms. It exports the song that it has. */
 let queue: Promise<unknown> = Promise.resolve(), has = '', broken = 0, renders = 0
-const files: string[] = [], songs: string[] = [], kept = new Map<string, string>()
+const files: string[] = [], songs: string[] = [], beats: Record<string, number[]> = {}, kept = new Map<string, string>()
 const work = async (json: string) => {
   const v = JSON.parse(json)
-  if (v.cmd === 'session.set') { has = v.song.tracks.map((t: { id: string }) => t.id).join(); songs.push(has) }
+  if (v.cmd === 'session.set') { has = v.song.tracks.map((t: { id: string }) => t.id).join(); songs.push(has); beats[has] = v.song.tracks.flatMap((t: { hits: number[][] }) => t.hits.map(h => h[0])) }
   if (v.cmd === 'file.write') { kept.set(v.name, v.text); return reply({ path: v.name }) }
   if (v.cmd === 'file.read') return reply({ text: kept.get(v.name) ?? null })
   if (v.cmd !== 'export.render') return reply(null)
@@ -88,6 +88,11 @@ is.deepEqual(['', 'disk_full'].map(says), ['Audio saved', 'The phone is full. Fr
 await midi.exportMidi(project.get().tracks[0])
 is.equal(says(''), 'File saved to Downloads', 'the next file is no mix')
 await is.rejects(keep.exportSaved('gone', undefined, 'wav'), /song_gone/)
+// The notes and beats of the saved song keep its own tempo, also when a song with another tempo is open.
+const keysAt = (tempo: number, id: string) => { keep.newProject(); project.set({ tempo, tracks: [track(id, id, 1, [{ id: 'r', name: 'r', start: 0, dur: 8, len: 8, notes: [0, 1, 2, 3].map(t => ({ t, d: 1, m: 60, v: 1 })) }], { kind: 'instrument', data: {} })] }) }
+keysAt(120, 'slow'); await keep.saveProject('Slow song'); keysAt(150, 'fast')
+await keep.exportSaved(keep.library.get().find((s: { name: string }) => s.name === 'Slow song').id, undefined, 'wav')
+is.deepEqual(beats.slow, [0, .5, 1, 1.5], 'a beat at 120 has half a second')
 
 await vite.close()
 console.log('exports ok')
