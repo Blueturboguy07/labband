@@ -369,7 +369,7 @@ export function rewind(line: number, at = performance.now()) {
 }
 let arming = false
 /** The last recording of this app run, for a bug report. */
-export let lastRecorded: { seconds: number; clip?: string; notes: boolean } | null = null
+export let lastRecorded: { seconds: number; clip?: string; notes: boolean; track: string; start: number } | null = null
 export async function record() {
   const p = project.get()
   if (!p.tracks.length || p.transport !== 'stopped' || arming) return
@@ -416,7 +416,7 @@ export async function stop() {
   if (was !== 'recording' || !lastTake.track) return
   const dur = take?.seconds ?? (levels.round ? barSeconds(p) : at - lastTake.start)
   const target = project.get().tracks.find(t => t.id === lastTake.track)
-  lastRecorded = { seconds: dur, clip: take?.clip, notes: !!NOTES[target?.kind ?? ''] }
+  lastRecorded = { seconds: dur, clip: take?.clip, notes: !!NOTES[target?.kind ?? ''], track: lastTake.track, start: lastTake.start }
   if (dur < .1 || !target) return
   const bar = barSeconds(p), a = p.cycleFrom * bar, long = (p.cycleTo - p.cycleFrom) * bar
   if (NOTES[target.kind]) {

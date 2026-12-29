@@ -21,8 +21,18 @@ await sing()
 is.equal(await line(), 'Last take: 12.4 s, peak -46 dB, play line after it')
 clock.set(2); editTrack(voice, { muted: true, vol: 0 }); editTrack(other, { solo: true })
 is.equal(await line(), 'Last take: 12.4 s, peak -46 dB, track muted, another track solo, track volume 0')
-editTrack(voice, { muted: false, vol: .7, regions: [] }); peak = -120
+// Denoise and Merge give the sound of the take a new file name. The take is still in the song.
+const whole = project.get().tracks.find((t: { id: string }) => t.id === voice).regions
+editTrack(voice, { muted: false, vol: .7, regions: whole.map((r: object) => ({ ...r, clip: 'clean-1' })) }); editTrack(other, { solo: false }); clock.set(2)
+is.equal(await line(), 'Last take: 12.4 s, peak -46 dB, other sound in its place')
+editTrack(voice, { regions: whole.map((r: object) => ({ ...r, clip: 'far-1', start: 60 })) })
+is.equal(await line(), 'Last take: 12.4 s, peak -46 dB, not in the song now')
+editTrack(voice, { regions: [] }); peak = -120
 is.equal(await line(), 'Last take: 12.4 s, only zeros, not in the song now')
+// After Save and Exit no song is open.
+const { tracks } = project.get(); project.set({ tracks: [] })
+is.equal(await line(), 'Last take: 12.4 s, only zeros, no song open')
+project.set({ tracks })
 take = null; await sing()
 is.equal(await line(), 'Last take: 12.4 s, no sound file')
 
