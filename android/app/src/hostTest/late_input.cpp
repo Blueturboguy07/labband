@@ -460,7 +460,7 @@ int main() {
         for (auto &box : {std::pair{2, 1}, {2, 2}, {2, 0}, {4, 3}, {8, 8}}) {
             const int sockets = box.first, socket = box.second;
             char text[80];
-            std::snprintf(text, sizeof text, socket ? "  socket %d of %d" : "  sockets 1 + 2 of %2$d", socket, sockets);
+            std::snprintf(text, sizeof text, socket ? "  socket %d of %d" : "  sockets 1 + 2 of %d", socket ? socket : sockets, sockets);
             r = phone_with(text, 3, 20, [&] { fault(); phone.channels = sockets; phone.channel = socket; });
             const float loud = *std::max_element(take.sound.begin(), take.sound.end());
             if (loud == 0) printf("%46s |  the take is silent\n", "");

@@ -95,7 +95,11 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     @objc func inputs(_ call: CAPPluginCall) { audio.inputs { call.resolve($0) } }
     @objc func setInput(_ call: CAPPluginCall) { audio.setInput(call.getString("key") ?? "") { call.resolve($0) } }
 
-    @objc func setChannel(_ call: CAPPluginCall) { audio.setChannel(call.getInt("channel") ?? 1) { call.resolve($0) } }
+    @objc func setChannel(_ call: CAPPluginCall) {
+        audio.setChannel(call.getInt("channel") ?? 1) { now in
+            if let now { call.resolve(now) } else { call.reject("recording", "recording") }
+        }
+    }
 
     /// One line about the sound, for a bug report.
     @objc func facts(_ call: CAPPluginCall) { audio.facts { call.resolve(["text": $0]) } }

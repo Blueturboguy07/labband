@@ -385,14 +385,17 @@ internal class Studio private constructor(private val context: Context) {
     /** The choice for this microphone, see input_channel.h: 1, 2 …, or 0 = 1 + 2. A box that came back with fewer channels gives the first one. */
     private fun channel(of: Input): Int = saved.getInt("channel ${of.key}", 1).let { if (of.channels > 1 && it in 0..of.channels) it else 1 }
 
-    /** So many channels does the microphone in use have, and the one that the core hears. */
-    fun channels(): Pair<Int, Int> = used()?.let { Pair(it.channels, channel(it)) } ?: Pair(1, 1)
+    /** So many channels does the microphone in use have, and the one that the core really hears: a stream with fewer channels than the choice needs gives the first one. */
+    fun channels(): Pair<Int, Int> = used()?.let { box ->
+        val open = JSONObject(describe()).optJSONObject("input")?.optInt("channels") ?: 0
+        Pair(box.channels, channel(box).takeIf { (if (it == 0) 2 else it) <= open } ?: 1)
+    } ?: Pair(1, 1)
 
     /** Takes another channel of the microphone in use. The choice stays with this microphone. A song plays on. Runs on the queue. */
     fun setChannel(channel: Int) {
         between()
         val box = used() ?: return
-        if (box.channels < 2 || channel(box) == channel) return
+        if (box.channels < 2 || channels().second == channel) return
         saved.edit().putInt("channel ${box.key}", channel).apply()
         again()
     }

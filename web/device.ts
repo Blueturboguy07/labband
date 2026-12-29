@@ -18,7 +18,7 @@ export const inputs = makeStore<Inputs>({ list: [], chosen: '', channels: 1, cha
 export const lookInputs = () => (isPhone ? plugin.inputs() : Promise.resolve({ ...inputs.get(), list: [{ key: '15', name: 'Phone Microphone', kind: 'Built–in' }] })).then(r => inputs.set(r), () => { /* the list stays as it was */ })
 export const chooseInput = (key: string) => (isPhone ? plugin.setInput({ key }) : Promise.resolve({ ...inputs.get(), chosen: key })).then(r => inputs.set(r), e => ui.set({ toast: say(e) }))
 /** Which socket of a box LabBand hears. */
-export const chooseChannel = (channel: number) => plugin.setChannel({ channel }).then(r => inputs.set(r), e => ui.set({ toast: say(e) }))
+export const chooseChannel = (channel: number) => plugin.setChannel({ channel }).then(r => { inputs.set(r); if (r.channels > 1 && r.channel !== channel) ui.set({ toast: TEXT.first_channel }) }, e => ui.set({ toast: say(e) }))
 export const channelName = (channel: number) => channel ? `Channel ${channel}` : 'Channel 1 + 2'
 /** Newest note of the microphone. Read it in an animation frame. */
 export const ear = { voiced: false, sung: 0, target: 0 }
@@ -57,6 +57,7 @@ const TEXT: Record<string, string> = {
   film_short: 'A video needs at least 1 second',
   film_cut: 'The video is longer than 3 minutes. LabBand uses its start',
   recording: 'Stop the recording first',
+  first_channel: 'This device gives LabBand only its first channel',
   encode_failed: 'The file could not be made',
   no_notes: 'No notes found in this sound',
   no_sound: 'There is no sound to mix yet',

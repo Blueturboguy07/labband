@@ -5,13 +5,13 @@ import { createServer } from 'vite'
 const none = () => {}, events = { addEventListener: none, removeEventListener: none }, hears: Record<string, (d: unknown) => void> = {}, asked: string[] = []
 const state = { recording: false, monitor: false, notice: null, route: { name: 'USBAudio', headphones: true, bluetooth: false }, latency: {} }, reply = JSON.stringify({ ok: true, result: null, state })
 /** A box with two sockets is in the phone. */
-const phone = { allowed: true, open: false, channels: 2, channel: 1, chosen: '', busy: false }
+const phone = { allowed: true, open: false, channels: 2, channel: 1, chosen: '', busy: false, one: false }
 const now = () => ({ list: phone.open ? [{ key: 'in', name: 'iPhone Microphone', kind: 'Built–in' }, { key: 'box', name: 'Test Box', kind: 'USB' }] : [], chosen: phone.chosen, channels: phone.open ? phone.channels : 1, channel: phone.channels > 1 && phone.channel <= phone.channels ? phone.channel : 1 })
 const calls: Record<string, (o: any) => Promise<unknown>> = {
   command: async () => ({ reply }), start: async ({ mic }) => { asked.push(`start ${mic}`); if (mic) phone.open = phone.allowed; return { reply, mic: mic && phone.allowed } },
   inputs: async () => now(), setInput: async ({ key }) => { phone.chosen = key; return now() },
   facts: async () => ({ text: 'to USBAudio, from USBAudio, channel 2 of 2, microphone allowed' }),
-  setChannel: async ({ channel }) => { if (phone.busy) throw new Error('recording'); phone.channel = channel; return now() },
+  setChannel: async ({ channel }) => { if (phone.busy) throw new Error('recording'); phone.channel = phone.one ? 1 : channel; return now() },
 }
 Object.assign(globalThis, events, { window: globalThis, innerWidth: 402, innerHeight: 874, CapacitorCustomPlatform: { name: 'ios', plugins: {} }, Capacitor: {
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }] }],
@@ -43,6 +43,10 @@ await chooseChannel(2); is.equal(inputs.get().channel, 2)
 await chooseInput('box'); is.deepEqual([inputs.get().chosen, inputs.get().channel], ['box', 2])
 await chooseChannel(0); is.equal(inputs.get().channel, 0)
 is.deepEqual([1, 2, 0].map(channelName), ['Channel 1', 'Channel 2', 'Channel 1 + 2'])
+// The phone opens only the first socket: the page shows it and says it. Channel 2 with a silent take is what the report was about.
+phone.one = true; await chooseChannel(2)
+is.deepEqual([ui.get().toast, inputs.get().channel], ['This device gives LabBand only its first channel', 1])
+phone.one = false; ui.set({ toast: null }); await chooseChannel(0); is.equal(ui.get().toast, null)
 phone.busy = true; await chooseChannel(1)
 is.deepEqual([ui.get().toast, inputs.get().channel], ['Stop the recording first', 0]); phone.busy = false
 

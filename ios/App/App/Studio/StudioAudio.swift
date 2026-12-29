@@ -128,13 +128,16 @@ final class StudioAudio {
         guard all > 1, let used, let saved = UserDefaults.standard.dictionary(forKey: "channels")?[used.uid] as? Int, (0...all).contains(saved) else { return 1 }
         return saved
     }
+    private static func needed(_ channel: Int) -> Int { channel == 0 ? 2 : channel }
+    /// The channel that the core really hears: a unit with fewer channels than the choice needs gives the first one.
+    private var heard: Int { io != nil && Self.needed(channel) > openChannels ? 1 : channel }
 
     /// The microphones, and the key of the chosen one ("" = the phone decides). A type without a name of ours shows the name that the phone gives.
     /// No Bluetooth microphone: see `prepareSession`.
     private func inputs() -> [String: Any] {
         let all = (AVAudioSession.sharedInstance().availableInputs ?? []).filter { !Self.bluetooth.contains($0.portType) }
             .map { ["key": $0.uid, "name": $0.portName, "kind": Self.kinds[$0.portType] ?? ""] }
-        return ["list": all, "chosen": Self.chosenInput?.uid ?? "", "channels": channels, "channel": channel]
+        return ["list": all, "chosen": Self.chosenInput?.uid ?? "", "channels": channels, "channel": heard]
     }
     func inputs(_ done: @escaping ([String: Any]) -> Void) { audioQueue.async { done(self.inputs()) } }
 
@@ -152,9 +155,11 @@ final class StudioAudio {
     }
 
     /// The core hears another channel of the microphone in use, from the next block on. The choice stays with this microphone.
-    func setChannel(_ channel: Int, _ done: @escaping ([String: Any]) -> Void) {
+    /// Nil: a take runs in a unit with too few channels, so the choice must wait for its end.
+    func setChannel(_ channel: Int, _ done: @escaping ([String: Any]?) -> Void) {
         audioQueue.async {
             if let used = self.used, self.channels > 1 {
+                if self.io != nil, Self.needed(channel) > self.openChannels, self.recording { return done(nil) }
                 var all = UserDefaults.standard.dictionary(forKey: "channels") ?? [:]
                 all[used.uid] = channel
                 UserDefaults.standard.set(all, forKey: "channels")
@@ -172,7 +177,7 @@ final class StudioAudio {
         let channel = self.channel, choice = "\(used.uid) \(channel)"
         studio_io_set_channel(io, Int32(channel))
         // One new unit for each choice: a box that says something else each time must not stop the sound again and again.
-        guard max(channel, channel == 0 ? 2 : 1) > openChannels, choice != builtFor else { return }
+        guard Self.needed(channel) > openChannels, choice != builtFor else { return }
         if recording { newUnit = true; return }
         close(reason: "microphone")
         restart(reason: "microphone")
@@ -258,7 +263,8 @@ final class StudioAudio {
             return false
         }
         var status: OSStatus = 0
-        let count = channels
+        // A person who never chose another channel gets the same unit as always, also with a box.
+        let count = channel == 1 ? 1 : channels
         guard let unit = studio_io_create(engine, mic, UInt32(count), Int32(channel), &status) else {
             NSLog("Studio: audio unit failed: %d", status)
             fault = "unit \(status)"
@@ -272,7 +278,7 @@ final class StudioAudio {
             return false
         }
         io = unit
-        openChannels = count
+        openChannels = Int(studio_io_channels(unit)) // 1 when the phone refused more
         newUnit = false
         builtFor = ""
         openRate = AVAudioSession.sharedInstance().sampleRate
@@ -334,8 +340,8 @@ final class StudioAudio {
         if #available(iOS 17.0, *) { try? session.setPrefersInterruptionOnRouteDisconnect(false) }
         try session.setActive(true)
         try? session.setPreferredInput(Self.chosenInput)
-        // One channel, as always, and all of a box with more sockets. The unit gives them, and the callback takes the chosen one.
-        try? session.setPreferredInputNumberOfChannels(channels)
+        // One channel, as always. All of a box when the person chose another one than the first: the callback takes the chosen one.
+        try? session.setPreferredInputNumberOfChannels(channel == 1 ? 1 : channels)
     }
 
     private func sendRoute() {
