@@ -93,3 +93,47 @@ fn a_key_that_goes_up_after_a_fault_does_not_hang() {
     p.say(json!({"cmd": "live.touch", "track": "t0", "note": 60, "vel": 0.0}));
     assert!(p.hear(1500)[60_000..].iter().all(|x| *x < 0.001), "the key hangs");
 }
+
+/// The white line in the wave of a pad: where its newest sound is, and how much of the cut one second takes.
+#[test]
+fn the_place_of_the_sound_of_a_pad() {
+    let p = Pads::new("place");
+    let raw = p.dir.join("raw");
+    std::fs::write(&raw, (0..4 * 48_000).flat_map(|i| ((i as f32 * 0.03).sin() * 0.3).to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+    let clip = p.say(json!({"cmd": "clip.import", "path": raw, "rate": 48_000, "channels": 1, "name": "Tone"}))["clip"].clone();
+    let pad = |more: Value| { let mut v = json!({"clip": clip, "from": 0, "to": 1, "trig": 0, "group": 0, "law": 63}); v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); v };
+    p.song(&[json!({"k": "pads", "pads": [
+        pad(json!({})), pad(json!({"trig": 1})), pad(json!({"from": 0.25, "to": 0.75, "back": true})), pad(json!({"trig": 2, "to": 0.25})),
+        pad(json!({"knobs": [0.7, 0.5, 1.0, 0.0, 0.2, 0.5]})), pad(json!({"group": 1})), pad(json!({"group": 1}))]})]);
+    let seen = || serde_json::from_str::<Value>(&p.engine.poll()).unwrap()["pad"].clone();
+    let at = |note: i32, place: f64, pace: f64| { let v = seen(); assert!(v[0] == note && (v[1].as_f64().unwrap() - place).abs() < 0.002 && (v[2].as_f64().unwrap() - pace).abs() < 1e-4, "{v}, not {place} and {pace}") };
+    let watch = |note: Option<i32>| { p.say(match note { Some(n) => json!({"cmd": "pad.watch", "track": "t0", "note": n}), None => json!({"cmd": "pad.watch"}) }); };
+    let tap = |note: i32, vel: f32| { assert!(p.engine.touch("t0", note, vel)) };
+
+    // Nobody looks: nothing is told. Then a held pad, and its up.
+    tap(36, 0.8); p.hear(500); assert!(seen().is_null());
+    watch(Some(36)); p.hear(500); at(36, 0.25, 0.25);
+    // The same pad again starts at 0.
+    tap(36, 0.0); tap(36, 0.8); p.hear(100); at(36, 0.025, 0.25);
+    tap(36, 0.0); p.hear(300); assert!(seen().is_null(), "{}", seen());
+    // Another pad says nothing about this one.
+    tap(37, 0.8); p.hear(100); assert!(seen().is_null());
+    // To the end after a short tap.
+    tap(37, 0.0); watch(Some(37)); p.hear(900); at(37, 0.25, 0.25); p.hear(2900); at(37, 0.975, 0.25); p.hear(200); assert!(seen().is_null());
+    // Between the marks, also backwards: the part of the cut that is over. Twice as fast 12 semitones up.
+    watch(Some(38)); tap(38, 0.8); p.hear(1000); at(38, 0.5, 0.5); tap(38, 0.0); p.hear(500);
+    watch(Some(40)); tap(40, 0.8); p.hear(1000); at(40, 0.5, 0.5); tap(40, 0.0); p.hear(500);
+    // A loop goes around.
+    watch(Some(39)); tap(39, 0.8); p.hear(2500); at(39, 0.5, 1.0); tap(39, 0.0); p.hear(500); assert!(seen().is_null());
+    // Another pad of the group stops it.
+    watch(Some(41)); tap(41, 0.8); p.hear(500); at(41, 0.125, 0.25); tap(42, 0.8); p.hear(500); assert!(seen().is_null());
+    // A note of the song too, until Stop.
+    let mut song = json!({"tracks": [{"id": "t0", "vol": 0.7, "pan": 0.5, "sound": {"k": "pads", "pads": [pad(json!({"trig": 1}))]}, "silent": false, "hits": [[1.0, 0.1, 36, 0.8]]}], "beat": 0.5, "beats": 4, "master": 0.70795, "end": 8.0});
+    p.say(json!({"cmd": "session.set", "song": song})); watch(Some(36));
+    p.say(json!({"cmd": "transport.play", "at": 0})); p.hear(900); assert!(seen().is_null());
+    p.hear(1100); at(36, 0.25, 0.25);
+    p.say(json!({"cmd": "transport.stop"})); p.hear(300); assert!(seen().is_null());
+    // The page is closed.
+    song["end"] = json!(9.0); p.say(json!({"cmd": "session.set", "song": song}));
+    tap(36, 0.8); watch(None); p.hear(100); assert!(seen().is_null());
+}
