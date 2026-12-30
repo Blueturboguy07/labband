@@ -7,7 +7,7 @@ Object.assign(globalThis, { window: globalThis, addEventListener: none, removeEv
   document: { addEventListener: none, removeEventListener: none, querySelector: () => null, documentElement: { style: { setProperty: none }, dataset: {} } }, matchMedia: () => ({ matches: false, addEventListener: none }), localStorage: { getItem: () => null, setItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
-const [{ project, ui, edit, editTrack, editRegion, undo, record }, { specOf }, { openPanel }] = await Promise.all(['/store.ts', '/spec.ts', '/screens/Panel.tsx'].map(f => vite.ssrLoadModule(f)))
+const [{ project, ui, edit, editTrack, editRegion, undo, record, stop, lastTake }, { specOf }, { openPanel }, { engine }] = await Promise.all(['/store.ts', '/spec.ts', '/screens/Panel.tsx', '/engine.ts'].map(f => vite.ssrLoadModule(f)))
 const track = (id: string, more = {}) => ({ id, name: id, kind: 'voice', color: 1, muted: false, solo: false, vol: .7, pan: .5, collapsed: false, frozen: false, regions: [{ id: `${id}1`, start: 0, dur: 4, wave: 'loud', clip: 'x', offset: 0, len: 60 }], chain: [{ uid: 'c', name: 'Gain', on: true, vals: {} }], ...more })
 project.set({ tracks: [track('a'), track('b')], selectedTrack: 'a', past: [], future: [] })
 const a = () => project.get().tracks[0], toast = () => { const t = ui.get().toast; ui.set({ toast: null }); return t }
@@ -38,4 +38,12 @@ ui.set({ slot: 'automation' }); is.equal(ui.get().slot, 'automation'); ui.set({ 
 editTrack('a', { frozen: false }); editRegion('a1', { start: 2 })
 is.deepEqual([a().regions[0].start, toast()], [2, null])
 ui.set({ slot: 'fx' }); is.equal(openPanel(), 'fx')
+
+// Frozen in the small mixer while it records: the take is not lost, and the track plays live again.
+ui.set({ slot: null }); engine.stop = async () => ({ clip: 'take-1', seconds: 2 }); engine.peaks = async () => null
+for (const kind of ['voice', 'instrument']) {
+  project.set({ tracks: [track('a', { kind })], transport: 'recording' }); Object.assign(lastTake, { track: 'a', start: 6, notes: [{ t: 0, d: 1, m: 60, v: 1 }], wheels: [] })
+  editTrack('a', { frozen: true }); await stop()
+  is.deepEqual([a().regions.length, a().frozen, toast()], [2, false, null], kind)
+}
 console.log('freeze: ok'); await vite.close(); process.exit(0)

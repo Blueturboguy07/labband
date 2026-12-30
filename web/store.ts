@@ -352,8 +352,11 @@ export const removeRegion = (...ids: string[]) => {
   project.set({ selectedRegion: null })
 }
 
+/** A take never gets lost: a track that somebody froze while it recorded plays live again. */
+const thaw = (t: Track) => { if (t.frozen) editTrack(t.id, { frozen: false }) }
 /** A recording of notes. With overdub it joins the note regions that it touches. */
 function placeNotes(t: Track, r: Region, join: boolean) {
+  thaw(t)
   const own = join ? t.regions.filter(q => q.notes && !q.loop && q.start < r.start + r.dur - .001 && q.start + q.dur > r.start + .001) : []
   if (!own.length) return placeRegion(t.id, r)
   const beat = beatSeconds(project.get()), all = [...own, r], start = Math.min(...all.map(q => q.start)), end = Math.max(...all.map(q => q.start + q.dur))
@@ -425,6 +428,7 @@ export async function record() {
 }
 /** Puts a recording on its track. The recordings under it and the other rounds stay as its takes. */
 function placeTake(t: Track, r: Region, rounds: number[] = []) {
+  thaw(t)
   const own = rounds.map(offset => layer({ clip: r.clip, offset, len: r.len })).filter(k => heard(k, r.dur))
   const all = r.clip ? [...takesUnder(t.regions, r.start, r.dur), ...own.length ? own : [layer(r)]] : []
   placeRegion(t.id, all.length > 1 ? { ...r, take: true, takes: all, used: Math.max(0, all.findIndex(k => alikeTake(k, layer(r)))) } : r)
