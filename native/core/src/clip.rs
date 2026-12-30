@@ -98,6 +98,8 @@ impl Flow {
         }
         self.two[self.on].at(c, x)
     }
+    /// The next sample while a finger rests at the place `x` of the file: each piece begins where it fits the last one best, so a tone goes on.
+    pub fn hold(&mut self, c: &Clip, x: f64) -> [f32; 2] { self.two[0].hold(c, x) }
 }
 impl Stretch {
     fn new(speed: f64, semis: f64) -> Self {
@@ -114,14 +116,18 @@ impl Stretch {
     #[inline]
     fn at(&mut self, c: &Clip, x: i64) -> [f32; 2] {
         if x != self.next { self.next = x; self.n = HOP; self.last = None; self.out.fill([0.0; 2]) }
-        if self.n == HOP { self.piece(c, x); self.n = 0 }
+        if self.n == HOP { self.piece(c, x as f64 * self.speed); self.n = 0 }
         self.n += 1; self.next += 1;
         self.out[self.n - 1]
     }
-    fn piece(&mut self, c: &Clip, x: i64) {
+    fn hold(&mut self, c: &Clip, want: f64) -> [f32; 2] {
+        if self.n == HOP || self.last.is_none() { self.piece(c, want); self.n = 0 }
+        self.n += 1;
+        self.out[self.n - 1]
+    }
+    fn piece(&mut self, c: &Clip, want: f64) {
         self.out.copy_within(HOP.., 0);
         self.out[HOP..].fill([0.0; 2]);
-        let want = x as f64 * self.speed;
         let start = match self.last { None => want, Some(last) => {
             // All tries lie on one line of samples from the place where the last piece goes on.
             let go_on = last + HOP as f64 * self.rate;
@@ -152,6 +158,29 @@ impl Stretch {
         }
         self.last = Some(start);
     }
+}
+
+/// Loudness in dB of the 73 notes from C1 to C7 around one place (samples) of a sound that plays `semis` higher, for the keyboard of AudioStretch. A full sine is 0 dB.
+pub fn tones(c: &Clip, at: f64, semis: f64) -> Vec<f32> {
+    // The notes end at 2.1 kHz, so every fourth sample is enough.
+    const FEW: f64 = FS as f64 / 4.0; const LONG: usize = 3600;
+    let mut low = [0.541, 1.307].map(|q| Bq::new(Shape::Low, 4600.0, q, 0.0));
+    let from = at as i64 - LONG as i64 * 2 - 400;
+    let x: Vec<f32> = (0..LONG as i64 * 4 + 400).filter_map(|i| { let y = c.at(from + i); let y = low[0].run(0, (y[0] + y[1]) * 0.5); let y = low[1].run(0, y); (i >= 400 && i % 4 == 0).then_some(y) }).collect();
+    (24..=96).map(|note| {
+        let hz = 440.0 * ((note as f64 - 69.0 - semis) / 12.0).exp2();
+        // So long that the next note is just outside, but at most 0.3 s: the low notes run into each other.
+        let n = ((33.6 / hz * FEW) as usize).min(LONG);
+        let (s, d) = (hz / FEW * std::f64::consts::TAU).sin_cos();
+        let (mut re, mut im, mut a, mut b) = (0.0, 0.0, 1.0, 0.0);
+        for (i, y) in x[(LONG - n) / 2..][..n].iter().enumerate() {
+            let y = *y as f64 * window((i as f32 + 0.5) / n as f32) as f64;
+            re += y * a; im += y * b;
+            (a, b) = (a * d - b * s, a * s + b * d);
+        }
+        // The window takes half of the sum away, and a sine is half in the other direction.
+        (20.0 * ((re * re + im * im).sqrt() * 4.0 / n as f64).max(1e-6).log10()) as f32
+    }).collect()
 }
 
 /// Takes steady background noise away: it learns the quiet level of 24 bands and turns each band down when only noise is there.

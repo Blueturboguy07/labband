@@ -45,6 +45,8 @@ On Android, `window.studioFingers.touch(track, note, vel)` brings a finger on a 
 - `{"cmd":"route.set","name":"<port type + name>","headphones":bool,"bluetooth":bool,"latencyMs":n}`: at start and at each route change. `headphones` is true for wired and USB headsets and for Bluetooth output. `latencyMs` is the best round-trip number that the phone reports (input + output + buffers). `outMs` is its part from the core to the loudspeaker.
 - `{"cmd":"record.stop"}`: at an interruption, or when the stream dies during a take. Then send `state`. Its result is `{clip, seconds, firstMs}` of the saved take, or null. `firstMs`: see "The clock" in the part about the plugin `Camera`.
 - `{"cmd":"clip.import", ...}`: from `pickAudio`.
+- `{"cmd":"live.preview","clip":...,"at":seconds,"semis":n}`: the sound of the file stands at this place, under a finger. `{"cmd":"live.hand","at":seconds}` moves it, `{"cmd":"live.preview","clip":null}` ends it.
+- `{"cmd":"clip.tones","clip":...,"at":seconds,"semis":n}`: how loud each of the 73 notes from C1 to C7 is there, in dB.
 
 The web side sends the `bring.*` commands (a song from another app). They work on files in `import/`. `bring.end` deletes only the files that it names: another import can be at work. The connector empties the folder when the app starts, before the first file comes in.
 

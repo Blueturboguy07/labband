@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Sheet, Slider } from '../../ui'
-import { drag, still, useBack } from '../../feel'
+import { still, useBack } from '../../feel'
 import { newProject, saveProject } from '../../keep'
 import { edit, freshId, nextColor, project, shelf, songEnd, ui } from '../../store'
-import { source } from '../../engine'
+import { engine, source } from '../../engine'
 import { deck, fileSong, load, pause, put, retime, seek, shareFile, toggle } from './deck'
 import { exportItems } from '../../formats'
 import { idea, GENRE_NAMES, styleTempo } from './ideas'
@@ -11,16 +11,33 @@ import type { SlotProps } from '../../routes'
 import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
 import { own } from '../../lang'
 
-const Keys = () => <svg style={at(0, 176, 402, 30)} viewBox="0 0 402 30" preserveAspectRatio="none">
-  <rect width="402" height="30" fill={c('text')} />
-  {Array.from({ length: 44 }, (_, i) => <line key={i} x1={i * 9.2} x2={i * 9.2} y1="0" y2="30" stroke={c('ink')} />)}
-  {Array.from({ length: 44 }, (_, i) => [0, 1, 3, 4, 5].includes(i % 7) && <rect key={i} x={i * 9.2 + 6} width="6" height="19" fill={c('ink')} />)}
-</svg>
+// 43 white keys from C to C, as BandLab. Each note has its bar above its key: the loudest one is as high as the field, 40 dB less is nothing.
+const WHITE = 402 / 43, places = Array.from({ length: 73 }, (_, i) => { const k = i % 12, white = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6][k], black = [1, 3, 6, 8, 10].includes(k); return { black, x: (Math.floor(i / 12) * 7 + white + (black ? 1 : .5)) * WHITE } })
+const Keys = ({ tones }: { tones: number[] }) => {
+  const top = Math.max(-50, ...tones), high = (i: number) => Math.max(0, ((tones[i] ?? -99) - top) / 40 + 1)
+  // A key shines when its note stands out: louder than both neighbors and near the loudest one.
+  const on = (i: number) => high(i) > .6 && high(i) >= high(i - 1) && high(i) > high(i + 1), fill = (i: number, plain: string) => on(i) ? c('link') : plain
+  return <svg style={at(0, 138, 402, 68)} viewBox="0 0 402 68" preserveAspectRatio="none">
+    {places.map(({ x }, i) => <rect key={i} x={x - 2} width="4" y={36 - high(i) * 34} height={high(i) * 34} fill={on(i) ? c('link') : c('text', 75)} />)}
+    {places.map(({ black, x }, i) => !black && <rect key={i} x={x - WHITE / 2 + .5} width={WHITE - 1} y="38" height="30" fill={fill(i, c('text'))} />)}
+    {places.map(({ black, x }, i) => black && <rect key={i} x={x - 3.1} width="6.2" y="38" height="18.7" fill={fill(i, c('ink'))} stroke={c('ink')} />)}
+  </svg>
+}
+/** The notes at the place of the sound, 20 times each second. */
+function useTones(clip: string | undefined, at: number, semis: number) {
+  const [tones, set] = useState<number[]>([]), [turn, next] = useState(0), asked = useRef(''), busy = useRef(false), key = `${clip} ${at} ${semis}`
+  useEffect(() => {
+    if (!clip || busy.current || asked.current === key) return
+    busy.current = true; asked.current = key
+    engine.tones(clip, at, semis).then(set, () => {}).finally(() => setTimeout(() => { busy.current = false; next(n => n + 1) }, 50))
+  }, [key, turn])
+  return clip ? tones : []
+}
 
 export function Stretch({ close }: SlotProps) {
   const s = tx.use()
   const step = (v: number, d: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round((v + d) * 100) / 100))
-  const d = deck.use(x => ({ file: x.file, peaks: x.peaks, playing: x.playing, end: x.end, at: x.at, busy: x.importing, part: x.part })), f = d.file, ab = useRef<Record<string, number>>({}), marks = useRef<number[]>([])
+  const d = deck.use(x => ({ file: x.file, peaks: x.peaks, playing: x.playing, held: x.held, end: x.end, at: x.at, busy: x.importing, part: x.part })), f = d.file, ab = useRef<Record<string, number>>({}), marks = useRef<number[]>([])
   // Places are seconds of the file. They stay on their sound when the speed changes.
   const here = d.at * s.speed, looped = s.marks.includes('Loop')
   const song = () => fileSong(f!, { speed: s.speed, transpose: s.pitch || undefined })
@@ -43,7 +60,17 @@ export function Stretch({ close }: SlotProps) {
     tx.set({ marks: s.marks.includes(k) ? s.marks.filter(m => m !== k) : [...s.marks, k] })
   }
   const VIEW = 8, x = (t: number) => 201 + (t - here) / VIEW * 402
-  const scrub = (e: React.PointerEvent) => { if (!f) return; const from = here, was = d.playing; if (was) pause(); drag(e, { axis: 'x', move: dx => seek(Math.max(0, Math.min(f.seconds, from - dx / 402 * VIEW)) / s.speed), end: () => { if (was) toggle() } }) }
+  // The sound goes with the finger, and it stands still under a finger that rests.
+  const scrub = (e: React.PointerEvent) => {
+    if (!f || !e.isPrimary) return
+    const from = here, was = d.playing, x0 = e.clientX
+    if (was) pause()
+    deck.set({ held: true }); engine.hand(from, { clip: f.clip, semis: s.pitch })
+    const move = (m: PointerEvent) => { if (!m.isPrimary) return; const t = Math.max(0, Math.min(f.seconds, from - (m.clientX - x0) / 402 * VIEW)); seek(t / s.speed); engine.hand(t) }
+    const up = (m: PointerEvent) => { if (!m.isPrimary) return; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (!deck.get().held) return; deck.set({ held: false }); engine.preview(null); if (was) toggle() }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
+  }
+  const tones = useTones(f && (d.playing || d.held) ? f.clip : undefined, here, s.pitch)
   const studio = () => {
     if (!f) return void ui.set({ toast: 'Import a song first' })
     const made = song().tracks[0], speedNow = s.speed
@@ -62,14 +89,14 @@ export function Stretch({ close }: SlotProps) {
     <B x={306} y={84} label="Share" run={() => f ? tx.set({ menu: 'formats' }) : ui.set({ toast: 'Import a song first' })}><Ic n="download" /></B><B x={354} y={84} label="Open in Studio" run={studio}><Ic n="tracks" /></B>
     <Box x={0} y={136} w={402} h={1} style={{ background: c('line-strong') }} />
     {d.busy && <Box x={0} y={134} w={402 * d.part} h={3} style={{ background: c('text'), transition: 'width .1s linear' }} />}
-    <Keys />
+    <Keys tones={tones} />
     <T center y={211} h={19} s={16}>{`${String(Math.floor(here / 60)).padStart(2, '0')}:${(here % 60).toFixed(3).padStart(6, '0')}`}</T>
     <Box x={0} y={253} w={402} h={low(283)} style={{ background: c('surface-1') }} />
     {f ? <Peaks x={0} y={300} w={402} h={low(232)} values={d.peaks?.values ?? null} from={(here - VIEW / 2) / f.seconds} to={(here + VIEW / 2) / f.seconds} color={c('text', 75)} /> : still() && <Wave x={201} y={300} w={201} h={232} color={c('text', 75)} spikes={16} decay />}
     {f && looped && <Box x={Math.max(0, x(ab.current.A ?? 0))} y={258} w={Math.max(0, Math.min(402, x(ab.current.B ?? f.seconds)) - Math.max(0, x(ab.current.A ?? 0)))} h={low(278)} style={{ background: c('link', 18) }} />}
     {f && marks.current.map(m => x(m) > 0 && x(m) < 402 && <Box key={m} x={x(m)} y={258} w={1} h={low(278)} style={{ background: c('warn') }} />)}
     <div aria-label="Song" onPointerDown={scrub} style={{ ...at(0, 253, 402, low(283)), touchAction: 'none' }} />
-    <Box x={200} y={258} w={2} h={low(278)} style={{ background: c('danger') }} />
+    <Box x={200} y={258} w={2} h={low(278)} style={{ background: c('danger'), pointerEvents: 'none' }} />
     {['A', 'B'].map((k, i) => f ? s.marks.includes(k) && <T key={k} x={Math.max(0, Math.min(388, x(ab.current[k]) - (i ? 0 : 14)))} y={238} h={16} s={11} style={{ background: c('link'), padding: '0 4px', borderRadius: 2 }}>{k}</T> : still() && k === 'A' ? <T key={k} x={186 + i * 60} y={238} h={16} s={11} style={{ background: c('link'), padding: '0 4px', borderRadius: 2 }}>{k}</T> : null)}
     <div style={{ position: 'absolute', left: 0, right: 0, height: 0, top: `calc(0px - ${cut})` }}>
     {f ? <Peaks x={4} y={542} w={394} h={29} values={d.peaks?.values ?? null} color={c('tick-bar')} bg={c('surface-1')} /> : still() && <Wave x={4} y={542} w={394} h={29} color={c('tick-bar')} bg={c('surface-1')} />}
@@ -98,7 +125,7 @@ export function Stretch({ close }: SlotProps) {
       <Box x={68} y={154} w={265} h={140} style={{ background: c('bg'), borderRadius: '16px 16px 0 0' }} />
       <T center y={165} h={19} s={14}>AudioStretch</T>
       <Wave x={68} y={198} w={265} h={24} color={c('text')} /><Wave x={200} y={270} w={133} h={24} color={c('tick-bar')} />
-      <Para y={310} h={24} s={16} style={{ left: 8, right: 8, maxHeight: 148, overflowY: 'auto' }}>Use AudioStretch to speed up or slow down any audio or video file without changing the pitch. Add markers for easy reference. Drag the wave to find a tricky passage and loop it between A and B. Move the pitch up or down without changing the speed.</Para>
+      <Para y={310} h={24} s={16} style={{ left: 8, right: 8, maxHeight: 148, overflowY: 'auto' }}>Use AudioStretch to speed up or slow down any audio or video file without changing the pitch. Add markers for easy reference. Live-scrub audio or even freeze it at zero speed to work out tricky passages. Identify any note with the spectrum keyboard.</Para>
       <button role="checkbox" aria-checked={s.check} aria-label="Don’t show again" onClick={() => tx.set({ check: !s.check })} style={at(16, 462, 48, 48)}><i style={{ width: 16, height: 16, borderRadius: 3, border: `1px solid ${c('tick')}`, background: s.check ? c('link') : c('surface-2') }} /></button>
       <T x={60} y={477} h={19} s={14}>Don’t show again</T>
       <B x={32} y={519} w={338} run={known} style={{ borderRadius: 24, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Get Started</B>

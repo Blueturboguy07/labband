@@ -4,8 +4,8 @@ import { engine, stage, type Clip, type Listener } from '../../engine'
 import { say } from '../../device'
 import { emptyProject, freshId, makeStore, stop as stopSong, track, ui, type Project, type Region } from '../../store'
 
-type Deck = { file: Clip | null; peaks: { rate: number; values: Uint8Array } | null; playing: boolean; at: number; end: number; loop: [number, number] | null; importing: boolean; /** 0..1 of the import. */ part: number }
-const empty: Deck = { file: null, peaks: null, playing: false, at: 0, end: 0, loop: null, importing: false, part: 0 }
+type Deck = { file: Clip | null; peaks: { rate: number; values: Uint8Array } | null; playing: boolean; /** A finger holds the sound at `at`. */ held: boolean; at: number; end: number; loop: [number, number] | null; importing: boolean; /** 0..1 of the import. */ part: number }
+const empty: Deck = { file: null, peaks: null, playing: false, held: false, at: 0, end: 0, loop: null, importing: false, part: 0 }
 export const deck = makeStore<Deck>(empty)
 let was: Listener | null = null
 
