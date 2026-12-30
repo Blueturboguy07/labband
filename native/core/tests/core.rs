@@ -469,6 +469,32 @@ fn a_low_intensity_of_autopitch_is_slow_and_complete() {
     }
 }
 
+/// Reports 8af24dd7 and db2cd719: "not accurate with large changes in pitch". After a jump down of more than half an octave the voice croaked for 70 ms.
+#[test]
+fn autopitch_stays_clean_after_a_large_jump_down() {
+    use studio_core::pitch::{mask, Pitch, Tune};
+    let hz = |midi: f64| 440.0 * ((midi - 69.0) / 12.0).exp2();
+    for (from, to) in [(71.0, 62.0), (72.0, 64.0), (69.0, 57.0), (74.0, 60.0), (62.0, 71.0)] {
+        for amount in [0.7, 1.0] {
+            let mut p = Pitch::new(&Tune { key: 9, mask: mask("Minor"), amount, style: 0, harmony: 1.0, algo: 0 });
+            let (mut phase, mut y) = (0.0f64, vec![]);
+            for b in 0..750 {
+                // Sung 30 cents too high, one second each, with the vowel "ah".
+                let x: [f32; 96] = std::array::from_fn(|i| { let f = hz(0.3 + if b * 96 + i < 48_000 { from } else { to }); phase += f / 48_000.0; (1..30).map(|k| { let far = (k as f64 * f - 800.0) / 400.0; (phase * k as f64 * std::f64::consts::TAU + k as f64 * 0.3).sin() * (0.1 + (-far * far).exp()) }).sum::<f64>() as f32 * 0.1 });
+                let mut l = [0.0; 96]; p.run(&x, &mut l, &mut [0.0; 96]); y.extend_from_slice(&l);
+            }
+            // From 35 to 80 ms after the jump each 10 ms are the same as one period before. 1 = a clean tone.
+            let same = |at: usize| (0..12).map(|d| {
+                let (a, b) = (&y[at..at + 480], &y[at - (48_000.0 / hz(to + 0.15)) as usize + 6 - d..][..480]);
+                a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>() / (a.iter().map(|a| a * a).sum::<f32>() * b.iter().map(|b| b * b).sum::<f32>()).sqrt()
+            }).fold(-1.0f32, f32::max);
+            let clean = (35..80).step_by(5).map(|ms| same(48_000 + p.delay() as usize + ms * 48)).fold(1.0f32, f32::min);
+            println!("{from} to {to} at {:.0} %: {clean:.3}", amount * 100.0);
+            assert!(clean > 0.93, "{from} to {to}: {clean}");
+        }
+    }
+}
+
 /// The knob goes through all its places while a voice sounds: from one law to the other and back.
 #[test]
 fn the_intensity_knob_makes_no_step() {

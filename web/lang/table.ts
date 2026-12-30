@@ -529,11 +529,11 @@ Discard Changes | Descartar cambios | Descartar mudanças
 Eight presets for a finished sound. | Ocho presets para tu canción. | Oito presets para a sua música.
 It is the last step of a song. It sets the lows, the highs, the width and the loudness of the whole mix. | Es el último paso de una canción. Ajusta los graves, los agudos, la amplitud y el volumen de toda la mezcla. | É o último passo de uma música. Ajusta os graves, os agudos, a largura e o volume da mix inteira.
 A little more highs and a light compression. | Un poco más de agudos y una compresión suave. | Um pouco mais de agudos e uma compressão leve.
-Much more deep bass, less mids and a large room. Very loud at Heavy. | Mucho más grave profundo, menos medios y una sala grande. Con la intensidad Fuerte suena muy alto. | Muito mais grave profundo, menos médios e uma sala grande. Com a intensidade Forte, soa muito alto.
+Much more deep bass, less mids and a narrower stereo picture. Very loud at Heavy. | Mucho más grave profundo, menos medios y un estéreo más estrecho. Con la intensidad Fuerte suena muy alto. | Muito mais grave profundo, menos médios e um estéreo mais fechado. Com a intensidade Forte, soa muito alto.
 Less bass and mids, and more highs. | Menos graves y medios, y más agudos. | Menos graves e médios, e mais agudos.
 More mids and highs, with added harmonics. Louder than most presets. | Más medios y agudos, con armónicos. Suena más fuerte que la mayoría. | Mais médios e agudos, com harmônicos. Mais alto que a maioria.
 Less mids and highs for a soft tone. The compression keeps the level even. | Menos medios y agudos para un tono suave. La compresión mantiene parejo el nivel. | Menos médios e agudos para um timbre suave. A compressão deixa o nível uniforme.
-A wider stereo picture and a small room. Less bass and more highs. | Un estéreo más amplio y una sala pequeña. Menos graves y más agudos. | Um estéreo mais aberto e uma sala pequena. Menos graves e mais agudos.
+A wider stereo picture. Less bass and more highs. | Un estéreo más amplio. Menos graves y más agudos. | Um estéreo mais aberto. Menos graves e mais agudos.
 The quietest preset. Less bass and mids, and a little more highs. | El preset más bajo. Menos graves y medios, y un poco más de agudos. | O preset mais baixo. Menos graves e médios, e um pouco mais de agudos.
 The loudest preset. Very wide, with strong highs and deep bass. | El preset más fuerte. Muy amplio, con agudos marcados y grave profundo. | O preset mais alto. Muito aberto, com agudos fortes e grave profundo.
 Intensity and EQ | Intensidad y EQ | Intensidade e EQ

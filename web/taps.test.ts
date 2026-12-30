@@ -2,7 +2,7 @@
 import { strict as is } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { FX } from './packs/voice/data.ts'
-import { dragPair, labelsOf, pointText, rewindTo, tapFour, tapThree } from './rules.ts'
+import { dragPair, gainAt, gainPlace, gainText, labelsOf, pointText, rewindTo, tapFour, tapThree } from './rules.ts'
 
 /** The number after each tap. "" = the tap changes nothing. */
 const run = (tap: (taps: number[], now: number) => number, ...pauses: number[]) => { const taps: number[] = []; let now = 5000; return [tap(taps, now), ...pauses.map(ms => tap(taps, now += ms))].map(n => n || '').join() }
@@ -26,6 +26,9 @@ is.equal(rewindTo(2.1, .5, true, 4, 9999), 2); is.equal(rewindTo(2.1, .5, true, 
 is.equal(rewindTo(2.1, 0, false, 5, 100), 2.1); is.equal(rewindTo(2.1, 0, false, 2.1, 5000), 0); is.equal(rewindTo(7, 0, false, 3, 5000), 7)
 
 is.deepEqual([.8613, 1, .6716, 0].map(v => pointText('volume', v)), ['+3.4 dB', '+6.0 dB', '-0.9 dB', '-∞ dB'])
+// Gain of a region (report c8821f69): the left end was -24 dB and not silent.
+is.deepEqual([0, .5, 1].map(v => gainText(gainAt(v))), ['-∞ dB', '+0.0 dB', '+24.0 dB'])
+is.deepEqual([-200, -24, -3.5, 0, 6, 24].map(v => gainAt(gainPlace(v))), [-200, -24, -3.5, 0, 6, 24], 'a saved gain shows its own number')
 // Points that stand close together: a value has 52 px. The chosen point always shows its value.
 is.deepEqual(labelsOf([0, 20, 60, 100, 200]), [0, 2, 4])
 is.deepEqual(labelsOf([0, 20, 60, 100, 200], 1), [1, 3, 4])

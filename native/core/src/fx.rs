@@ -32,7 +32,8 @@ pub fn make(name: &str) -> Option<Box<dyn Fx>> {
         "Vintage Limiter" if !old => Box::new(Vintage { pre: 1.0, post: 1.0, top: 1.0, from: 1.0, rel: 1.0, c: 0.0 }),
         "Compander" if !old => Box::new(Expand::new()),
         "Punchy" if !old => Box::new(Punch::default()),
-        "TecLab BA-2A" | "Punchy" | "Leveller" | "Clean Limiter" | "Feedback Killer" | "DeEsser" | "Noise Gate" | "Compander" | "DIGI Comp" | "FBK Compressor" | "GTR Squeeze" | "BL 1176" | "Vintage Limiter" => Box::new(Comp::new(leak(n))),
+        "TecLab BA-2A" | "Punchy" | "Leveller" | "Clean Limiter" | "DeEsser" | "Noise Gate" | "Compander" | "DIGI Comp" | "FBK Compressor" | "GTR Squeeze" | "BL 1176" | "Vintage Limiter" => Box::new(Comp::new(leak(n))),
+        "Feedback Killer" => Box::new(crate::howl::Howl::new()),
         "Multi-Band Comp" => Box::new(Multi { old, ..Multi::default() }),
         "Shaper" => Box::new(Transient::default()),
         "Echo" | "Filter Echo +" | "D-Delay +" | "D-Delay" | "Ping Pong Delay" => Box::new(Echo::new(leak(n))),
@@ -147,7 +148,6 @@ impl Fx for Comp {
             "TecLab BA-2A" => { let s = v[1] / 100.0; self.squeeze(-6.0 - 30.0 * s, if v[2] < 0.5 { 20.0 } else { 3.5 }, 10.0, 0.010, 0.35); self.post = db((v[0] - 40.0) * 0.4 + s * 2.0) }
             "Punchy" => { self.squeeze(-10.0 - 16.0 * v[0], 4.0, 6.0, 0.025, 0.09); self.post = db(v[0] * 7.0) }
             "Leveller" => { self.squeeze(-12.0 - 20.0 * v[0], 6.0, 12.0, 0.012, 0.4); self.post = db(v[0] * 10.0) }
-            "Feedback Killer" => { for (k, f) in [2100.0, 3300.0, 5200.0].into_iter().enumerate() { self.notch[k].set(Shape::Peak, f, 6.0, -v[0] * 1.2) } self.n = 3; self.squeeze(-4.0, 6.0, 6.0, 0.004, 0.1) }
             "DeEsser" => { self.squeeze(v[1], 5.0, 4.0, 0.001, 0.06); self.side.set(Shape::Band, v[0], 1.2, 0.0); self.band.set(Shape::HighShelf, v[0] * 0.75, 0.7, -12.0); self.use_side = true; self.split = true }
             "Noise Gate" => { self.gate = v[2]; self.gate_rel = slow(v[1] / 1000.0); self.att = slow(v[0] / 1000.0); self.slope = 0.0; self.thr = 0.0; self.knee = 0.01 }
             "Compander" => { let mode = v[3] as usize; self.squeeze(v[0].min(0.0), [12.0, 2.0, 4.0, 20.0][mode.min(3)], 6.0, 0.005, 0.12); self.gate = v[1]; self.gate_rel = slow(if mode == 3 { 0.03 } else { 0.15 }); self.floor = if mode == 3 { -80.0 } else { -24.0 }; self.post = db(v[2]); self.soft_clip = mode == 0 }

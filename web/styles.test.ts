@@ -53,6 +53,8 @@ is.deepEqual(a.master(), a.was('Punch', mix))
 
 // No two styles are the same, and more intensity is more level into the limiter.
 for (const n of STYLES) { const [l, m, h] = [0, .5, 1].map(level => a.now(n, { eq: null, level }).at(-1).v[0]); is.ok(l < m && m < h, n) }
+// No style rings after the song: a click has no reverb. In BandLab the end of Fire is silent within a second (recordings of Dec 27).
+for (const n of STYLES) is.ok(!a.now(n, mix).some((f: { name: string }) => /Reverb|Verb|Room|Shimmer|Space|Delay|Echo/i.test(f.name)), `${n} has no reverb`)
 // Reference Matching finds each style again: a song that differs from the own one like the style does.
 const own = { loud: -20, low: -22, mid: -20, high: -34, punch: 14, wide: .02, peak: -5 }
 is.deepEqual(STYLES.map(n => { const [low, high, loud, flat, wide] = a.LOOK[n].does; return a.match(own, { ...own, low: own.low + low, high: own.high + high, loud: own.loud + loud, punch: own.punch - flat, wide: own.wide + wide / 10 }).preset }), STYLES)
