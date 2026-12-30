@@ -56,6 +56,8 @@ export function lineAt(points: Point[], time: number): number {
   const [a, b] = [points[i - 1], points[i]]
   return a[1] + (b[1] - a[1]) * (time - a[0]) / (b[0] - a[0])
 }
+/** The place of the volume fader at a time: the points replace the fader, they do not multiply. */
+export const faderAt = (t: Pick<Track, 'vol' | 'auto'>, time: number) => t.auto?.volume?.length ? lineAt(t.auto.volume, time) : t.vol
 /** The value of the slider at a place 0..1, as Link.vals keeps it. */
 export const valueOn = (s: Setting, x: number) => s.part ? valueAt(s.p, x) * s.part : valueAt(s.p, x)
 /** Without points the line stands at the knob. */

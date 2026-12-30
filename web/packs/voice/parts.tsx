@@ -84,7 +84,7 @@ export function Bar({ title, back, children }: { title: ReactNode; back: () => v
 }
 
 /** A setting with points moves by itself. A finger on it only shows this box, like in the reference. `lane` is null while it is closed. */
-export type Moving = { ask: (open: boolean) => void; open: boolean; lane: Lane }
+export type Moving = { ask: (open: boolean) => void; open: boolean; lane: Lane; /** Without it: the open track. */ track?: string }
 /** The mark right of the name of such a setting, and its box. */
 export function Mark({ m, style, bare }: { m: Moving; style?: CSSProperties; /** Only the box, without the mark. */ bare?: boolean }) {
   const box = useRef<HTMLSpanElement>(null)
@@ -101,7 +101,7 @@ export function Mark({ m, style, bare }: { m: Moving; style?: CSSProperties; /**
 }
 function Asked({ m }: { m: Moving }) {
   useBack(() => m.ask(false))
-  return <button className="vx-ask" onClick={() => { const t = current(); if (t) project.set({ selectedTrack: t.id }); ui.set({ slot: 'automation', panel: `lane:${m.lane}`, trackView: null, mixer: false, screen: 'studio' }) }}><span className="vx-t">Open Automation</span></button>
+  return <button className="vx-ask" onClick={e => { e.stopPropagation(); const id = m.track ?? current()?.id; if (id) project.set({ selectedTrack: id }); ui.set({ slot: 'automation', panel: `lane:${m.lane}`, trackView: null, mini: false, mixer: false, screen: 'studio' }) }}><span className="vx-t">Open Automation</span></button>
 }
 /** Name, value box and slider of one setting. A tap on the value opens the number dialog, a tap on "beat" changes the unit. */
 export function Setting({ of, p, title, value, start = p.d, onChange, onUnit, info, dim, extra, left, moving }: { moving?: Moving; /** The effect of this setting: two effects can have a setting with the same name. */ of: number; p: Param; title?: ReactNode; value: number; /** A double tap on the slider goes back to this. */ start?: number; onChange: (n: number) => void; onUnit?: () => void; info?: string; dim?: boolean; extra?: ReactNode; left?: ReactNode }) {

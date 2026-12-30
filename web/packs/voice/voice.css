@@ -65,7 +65,7 @@
 .vx-mark { position: relative; display: block; width: 18px; height: 19px; }
 .vx-mark > .vx-dots { position: absolute; left: -14px; top: -14px; width: 46px; height: 47px; }
 .vx-mark > .vx-ask { position: absolute; z-index: 5; left: -1px; top: 27px; height: 55px; padding: 0 15px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-1); color: var(--text); font-size: 16px; font-weight: 450; }
-.vx-row:has(.vx-ask) { z-index: 5; }
+.vx-row:has(.vx-ask), .mixrow:has(.vx-ask) { z-index: 5; }
 .vx-one .vx-mark { position: absolute; left: calc(50% + 26px); top: 281px; } .vx-one .vx-mark .vx-ask { left: auto; right: -60px; }
 .vx-two { display: flex; height: 32px; padding: 3px; border-radius: 6px; background: var(--bg); font-size: 12px; }
 .vx-two button { height: 26px; min-width: 50px; padding: 0 16px; border-radius: 4px; }

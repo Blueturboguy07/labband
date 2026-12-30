@@ -4,11 +4,12 @@ import { flushSync } from 'react-dom'
 import { Badge, Icon, Knob, Slider, type IconName } from '../ui'
 import { OUT, hold, letGo } from '../feel'
 import { levels } from '../engine'
-import { VOL0, dbText, editTrack, faderDb, moveTrack, project, shelf, ui, type Track } from '../store'
+import { VOL0, dbText, editTrack, faderDb, moveTrack, project, shelf, ui, useClock, type Track } from '../store'
 import { colorVar } from './Timeline'
 import { openEditor } from './tracks'
 import { own } from '../lang'
-import { moves } from '../auto'
+import { faderAt, moves } from '../auto'
+import { Mark } from '../packs/voice/parts'
 import { meterOf, panText, placeOf } from '../rules'
 
 const ICONS: Record<string, IconName> = { voice: 'mic', guitar: 'guitar', bass: 'guitar', drums: 'drum', instrument: 'piano', sampler: 'wave', looper: 'grid' }
@@ -25,6 +26,17 @@ export const trackPress = (t: Track, name?: boolean) => ({
   onClick: (e: React.MouseEvent) => { e.stopPropagation(); if (project.get().selectedTrack === t.id) openEditor(t); else project.set({ selectedTrack: t.id, selectedRegion: null }) },
 })
 
+/** The volume of a track. With points the line moves it, like in the reference: it is dim, and a finger on it changes nothing and shows only the way to Automation. */
+function Fader({ t, showTip }: { t: Track; showTip: boolean }) {
+  const moved = !!t.auto?.volume?.length, [open, ask] = useState(false)
+  // A closed mixer needs no new picture in each frame.
+  const steps = ui.use(u => u.mixer || u.mini) ? 200 : 20, vol = useClock(now => moved ? Math.round(faderAt(t, now) * steps) / steps : t.vol)
+  return <>
+    <Slider tap start={VOL0} label="Volume" className={moved ? 'moved' : ''} value={vol} onChange={vol => moved ? ask(true) : editTrack(t.id, { vol })} tip={moved ? undefined : dbText(faderDb(vol))} showTip={showTip} style={{ position: 'absolute', left: 32, width: 'calc(100% - 110px)', top: 44 }} />
+    {moved && open && <Mark m={{ lane: 'volume', track: t.id, open, ask }} bare style={{ position: 'absolute', left: 28, top: 36 }} />}
+  </>
+}
+
 export const Card = memo(function Card({ t, n, sel, off, tip }: { t: Track; n: number; sel: boolean; off: boolean; tip?: 'vol' | 'pan' | null }) {
   return <div className={['tcard', off && 'off', t.collapsed && 'collapsed', sel && 'sel'].filter(Boolean).join(' ')} style={colorVar(t, off)} onClick={() => project.set({ selectedTrack: t.id })}>
     <div className="body">
@@ -37,7 +49,7 @@ export const Card = memo(function Card({ t, n, sel, off, tip }: { t: Track; n: n
       <button className="ms" style={{ left: 'calc(100% - 89px)', width: 44, top: -1, paddingLeft: 4 }} aria-label="S" aria-pressed={t.solo} onClick={e => { e.stopPropagation(); editTrack(t.id, t.solo ? { solo: false } : { solo: true, muted: false }) }}><span className="t">S</span></button>
       <button className="more" style={{ left: 'calc(100% - 43px)', top: t.collapsed ? -1 : 2 }} onClick={e => { e.stopPropagation(); openMenu(t.id) }}><span aria-label="View More" style={{ display: 'flex', marginRight: 1, marginTop: -1 }}><Icon name="dots" size={24} /></span></button>
       {!t.collapsed && <>
-        <Slider tap start={VOL0} label="Volume" value={t.vol} onChange={vol => editTrack(t.id, { vol })} tip={dbText(faderDb(t.vol))} showTip={tip === 'vol'} style={{ position: 'absolute', left: 32, width: 'calc(100% - 110px)', top: 44 }} />
+        <Fader t={t} showTip={tip === 'vol'} />
         <span style={{ position: 'absolute', left: 'calc(100% - 45px)', top: 40 }} onClick={e => e.stopPropagation()}><Knob label="Pan" size={32} dots="var(--tint)" value={t.pan} tip={panText(t.pan)} showTip={tip === 'pan'} onChange={pan => editTrack(t.id, { pan })} /></span>
         <span className="t lr" style={{ left: 'calc(100% - 47px)' }}>L</span><span className="t lr" style={{ left: 'calc(100% - 17px)' }}>R</span>
       </>}
