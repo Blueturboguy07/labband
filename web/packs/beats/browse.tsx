@@ -6,12 +6,12 @@ import { say } from '../../device'
 import { similar, type Like } from './similar'
 import { useBack } from '../../feel'
 import { engine } from '../../engine'
-import { newProject } from '../../keep'
+import { library, newProject } from '../../keep'
 import { clock, edit, freshId, nextColor, project, shelf, track, ui, barSeconds, type Track } from '../../store'
 import { I, T, Wave, art, at, bx, pop, toggle } from './state'
 import { BEATS, DRUMS, GROUPS, KINDS, KIT_LIST, PACK_LIST, barsOf, exampleOf, libClip, libSeconds, paletteLoops } from './library'
 import { CHARACTERS, GENRES as SOUND_GENRES, INSTRUMENTS, KEYS, SAMPLES } from './samples'
-import { BEAT_PACKS, PACKS, count, order, packOf, shuffle, topBeats, type Pack } from './packs'
+import { BEAT_PACKS, PACKS, count, madeFor, order, packOf, shuffle, topBeats, type Pack } from './packs'
 import type { MyKit } from './pads'
 import type { Pad } from './song'
 import { own, t as shown } from '../../lang'
@@ -93,7 +93,7 @@ export function KitPage({ looper, back, pick }: { looper?: boolean; back: () => 
         {flat ? list.length ? list.map(Row) : <Nothing text="No packs found" /> : <>
           <h3 style={{ marginTop: looper ? 0 : 8 }}>{looper ? 'Trap & Hip Hop Packs' : 'Urban Beats & Vibes'}</h3>
           <div className="bx-hscroll" style={{ height: 370 }}><div className="bx-cards" style={{ display: 'flex', gap: 8, width: 'max-content' }}>{COLLECT.map(([n, g], i) => <div key={n} className="bx-feature" style={{ background: art(i + (looper ? 6 : 1)) }}><Play id={n} size={54} style={at(158, 142)} /><footer /><T x={12} y={317} h={24} s={18}>{n}</T><T x={12} y={340} h={14} s={11}>{`${all.filter(p => p[3] === g).length} Packs`}</T><button className="bx-white-pill" style={at(284, 321, 74, 32)} onClick={() => setF({ ...NONE, Genre: g })}>Explore</button></div>)}</div></div>
-          <h3 style={{ marginTop: 18 }}>{looper ? 'Recent Releases' : 'Creator Kits'}<button className="bx-viewall" onClick={() => setFind('')}>View All</button></h3>
+          <h3 style={{ marginTop: 18 }}>{looper ? 'All Packs' : 'All Kits'}</h3>
           {all.map(Row)}</>}
       </div>}
     {open && <Sheet top={874 - 110 - options.length * 48} onClose={() => setOpen(null)}><span className="t bx-title" style={{ top: 14 }}>{open}</span><div className="bx-patlist" style={{ top: 62 }}>{options.map(o => <button key={o} onClick={() => { setF({ ...f, [open]: f[open] === o ? '' : o }); setOpen(null) }}><span className="t" style={{ left: 16 }}>{o}</span>{f[open] === o && <span className="now"><I n="check" s={16} /></span>}</button>)}</div></Sheet>}
@@ -114,9 +114,19 @@ export function addSound(name: string, bars = 4, tempo?: number, own?: { clip: s
 }
 
 const about = (p: Pack) => `${p.list.length} samples • ${p.tags.join(', ')}`, openPack = (p: Pack) => bx.set({ pack: p.name, pop: '' })
+/** One pack of a list: cover, name, what is in it, star. */
+const PackRow = ({ p, y }: { p: Pack; y: number }) => <div role="button" aria-label={p.name} style={wide(0, y, 88)} onClick={() => openPack(p)}>
+  <span style={{ ...at(16, 8, 72, 72), background: art(PACKS.indexOf(p)), borderRadius: 4 }} />
+  <p className="bx-two" style={{ position: 'absolute', left: 104, right: 56, top: 22 }}>{p.name}<small>{about(p)}</small></p><Fav id={p.name} style={right(360, 32, 28, 28)} /></div>
+/** A row of packs that goes to the side. */
+const PackTiles = ({ title, y, packs, big, all }: { title: string; y: number; packs: Pack[]; big?: boolean; all?: () => void }) => <div className="bx-block" style={wide(0, y, 290)}><T x={16} y={big ? 21 : 24} h={big ? 22 : 19} s={big ? 18 : 14} style={{ fontWeight: 600 }}>{title}</T>{all && <button className="bx-viewall" style={{ position: 'absolute', right: 16, top: 18 }} onClick={all}>View All</button>}
+  <div className="bx-hscroll" style={wide(0, 56, 226)}><div style={{ display: 'flex', gap: 16, padding: '0 16px', width: 'max-content' }}>{packs.map(p => <div key={p.name} role="button" aria-label={p.name} style={{ position: 'relative', width: 136, height: 220 }} onClick={() => openPack(p)}><span style={{ ...at(0, 0, 136, 136), background: art(PACKS.indexOf(p)), borderRadius: 8 }} /><Play id={p.list[0]} size={48} style={at(8, 80)} /><p className="bx-two" style={{ ...at(0, 144, 136, 76), fontSize: 14 }}>{p.name}<small>{p.tags.join(', ')}</small></p></div>)}</div></div></div>
+const Latest = ({ y, big }: { y: number; big?: boolean }) => <PackTiles title="Latest Packs" y={y} big={big} packs={order(PACKS, 'Newest', p => [p.name]).slice(0, 4)} all={() => bx.set({ mine: '', like: null, tab: 'Packs', packSort: 'Newest' })} />
 
 export function Browser({ close, pick, start }: { close: () => void; pick?: (n: string, clip: string) => void; start?: string }) {
   const s = bx.use(s => ({ tab: s.tab, sort: s.sort, packSort: s.packSort, pop: s.pop, like: s.like, mine: s.mine, pack: s.pack })), near = useSimilar(s.like), [q, setQ] = useState(''), [on, setOn] = useState<string[]>([]), used = recent('sounds')
+  // Real facts only: the genres of this person, and the order in which the packs came. A person without songs and sounds gets no row "Made For You".
+  const [mine] = useState(() => madeFor(library.get().map(f => f.genre)))
   const tab = ['Browse', 'Packs', 'Samples'].includes(s.tab) ? s.tab : start ?? (pick ? 'Samples' : 'Browse')
   const add = (n: string) => { remember('sounds', n); count(n); if (pick) pick(n, libClip(n)); else addSound(n, barsOf(n)) }
   // Tags of one group widen the list, tags of two groups narrow it.
@@ -137,21 +147,17 @@ export function Browser({ close, pick, start }: { close: () => void; pick?: (n: 
     <div className="bx-search" style={wide(16, 64, 40)}><I n="search" s={20} /><input placeholder="Search anything" aria-label="Search anything" value={q} onChange={e => search(e.target.value)} />{q && <button aria-label="Clear" onClick={() => setQ('')}><I n="close" s={18} /></button>}</div>
     {[['Browse', 16], ['Packs', 95], ['Samples', 161]].map(([t, x]) => <button key={t} className={`bx-tab ${tab === t ? 'on' : ''}`} style={at(Number(x), 119, undefined, 39)} aria-label={String(t)} onClick={() => bx.set({ tab: String(t), pop: '', like: null })}>{t}</button>)}
     <div key={tab} className="bx-scroll" style={{ ...wide(0, 175), bottom: 0 }}>
-      {tab === 'Browse' && <div style={{ position: 'relative', height: 900 }}>
+      {tab === 'Browse' && <div style={{ position: 'relative', height: mine.length ? 850 : 552 }}>
         <Banners />
-        {[['Made For You', 173, ['Velvet Rap Trap', 'Trap'], ['Melodic Metal', 'Metal'], ['Skate Punk', 'Rock']], ['Studio Picks', 436, ['Basement Sessions', 'Indie Rock'], ['Real Keys: Drill Trap', 'Trap'], ['Vocal Chops', 'Pop']]].map(([h, y, ...tiles], k) => <div key={String(h)} className="bx-block" style={wide(0, Number(y), k ? 320 : 254)}>
-          <T x={16} y={22} h={22} s={18}>{String(h)}</T>
-          <div className="bx-hscroll" style={wide(0, k ? 55 : 56, 200)}><div style={{ display: 'flex', gap: 16, padding: '0 16px', width: 'max-content' }}>{(tiles as string[][]).map(([n, g], i) => <div key={n} style={{ position: 'relative', width: 136, height: 196 }}><span style={{ ...at(0, 0, 136, 136), background: art(k * 3 + i), borderRadius: 8 }} /><Play id={n} size={48} style={at(8, 80)} /><T x={0} y={144} h={19}>{n}</T><T x={0} y={163} h={19} c="var(--muted)">{g}</T></div>)}</div></div>
-        </div>)}
+        {mine.length > 0 && <PackTiles title="Made For You" y={173} packs={mine} big />}
+        <Latest y={mine.length ? 471 : 173} big />
       </div>}
       {tab !== 'Browse' && <div className="bx-block" style={{ position: 'relative', minHeight: '100%', height: tab === 'Packs' ? 56 + packs.length * 88 : 56 + samples.length * 64 }}>
         <T x={16} y={15} h={19} style={{ fontWeight: 700 }}>{tab === 'Packs' ? 'All Packs' : 'All Samples'}</T>
         <button style={right(238, 8, 32, 32)} aria-label="Filters" onClick={() => pop('filters')}><I n="sliders" s={24} /></button><i style={{ ...right(278, 12, 1, 24), background: 'var(--line-strong)' }} />
         <button style={{ ...right(290, 15, 96, 19), justifyContent: 'flex-start', gap: 8, fontWeight: 700 }} aria-label={sort} onClick={() => pop('sort')}>{sort}<I n={s.pop === 'sort' ? 'up' : 'down'} s={18} /></button>
         {tab === 'Samples' ? samples.map((n, i) => <SoundRow key={n} n={n} i={i} y={48 + i * 64} add={() => add(n)} />)
-          : packs.map((p, i) => <div key={p.name} role="button" aria-label={p.name} style={wide(0, 48 + i * 88, 88)} onClick={() => openPack(p)}>
-            <span style={{ ...at(16, 8, 72, 72), background: art(PACKS.indexOf(p)), borderRadius: 4 }} />
-            <p className="bx-two" style={{ position: 'absolute', left: 104, right: 56, top: 22 }}>{p.name}<small>{about(p)}</small></p><Fav id={p.name} style={right(360, 32, 28, 28)} /></div>)}
+          : packs.map((p, i) => <PackRow key={p.name} p={p} y={48 + i * 88} />)}
         {!(tab === 'Packs' ? packs : samples).length && <Nothing text={tab === 'Packs' ? 'No packs found' : 'No sounds found'} />}
         {s.pop === 'sort' && <div className="bx-pop" role="menu" style={right(226, 47, 160, 200)}>{['Name', 'Newest', 'Most used', 'Random'].map((o, i) => <button key={o} role="menuitem" className="bx-mi" style={at(3, 3 + i * 48, 152, 48)} onClick={() => { if (o === 'Random') shuffle(); bx.set({ [tab === 'Packs' ? 'packSort' : 'sort']: o, pop: '' }) }}>{o}{sort === o && <span style={{ marginLeft: 'auto' }}><I n="check" s={18} /></span>}</button>)}</div>}
       </div>}
@@ -250,11 +256,12 @@ function ToCollection({ n, close }: { n: string; close: () => void }) {
   return <Sheet top={874 - 96 - rows * 48} onClose={close}><span className="t bx-title" style={{ top: 14 }}>Add to Collection</span>
     <div className="bx-patlist" style={{ top: 58, maxHeight: rows * 48, overflowY: 'auto' }}><button onClick={() => setName('')}><span className="t">New Collection</span><I n="plus" s={20} /></button>{all.map(g => <button key={g.name} onClick={() => put(g.name)}><span className="t">{own(g.name)}</span><span className="t" style={{ color: 'var(--muted)' }}>{g.items.length}</span></button>)}</div></Sheet>
 }
-/** Favorites, used sounds, own files and collections. */
+/** Favorites (packs and sounds), used sounds, own files and collections. */
 function MySounds({ pick, close }: { pick?: (n: string, clip: string) => void; close: () => void }) {
   const tab = bx.use(s => s.mine), back = () => bx.set({ mine: '' }), [q, setQ] = useState(''), [open, setOpen] = useState(''), [busy, setBusy] = useState(false), favs = shelf.use(s => s.favs), more = shelf.use(s => s.extra)
   const uploads = (more.uploads ?? []) as Upload[], groups = (more.collections ?? []) as Group[], group = groups.find(g => g.name === open), known = (n: string) => SAMPLES.some(x => x.n === n) || uploads.some(u => u.n === n)
   const names = (tab === 'Favorites' ? favs.filter(known) : tab === 'Recent' ? ((more.sounds ?? []) as string[]).filter(known) : tab === 'Uploads' ? uploads.map(u => u.n) : group?.items.filter(known) ?? []).filter(n => has(q, n.replace(/_/g, ' ')))
+  const packs = tab === 'Favorites' ? favs.map(n => PACKS.find(p => p.name === n)).filter(p => !!p).filter(p => has(q, p.name, ...p.tags)) : []
   const add = (n: string) => { const own = uploads.find(u => u.n === n); remember('sounds', n); count(n); if (own) { if (pick) pick(n, own.clip); else addSound(n, 0, undefined, own) } else if (pick) pick(n, libClip(n)); else addSound(n, barsOf(n)); if (pick) close() }
   const load = async () => {
     setBusy(true)
@@ -270,18 +277,18 @@ function MySounds({ pick, close }: { pick?: (n: string, clip: string) => void; c
     <div className="bx-search" style={wide(16, 64, 40)}><I n="search" s={20} /><input placeholder="Search anything" aria-label="Search anything" value={q} onChange={e => setQ(e.target.value)} />{q && <button aria-label="Clear" onClick={() => setQ('')}><I n="close" s={18} /></button>}</div>
     <div className="bx-hscroll" style={wide(0, 119, 39)}><div style={{ display: 'flex', gap: 'min(23px, 5vw)', padding: '0 16px', width: 'max-content', height: 39 }}>{(['Favorites', 'Recent', 'Uploads', 'Collections'] as const).map(t => <button key={t} className={`bx-tab ${tab === t ? 'on' : ''}`} aria-label={t} onClick={() => { setOpen(''); bx.set({ mine: t }) }}>{t}</button>)}</div></div>
     <div className="bx-scroll" style={{ ...wide(0, 175), bottom: 0 }}>
+      {packs.length > 0 && <div className="bx-block" style={{ position: 'relative', height: 64 + packs.length * 88, marginBottom: 8 }}><T x={16} y={15} h={19} style={{ fontWeight: 600 }}>Favorite Packs</T>{packs.map((p, i) => <PackRow key={p.name} p={p} y={48 + i * 88} />)}</div>}
       {(list ? groups.length : names.length) > 0 ? <div className="bx-block" style={{ position: 'relative', height: 64 + (list ? groups.length : names.length) * 64 }}>
-        <T x={16} y={15} h={19} style={{ fontWeight: 600 }}>{list ? `${groups.length} collection${groups.length > 1 ? 's' : ''}` : `${names.length} sample${names.length > 1 ? 's' : ''}`}</T>
+        <T x={16} y={15} h={19} style={{ fontWeight: 600 }}>{packs.length ? 'Favorite Samples' : list ? `${groups.length} collection${groups.length > 1 ? 's' : ''}` : `${names.length} sample${names.length > 1 ? 's' : ''}`}</T>
         {tab === 'Uploads' && <button style={{ ...right(296, 11, 90, 28), justifyContent: 'flex-end', gap: 6, fontWeight: 600 }} disabled={busy} onClick={load}><I n="plus" s={18} />Upload</button>}
         {list ? groups.map((g, i) => <div key={g.name} role="button" aria-label={own(g.name)} style={wide(0, 48 + i * 64, 64)} onClick={() => setOpen(g.name)}><span style={{ ...at(16, 8, 48, 48), background: art(g.name.length + 2), borderRadius: 4 }} /><T x={76} y={13} h={19} s={15}>{own(g.name)}</T><T x={76} y={34} h={16} s={12} c="var(--muted)">{`${g.items.length} sound${g.items.length === 1 ? '' : 's'}`}</T>
           <button style={right(346, 8, 48, 48)} aria-label={`Delete ${own(g.name)}`} onClick={e => { e.stopPropagation(); keep('collections', groups.filter(x => x !== g)) }}><I n="trash" s={20} /></button></div>)
           : names.map((n, i) => <SoundRow key={n} n={n} i={i} y={48 + i * 64} own={uploads.find(u => u.n === n)} add={() => add(n)} drop={drop(n)} />)}
-      </div> : q ? <Nothing text="No sounds found" /> : <div style={{ position: 'relative', height: 580 }}>
+      </div> : packs.length ? null : q ? <Nothing text="No sounds found" /> : <div style={{ position: 'relative', height: 580 }}>
         <span className="bx-empty" style={{ position: 'absolute', left: 'calc(50% - 48px)', top: 72, width: 96, height: 92 }}><I n={NONE_YET[tab]?.[0] ?? 'star'} s={36} /></span>
         <T x={0} y={178} h={22} s={16} style={{ right: 0, width: 'auto', padding: '0 16px', textAlign: 'center', fontWeight: 600, whiteSpace: 'normal' }}>{NONE_YET[tab]?.[1]}</T>
         {tab === 'Uploads' && <button className="bx-white-pill" style={{ position: 'absolute', left: 'calc(50% - 60px)', top: 216, width: 120, height: 39, fontWeight: 600 }} disabled={busy} onClick={load}>Upload</button>}
-        <div className="bx-block" style={wide(0, 287, 290)}><T x={16} y={24} h={19} style={{ fontWeight: 600 }}>Latest Packs</T><button className="bx-viewall" style={{ position: 'absolute', right: 16, top: 18 }} onClick={() => bx.set({ mine: '', like: null, tab: 'Packs' })}>View All</button>
-          <div className="bx-hscroll" style={wide(0, 56, 226)}><div style={{ display: 'flex', gap: 16, padding: '0 16px', width: 'max-content' }}>{order(PACKS, 'Newest', p => [p.name]).slice(0, 4).map(p => <div key={p.name} role="button" aria-label={p.name} style={{ position: 'relative', width: 136, height: 220 }} onClick={() => openPack(p)}><span style={{ ...at(0, 0, 136, 136), background: art(PACKS.indexOf(p)), borderRadius: 8 }} /><Play id={p.list[0]} size={48} style={at(8, 80)} /><p className="bx-two" style={{ ...at(0, 144, 136, 76), fontSize: 14 }}>{p.name}<small>{p.tags.join(', ')}</small></p></div>)}</div></div></div>
+        <Latest y={287} />
       </div>}
     </div>
   </Page>
@@ -308,22 +315,21 @@ const TILES = ['Hip Hop', 'Pop', 'R&B & Soul', 'Trap', 'Dance & EDM', 'Afro'], L
 export function Beats({ close }: { close: () => void }) {
   // `only`: the genre, the pack or the list that All Beats shows. `from`: the tab that opened it.
   const s = bx.use(s => ({ tab: s.tab })), [chip, setChip] = useState(''), [{ only, from }, setOnly] = useState({ only: '', from: '' }), [find, setFind] = useState<string | null>(null), favs = shelf.use(s => s.favs), list0 = useRef<HTMLDivElement>(null)
-  const tab = find !== null ? 'All Beats' : ['Trending', 'Packs', 'All Beats', 'My Beats'].includes(s.tab) ? s.tab : 'Trending'
+  const tab = find !== null ? 'All Beats' : ['Browse', 'Packs', 'All Beats', 'My Beats'].includes(s.tab) ? s.tab : 'Browse'
   const use = (n: string) => { count(n); addSound(n, 8, BEATS.find(b => b[0] === n)?.[2]) }
   const open = (only: string) => { setOnly({ only, from: tab }); bx.set({ tab: 'All Beats' }) }, leave = () => { setOnly({ only: '', from: '' }); bx.set({ tab: from }) }
   const all = only === TOP ? topBeats() : only === LATEST ? NEWEST : BEAT_PACKS.find(p => p.name === only)?.list ?? BEATS.filter(b => !only || b[1] === only)
   const list = all.filter(([n, g]) => has(find ?? '', n, g)), mine = BEATS.filter(b => favs.includes(b[0]))
   const Beat = ([n, g, bpm]: typeof BEATS[number], i: number) => <div key={n} style={wide(0, (only ? 48 : 24) + i * 64, 64)}><span style={{ ...at(16, 8, 48, 48), background: art(i + 4), borderRadius: 4 }} /><Play id={n} style={at(24, 16)} /><Fav id={n} style={right(284, 18, 28, 28)} /><T x={76} y={11} h={20} s={15}>{n}</T><T x={76} y={34} h={15} s={13} c="var(--muted)" style={{ maxWidth: 'calc(100% - 198px)', whiteSpace: 'normal' }}>{`LabBand • ${g} • ${bpm} BPM`}</T><button className="bx-white-pill" style={right(322, 16, 64, 32)} onClick={() => use(n)}>Use</button></div>
   const go = (top: number) => list0.current?.scrollTo({ top, behavior: 'smooth' })
-  const scrolled = tab === 'All Beats' || tab === 'My Beats' ? -70 : 0
   return <Page bar back={only ? leave : close}>
     <button style={at(4, 28, 48, 48)} aria-label={only ? 'Go Back' : 'Close'} onClick={only ? leave : close}><I n={only ? 'back' : 'close'} /></button>
     {find !== null ? <div style={wide(0, 24, 56)}><Search value={find} set={setFind} close={() => setFind(null)} /></div> : <T x={52} y={40} h={24} s={18}>Beats</T>}
     {find === null && <button style={right(350, 28, 48, 48)} aria-label="Search" onClick={() => { setOnly({ only: '', from: '' }); setFind('') }}><I n="search" /></button>}
     <div className="bx-hscroll" style={wide(0, 85, 41)}><div style={{ position: 'relative', width: 402, height: 41, marginLeft: 0 }}>
-      {[['Trending', 16], ['Packs', 106], ['All Beats', 172], ['My Beats', 262]].map(([t, x]) => <button key={t} className={`bx-tab ${tab === t ? 'on' : ''}`} style={at(Number(x) + (scrolled && -40), 0, undefined, 41)} aria-label={String(t)} onClick={() => { setOnly({ only: '', from: '' }); setFind(null); bx.set({ tab: String(t) }) }}>{t}</button>)}</div></div>
+      {[['Browse', 16], ['Packs', 95], ['All Beats', 161], ['My Beats', 251]].map(([t, x]) => <button key={t} className={`bx-tab ${tab === t ? 'on' : ''}`} style={at(Number(x), 0, undefined, 41)} aria-label={String(t)} onClick={() => { setOnly({ only: '', from: '' }); setFind(null); bx.set({ tab: String(t) }) }}>{t}</button>)}</div></div>
     <div key={tab + only} ref={list0} className="bx-scroll" style={{ ...wide(0, 126), bottom: 0 }}>
-      {tab === 'Trending' && <div style={{ position: 'relative', height: 1280 }}>
+      {tab === 'Browse' && <div style={{ position: 'relative', height: 1280 }}>
         <div style={{ ...wide(0, 0, 402), background: art(5) }}><T x={0} y={180} h={50} s={40} style={{ right: 0, width: 'auto', textAlign: 'center', letterSpacing: 6, opacity: .5 }}>LABBAND</T>
           <div className="bx-now" style={wide(16, 282, 80)}><Play id="hero" size={48} style={at(16, 16)} /><T x={76} y={21} h={20}>Rooftops</T><button className="bx-pill" style={{ position: 'absolute', right: 16, top: 24, width: 64, height: 32 }} aria-label="Use Rooftops" onClick={() => use('Rooftops')}><I n="plus" s={18} /></button><T x={76} y={41} h={19} s={13}>LabBand • R&B & Soul</T></div></div>
         <div className="bx-hscroll" style={wide(0, 426, 31)}><div style={{ display: 'flex', gap: 8, padding: '0 16px', width: 'max-content' }}>{([['≡', () => open('')], [LATEST, () => go(473)], [TOP, () => open(TOP)], ['Genres', () => go(743)], ['Packs', () => bx.set({ tab: 'Packs' })]] as const).map(([l, run]) => <button key={l} className={`bx-fchip ${chip === l ? 'on' : ''}`} style={{ height: 31, padding: l === '≡' ? '0 10px' : '0 14px' }} aria-label={l === '≡' ? 'All Beats' : l} onClick={() => { setChip(l); run() }}>{l}</button>)}</div></div>
@@ -334,7 +340,7 @@ export function Beats({ close }: { close: () => void }) {
       {tab === 'Packs' && <div className="bx-block" style={wide(0, 8, 36 + Math.ceil(BEAT_PACKS.length / 2) * 250)}>{BEAT_PACKS.map((p, i) => <button key={p.name} style={{ position: 'absolute', left: i % 2 ? 'min(205px, 50% + 4px)' : 16, width: 'min(181px, 50% - 20px)', top: 16 + Math.floor(i / 2) * 250, height: 250 }} aria-label={p.name} onClick={() => open(p.name)}><span style={{ ...at(0, 0), right: 0, height: 181, background: art(i + 1), borderRadius: 8 }} /><T x={0} y={193} h={20}>{p.name}</T><T x={0} y={213} h={19} c="var(--muted)">{`${p.list.length} beats`}</T></button>)}</div>}
       {tab === 'All Beats' && <div className="bx-block" style={{ position: 'relative', minHeight: '100%', height: list.length * 64 + (only ? 54 : 30) }}>{only && <><T x={16} y={15} h={19} style={{ fontWeight: 700 }}>{only}</T><button className="bx-viewall" style={{ position: 'absolute', right: 8, top: 7 }} onClick={() => setOnly({ only: '', from: '' })}>View All</button></>}{!list.length && <Nothing text={only === TOP ? 'Beats that you use show here.' : 'No beats found'} />}{list.map(Beat)}</div>}
       {tab === 'My Beats' && !!mine.length && <div className="bx-block" style={{ position: 'relative', minHeight: '100%', height: mine.length * 64 + 30 }}>{mine.map(Beat)}</div>}
-      {tab === 'My Beats' && !mine.length && <div style={{ position: 'relative', height: 600 }}><span className="bx-empty" style={at(153, 164, 96, 80)}><I n="play" s={32} /></span><T x={0} y={393 - 126} h={24} s={16} style={{ right: 0, width: 'auto', textAlign: 'center' }}>No favorites yet</T><T x={0} y={426 - 126} h={19} style={{ right: 0, width: 'auto', textAlign: 'center' }}>Beats you have favorited will show up here</T><button className="bx-white-pill" style={at(130, 334, 143, 39)} onClick={() => bx.set({ tab: 'Trending' })}>Show Trending</button></div>}
+      {tab === 'My Beats' && !mine.length && <div style={{ position: 'relative', height: 600 }}><span className="bx-empty" style={at(153, 164, 96, 80)}><I n="play" s={32} /></span><T x={0} y={393 - 126} h={24} s={16} style={{ right: 0, width: 'auto', textAlign: 'center' }}>No favorites yet</T><T x={0} y={426 - 126} h={19} style={{ right: 0, width: 'auto', textAlign: 'center' }}>Beats you have favorited will show up here</T><button className="bx-white-pill" style={at(130, 334, 143, 39)} onClick={() => bx.set({ tab: 'Browse' })}>Browse Beats</button></div>}
     </div>
   </Page>
 }

@@ -879,6 +879,8 @@ Recent | Recientes | Recentes
 Favorites | Favoritos | Favoritos
 Favorite | Favorito | Favorito
 Favorite * | Favorito * | Favorito *
+Favorite Packs | Packs favoritos | Packs favoritos
+Favorite Samples | Samples favoritos | Samples favoritos
 Character | Carácter | Caráter
 Key | Tonalidad | Tom
 # pads | # pads | # pads
@@ -887,8 +889,7 @@ No packs found | No hay packs | Nenhum pack
 Featured | Destacados | Destaques
 Essential Keyboards | Teclados básicos | Teclados básicos
 Explore | Explorar | Explorar
-Recent Releases | Lanzamientos recientes | Lançamentos recentes
-Creator Kits | Kits de creadores | Kits de criadores
+All Kits | Todos los kits | Todos os kits
 * added | Agregado: * | Adicionado: *
 Added to Studio | Agregado al Studio | Adicionado ao Studio
 Browse | Explorar | Explorar
@@ -901,7 +902,6 @@ Newest | Nuevos | Novos
 Studio Sounds | Sonidos del Studio | Sons do Studio
 Search anything | Busca lo que quieras | Busque o que quiser
 Made For You | Para ti | Para você
-Studio Picks | Elegidos del Studio | Escolhas do Studio
 All Packs | Todos los packs | Todos os packs
 All Samples | Todos los samples | Todos os samples
 Filters | Filtros | Filtros
@@ -962,9 +962,9 @@ LabBand • * • * BPM | = | =
 Genres | Géneros | Gêneros
 No beats found | No hay beats | Nenhum beat
 No favorites yet | Todavía no hay favoritos | Ainda não há favoritos
+Browse Beats | Explorar beats | Explorar beats
 Beats you have favorited will show up here | Aquí verás tus beats favoritos | Seus beats favoritos aparecem aqui
 Beats that you use show here. | Aquí verás los beats que uses. | Aqui aparecem os beats que você usar.
-Show Trending | Ver tendencias | Ver em alta
 Explore Trending | Ver tendencias | Ver em alta
 Find matching loops on Studio | Loops que combinan | Loops que combinam
 Sounds for inspiration | Sonidos para inspirarte | Sons para se inspirar
