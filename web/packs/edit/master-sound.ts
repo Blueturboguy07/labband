@@ -15,11 +15,11 @@ type Fx = Omit<Link, 'uid'>
 type Style = { eq: [number, number, number, number]; sub?: number; wide: number; squeeze: number; push: [number, number, number]; soft?: number; more?: Omit<Fx, 'on'>[]; does: [low: number, high: number, loud: number, flat: number, wide: number] }
 export const LOOK: Record<string, Style> = {
   Universal: { eq: [.5, .4, 2.2, 1400], wide: 5.8, squeeze: .43, push: [-2.3, .6, 1.2], does: [.1, 1.4, 1, .2, 0] },
-  Fire: { eq: [2.6, -3.4, 3.1, 420], sub: 10, wide: 4.4, squeeze: 0, push: [-1.1, -.4, 8.6], soft: .4, more: [{ name: 'Studio Reverb', vals: { Mix: 26, Tone: 90, Size: 88 } }], does: [3.3, .9, .3, .5, 0] },
+  Fire: { eq: [2.6, -3.4, 3.1, 420], sub: 10, wide: 4.7, squeeze: 0, push: [-2.3, -1.5, 7.6], soft: .4, does: [3.3, .9, .3, .5, 0] },
   Clarity: { eq: [-1.2, -2.4, 1.9, 1100], wide: 4.9, squeeze: .15, push: [-1, .8, 3.1], does: [-.1, 2.7, 0, -.3, 0] },
   Tape: { eq: [-.5, 2.1, 3.4, 370], wide: 5.2, squeeze: 0, push: [-.1, 2, 6.4], more: [{ name: 'Exciter', vals: { Tune: 4000, Harmonics: 30, Threshold: -10, Mix: 0 } }], does: [-.6, 3.5, 2, .4, 0] },
   Natural: { eq: [.3, -1.8, -.7, 2600], wide: 6.1, squeeze: .48, push: [1, 2.2, 10.5], does: [.1, -.9, 1.8, 1, 0] },
-  Spatial: { eq: [-1.7, 1, 2.8, 320], wide: 8.4, squeeze: .21, push: [-.7, 1.1, 4.5], more: [{ name: 'Studio Reverb', vals: { Mix: 8, Tone: 90, Size: 45 } }], does: [-.7, 3.2, .6, 0, 2] },
+  Spatial: { eq: [-1.7, 1, 2.8, 320], wide: 8.4, squeeze: .21, push: [-1, .8, 4.2], does: [-.7, 3.2, .6, 0, 2] },
   Cinematic: { eq: [-1.7, -1.2, 1.1, 1100], wide: 5.4, squeeze: .17, push: [-2, -.4, 1.3], does: [-.3, 2.2, -1.3, -.3, 0] },
   Punch: { eq: [.3, -2.1, 7.9, 450], sub: 6, wide: 10, squeeze: 0, push: [4.8, 8.3, 20], more: [{ name: 'Visual EQ', vals: { '1: Type': 'Peak', '1: Frequency': 3500, '1: Gain': 5.2, '1: Width': .75 } }], does: [1.6, 6.7, 5.8, 1.8, 2] },
 }

@@ -197,11 +197,11 @@ const HELP: Record<string, [string, string][]> = {
   Mastering: [
     ['What is mastering?', 'It is the last step of a song. It sets the lows, the highs, the width and the loudness of the whole mix.'],
     ['Universal', 'A little more highs and a light compression.'],
-    ['Fire', 'Much more deep bass, less mids and a large room. Very loud at Heavy.'],
+    ['Fire', 'Much more deep bass, less mids and a narrower stereo picture. Very loud at Heavy.'],
     ['Clarity', 'Less bass and mids, and more highs.'],
     ['Tape', 'More mids and highs, with added harmonics. Louder than most presets.'],
     ['Natural', 'Less mids and highs for a soft tone. The compression keeps the level even.'],
-    ['Spatial', 'A wider stereo picture and a small room. Less bass and more highs.'],
+    ['Spatial', 'A wider stereo picture. Less bass and more highs.'],
     ['Cinematic', 'The quietest preset. Less bass and mids, and a little more highs.'],
     ['Punch', 'The loudest preset. Very wide, with strong highs and deep bass.'],
     ['Intensity and EQ', 'Intensity mainly sets the loudness. With EQ you set Low, Mid and High yourself.'],
