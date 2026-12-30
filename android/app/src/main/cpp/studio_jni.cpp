@@ -114,7 +114,7 @@ public:
 
     /// Without `mic` only the output opens: no permission is needed and the core hears silence.
     /// `device`: the microphone that the user chose, or 0.
-    /// `channels`: 1, or all of a box when the user chose another `channel` than the first one (input_channel.h).
+    /// `channels`: 1 for the phone itself, 2 for a USB microphone or a box, or all of it when the user chose another `channel` than the first one (input_channel.h).
     static oboe::Result open(const std::shared_ptr<Duplex> &self, bool mic, int way, int32_t device, int32_t channels = 1, int32_t channel = 1) {
         const bool fast = way == kFast || way == kShared;
         if (g_way.exchange(way) != way) { g_bursts.store(2); g_cushion.store(0); }
