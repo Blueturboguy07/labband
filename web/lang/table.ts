@@ -141,6 +141,7 @@ Also sent: | También se envía: | Também enviamos:
 We can answer to your publik account. Your songs and recordings are not sent. | Podemos responder a tu cuenta de publik. Tus canciones y grabaciones no se envían. | Podemos responder na sua conta do publik. Suas músicas e gravações não são enviadas.
 Sending... | Enviando... | Enviando...
 Send Report | Enviar reporte | Enviar relato
+* (edited) | * (editado) | * (editado)
 * Your text stays here. | * Tu texto se queda aquí. | * Seu texto continua aqui.
 Got It | Entendido | Entendi
 Found a bug? Have an idea? | ¿Un error? ¿Una idea? | Achou um erro? Tem uma ideia?

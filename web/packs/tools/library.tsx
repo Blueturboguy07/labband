@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore, type CSSProperties, type Rea
 import { Ask, BugButton, Fade, Pop } from '../../ui'
 import { Cover, PickCover, shareCover, useCover } from '../../screens/Crop'
 import { useBack } from '../../feel'
-import { ui } from '../../store'
+import { ui, play, seek } from '../../store'
 import { exportItems, type Format } from '../../formats'
 import { say as told } from '../../device'
 import { keepPicture, deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, exportSaved, library, newProject, openSaved, type Saved } from '../../keep'
@@ -143,10 +143,12 @@ function Settings({ p, back }: { p: Saved; back: () => void }) {
   </div></div>
 }
 
+/** The play sign of a version: its song opens in the Studio and plays from the start. */
+const playSaved = (id: string, rev: string) => openSaved(id, rev).then(() => { if (ui.get().screen === 'studio') { seek(0); play() } })
 function ProjectPage({ p, open, back }: { p: Saved; open: (o: Opened) => void; back: () => void }) {
   const cover = useCover(p), thumb = (x: number, y: number, w: number, r = 4, fill = cover) => <Box x={x} y={y} w={w} h={w} style={{ borderRadius: r, background: fill }} />
   const version = (y: number, r: Saved['revs'][number]) => <div key={r.id}>
-    {thumb(16, y, 48)}<B x={16} y={y} label="Play" run={() => openSaved(p.id, r.id)} style={{ color: '#fff' }}><Tri s={14} /></B>
+    {thumb(16, y, 48)}<B x={16} y={y} label="Play" run={() => playSaved(p.id, r.id)} style={{ color: '#fff' }}><Tri s={14} /></B>
     <T x={76} y={y} h={23}>{when(r.date)}</T><T x={76} y={y + 23} h={19} s={14} color={c('muted')}>You</T>
     <button className="abs" aria-label="View More" style={at(346, y, 48, 48)} onClick={e => open({ kind: 'version', at: box(e), id: p.id, rev: r.id })}><Dots /></button>
   </div>

@@ -17,11 +17,12 @@ export function FeedbackStep() {
 }
 
 function Page() {
-  const box = useRef<HTMLDivElement>(null), main = useRef<HTMLButtonElement>(null)
+  const box = useRef<HTMLDivElement>(null)
   useBack(closeStep)
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null
-    main.current?.focus()
+    // The page takes the focus, not a button: after a cold start a button with the focus has an orange line around it.
+    box.current?.focus()
     return () => before?.focus?.()
   }, [])
   const keys = (e: KeyboardEvent) => {
@@ -40,7 +41,7 @@ function Page() {
     </div></main>
     <footer>
       <button onClick={sendFeedback}>Send Feedback</button>
-      <button ref={main} className="yes" onClick={closeStep}>Got It</button>
+      <button className="yes" onClick={closeStep}>Got It</button>
     </footer>
   </div>
 }
