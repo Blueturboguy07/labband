@@ -178,6 +178,13 @@ final class SelfTest {
                 let all = try Self.floats(raw.url), left = stride(from: 48_000 * raw.channels, to: 96_000 * raw.channels, by: raw.channels).map { all[$0] }
                 check("open the \(format)", abs(raw.frames - file.length) < 1_200 && abs(Self.pitch(left, raw.rate) - tuned) < 1, "\(raw.frames) frames, WAV \(file.length), \(Self.pitch(left, raw.rate)) Hz")
             } catch { check("open the \(format)", format == "ogg", "\(error)") }
+            if format == "mp3" {
+                let sent = folder.appendingPathComponent("whatsapp.mpeg"), kind = UTType(filenameExtension: "mpeg")
+                try FileManager.default.copyItem(at: url, to: sent)
+                let raw = try? BeatDecoder.decode(sent)
+                if let raw { try? FileManager.default.removeItem(at: raw.url) }
+                check("the file window takes an MP3 with the ending .mpeg", StudioPlugin.sounds.contains { kind?.conforms(to: $0) == true } && (raw?.frames ?? 0) > 0, kind?.identifier ?? "no type")
+            }
         }
         check("autotune moves 226 Hz to the note 220 Hz", abs(tuned - 220) < 1.5, String(format: "%.1f Hz", tuned))
     }

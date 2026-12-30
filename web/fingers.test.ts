@@ -203,6 +203,9 @@ await check('the note editor: box, velocity, zoom and Snap', async () => {
   pinch(100, 900); fresh([0, 60]); tap(34 + 256 * .7, y(70)); is.deepEqual(notes().at(-1).slice(0, 2), [.625, .25], 'at the largest zoom the grid is 1/32')
   project.set({ snap: false }); tap(34 + 256 * .9, y(68)); is.equal(+notes().at(-1)[0].toFixed(3), .9, 'without Snap a note begins at the finger'); project.set({ snap: true })
   pinch(900, 34); fresh([0, 60]); tap(34 + 32 * 2.8, y(70)); is.deepEqual(notes().at(-1).slice(0, 2), [2, .5], 'at the smallest zoom it is one beat')
+  // This note is 8 px wide. A finger up to 14 px after its end still has the end, as in BandLab. A tap there makes a new note.
+  const after = 34 + 32 * 1.25, pull = (px: number) => { fresh([1, 70]); down(1, px, y(70)); for (const by of [16, 32]) go('move', 1, px + by, y(70)); go('up', 1, px + 32, y(70)); return notes()[0].slice(0, 2) }
+  is.deepEqual([pull(after + 12), pull(after + 16)], [[1, 1], [1, .25]], 'the end of a short note'); tap(after + 12, y(70)); is.equal(notes().length, 2)
   c.close()
 })
 

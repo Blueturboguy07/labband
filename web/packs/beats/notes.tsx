@@ -13,6 +13,8 @@ import { useTurned, useWide } from '../../wide'
 const ROW = 32, SIDE = 34, TOP = 164
 /** While the box is at an edge, the notes scroll this many px in a second. */
 const ROLL = 140
+/** The end of a note takes a finger this many px before and after it. */
+const END = 14
 /** `length` and `v` (velocity): the last ones that the person set. A new note takes them. */
 const kept = makeStore<{ copied: Note[] | null; length: number; v: number }>({ copied: null, length: .25, v: .76 })
 type Hit = { r: Region; n: Note }
@@ -97,11 +99,16 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
   /** With Snap on, no note is shorter than half of the grid. */
   const least = p.snap ? step / 2 : .05
 
+  /** The note under the finger. `beside`: when there is none, the one that ends just before the finger. A tap beside a note still makes a new one. */
+  const under = (at: { b: number; m: number }, beside = false) => {
+    const find = (more: number) => notes.findLast(h => h.n.m === at.m && at.b >= h.r.start / beat + h.n.t && at.b < h.r.start / beat + h.n.t + h.n.d + more)
+    return find(0) ?? (beside ? find(END / view.current.wide) : undefined)
+  }
   const tap = (e: React.MouseEvent) => {
     const at = spot(e)
     if (box || sel.size || tool) return reset()
     if (at.x < SIDE || at.m < low || at.m > high) return at.m >= low && at.m <= high ? hear(at.m) : undefined
-    const hit = notes.findLast(h => h.n.m === at.m && at.b >= h.r.start / beat + h.n.t && at.b < h.r.start / beat + h.n.t + h.n.d)
+    const hit = under(at)
     if (hit) return void change(new Set([hit.n]), () => null)
     add([{ t: line(at.b), d: Math.max(least, kept.get().length), m: at.m, v: kept.get().v }])
     hear(at.m, kept.get().v)
@@ -162,14 +169,14 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
     const gone = (m: PointerEvent) => { if (m.pointerId !== e.pointerId) return; f.delete(e.pointerId); window.removeEventListener('pointermove', track); window.removeEventListener('pointerup', gone); window.removeEventListener('pointercancel', gone) }
     window.addEventListener('pointermove', track); window.addEventListener('pointerup', gone); window.addEventListener('pointercancel', gone)
     if (f.size === 2) { const [a, b] = [...f.values()]; pinch.current = { d: Math.max(20, Math.abs(a - b)), wide: v.wide, mid: (a + b) / 2 - root.current!.getBoundingClientRect().left - SIDE }; return }
-    const hit = at.x < SIDE ? undefined : notes.findLast(h => h.n.m === at.m && at.b >= h.r.start / beat + h.n.t && at.b < h.r.start / beat + h.n.t + h.n.d)
+    const hit = at.x < SIDE ? undefined : under(at, true)
     hold(e, () => { if (at.x >= SIDE && f.size < 2) choose(e, hit) }, true)
     if (!hit) {
       const x = v.x, y = v.y
       return drag(e, { start: () => setBox(null), move: (dx, dy) => { if (f.size > 1) return; v.x = x - dx; v.y = y - dy; paint() },
         end: ({ vx, vy }) => { const k = Math.abs(vx) > Math.abs(vy) ? 'x' : 'y', speed = k === 'x' ? vx : vy; stopFling.current = fling(speed, d => { const was = v[k]; v[k] -= d; paint(); return v[k] !== was }, () => {}) } })
     }
-    const end = (hit.r.start / beat + hit.n.t + hit.n.d) * v.wide - v.x + SIDE, size = at.x > end - 14, from = new Set(sel.has(hit.n) ? sel : [hit.n]), first = new Map([...from].map(n => [n, n]))
+    const end = (hit.r.start / beat + hit.n.t + hit.n.d) * v.wide - v.x + SIDE, size = at.x > end - END, from = new Set(sel.has(hit.n) ? sel : [hit.n]), first = new Map([...from].map(n => [n, n]))
     let now = from, pitch = hit.n.m
     drag(e, {
       start: () => { gesture.start(); setBox(null); setTool(null) },

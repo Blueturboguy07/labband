@@ -104,10 +104,12 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     /// One line about the sound, for a bug report.
     @objc func facts(_ call: CAPPluginCall) { audio.facts { call.resolve(["text": $0]) } }
 
-    @objc func pickAudio(_ call: CAPPluginCall) { openPicker(call, [.audio, .mpeg4Movie, .quickTimeMovie], many: false) }
+    /// The iPhone opens the sound of all these. WhatsApp calls an MP3 file .mpeg.
+    static let sounds: [UTType] = [.audio, .mpeg4Movie, .quickTimeMovie, .mpeg]
+    @objc func pickAudio(_ call: CAPPluginCall) { openPicker(call, Self.sounds, many: false) }
 
     /// Many files at once: sound, MIDI and ZIP. They come into the folder `import` of the project.
-    @objc func pickFiles(_ call: CAPPluginCall) { openPicker(call, [.audio, .midi, .zip, .mpeg4Movie, .quickTimeMovie], many: true) }
+    @objc func pickFiles(_ call: CAPPluginCall) { openPicker(call, Self.sounds + [.midi, .zip], many: true) }
 
     private func openPicker(_ call: CAPPluginCall, _ types: [UTType], many: Bool) {
         DispatchQueue.main.async {
