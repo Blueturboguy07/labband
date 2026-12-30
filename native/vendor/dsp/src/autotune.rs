@@ -425,7 +425,9 @@ impl Autotune {
                 // The shifter's analysis period tracks the INSTANTANEOUS pitch (folded into the centre's
                 // octave to drop detector slips), so grains sit on the real waveform periods even under
                 // vibrato/slides — the smoothed centre would misplace them and smear the overlap-add.
-                let hz = A4_HZ * libm::exp2((folded - MIDI_REF) / 12.0);
+                // LabBand: after a jump down of more than half an octave the fold is an octave too high for OCTAVE_FRAMES.
+                // Grains of half a period make a croak, grains of two periods do not: so the longer period counts.
+                let hz = A4_HZ * libm::exp2((folded.min(m) - MIDI_REF) / 12.0);
                 self.inst_period = self.detect_rate * DECIMATION as f64 / hz;
             }
         } else {
