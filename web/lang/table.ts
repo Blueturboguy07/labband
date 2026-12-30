@@ -62,6 +62,7 @@ USB Headset | Auriculares USB | Fone USB
 Line In | Entrada de línea | Entrada de linha
 Allow the microphone in the phone settings to record | Para grabar, permite el micrófono en los ajustes del teléfono | Para gravar, permita o microfone nos ajustes do celular
 The microphone did not start. Close other apps that use it and try again | El micrófono no arrancó. Cierra otras apps que lo usen y prueba otra vez | O microfone não ligou. Feche outros apps que usam ele e tente de novo
+That take is almost silent. Check the microphone. | Esa toma casi no tiene sonido. Revisa el micrófono. | Esse take está quase sem som. Confira o microfone.
 The phone did not start the sound. Close other sound apps | El teléfono no inició el sonido. Cierra otras apps de audio | O celular não ligou o som. Feche outros apps de áudio
 The sound does not run. Open the app again | El sonido no funciona. Abre la app otra vez | O som parou. Abra o app de novo
 Use wired headphones to enable monitoring | Usa auriculares con cable para activar el monitoreo | Use um fone com fio para ligar o monitoramento

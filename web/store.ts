@@ -438,7 +438,16 @@ export async function stop() {
     const notes = lastTake.notes.map(n => ({ ...n, t: q(n.t + shift), d: n.d || Math.max(.05, len / beat - n.t - shift) })).filter(n => n.t > -.01)
     return placeNotes(target, { id: freshId(), start, dur: len, wave: 'silent', notes }, p.settings.overdub)
   }
-  if (take) endTake(target, take.clip, lastTake.start, dur, p)
+  if (!take) return
+  endTake(target, take.clip, lastTake.start, dur, p)
+  if (take.clip && dur >= 1) quietTake(take.clip)
+}
+/** One short line after a take that is almost silent: no sample of it is as high as -42 dB (2 of 255 in the picture of the sound). A voice or an instrument near the phone is 15 dB and more above that. */
+async function quietTake(clip: string) {
+  // Only zeros: the recording has said why (`mic_silent` in native.ts).
+  if (levels.take.length >= 30 && !levels.take.some(x => x > 0)) return
+  const shape = await engine.peaks(clip).catch(() => null)
+  if (shape?.values.length && shape.values.every(v => v < 2)) ui.set({ toast: 'That take is almost silent. Check the microphone.' })
 }
 engine.on({
   time: t => clock.set(t),
