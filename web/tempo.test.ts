@@ -1,4 +1,4 @@
-// A beat starts a song: LabBand asks for its tempo, and the beat keeps its speed. At the end: a new tempo while the song plays and while it stands still.
+// A beat starts a song: LabBand asks for its tempo, and the beat keeps its speed. At the end: a new tempo while the song plays and while it stands still, and a frozen track without room.
 import { strict as is } from 'node:assert'
 import { createServer } from 'vite'
 
@@ -58,6 +58,14 @@ for (let i = 1; i <= 6; i++) { edit({ tempo: 120 + i }); await wait(100) }
 is.deepEqual(names(), [], 'the + is still down'); await wait(400); is.deepEqual(names(), ['session.set x0.952'])
 edit({ tempo: 60 }); play(); await wait(60)
 is.equal(sent[0]?.song?.beat, 1, 'Play has the new tempo'); is.ok(Math.abs(sent[1]?.at! - 20) < .01, 'and starts at the same bar'); is.deepEqual(names(), ['session.set x2.1', 'transport.play'])
-await stop(); await vite.close()
+await stop()
+// The core has no room for the finished sound of a frozen track: the person who froze it reads it, one time. A song that opens with frozen tracks says nothing.
+const full = (refused: number, tight = false) => { ui.set({ toast: null }); hears.live({ json: JSON.stringify({ position: 0, playing: false, recording: false, counting: 0, input: 0, left: 0, right: 0, tuner: {}, progress: 100, refused, tight }) }); return ui.get().toast }
+project.set({ tracks: [track('u', 'open', 1, [region('q')], { frozen: true })] }); await wait(100); is.equal(full(1), null)
+const freeze = async (frozen: boolean) => { project.set({ tracks: project.get().tracks.map((t: object) => ({ ...t, frozen })) }); await wait(100) }
+await freeze(false); is.equal(full(1), null); await freeze(true); is.equal(full(1), null)
+is.equal(full(2), 'No room for another frozen track. Unfreeze one to make room'); is.equal(full(3), null, 'one time')
+await freeze(false); await freeze(true); is.equal(full(4, true), 'The phone is full. Free some space and try again')
+await vite.close()
 console.log('tempo ok')
 process.exit(0)

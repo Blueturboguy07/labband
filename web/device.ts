@@ -52,6 +52,7 @@ const TEXT: Record<string, string> = {
   files_denied: 'Allow storage in the phone settings to save files to Downloads',
   photos_denied: 'Allow photos in the phone settings to save the video',
   disk_full: 'The phone is full. Free some space and try again',
+  freeze_full: 'No room for another frozen track. Unfreeze one to make room',
   heat: 'The phone is too hot, so the recording stopped',
   film_lost: 'The video did not work. Record it again',
   bad_time: 'The video did not work. Record it again',

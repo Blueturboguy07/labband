@@ -13,7 +13,7 @@ export type Live = {
   position: number; playing: boolean; recording: boolean; counting: number; monitor: boolean; rounds: number
   input: number; left: number; right: number
   tuner: { voiced: boolean; sung: number; target: number }
-  xruns: number; callbacks: number; bufferFrames: number; fault: boolean; progress: number
+  xruns: number; callbacks: number; bufferFrames: number; fault: boolean; progress: number; /** So many times a frozen track got no finished sound. `tight`: the phone was full. */ refused?: number; tight?: boolean
   /** Only while the watched pad sounds (`pad.watch`): its note, the part 0..1 of its cut that is over, and the part of one second. */ pad?: [number, number, number]
   /** Only while the picture of an effect is open (`scope.set`). */ tones?: number[]; bars?: number[]; cut?: number[]
 }

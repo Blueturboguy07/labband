@@ -17,6 +17,7 @@ Show Takes | Mostrar tomas | Mostrar takes
 Remove all Takes | Quitar las tomas | Remover takes
 Unfreeze | Descongelar | Descongelar
 Unfreeze the track to edit it | Descongela la pista para editarla | Descongele a faixa para editá-la
+No room for another frozen track. Unfreeze one to make room | No hay espacio para otra pista congelada. Descongela una para hacer espacio | Não há espaço para outra faixa congelada. Descongele uma para liberar espaço
 Freeze | Congelar | Congelar
 Rename | Renombrar | Renomear
 Change Color | Cambiar color | Mudar cor

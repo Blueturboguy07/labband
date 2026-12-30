@@ -27,6 +27,9 @@ pub struct Shared {
     pub lost: AtomicBool,
     /// How often the song went around in the cycle.
     pub rounds: AtomicU32,
+    /// So many times a frozen track got no finished sound: the frozen tracks take too much, or the phone is full (`tight`). The app says it.
+    pub refused: AtomicU32,
+    pub tight: AtomicBool,
     pub xruns: AtomicU32,
     /// The microphone gives two sides now (`Audio::right`), and the next take gets both.
     pub wide: AtomicBool,

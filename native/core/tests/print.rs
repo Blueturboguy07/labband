@@ -158,6 +158,23 @@ fn a_frozen_track_plays_its_finished_sound() {
     assert_eq!((q.prints()["used"].as_u64(), q.prints()["waiting"].as_u64()), (Some(1), Some(0)));
 }
 
+/// Three frozen tracks and room for two: the app can say it, and when one is unfrozen the third one gets its room at once.
+#[test]
+fn a_frozen_track_without_room_is_told_and_tries_again() {
+    let p = Phone::new("room");
+    let c = p.voice();
+    let set = |frozen: &[bool], from: usize| p.set(&json!({"beat": 0.5, "beats": 4, "end": 5.0, "tracks": frozen.iter().enumerate().skip(from).map(|(i, f)| json!({"id": format!("t{i}"), "vol": 0.5, "frozen": f, "audio": [{"clip": c, "at": 0, "dur": 5}], "fx": [{"name": "Gain", "v": [-(i as f64)]}]})).collect::<Vec<_>>()}));
+    let told = || serde_json::from_str::<Value>(&p.engine.poll()).unwrap()["refused"].clone();
+    // The pause of 1 s takes no room.
+    p.cmd(json!({"cmd": "print.state", "room": 48_000 * 8 * 11}));
+    set(&[true, true, false], 0); assert_eq!((p.ready(), told()), (2, json!(0)));
+    set(&[true, true, true], 0); assert_eq!((p.ready(), told()), (2, json!(1)), "no room for the third one");
+    set(&[true, true, true], 0); assert_eq!((p.ready(), told()), (2, json!(1)), "it does not try again and again");
+    // The finished sound of the first one is still there, but now the third one takes its room.
+    set(&[false, true, true], 0); p.ready(); set(&[false, true, true], 1);
+    assert_eq!((p.prints()["used"].clone(), p.prints()["waiting"].clone(), told()), (json!(2), json!(0), json!(1)), "the free room is for the third one");
+}
+
 #[test]
 fn a_finished_sound_keeps_the_first_word_of_a_tuned_track() {
     // The tuner is about 30 ms late. A sound that begins with the song must not lose its start.

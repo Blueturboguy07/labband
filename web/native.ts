@@ -82,6 +82,7 @@ class Phone implements Sound {
     const scale = this.scale
     this.scale = 1
     const tracks = source().tracks
+    if (tracks.some(t => t.frozen && this.has.some(o => o.id === t.id && !o.frozen))) this.froze = true
     if (song === this.text) { this.has = tracks; return Promise.resolve() }
     this.text = song
     this.late = scale !== 1
@@ -357,8 +358,12 @@ class Phone implements Sound {
   }
 
   // ---- reports ----
+  /** The person froze a track, and nobody said yet that it got no room. A song that opens says nothing. */
+  private froze = false
+  private refused = 0
   heard(l: Live) {
     const now = performance.now()
+    if ((l.refused ?? 0) !== this.refused) { this.refused = l.refused ?? 0; if (this.froze) { this.froze = false; tell(l.tight ? 'disk_full' : 'freeze_full') } }
     // The core is ahead of the loudspeaker: the master level and the picture of an effect wait until the person hears it. A report comes each 33 ms.
     this.loud.push([now + device.get().latency.outMs - 16, l])
     while (this.loud[0]?.[0] <= now) { const [at, { left, right, tones = null, bars = null, cut = null, pad }] = this.loud.shift()!; Object.assign(levels, { left, right, tones, bars, cut, pad: padAt(levels.pad, pad, at) }) }

@@ -243,7 +243,7 @@ impl Engine {
             "input": level(&s.input_peak), "left": level(&s.left), "right": level(&s.right),
             "tuner": {"voiced": s.voiced.load(Relaxed), "sung": f32::from_bits(s.sung.load(Relaxed)), "target": f32::from_bits(s.target.load(Relaxed))},
             "xruns": s.xruns.load(Relaxed), "callbacks": s.callbacks.load(Relaxed), "bufferFrames": s.frames_max.load(Relaxed),
-            "fault": s.panicked.load(Relaxed), "revived": s.revived.load(Relaxed), "progress": s.progress.load(Relaxed),
+            "fault": s.panicked.load(Relaxed), "revived": s.revived.load(Relaxed), "progress": s.progress.load(Relaxed), "refused": s.refused.load(Relaxed), "tight": s.tight.load(Relaxed),
         });
         s.read.store(true, Relaxed);
         if let Some(x) = s.scope.seen() { (live["tones"], live["bars"], live["cut"]) = (json!(x.tones), json!(x.bars), json!(x.cut)) }
@@ -545,6 +545,7 @@ impl Control {
         let room = self.prints.room.unwrap_or(print::ROOM).saturating_sub(stay);
         Some(plan.tracks.into_iter().next().map(|t| (key, t, room)))
     }
+    fn tell_refused(&self, tight: bool) { self.shared.tight.store(tight, Relaxed); self.shared.refused.fetch_add(1, Relaxed); }
     fn printed(&mut self, key: u64, made: std::io::Result<()>) {
         let dir = self.dir.join("prints");
         match made {
@@ -561,9 +562,9 @@ impl Control {
             // An edit came. The new sound is in the list already.
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return,
             // No room for this one: its track plays as before. A shorter one can still have room.
-            Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => { let p = &mut self.prints; p.wants.retain(|w| w.key != key || { p.refused.insert(key, w.frozen); false }); return }
+            Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => { let (p, mut frozen) = (&mut self.prints, false); p.wants.retain(|w| w.key != key || { p.refused.insert(key, w.frozen); frozen |= w.frozen; false }); if frozen { self.tell_refused(false) } return }
             // The phone is full: all tracks play as before.
-            Err(_) => { for w in self.prints.wants.drain(..) { self.prints.refused.insert(w.key, w.frozen); } return }
+            Err(_) => { let mut frozen = false; for w in self.prints.wants.drain(..) { self.prints.refused.insert(w.key, w.frozen); frozen |= w.frozen } if frozen { self.tell_refused(true) } return }
         }
         if self.prints.wants.iter().any(|w| w.key == key) { self.again() }
     }
@@ -648,8 +649,14 @@ impl Control {
         let other = |c: &Self| !c.shapes.is_empty() && !list(&v["tracks"]).iter().any(|t| c.shapes.contains_key(&hash(t["id"].as_str().unwrap_or(""))));
         // Another song: it has to show first that it is too much for this phone.
         if other(self) { self.prints.heavy = false; self.prints.refused.clear(); self.shared.heavy.store(false, Relaxed) }
-        self.prints.song.clear();
+        let was = std::mem::take(&mut self.prints.song);
         let (mut plan, shapes) = self.plan(&v, false);
+        // A frozen track went away or is not frozen any more: one that got no room tries again.
+        if self.prints.refused.values().any(|f| *f) && was.iter().any(|(k, f)| *f && self.prints.song.get(k) != Some(&true)) {
+            self.prints.refused.retain(|_, f| !*f);
+            self.prints.wants.clear();
+            for t in list(&v["tracks"]) { self.print(t, &v); }
+        }
         plan.scale = scale;
         self.shapes = shapes;
         for w in &mut self.prints.wants { if let Some(old) = before.iter().find(|b| b.key == w.key) { w.since = old.since } }
