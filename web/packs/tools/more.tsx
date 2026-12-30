@@ -8,7 +8,7 @@ import { deck, fileSong, load, pause, put, retime, seek, shareFile, toggle } fro
 import { exportItems } from '../../formats'
 import { idea, GENRE_NAMES, styleTempo } from './ideas'
 import type { SlotProps } from '../../routes'
-import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
+import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, pc, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
 import { own } from '../../lang'
 
 // 43 white keys from C to C, as BandLab. Each note has its bar above its key: the loudest one is as high as the field, 40 dB less is nothing.
@@ -109,12 +109,12 @@ export function Stretch({ close }: SlotProps) {
     <B x={249} y={642} label="Fast forward" run={() => f && seek(Math.min(f.seconds, here + 5) / s.speed)}><Tri d={NEXT} /></B>
     {[27, 207].map(x => <Box key={x} x={x} y={702} w={168} h={40} style={{ background: c('surface-2'), borderRadius: 20 }} />)}
     {small(31, 702, 'Slower', () => speed(-.05), <svg width="20" height="20" stroke="currentColor" strokeWidth="2"><path d="M1 10h18" /></svg>)}
-    <T center x={-91} y={711} w={620}>{s.speed.toFixed(2)} x</T>
+    <T center y={711} w={620} style={{ left: pc(111) }}>{s.speed.toFixed(2)} x</T>
     {small(147, 702, 'Faster', () => speed(.05), <svg width="20" height="20" stroke="currentColor" strokeWidth="2"><path d="M1 10h18M10 1v18" /></svg>)}
     {small(211, 702, 'Flat', () => tx.set({ pitch: step(s.pitch, -1, -12, 12) }), <span style={{ fontSize: 24 }}>♭</span>)}
-    <T center x={90} y={711} w={620}>{s.pitch.toFixed(2)} st</T>
+    <T center y={711} w={620} style={{ left: pc(291) }}>{s.pitch.toFixed(2)} st</T>
     {small(327, 702, 'Sharp', () => tx.set({ pitch: step(s.pitch, 1, -12, 12) }), <span style={{ fontSize: 24 }}>♯</span>)}
-    <T center x={-90} y={746} h={16} s={12} color={c('muted')}>SPEED</T><T center x={90} y={746} h={16} s={12} color={c('muted')}>PITCH</T>
+    <T center y={746} h={16} s={12} color={c('muted')} style={{ left: pc(111) }}>SPEED</T><T center y={746} h={16} s={12} color={c('muted')} style={{ left: pc(291) }}>PITCH</T>
     </div>
     {s.menu === 'formats' && f && <Pop x={118} y={132} w={236} items={exportItems(format => { void shareFile(f.name, format) }, songEnd(source()))} />}
     {s.menu === 'more' && <Pop x={157} y={76} w={229} items={[{ label: 'Import new song', icon: 'plus', run: open }, { label: 'Settings', icon: 'hex' }, { label: 'Reset tooltips', icon: 'reset', run: () => { quiet(false); ui.set({ toast: 'The introduction shows again next time' }) } }, { label: 'What is AudioStretch?', icon: 'help', run: intro }]} />}

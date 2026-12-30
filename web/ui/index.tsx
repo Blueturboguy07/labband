@@ -300,8 +300,8 @@ export function ListRow({ title, sub, value, note, chevron, right, height, disab
     {chevron && <Icon name="chevron" size={16} />}
     {right}
   </>
-  const cls = disabled ? 'row disabled' : 'row'
-  return onClick && !right ? <button className={cls} style={{ height }} onClick={onClick}>{body}</button> : <div className={cls} style={{ minHeight: height, paddingTop: 6, paddingBottom: 6 }}>{body}</div>
+  const cls = disabled ? 'row disabled' : 'row', style = { minHeight: height, paddingTop: 6, paddingBottom: 6 }
+  return onClick && !right ? <button className={cls} style={style} onClick={onClick}>{body}</button> : <div className={cls} style={style}>{body}</div>
 }
 
 /** Text of the newest toast stays readable: a new one goes above an old one. */

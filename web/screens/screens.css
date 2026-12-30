@@ -181,6 +181,7 @@
 
 .settings { position: absolute; left: 0; right: 0; top: 0; bottom: var(--bar); overflow-y: auto; scrollbar-width: none; padding: 0 16px 16px; }
 .settings h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 620; }
+.settings .row .title { width: auto; white-space: normal; }
 .settings h3 { margin: 24px 0 8px; font-size: 14px; line-height: 19px; font-weight: 620; color: var(--muted); }
 .kbd { display: flex; gap: 8px; color: var(--muted); font-size: 16px; }
 .kbd span.t { line-height: 22px; }

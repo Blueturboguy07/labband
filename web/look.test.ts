@@ -18,6 +18,9 @@ const moves = globSync('**/*.css', { cwd: import.meta.dirname }).flatMap(f => [.
 assert.ok(moves.length > 5)
 assert.deepEqual(moves.filter((n, i) => moves.indexOf(n) < i), [], 'each animation has its own name')
 
+// A tab with a fixed place lies over its neighbour when the words are long and the text of the phone is large ("Explorar" over "Packs").
+assert.doesNotMatch(read('packs/beats/browse.tsx'), /`bx-tab [^>]*style=\{/, 'tabs stand in a row')
+
 const { isDark } = await import('./look.ts')
 assert.deepEqual([undefined, '', 'dark', 'light'].map(c => [isDark(c, false), isDark(c, true)]), [[false, true], [false, true], [true, true], [false, false]])
 console.log('look: ok')

@@ -177,8 +177,9 @@ export function BeatTempo({ close }: SlotProps) {
 
 /** One choice of a list, on a sheet as high as the list. A choice with a kind is higher. */
 function Choices<K extends string | number>({ title, rows, chosen, choose, note, close }: { title: string; rows: { key: K; name: string; kind?: string }[]; chosen: K; choose: (key: K) => void; note?: string; close: () => void }) {
-  const high = rows.reduce((h, r) => h + (r.kind ? 62 : 48), 0)
-  return <Sheet top={670 - Math.max(0, high - 110 + (note ? 40 : 0))} onClose={close}>
+  // Two lines of the note have room. With large text of the phone it has more, and the sheet grows.
+  const high = rows.reduce((h, r) => h + (r.kind ? 62 : 48), 0), [more, setMore] = useState(0), size = (n: HTMLElement | null) => { if (n) setMore(Math.max(0, n.offsetHeight - 40)) }
+  return <Sheet top={670 - Math.max(0, high - 110 + (note ? 40 + more : 0))} onClose={close}>
     <span className="sheet-title" style={{ top: 14 }}>{title}</span>
     <div className="card" style={at(16, 62, { right: 16, background: 'var(--surface-3)' })}>
       {rows.map(({ key, name, kind }) =>
@@ -186,7 +187,7 @@ function Choices<K extends string | number>({ title, rows, chosen, choose, note,
           <span style={{ textAlign: 'left' }}><span className="t" style={{ fontSize: 16, lineHeight: '22px' }}>{name}</span>{kind && <span className="t" style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)' }}>{kind}</span>}</span>
           {chosen === key && <Icon name="check" size={16} />}</button>)}
     </div>
-    {note && <p style={at(32, 62 + high + 14, { right: 32, margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--muted)' })}>{note}</p>}
+    {note && <p ref={size} style={at(32, 62 + high + 14, { right: 32, margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--muted)' })}>{note}</p>}
   </Sheet>
 }
 /** The microphones that are connected now. A headset that comes or goes changes the list. */
