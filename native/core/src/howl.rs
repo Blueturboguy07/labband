@@ -14,7 +14,7 @@ const LOUD: f32 = -46.0;
 /// A tone that may be a howl. Each look with it counts 2, a look without it takes 1 away. `pure`: no other partial within 40 dB, sure after 5 looks.
 /// `firm`: another sound can be there, but the tone stands still within a cent; sure after 8 looks.
 #[derive(Clone, Copy, Default)]
-struct Seen { hz: f32, level: f32, pure: i32, firm: i32, now: bool }
+struct Seen { hz: f32, level: f32, /** The look before. */ last: f32, /** Looks one after the other in which it got softer. */ falls: u32, pure: i32, firm: i32, now: bool }
 #[derive(Clone, Copy, Default)]
 struct Cut { hz: f32, b: [Bq; 2], on: bool, away: u32, wet: f32 }
 impl Cut { fn aim(&mut self, hz: f32) { self.hz = hz; for b in &mut self.b { b.set(Shape::Notch, hz, 12.0, 0.0) } } }
@@ -61,18 +61,21 @@ impl Howl {
             let (alone, level) = (self.alone(k, hz), self.level[k]);
             let place = self.seen.iter().position(|s| s.pure + s.firm > 0 && !s.now && (s.hz - hz).abs() < hz * 0.0025).or_else(|| self.seen.iter().position(|s| s.pure + s.firm <= 0));
             let Some(s) = place.map(|i| &mut self.seen[i]) else { continue };
-            if s.pure + s.firm <= 0 { *s = Seen { hz, level, ..Seen::default() } }
+            if s.pure + s.firm <= 0 { *s = Seen { hz, level, last: level, ..Seen::default() } }
             s.now = true;
-            // A string or a bell dies away, a howl does not.
-            let (stays, off) = (level > s.level - 0.3, (s.hz - hz).abs() / hz);
-            s.pure += if alone && stays && off < 0.0009 { 2 } else { -1 };
+            // A string or a bell dies away, a howl does not. A howl that shakes gets softer for one or two looks.
+            s.falls = if level < s.last - 0.004 { s.falls + 1 } else { 0 };
+            s.last = level;
+            let (stays, off) = (level > s.level - 0.3 && s.falls < 3, (s.hz - hz).abs() / hz);
+            s.pure += if !alone || !stays || off >= 0.0009 { -1 } else if s.falls > 0 { 0 } else { 2 };
             s.firm = if off >= 0.0006 { 2 } else if stays { s.firm + 2 } else { s.firm - 1 };
             s.hz += (hz - s.hz) * 0.5;
             s.level = level.max(s.level + (level - s.level) * 0.2);
         }
         for s in &mut self.seen {
             if !s.now { s.pure -= 1; s.firm -= 1 }
-            (s.pure, s.firm) = (s.pure.max(0), s.firm.max(0));
+            // A tone that is still there keeps its place, so its level of before is known.
+            (s.pure, s.firm) = (s.pure.max(0), s.firm.max(s.now as i32));
             if s.pure < 10 && s.firm < 16 { continue }
             let Some(c) = self.cuts.iter_mut().find(|c| !c.on && c.wet == 0.0) else { continue };
             *c = Cut { on: true, ..Cut::default() };
