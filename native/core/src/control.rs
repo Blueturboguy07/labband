@@ -98,6 +98,8 @@ struct Control {
     /// Which strips the audio thread has.
     shapes: HashMap<u64, u64>,
     clips: HashMap<String, Cached>,
+    /// Sounds that `ahead` will stretch: name, old sound, speed and pitch. None = it does not collect.
+    todo: Option<Vec<(String, Arc<Clip>, f64, f64)>>,
     sounds: HashMap<u64, (Arc<Sound>, u64)>,
     turn: u64,
     writer: Option<Writer>,
@@ -136,7 +138,7 @@ impl Engine {
         let (trash, returns) = RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
         let mut control = Control {
-            dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), sounds: HashMap::new(), turn: 0, writer: None,
+            dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), todo: None, sounds: HashMap::new(), turn: 0, writer: None,
             monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, out_ms: None, measured_ms: None, measured_at: None, own_ms: None, own_at: None, delays: Default::default(), round: true, measured_route: String::new(), offset_ms: 0.0, notice: None, serial: 0, prints: Prints::default(), me: Weak::new(),
         };
         control.load();
@@ -418,9 +420,31 @@ impl Control {
             let k = format!("{name}\nquiet");
             c = match self.clips.get_mut(&k) { Some(q) => { q.used = self.turn; q.clip.clone() } None => { let q = Arc::new(clip::denoise(&c)); self.clips.insert(k, Cached { clip: q.clone(), used: self.turn }); q } };
         }
-        if (speed - 1.0).abs() >= 1e-4 || semis.abs() >= 0.005 { c = Arc::new(clip::stretch(&c, speed.clamp(0.1, 10.0), semis.clamp(-24.0, 24.0))) }
+        if (speed - 1.0).abs() >= 1e-4 || semis.abs() >= 0.005 { return Ok(self.stretched(key, c, speed, semis)) }
         self.clips.insert(key, Cached { clip: c.clone(), used: self.turn });
         Ok(c)
+    }
+    /// The slow part of `worked` and `part`. While `ahead` collects the work, the old sound stands in for the new one.
+    fn stretched(&mut self, key: String, c: Arc<Clip>, speed: f64, semis: f64) -> Arc<Clip> {
+        let (speed, semis) = (speed.clamp(0.1, 10.0), semis.clamp(-24.0, 24.0));
+        if let Some(l) = &mut self.todo { if !l.iter().any(|t| t.0 == key) { l.push((key, c.clone(), speed, semis)) } return c }
+        let c = Arc::new(clip::stretch(&c, speed, semis));
+        self.clips.insert(key, Cached { clip: c.clone(), used: self.turn });
+        c
+    }
+    /// Stretches the sounds of these tracks side by side. A new tempo needs all sounds of a song again, and a cheap phone has eight slow processors.
+    fn ahead<'a>(&mut self, tracks: impl Iterator<Item = &'a Value>, live: bool) {
+        self.todo = Some(vec![]);
+        for a in tracks.flat_map(|t| list(&t["audio"])).filter(|a| !live || a["back"] == true) { let _ = self.part(a["clip"].as_str().unwrap_or(""), or(a, "speed", 1.0), or(a, "semis", 0.0), a["quiet"] == true, or(a, "from", 0.0), or(a, "dur", 0.0)); }
+        let todo = self.todo.take().unwrap_or_default();
+        // Two processors stay free for the loudspeaker and the screen. One sound needs no thread: `plan` makes it.
+        let hands = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2)).min(6).min(todo.len());
+        if hands < 2 { return }
+        let (next, made) = (std::sync::atomic::AtomicUsize::new(0), Mutex::new(vec![]));
+        let work = || while let Some((key, c, speed, semis)) = todo.get(next.fetch_add(1, Relaxed)) { let c = Arc::new(clip::stretch(c, *speed, *semis)); if let Ok(mut m) = made.lock() { m.push((key.clone(), c)) } };
+        // What a phone without a free thread leaves, `plan` makes.
+        std::thread::scope(|s| for _ in 0..hands { let _ = std::thread::Builder::new().name("stretch".into()).spawn_scoped(s, work); });
+        for (key, clip) in made.into_inner().unwrap_or_default() { self.clips.insert(key, Cached { clip, used: self.turn }); }
     }
     /// Another pitch for a short part of a long sound: only that part is made (Retune cuts a take into many of them).
     /// Gives the sound and the sample in it where the part begins.
@@ -549,9 +573,10 @@ impl Control {
     fn plan(&mut self, v: &Value, all: bool) -> (Plan, HashMap<u64, u64>) {
         let mut shapes = HashMap::new();
         let mut tracks = vec![];
-        for t in list(&v["tracks"]) {
+        let prints: Vec<_> = list(&v["tracks"]).iter().map(|t| if all { (0, None) } else { self.print(t, v) }).collect();
+        self.ahead(list(&v["tracks"]).iter().zip(&prints).filter(|(_, p)| p.1.is_none()).map(|(t, _)| t), v["live"] == true);
+        for (t, (key, print)) in list(&v["tracks"]).iter().zip(prints) {
             let id = hash(t["id"].as_str().unwrap_or(""));
-            let (key, print) = if all { (0, None) } else { self.print(t, v) };
             let (vol, pan, silent, volume, pans) = (or(t, "vol", 0.707_945_8) as f32, or(t, "pan", 0.5) as f32, t["silent"] == true, points(&t["volume"]), points(&t["pans"]));
             if let Some(p) = print {
                 let shape = hash(("print", key));

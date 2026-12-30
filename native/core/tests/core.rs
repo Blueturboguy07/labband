@@ -864,6 +864,51 @@ fn a_reverb_keeps_nothing_of_other_settings_or_kinds() {
     }
 }
 
+/// The stretch tries many places side by side. It must find the same ones as this plain way, one by one: a song keeps its sound to the last bit.
+#[test]
+fn stretch_gives_the_sound_of_the_plain_way() {
+    fn plain(src: &[f32], ch: usize, ratio: f64) -> Vec<f32> {
+        let (frames, total) = (src.len() / ch, (src.len() as f64 / ch as f64 / ratio).round() as usize);
+        let mut out = vec![0.0f32; (total + 2048) * ch];
+        let mono = |i: i64| if i < 0 || i as usize >= frames { 0.0 } else { src[i as usize * ch..][..ch].iter().sum::<f32>() };
+        let (mut at, mut last) = (0usize, 0i64);
+        while at < total {
+            let want = (at as f64 * ratio) as i64;
+            let mut best = want;
+            if at > 0 {
+                let score = |s: i64, step: usize| { let (mut dot, mut e) = (0.0f32, 1e-6f32); for i in (0..1024).step_by(step) { let (a, b) = (mono(last + 1024 + i), mono(s + i)); dot += a * b; e += b * b } dot / e.sqrt() };
+                best = want + (((ratio - 1.0) * 1024.0) as i64).clamp(-600, 600);
+                let mut top = score(best, 8) * 1.001;
+                for s in (want - 600..=want + 600).step_by(6) { let v = score(s, 8); if v > top { top = v * 1.001; best = s } }
+                let near = best; top = score(near, 4) * 1.001;
+                for s in near - 5..=near + 5 { let v = score(s, 4); if v > top { top = v * 1.001; best = s } }
+            }
+            for i in 0..2048 {
+                let j = best + i as i64;
+                if j < 0 || j as usize >= frames { continue }
+                let g = if at == 0 && i < 1024 { 1.0 } else { bits::window((i as f32 + 0.5) / 2048.0) };
+                for k in 0..ch { out[(at + i) * ch + k] += src[j as usize * ch + k] * g }
+            }
+            last = best; at += 1024;
+        }
+        out.truncate(total * ch);
+        out
+    }
+    let mut seed = 7u32;
+    // Chords with hits, noise and a silent part, left and right not the same.
+    let two: Vec<f32> = (0..48_000 * 3).flat_map(|i| {
+        let t = i as f32 / 48_000.0; seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let (hit, noise) = ((-(t % 0.25) * 30.0).exp(), seed as f32 / u32::MAX as f32 - 0.5);
+        let x = if (1.2..1.7).contains(&t) { 0.0 } else { 0.2 * (t * 1382.3).sin() + 0.2 * (t * 1741.0 + 1.0).sin() + noise * hit };
+        [x, x * 0.7 + 0.1 * (t * 511.0).sin() * hit]
+    }).collect();
+    let one: Vec<f32> = two.iter().step_by(2).copied().collect();
+    for ratio in [0.3, 0.5, 0.97, 120.0 / 121.0, 121.0 / 120.0, 1.5, 4.0] { for (audio, stereo) in [(&two, true), (&one, false)] {
+        let made = clip::stretch(&synth::Clip { audio: audio.clone().into(), stereo }, ratio, 0.0);
+        assert!(made.audio[..] == plain(audio, if stereo { 2 } else { 1 }, ratio)[..], "ratio {ratio}, stereo {stereo}");
+    } }
+}
+
 #[test]
 fn stretch_keeps_the_pitch_and_shift_keeps_the_time() {
     let c = synth::Clip { audio: ((0..96_000).map(sine(330.0)).collect::<Vec<f32>>()).into(), stereo: false };

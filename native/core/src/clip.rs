@@ -28,12 +28,36 @@ pub fn end_bytes(x: &[f32]) -> [u8; 2] {
     if x.is_empty() { [128; 2] } else { [top, low].map(|v| (128.0 + v.clamp(-1.0, 1.0) * 127.0).round() as u8) }
 }
 
+/// So many samples of the line `fit` needs: all tries with the half piece behind them.
+const LINE: usize = HOP + SEEK as usize * 2 + 16;
+/// The place in `line` where the last piece (`old`, its next half) goes on best. `SEEK + 5` in the line is the right time.
+/// Compares with every 8th sample first, then looks closer. Many tries run side by side, and each one adds the same numbers in the same order as alone: a song keeps its sound.
+fn fit(old: &[f32], line: &[f32], ratio: f64) -> usize {
+    const TRIES: usize = SEEK as usize / 3 + 1; const SIDE: usize = 16; const NEAR: usize = 11;
+    let score = |s: usize, step: usize| { let (mut dot, mut e) = (0.0f32, 1e-6f32); for (a, b) in old[..HOP].iter().step_by(step).zip(line[s..].iter().step_by(step)) { dot += a * b; e += b * b } dot / e.sqrt() };
+    let mut best = (SEEK + 5 + right(ratio)) as usize;
+    let mut top = score(best, 8) * SURE;
+    // The tries are 6 samples apart. With every 6th sample in a row of its own, tries side by side read numbers side by side.
+    let mut rows = [[0.0f32; TRIES + HOP / 6 + SIDE]; 3];
+    for (k, row) in rows.iter_mut().enumerate() { for (x, y) in row.iter_mut().zip(line[5 + k * 2..].iter().step_by(6)) { *x = *y } }
+    for first in (0..TRIES).step_by(SIDE) {
+        let (mut dot, mut e) = ([0.0f32; SIDE], [1e-6f32; SIDE]);
+        for i in (0..HOP).step_by(8) { let (a, x) = (old[i], &rows[i % 6 / 2][i / 6 + first..][..SIDE]); for k in 0..SIDE { dot[k] += a * x[k]; e[k] += x[k] * x[k] } }
+        for k in 0..SIDE.min(TRIES - first) { let v = dot[k] / e[k].sqrt(); if v > top { top = v * SURE; best = 5 + (first + k) * 6 } }
+    }
+    let around = best - 5; top = score(best, 4) * SURE;
+    let (mut dot, mut e) = ([0.0f32; NEAR], [1e-6f32; NEAR]);
+    for i in (0..HOP).step_by(4) { let (a, x) = (old[i], &line[around + i..][..NEAR]); for k in 0..NEAR { dot[k] += a * x[k]; e[k] += x[k] * x[k] } }
+    for k in 0..NEAR { let v = dot[k] / e[k].sqrt(); if v > top { top = v * SURE; best = around + k } }
+    best
+}
+
 /// `speed` 2 = half as long. `semis` moves the pitch. Overlapping pieces, each placed where it fits the last one best.
 pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
     let ch = if c.stereo { 2 } else { 1 };
     // First the pitch by a new rate (this also changes the length), then the length.
     let rate = (semis / 12.0).exp2();
-    let src: Vec<f32> = if semis.abs() < 0.005 { c.audio.to_vec() } else {
+    let src: std::borrow::Cow<[f32]> = if semis.abs() < 0.005 { c.audio[..].into() } else {
         let n = (c.frames() as f64 / rate) as usize;
         let mut low = [Bq::default(); 2];
         let mut from = std::borrow::Cow::Borrowed(&c.audio[..]);
@@ -44,35 +68,32 @@ pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
             let x = i as f64 * rate; let b = x.floor(); let f = (x - b) as f32; let b = b as i64;
             for k in 0..ch { let (p, q, r, s) = (at(b - 1, k), at(b, k), at(b + 1, k), at(b + 2, k)); out.push(q + 0.5 * f * (r - p + f * (2.0 * p - 5.0 * q + 4.0 * r - s + f * (3.0 * (q - r) + s - p)))) }
         }
-        out
+        out.into()
     };
     let ratio = speed / rate; // input step for each output step
     let frames = src.len() / ch;
-    if (ratio - 1.0).abs() < 1e-4 { return Clip { audio: src.into(), stereo: c.stereo } }
+    if (ratio - 1.0).abs() < 1e-4 { return Clip { audio: src.into_owned().into(), stereo: c.stereo } }
     let total = (frames as f64 / ratio).round() as usize;
     let mut out = vec![0.0f32; (total + PIECE) * ch];
-    let mono = |i: i64| -> f32 { if i < 0 || i as usize >= frames { 0.0 } else { let i = i as usize * ch; if ch == 2 { src[i] + src[i + 1] } else { src[i] } } };
+    // Both sides together, from one place on. Before the sound and behind it there is silence.
+    let mono = |from: i64, to: &mut [f32]| {
+        let (a, b) = (from.clamp(0, frames as i64) as usize, (from + to.len() as i64).clamp(0, frames as i64) as usize);
+        to.fill(0.0);
+        if a < b { for (t, f) in to[(a as i64 - from) as usize..].iter_mut().zip(src[a * ch..b * ch].chunks_exact(ch)) { *t = if ch == 2 { f[0] + f[1] } else { f[0] } } }
+    };
     let fade: Vec<f32> = (0..PIECE).map(|i| window((i as f32 + 0.5) / PIECE as f32)).collect();
+    let (mut old, mut line) = ([0.0f32; HOP], [0.0f32; LINE]);
     let (mut at, mut last) = (0usize, 0i64);
     while at < total {
-        let want = (at as f64 * ratio) as i64;
-        let mut best = want;
+        let mut best = (at as f64 * ratio) as i64;
         if at > 0 {
-            let go_on = last + HOP as i64;
-            // Compare with every 4th sample first, then look closer.
-            let score = |s: i64, step: usize| { let (mut dot, mut e) = (0.0f32, 1e-6f32); let mut i = 0; while i < HOP { let (a, b) = (mono(go_on + i as i64), mono(s + i as i64)); dot += a * b; e += b * b; i += step } dot / e.sqrt() };
-            best = want + right(ratio);
-            let mut top = score(best, 8) * SURE;
-            let mut s = want - SEEK;
-            while s <= want + SEEK { let v = score(s, 8); if v > top { top = v * SURE; best = s } s += 6 }
-            let near = best; top = score(near, 4) * SURE;
-            for s in near - 5..=near + 5 { let v = score(s, 4); if v > top { top = v * SURE; best = s } }
+            mono(last + HOP as i64, &mut old);
+            mono(best - SEEK - 5, &mut line);
+            best += fit(&old, &line, ratio) as i64 - SEEK - 5;
         }
-        for i in 0..PIECE {
-            let j = best + i as i64;
-            if j < 0 || j as usize >= frames { continue }
-            let g = if at == 0 && i < HOP { 1.0 } else { fade[i] };
-            for k in 0..ch { out[(at + i) * ch + k] += src[j as usize * ch + k] * g }
+        for i in (-best).clamp(0, PIECE as i64) as usize..(frames as i64 - best).clamp(0, PIECE as i64) as usize {
+            let (j, g) = ((best + i as i64) as usize * ch, if at == 0 && i < HOP { 1.0 } else { fade[i] });
+            for k in 0..ch { out[(at + i) * ch + k] += src[j + k] * g }
         }
         last = best; at += HOP;
     }
@@ -103,7 +124,7 @@ impl Flow {
 }
 impl Stretch {
     fn new(speed: f64, semis: f64) -> Self {
-        let mut f = Self { speed, rate: 1.0, next: i64::MIN, n: 0, last: None, out: vec![[0.0; 2]; PIECE], src: vec![[0.0; 2]; PIECE * 4 + 160], line: vec![0.0; HOP * 2 + SEEK as usize * 2 + 16], fade: (0..PIECE).map(|i| window((i as f32 + 0.5) / PIECE as f32)).collect(), low: [Bq::default(); 2] };
+        let mut f = Self { speed, rate: 1.0, next: i64::MIN, n: 0, last: None, out: vec![[0.0; 2]; PIECE], src: vec![[0.0; 2]; PIECE * 4 + 160], line: vec![0.0; LINE + HOP], fade: (0..PIECE).map(|i| window((i as f32 + 0.5) / PIECE as f32)).collect(), low: [Bq::default(); 2] };
         f.rate = (semis.clamp(-24.0, 24.0) / 12.0).exp2();
         for b in &mut f.low { b.set(Shape::Low, (21_000.0 / f.rate) as f32, 0.6, 0.0) }
         f
@@ -134,15 +155,10 @@ impl Stretch {
             let mid = ((want - go_on) / self.rate).round();
             let near = |x: f64| -> f32 { let y = c.at(x.round() as i64); y[0] + y[1] };
             let low = mid as i64 - SEEK - 5;
-            let (line, old) = self.line.split_at_mut(HOP + SEEK as usize * 2 + 16);
+            let (line, old) = self.line.split_at_mut(LINE);
             for (i, s) in line.iter_mut().enumerate() { *s = near(go_on + (low + i as i64) as f64 * self.rate) }
             for i in (0..HOP).step_by(4) { old[i] = near(go_on + i as f64 * self.rate) }
-            let score = |s: i64, step: usize| { let (mut dot, mut e) = (0.0f32, 1e-6f32); for (a, b) in old.iter().step_by(step).zip(line[s as usize..].iter().step_by(step)) { dot += a * b; e += b * b } dot / e.sqrt() };
-            let mut best = SEEK + 5 + right(self.speed / self.rate);
-            let mut top = score(best, 8) * SURE;
-            for s in (5..=5 + SEEK * 2).step_by(6) { let v = score(s, 8); if v > top { top = v * SURE; best = s } }
-            let around = best; top = score(around, 4) * SURE;
-            for s in around - 5..=around + 5 { let v = score(s, 4); if v > top { top = v * SURE; best = s } }
+            let best = fit(old, line, self.speed / self.rate) as i64;
             go_on + (low + best) as f64 * self.rate
         } };
         // The filter needs a few samples before the piece. It takes the tones away that a higher pitch cannot hold.
