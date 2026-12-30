@@ -47,6 +47,19 @@ fn a_held_note_stays() {
     }
 }
 
+/// A tone with nearly no overtones that dies away slowly: the bass of an 808, a guitar harmonic, a bar that is struck. Before, it lost 30 dB after 0.1 s.
+#[test]
+fn a_tone_that_dies_away_stays() {
+    for falls in [1.0f32, 2.0, 4.0, 9.0] {
+        for hz in [130.8f32, 220.0, 440.0, 1318.5] {
+            let x: Vec<f32> = (0..4 * FS as usize).map(|i| { let t = i as f32 / FS; (TAU * (hz * t).fract()).sin() * 0.3 * 10f32.powf(-falls * t / 20.0) }).collect();
+            let y = through(&x, 5.0);
+            let worst = x.chunks(4800).zip(y.chunks(4800)).map(|(a, b)| db(b) - db(a)).fold(0.0, f32::min);
+            assert!(worst > -1.0, "{hz} Hz, {falls} dB softer in a second: {worst} dB");
+        }
+    }
+}
+
 /// Live: the microphone hears the loudspeaker 30 ms later, and one tone of the room comes back louder than it went out.
 #[test]
 fn a_loop_does_not_howl_up() {
