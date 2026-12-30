@@ -132,10 +132,10 @@ final class StudioAudio {
         guard let used, used.portType != .builtInMic, used.portType != .headsetMic, !Self.bluetooth.contains(used.portType) else { return 1 }
         return min(8, max(1, AVAudioSession.sharedInstance().maximumInputNumberOfChannels))
     }
-    /// The choice for this microphone, see input_channel.h: 1, 2 ..., 0 = 1 + 2, -1 = stereo. A box that came back with fewer channels gives the first one.
+    /// The choice for this microphone, see input_channel.h: 1, 2 ..., 0 = 1 + 2, -1 = stereo. A box that came back with fewer channels gives the first one. The phone has no sockets, only mono and stereo.
     private var channel: Int {
         let all = channels
-        guard all > 1, let used, let saved = UserDefaults.standard.dictionary(forKey: "channels")?[used.uid] as? Int, (-1...all).contains(saved) else { return 1 }
+        guard all > 1, let used, let saved = UserDefaults.standard.dictionary(forKey: "channels")?[used.uid] as? Int, (-1...(sides == nil ? all : -1)).contains(saved) else { return 1 }
         return saved
     }
     private static func needed(_ channel: Int) -> Int { channel < 1 ? 2 : channel }

@@ -468,10 +468,9 @@ int main() {
         const auto length = take.sound.size();
         for (auto &box : {std::pair{2, 1}, {2, 2}, {2, 0}, {4, 3}, {8, 8}, {2, -1}, {8, -1}}) {
             const int sockets = box.first, socket = box.second;
-            char text[80];
-            std::snprintf(text, sizeof text, socket > 0 ? "  socket %d of %d" : socket ? "  stereo of %2$d" : "  sockets 1 + 2 of %2$d", socket, sockets);
+            const std::string text = (socket > 0 ? "  socket " + std::to_string(socket) : socket ? "  stereo" : "  sockets 1 + 2") + " of " + std::to_string(sockets);
             pairs = split = 0;
-            r = phone_with(text, 3, 20, [&] { fault(); phone.channels = sockets; phone.channel = socket; });
+            r = phone_with(text.c_str(), 3, 20, [&] { fault(); phone.channels = sockets; phone.channel = socket; });
             const float loud = *std::max_element(take.sound.begin(), take.sound.end());
             if (loud == 0) printf("%46s |  the take is silent\n", "");
             check(same(r, one) && take.sound.size() == length && loud > 100, "the take is the same as from the microphone of the phone");

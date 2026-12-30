@@ -161,10 +161,29 @@ class StudioTest {
             assertEquals("", mics.second)
             val main = mics.first.first()
             assertEquals("Built–in", main.kind)
-            // The microphone of a phone is one voice: nothing to choose, and its stream stays as it always was.
-            js("window.answer = null; Capacitor.nativePromise('Studio', 'setChannel', {channel: 2}).then((r) => window.answer = r); 1")
-            waitFor("the channel") { js("window.answer && window.answer.channels + ' ' + window.answer.channel") == "\"1 1\"" }
-            assertEquals(1, JSONObject(studio.describe()).getJSONObject("input").getInt("channels"))
+            // The microphone of a phone has no sockets: nobody can take its channel 2, and its stream stays as it always was.
+            fun channel(n: Int): String {
+                js("window.answer = null; Capacitor.nativePromise('Studio', 'setChannel', {channel: $n}).then((r) => window.answer = r); 1")
+                waitFor("the channel") { js("window.answer") != "null" }
+                return js("window.answer.channels + ' ' + window.answer.channel").trim('"')
+            }
+            fun open() = JSONObject(studio.describe()).getJSONObject("input").getInt("channels")
+            val sides = channel(2)
+            assertTrue(sides, sides == "1 1" || sides == "2 1")
+            assertEquals(1, open())
+            // Where Android gives it a left and a right side, a person can choose stereo, and go back to mono.
+            if (sides == "2 1") {
+                val stereo = channel(-1)
+                log("stereo: $stereo, ${studio.describe()}")
+                assertEquals(if (open() > 1) "2 -1" else "2 1", stereo)
+                ok(command("""{"cmd":"record.start","track":"a","at":0,"lead":0}"""))
+                Thread.sleep(1_000)
+                val two = ok(command("""{"cmd":"record.stop"}""")).getJSONObject("result")
+                log("stereo take: $two")
+                assertEquals("channels of the take", if (stereo == "2 -1") 2 else 1, java.io.RandomAccessFile(File(context.filesDir, "project/clips/${two.getString("clip")}.wav"), "r").use { it.seek(22); it.read() })
+                assertEquals("2 1", channel(1))
+                assertEquals(1, open())
+            }
             js("window.answer = null; Capacitor.nativePromise('Studio', 'setInput', ${JSONObject().put("key", main.key)}).then((r) => window.answer = r); 1")
             waitFor("the other microphone") { js("window.answer?.chosen") == JSONObject.quote(main.key) }
             assertEquals(main.id, JSONObject(studio.describe()).getJSONObject("input").getInt("device"))

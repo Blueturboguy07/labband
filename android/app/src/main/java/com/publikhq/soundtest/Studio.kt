@@ -388,8 +388,8 @@ internal class Studio private constructor(private val context: Context) {
     /** The microphone in use: the chosen one, or the one that the phone took. */
     private fun used(): Input? = if (!running || !mic) null else input
         ?: JSONObject(describe()).optJSONObject("input")?.optInt("device")?.let { id -> Input.all(audio).firstOrNull { it.id == id } }
-    /** The choice for this microphone, see input_channel.h: 1, 2 …, 0 = 1 + 2, -1 = stereo. A box that came back with fewer channels gives the first one. */
-    private fun channel(of: Input): Int = saved.getInt("channel ${of.key}", 1).let { if (of.channels > 1 && it in -1..of.channels) it else 1 }
+    /** The choice for this microphone, see input_channel.h: 1, 2 …, 0 = 1 + 2, -1 = stereo. A box that came back with fewer channels gives the first one. The phone has no sockets, only mono and stereo. */
+    private fun channel(of: Input): Int = saved.getInt("channel ${of.key}", 1).let { if (of.channels > 1 && it in -1..(if (of.phone) -1 else of.channels)) it else 1 }
 
     /** The microphone in use belongs to the phone. */
     fun own() = used()?.phone == true
