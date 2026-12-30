@@ -34,6 +34,19 @@ fn a_howl_goes_and_the_voice_stays() {
     assert!(db(&change) - db(&sung) < -60.0, "the voice alone changes by {} dB", db(&change) - db(&sung));
 }
 
+/// A held note without vibrato has few and soft partials, and it is no howl. Before, "oo" on C4 lost 29 dB after 0.3 s, and a string after 0.3 to 3 s.
+#[test]
+fn a_held_note_stays() {
+    for (what, parts, falls) in [("oo", &[0.0f32, -20.0, -35.0, -42.0][..], 0.0f32), ("a flute", &[0.0, -28.0, -38.0], 0.0), ("a string", &[0.0, -6.0, -12.0, -20.0, -24.0, -30.0], 9.0)] {
+        for hz in [220.0f32, 261.6, 329.6, 440.0, 880.0] {
+            let x: Vec<f32> = (0..4 * FS as usize).map(|i| { let t = i as f32 / FS; parts.iter().zip(1..).map(|(db, k)| (TAU * (hz * k as f32 * t).fract()).sin() * 10f32.powf((db - falls * t) / 20.0)).sum::<f32>() * 0.25 }).collect();
+            let y = through(&x, 5.0);
+            let worst = x.chunks(4800).zip(y.chunks(4800)).map(|(a, b)| db(b) - db(a)).fold(0.0, f32::min);
+            assert!(worst > -1.0, "{what} at {hz} Hz: {worst} dB");
+        }
+    }
+}
+
 /// Live: the microphone hears the loudspeaker 30 ms later, and one tone of the room comes back louder than it went out.
 #[test]
 fn a_loop_does_not_howl_up() {
