@@ -45,7 +45,7 @@ type Box = { x?: N; y?: N; w?: N; h?: N; r?: N }
 export const at = ({ x, y, w, h, r }: Box): CSSProperties => ({ position: 'absolute', left: x, right: r, top: y, width: w, height: h })
 /** Absolute button. */
 export function B({ label, cls = '', onClick, children, style, off, ...box }: Box & { label?: string; cls?: string; off?: boolean; onClick?: () => void; children?: ReactNode; style?: CSSProperties }) {
-  return <button className={cls} aria-label={label} disabled={off} onClick={onClick} style={{ ...at(box), ...style }}>{typeof children === 'string' && !cls.includes('vx-tab') ? <span className="vx-t">{children}</span> : children}</button>
+  return <button className={cls} aria-label={label} disabled={off} onClick={onClick} style={{ ...at(box), ...style }}>{typeof children === 'string' ? <span className="vx-t">{children}</span> : children}</button>
 }
 export function T({ children, cls = '', style, ...box }: Box & { children: ReactNode; cls?: string; style?: CSSProperties }) {
   return <span className={`vx-t ${cls}`} style={{ ...at(box), ...style }}>{children}</span>

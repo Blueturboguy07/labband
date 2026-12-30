@@ -66,9 +66,10 @@ export function Create() {
         </>}
         <section style={card(306 + shift, 426)} />
         <span className="t abs" style={{ left: 16, top: 322 + shift, width: x(370), fontSize: 16, lineHeight: '22px', fontWeight: 620 }}>Tools</span>
-        {[['All', 16, 87], ['Practice', 110, 87], ['Compose', 205, 86], ['Produce', 299, 87]].map(([label, left, width]) =>
-          <button key={label} className="abs filter" aria-pressed={createFilter === label} style={{ left: x(left as number), width: x(width as number), top: 348 + shift, height: 48 }} onClick={() => ui.set({ createFilter: label as string })}>
-            <span className="f"><span className="t">{label}</span></span></button>)}
+        {/* A row, not fixed places: with large text of the phone each filter gets the width of its word. */}
+        <div className="abs" style={{ left: x(16), right: x(16), top: 348 + shift, height: 48, display: 'flex', gap: x(7) }}>{['All', 'Practice', 'Compose', 'Produce'].map(label =>
+          <button key={label} className="filter" aria-pressed={createFilter === label} style={{ flex: '1 1 0' }} onClick={() => ui.set({ createFilter: label })}>
+            <span className="f"><span className="t">{label}</span></span></button>)}</div>
         {tools.map(([label, icon, slot, color, , badge], i) =>
           <button key={label} aria-label={label} className="abs" style={{ left: x(COLS[i % 4]), width: x(WIDTHS[i % 4]), top: 411 + shift + Math.floor(i / 4) * 102, height: 94, justifyContent: 'flex-start' }} onClick={() => ui.set({ slot })}>
             <span className="tool62" style={{ color: `var(${color})` }}><Icon name={icon} size={38} stroke={1.7} /></span>
