@@ -1024,6 +1024,9 @@ Release | = | =
 Tone | Timbre | Timbre
 None | Ninguno | Nenhum
 One sample per group can be heard at a time. | Solo suena un sample por grupo a la vez. | Só toca um sample por grupo de cada vez.
+The sound plays while you hold the pad. | El sonido suena mientras mantienes el pad. | O som toca enquanto você segura o pad.
+One tap plays the sound to its end. | Un toque reproduce el sonido hasta el final. | Um toque toca o som até o fim.
+The sound repeats while you hold the pad. | El sonido se repite mientras mantienes el pad. | O som se repete enquanto você segura o pad.
 Organize your sampler with colors. | Organiza tu Sampler con colores. | Organize seu Sampler com cores.
 Group and color | Grupo y color | Grupo e cor
 Browse Sampler Kits | Explorar kits | Explorar kits
