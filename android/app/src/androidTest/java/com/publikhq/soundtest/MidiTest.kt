@@ -1,6 +1,7 @@
 package com.publikhq.soundtest
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
@@ -121,12 +122,12 @@ class MidiTest {
                 waitFor("silence after the pedal") { most(200) < 0.001 }
 
                 tap("Record")
-                waitFor("the recording") { JSONObject(studio.poll()).let { it.getBoolean("recording") && it.getDouble("counting") <= 0.0 } }
+                waitFor("the recording") { JSONObject(studio.poll()).let { it.getBoolean("recording") && !it.getBoolean("counting") } }
                 play(0xe0, 0, 96, 0xb0, 1, 100, 0x90, 60, 90)
                 Thread.sleep(500)
                 play(0xe0, 0, 64, 0x80, 60, 0)
                 Thread.sleep(300)
-                tap("Record")
+                tap("Stop")
                 waitFor("the region") { js("!!document.querySelector('[aria-label^=\"MIDI region\"]')") == "true" }
                 val files = File(context.filesDir, "project/files")
                 waitFor("the song on the disk") { files.walk().any { it.extension == "json" && it.readText().contains("\"wheels\":[") } }
@@ -134,19 +135,24 @@ class MidiTest {
                 log("the region: ${song.substring(song.indexOf("\"notes\":[")).take(400)}")
                 assertTrue(song.contains("\"m\":60") && song.contains("\"k\":0,\"v\":0.5") && song.contains("\"k\":1,\"v\":0.7874"))
 
-                // The plug comes out while a key and the pedal are down. Android ends the keyboard of a component that is off.
+                // The plug comes out while a key and the pedal are down.
                 play(0xb0, 64, 127, 0x90, 57, 120)
                 waitFor("the note") { loud() > 0.003 }
-                log("off: " + shell("su 0 pm disable com.publikhq.soundtest.test/com.publikhq.soundtest.TestKeyboard"))
+                plug(PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
                 waitFor("the note ends") { most(300) < 0.001 }
-                log("on: " + shell("su 0 pm enable com.publikhq.soundtest.test/com.publikhq.soundtest.TestKeyboard"))
             }
         } finally {
+            plug(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
             if (before == null) install.delete() else install.writeBytes(before)
             shell("cmd connectivity airplane-mode disable")
         }
     }
 
+    /** Android ends the keyboard of a component that is off. With `pm disable` it would end this test too: it has code from the same package. */
+    private fun plug(state: Int) {
+        tools.uiAutomation.adoptShellPermissionIdentity(Manifest.permission.CHANGE_COMPONENT_ENABLED_STATE)
+        try { context.packageManager.setComponentEnabledSetting(ComponentName(tools.context, TestKeyboard::class.java), state, PackageManager.DONT_KILL_APP) } finally { tools.uiAutomation.dropShellPermissionIdentity() }
+    }
     private fun tap(what: String) = waitFor("tap $what") {
         js("(() => { const e = [...document.querySelectorAll('button, [role=button]')].findLast(e => !e.disabled && (e.getAttribute('aria-label') === '$what' || e.textContent.trim().startsWith('$what'))); e?.click(); return !!e })()") == "true"
     }.also { Thread.sleep(700) }

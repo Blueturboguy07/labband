@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
 import android.media.midi.MidiManager
+import android.media.midi.MidiOutputPort
 import android.media.midi.MidiReceiver
 import android.os.Build
 import android.os.Handler
@@ -48,6 +49,8 @@ internal class Keyboards(private val context: Context, private val listener: Lis
     private val main = Handler(Looper.getMainLooper())
     private val open = LinkedHashMap<Int, MidiDevice?>()
     private val names = HashMap<Int, String>()
+    /** The plugs send on after their keyboard is closed, so each one needs its own `close`. */
+    private val plugs = HashMap<Int, List<MidiOutputPort>>()
     /** The connection of a Bluetooth keyboard ends when nobody holds it. */
     private val radio = HashMap<String, MidiDevice>()
     val list get() = open.filterValues { it != null }.keys.map { it.toString() to (names[it] ?: "MIDI") }
@@ -64,8 +67,8 @@ internal class Keyboards(private val context: Context, private val listener: Lis
     }
     fun stop() {
         midi?.unregisterDeviceCallback(watcher)
-        (open.values + radio.values).forEach { runCatching { it?.close() } }
-        open.clear(); radio.clear()
+        (plugs.values.flatten() + open.values + radio.values).forEach { runCatching { it?.close() } }
+        plugs.clear(); open.clear(); radio.clear()
     }
 
     private fun connect(info: MidiDeviceInfo) {
@@ -78,14 +81,14 @@ internal class Keyboards(private val context: Context, private val listener: Lis
             // It went away in the meantime.
             if (info.id !in open) { runCatching { device.close() }; return@openDevice }
             open[info.id] = device
-            for (port in 0 until info.outputPortCount) device.openOutputPort(port)?.connect(Ear("${info.id}/$port"))
+            plugs[info.id] = (0 until info.outputPortCount).mapNotNull { port -> device.openOutputPort(port)?.apply { connect(Ear("${info.id}/$port")) } }
             listener.changed()
         }, main)
     }
     private fun leave(id: Int) {
         if (id !in open) return
         val device = open.remove(id)
-        runCatching { device?.close() }
+        for (x in plugs.remove(id).orEmpty() + device) runCatching { x?.close() }
         names.remove(id)
         listener.changed()
     }
