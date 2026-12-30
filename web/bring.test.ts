@@ -41,7 +41,7 @@ Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform:
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'callback' }] }],
   nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: (_: string, _name: string, o: { eventName: string }, cb: (d: unknown) => void) => { hears[o.eventName] = cb; return '1' } }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
-const [{ importFile, add, choose, cancel, finish, dropRow, move, working }, { say, faults }, { project }, { levels }] = await Promise.all(['/packs/move/bring.ts', '/device.ts', '/store.ts', '/engine.ts'].map(f => vite.ssrLoadModule(f)))
+const [{ importFile, add, choose, cancel, finish, dropRow, move, working }, { say, faults }, { project, ui }, { levels }] = await Promise.all(['/packs/move/bring.ts', '/device.ts', '/store.ts', '/engine.ts'].map(f => vite.ssrLoadModule(f)))
 const until = async (what: string, f: () => unknown) => { for (let i = 0; i < 400; i++) { if (f()) return; await wait(5) } throw new Error(`never: ${what}`) }
 const live = setInterval(() => { levels.done = done }, 5) // 30 times a second on a phone
 const rows = () => move.get().songs.flatMap((s: { rows: { state: string; error?: string }[] }) => s.rows.map(r => r.error ?? r.state))
@@ -62,6 +62,11 @@ await check('the import page while the stopped file ends', async () => {
   await choose(); await until('the end', () => !move.get().busy)
   is.deepEqual(rows(), ['ok'], `${rows()} [${faults.at(-1)}]`)
   cancel(); await calm('the page'); is.equal(clips.size, 0, 'a sound that nobody has')
+})
+cancel(); await wait(50); clips.clear()
+await check('an MP3 file with the name of WhatsApp', async () => {
+  picked = 'WhatsApp Audio.mpeg'; await choose(); await until('the end', () => !move.get().busy)
+  is.deepEqual(rows(), ['ok'], `${rows()} "${ui.get().toast}"`)
 })
 cancel(); await wait(50); clips.clear()
 await check('Stop Import while the core works, then the same file', async () => {

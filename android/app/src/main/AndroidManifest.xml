@@ -34,6 +34,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="audio/*" />
                 <data android:mimeType="application/ogg" />
+                <data android:mimeType="video/mpeg" />
                 <data android:mimeType="application/x-midi" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />

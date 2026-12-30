@@ -162,8 +162,8 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         return JSObject().put("list", list).put("chosen", chosen).put("channels", channels).put("channel", channel).put("phone", studio.own())
     }
 
-    /** Android opens the sound of all these. */
-    private val SOUNDS = arrayOf("audio/*", "application/ogg", "video/mp4", "video/quicktime", "video/3gpp", "video/webm", "video/x-matroska")
+    /** Android opens the sound of all these. WhatsApp calls an MP3 file .mpeg, and a file without an ending is an octet-stream. */
+    private val SOUNDS = arrayOf("audio/*", "application/ogg", "video/mp4", "video/quicktime", "video/3gpp", "video/webm", "video/x-matroska", "video/mpeg", "application/octet-stream")
 
     /** The file for a track, when Android closed the app behind the file window. The page opens the song again and then asks for it. */
     @Volatile private var late: Uri? = null
@@ -217,7 +217,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             // Some file apps know no type for a ZIP or a MIDI file and call it octet-stream.
-            .putExtra(Intent.EXTRA_MIME_TYPES, SOUNDS + arrayOf("application/zip", "application/x-zip-compressed", "application/x-midi", "application/octet-stream"))
+            .putExtra(Intent.EXTRA_MIME_TYPES, SOUNDS + arrayOf("application/zip", "application/x-zip-compressed", "application/x-midi"))
         window(call, intent, "filesPicked")
     }
 

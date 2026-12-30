@@ -30,7 +30,7 @@ export const move = makeStore({ songs: [] as Song[], busy: false, copying: false
 export const seen = () => !!shelf.get().extra.moved
 export const markSeen = () => { if (!seen()) shelf.set({ extra: { ...shelf.get().extra, moved: Date.now() } }) }
 
-const SOUND = /\.(wav|wave|bwf|aif|aiff|aifc|caf|flac|m4a|mp4|mov|aac|mp3|mpga|ogg|oga|opus|wma|amr|3gp|webm|mkv)$/i, NOTES = /\.(mid|midi|kar)$/i
+const SOUND = /\.(wav|wave|bwf|aif|aiff|aifc|caf|flac|m4a|mp4|mov|aac|mp3|mpga|mpeg|mpg|ogg|oga|opus|wma|amr|3gp|webm|mkv)$/i, NOTES = /\.(mid|midi|kar)$/i
 const MIX = /\b(mix ?down|final ?mix|full ?(mix|song)|master(ed)?|stereo ?(mix|out))\b/i
 
 const patch = (song: string, f: (s: Song) => Song) => move.set({ songs: move.get().songs.map(s => s.id === song ? f(s) : s) })
