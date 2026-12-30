@@ -32,7 +32,7 @@
 .vx-word b { display: block; min-width: 48px; padding: 0 8px; border-radius: 6px; background: var(--surface-1); color: var(--text); font-size: 14px; font-weight: 450; text-align: center; }
 .vx-word.word { animation: vx-word .2s linear; }
 @keyframes vx-word { from { color: var(--text); } }
-.vx-tab { color: var(--muted); font-weight: 620; z-index: 0; }
+.vx-tabrow { display: flex; justify-content: center; column-gap: 6px; } .vx-tab { position: relative; color: var(--muted); font-weight: 620; z-index: 0; }
 .vx-tab.sel { color: var(--text); }
 .vx-tab.sel::before { content: ''; position: absolute; inset: 2px 0; border-radius: 8px; background: var(--surface-2); z-index: -1; }
 .vx-voices { position: relative; width: 492px; height: 98px; animation: vx-in .2s linear; }

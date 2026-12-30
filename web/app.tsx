@@ -35,7 +35,7 @@ import { seen } from './packs/move/bring'
 import { Report } from './screens/Report'
 import { FeedbackStep } from './screens/Feedback'
 import { step } from './step'
-import { closeReport, report, reportFromIcon, warned } from './report'
+import { closeReport, report, reportFromIcon } from './report'
 import { exportItems } from './formats'
 import { followTheme } from './look'
 import { appBox, useWide, view, watchKeys, watchTurn } from './wide'
@@ -219,8 +219,8 @@ async function boot() {
   createRoot(document.getElementById('root')!).render(<Root />)
   requestAnimationFrame(watchStatusBar)
   if (!isPhone) return
-  // The first start: LabBand can have bugs, and this is where to report them. Then old songs can come along. The user can skip it.
-  if (!again && !still()) { if (!warned()) ui.set({ slot: 'hello' }); else if (!seen()) ui.set({ slot: 'move', panel: 'first' }) }
+  // The first start: old songs can come along. The user can skip it. Then comes the step about the bug button (step.ts).
+  if (!again && !still() && !seen()) ui.set({ slot: 'move', panel: 'first' })
   void watch()
   await open()
   plugin.addListener('incoming', d => arrive(d.files))

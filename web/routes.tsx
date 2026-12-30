@@ -4,7 +4,6 @@ import type { ComponentType } from 'react'
 import { Sheet } from './ui'
 import { TakesHelp } from './screens/Takes'
 import { SetKey } from './screens/Panel'
-import { Hello } from './screens/Report'
 
 export type SlotProps = { close: () => void }
 export type Slot = { title: string; component?: ComponentType<SlotProps> }
@@ -48,7 +47,6 @@ export const slots = {
   library: slot('Library'),
   takes: slot('Takes', TakesHelp),
   setKey: slot('Set Key', SetKey),
-  hello: slot('Welcome', Hello),
 }
 export type SlotId = keyof typeof slots
 

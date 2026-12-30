@@ -515,8 +515,8 @@ impl Voices {
             _ => {
                 let group = |n: i32| -> i32 { match sound { Sound::Pads(p) => p.get((n - 36) as usize).and_then(|p| p.as_ref()).map_or(0, |p| p.group as i32), Sound::Drums(_) => if n == 6 || n == 8 { 1 } else { 0 }, _ => 0 } };
                 let g = group(note);
-                // One sample per group can be heard; a pad also stops its own last hit.
-                for s in self.shots.iter_mut().filter(|s| s.on && (s.note == note && !matches!(sound, Sound::Drums(_)) || g > 0 && group(s.note) == g)) { s.freed = true; s.live = false; s.env = s.env.min(0.6) }
+                // One sample per group can be heard; a pad also stops its own last hit. `left` below 0 also stops a One-Shot pad, which plays on after its note.
+                for s in self.shots.iter_mut().filter(|s| s.on && (s.note == note && !matches!(sound, Sound::Drums(_)) || g > 0 && group(s.note) == g)) { s.freed = true; s.live = false; s.left = -1; s.env = s.env.min(0.6) }
                 self.next = (self.next + 1) % SHOTS;
                 let i = self.shots.iter().position(|s| !s.on).unwrap_or(self.next);
                 self.shots[i] = Shot { on: true, was: false, note, vel, wait, left, freed: false, live, x: 0.0, env: 0.0, lp: [0.0; 2], f: Svf::default() };

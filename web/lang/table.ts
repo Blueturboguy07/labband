@@ -62,6 +62,7 @@ USB Headset | Auriculares USB | Fone USB
 Line In | Entrada de línea | Entrada de linha
 Allow the microphone in the phone settings to record | Para grabar, permite el micrófono en los ajustes del teléfono | Para gravar, permita o microfone nos ajustes do celular
 The microphone did not start. Close other apps that use it and try again | El micrófono no arrancó. Cierra otras apps que lo usen y prueba otra vez | O microfone não ligou. Feche outros apps que usam ele e tente de novo
+That take is almost silent. Check the microphone. | Esa toma casi no tiene sonido. Revisa el micrófono. | Esse take está quase sem som. Confira o microfone.
 The phone did not start the sound. Close other sound apps | El teléfono no inició el sonido. Cierra otras apps de audio | O celular não ligou o som. Feche outros apps de áudio
 The sound does not run. Open the app again | El sonido no funciona. Abre la app otra vez | O som parou. Abra o app de novo
 Use wired headphones to enable monitoring | Usa auriculares con cable para activar el monitoreo | Use um fone com fio para ligar o monitoramento
@@ -140,13 +141,8 @@ Also sent: | También se envía: | Também enviamos:
 We can answer to your publik account. Your songs and recordings are not sent. | Podemos responder a tu cuenta de publik. Tus canciones y grabaciones no se envían. | Podemos responder na sua conta do publik. Suas músicas e gravações não são enviadas.
 Sending... | Enviando... | Enviando...
 Send Report | Enviar reporte | Enviar relato
+* (edited) | * (editado) | * (editado)
 * Your text stays here. | * Tu texto se queda aquí. | * Seu texto continua aqui.
-LabBand is new, so it can have bugs | LabBand es nueva y puede tener errores | O LabBand é novo e pode ter erros
-Does something not work? Tap the round button at the top right. Write what happened, and add a screenshot if you have one. | ¿Algo no funciona? Toca el botón redondo de arriba a la derecha. Escribe qué pasó y agrega una captura si tienes. | Algo não funciona? Toque no botão redondo no alto à direita. Escreva o que aconteceu e adicione uma captura, se tiver.
-The button is on every main page. In the Studio it is next to the cloud. | El botón está en todas las páginas principales. En el Studio está junto a la nube. | O botão está em todas as páginas principais. No Studio ele fica ao lado da nuvem.
-Your report goes to the people who build LabBand. Your songs do not go with it. | Tu reporte llega a las personas que hacen LabBand. Tus canciones no se envían. | Seu relato vai para as pessoas que fazem o LabBand. Suas músicas não vão junto.
-Export the songs that are important to you. Then you always have a copy. | Exporta las canciones importantes para ti. Así siempre tienes una copia. | Exporte as músicas importantes para você. Assim você sempre tem uma cópia.
-Got it | Entendido | Entendi
 Got It | Entendido | Entendi
 Found a bug? Have an idea? | ¿Un error? ¿Una idea? | Achou um erro? Tem uma ideia?
 Press this button at the top right at any time. Tell us what is broken, what you miss, or what you think of LabBand. | Toca este botón, arriba a la derecha, cuando quieras. Dinos qué falla, qué te falta o qué piensas de LabBand. | Toque neste botão no alto à direita quando quiser. Conte o que não funciona, o que falta ou o que você acha do LabBand.
@@ -379,6 +375,7 @@ Note: may cause higher latency | Nota: puede aumentar la latencia | Nota: pode a
 Shortcuts | Atajos | Atalhos
 Help | Ayuda | Ajuda
 Welcome to Studio tutorial | Tutorial de bienvenida al Studio | Tutorial de boas-vindas ao Studio
+Welcome | Bienvenida | Boas-vindas
 Video Tutorials | Videotutoriales | Tutoriais em vídeo
 Quick Tips | Consejos rápidos | Dicas rápidas
 Report a Problem | Reportar un problema | Relatar um problema
@@ -393,7 +390,6 @@ Voice Cleaner | Limpiador de voz | Limpador de voz
 Voice Changer | Cambiador de voz | Modificador de voz
 Export | Exportar | Exportar
 Set Key | Elegir tonalidad | Escolher tom
-Welcome | Bienvenida | Boas-vindas
 
 # Regions, project, AutoMix, mastering
 Drag to adjust speed | Arrastra aquí | Arraste aqui
@@ -1031,6 +1027,9 @@ Release | = | =
 Tone | Timbre | Timbre
 None | Ninguno | Nenhum
 One sample per group can be heard at a time. | Solo suena un sample por grupo a la vez. | Só toca um sample por grupo de cada vez.
+The sound plays while you hold the pad. | El sonido suena mientras mantienes el pad. | O som toca enquanto você segura o pad.
+One tap plays the sound to its end. | Un toque reproduce el sonido hasta el final. | Um toque toca o som até o fim.
+The sound repeats while you hold the pad. | El sonido se repite mientras mantienes el pad. | O som se repete enquanto você segura o pad.
 Organize your sampler with colors. | Organiza tu Sampler con colores. | Organize seu Sampler com cores.
 Group and color | Grupo y color | Grupo e cor
 Browse Sampler Kits | Explorar kits | Explorar kits

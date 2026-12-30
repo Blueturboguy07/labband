@@ -1,6 +1,7 @@
 //! The plain waves (Sine, Triangle, Square, Saw) with their five dials.
 use std::f64::consts::TAU;
-use studio_core::synth::{dialed, patch, play, Hit, Sound, Voices, PLAIN};
+use std::sync::Arc;
+use studio_core::synth::{dialed, patch, play, Clip, Hit, Pad, Sound, Tint, Voices, PLAIN};
 
 const WAVES: [&str; 4] = ["Sine", "Triangle", "Square", "Saw"];
 /// Cutoff, Resonance, Attack, Release, Detune.
@@ -101,4 +102,19 @@ fn a_new_note_takes_a_voice_without_a_click() {
     let hits: Vec<Hit> = (0..60).map(|i| Hit { at: i * 2411, len: 1200, note: 36 + (i * 7 % 24) as i32, vel: 0.8 }).collect();
     let x = left(&play(&Sound::Keys(dialed("Sine", &turned(3, 1.0))), &hits, 150_000));
     assert!(bend(&x) < 0.004, "{}", bend(&x));
+}
+
+#[test]
+fn a_one_shot_pad_stops_for_its_group_and_for_its_own_next_press() {
+    let pad = |level: f32| Some(Pad { clip: Arc::new(Clip { audio: vec![level; 96_000].into(), stereo: false }), from: 0.0, to: 1.0, trig: 1, group: 1, gain: 1.0, pan: [1.0; 2], rate: 1.0, attack: 0.001, release: 0.02, tone: Tint::Off, back: false });
+    let kit = Sound::Pads(vec![pad(0.5), pad(0.0)]);
+    let hit = |at, note| Hit { at, len: 100, note, vel: 0.5 };
+    let one = left(&play(&kit, &[hit(0, 36)], 48_000));
+    assert!(one[24_000] > 0.1, "a One-Shot pad plays past the end of its note");
+    // A silent pad of the same group.
+    let other = left(&play(&kit, &[hit(0, 36), hit(4_800, 37)], 48_000));
+    assert!(top(&other[9_600..]) == 0.0, "the group: {} of {} is left", top(&other[9_600..]), one[24_000]);
+    // The same pad again: one sound, not two on top of each other.
+    let again = left(&play(&kit, &[hit(0, 36), hit(4_800, 36)], 48_000));
+    assert!((again[24_000] - one[24_000]).abs() < 1e-6, "again: {} for {}", again[24_000], one[24_000]);
 }

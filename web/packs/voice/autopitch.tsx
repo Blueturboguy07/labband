@@ -12,7 +12,7 @@ import { ALL, current, tuneTo, vx } from './state'
 import { B, Choices, I, T, TrackHead, at, clamp } from './parts'
 import { useWide } from '../../wide'
 
-const TABS = [['Essentials', 36, 87], ['Hip Hop', 128, 78], ['Hyperpop', 210, 91], ['Sci-Fi', 306, 59]] as const
+const TABS = [['Essentials', 87], ['Hip Hop', 78], ['Hyperpop', 91], ['Sci-Fi', 59]] as const
 const COLORS = ['var(--link)', 'var(--danger)', 'var(--track-7)', 'var(--track-6)']
 const WORDS = ['Lightest', 'Light', 'Medium', 'Heavy', 'Heaviest']
 export const ROOTS = ['C', 'C♯/D♭', 'D', 'D♯/E♭', 'E', 'F', 'F♯/G♭', 'G', 'G♯/A♭', 'A', 'A♯/B♭', 'B']
@@ -127,7 +127,8 @@ export function AutoPitch(_: SlotProps) {
     </> : <>
     <Dial />
 
-    {TABS.map(([n, x, w], i) => <B key={n} x={`${x / 4.02}%`} y={low(568)} w={w} h={48} cls={`vx-tab ${v.tab === i ? 'sel' : ''}`} onClick={() => setTab(i)}>{n}</B>)}
+    {/* A row, not fixed places: with large text of the phone the tabs stay apart. */}
+    <div className="vx-tabrow" style={at({ x: 0, r: 0, y: low(568), h: 48 })}>{TABS.map(([n, w], i) => <button key={n} className={`vx-tab ${v.tab === i ? 'sel' : ''}`} style={{ flexBasis: w }} onClick={() => setTab(i)}>{n}</button>)}</div>
     <div ref={row} className="vx-scroll-x" style={at({ x: 0, r: 0, y: low(630), h: 102 })}>
       <div key={v.tab} className="vx-voices">
         {PITCH_SETS[v.tab].map((n, i) => <B key={n} x={24 + i * 74} y={0} w={74} h={98} cls={`vx-fxbtn ${v.effect === n ? on ? 'sel' : 'rest' : ''}`} onClick={() => vx.set(v.effect === n && on ? { on: false } : { effect: n, on: true, knob: 1 })}>
