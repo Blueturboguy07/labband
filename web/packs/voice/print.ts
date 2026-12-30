@@ -15,13 +15,15 @@ export function printed(r: Region, how: Pick<Print, 'soft' | 'clean' | 'voice'>,
   const key = JSON.stringify([r.clip, from, to, quiet, how])
   const old = kept.get(key)
   if (old) return old
-  const now = engine.print(r.clip!, { from, to, quiet, ...how }, tell).then(m => ({ ...m, from }))
+  const now = engine.print(r.clip!, { from, to, quiet, ...how }, tell).then(m => m.silent ? { ...m, from: 0, seconds: long } : { ...m, from }) // silence keeps its file, at the same place
   kept.set(key, now)
   now.catch(() => kept.delete(key))
   return now
 }
 /** The same region with the new file. Moved notes keep their places. */
 export const withPrint = (r: Region, m: Made): Partial<Region> => ({ clip: m.clip, offset: (r.offset ?? 0) - m.from, len: m.seconds, denoised: undefined, tunes: r.tunes?.map(([a, b, s]) => [a - m.from, b - m.from, s]) })
+/** The regions with sound and their new files. Silence stays as it is. */
+export function loud(list: Region[], made: Made[]): [Region[], Made[]] { const has = (_: unknown, i: number) => !made[i].silent; return [list.filter(has), made.filter(has)] }
 /** Prints many regions one after the other. */
 export async function printAll(list: Region[], how: Pick<Print, 'clean' | 'voice'>, tell: (part: number) => void) {
   const out: Made[] = []

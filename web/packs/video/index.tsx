@@ -243,8 +243,7 @@ function First({ close, strip }: { strip: number; close: () => void }) {
       </svg>
       <div><i><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.800"><path d={note} /></svg></i><span><b>Your track</b>LabBand</span></div>
     </div>
-    <h1 className="vm-h">Make your music more discoverable</h1>
-    <p className="vm-p">Add your track to videos and share them, so listeners can explore it.</p>
+    <div className="vm-say"><h1 className="vm-h">Make your music more discoverable</h1><p className="vm-p">Add your track to videos and share them, so listeners can explore it.</p></div>
   </Sheet>
 }
 

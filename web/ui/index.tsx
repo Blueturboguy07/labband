@@ -20,8 +20,8 @@ export function TopBar({ tabs, tab, onTab, onExit, onSave }: { tabs: { id: strin
   </header>
 }
 /** The round button that opens the bug report. It is at the top right of every main page. */
-export function BugButton({ className = '', style }: { className?: string; style?: CSSProperties }) {
-  return <button className={`bug ${className}`} aria-label="Report a Bug" style={style} onClick={openReport}><Icon name="bug" size={20} /></button>
+export function BugButton({ className = '', style, run = openReport }: { className?: string; style?: CSSProperties; run?: () => void }) {
+  return <button className={`bug ${className}`} aria-label="Report a Bug" style={style} onClick={run}><Icon name="bug" size={20} /></button>
 }
 export function Tabs({ tabs, value, onChange }: { tabs: { id: string; label: string; icon: IconName }[]; value: string; onChange: (id: string) => void }) {
   return <div className="tabs" role="tablist">

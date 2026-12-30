@@ -1,6 +1,6 @@
 // The page of the step "Found a bug? Have an idea?" (step.ts).
 import { useEffect, useRef, type KeyboardEvent } from 'react'
-import { Icon } from '../ui'
+import { BugButton, Icon } from '../ui'
 import { useBack } from '../feel'
 import { project, shelf, ui } from '../store'
 import { report } from '../report'
@@ -33,6 +33,8 @@ function Page() {
     all[(at + (e.shiftKey ? all.length - 1 : 1)) % all.length]!.focus()
   }
   return <div ref={box} className="page light bar24 fstep" role="dialog" aria-modal="true" aria-labelledby="fstep-title" tabIndex={-1} onKeyDown={keys}>
+    {/* The page lies over the button that it talks about, so it has the same one at the same place. */}
+    <BugButton run={sendFeedback} />
     <main><div>
       <span className="pic" aria-hidden><Icon name="bug" size={30} /></span>
       <h1 id="fstep-title">Found a bug? Have an idea?</h1>

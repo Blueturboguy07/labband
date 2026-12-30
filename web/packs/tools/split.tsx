@@ -156,7 +156,8 @@ export function Splitter({ close }: SlotProps) {
     {result && <B x={302} y={28} style={recent.length < 2 ? { opacity: .35, pointerEvents: 'none' } : undefined} label="Recent Songs" run={() => tx.set({ sheet: 'recent' })}><Ic n="recent" /></B>}
     {!options && <B x={350} y={28} label="View More" run={() => tx.set({ menu: 'more' })}><svg width="24" height="24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg></B>}
     {s.page === '' && <>
-      <Para y={88} s={16} h={23} color={c('muted')}>{'Split any song into high–quality stems. Adjust\nspeed and pitch, loop and more.'}</Para>
+      {/* It grows from its middle: large text of the phone stays between the title and the card. */}
+      <Para y={111} s={16} h={23} color={c('muted')} style={{ left: 8, right: 8, transform: 'translateY(-50%)' }}>Split any song into high–quality stems. Adjust speed and pitch, loop and more.</Para>
       <ImportCard y={166} h={recent.length ? 501 : 565} color={c('link')} accent={c('track-6')} title="Import a Song" sub="" cy={recent.length ? 382 : 413} r={52} run={load} />
       <T center y={recent.length ? 451 : 483} h={27} s={20} w={600} style={{ pointerEvents: 'none' }}>Import a Song</T>
       <T center y={recent.length ? 486 : 517} h={19} s={14} color={c('text', 55)} style={{ pointerEvents: 'none' }}>Select any media file up to 15 minutes</T>

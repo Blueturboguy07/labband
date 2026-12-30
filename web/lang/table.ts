@@ -827,7 +827,7 @@ The longest song is 15 minutes | La canción puede durar hasta 15 minutos | A m�
 What is Splitter? | ¿Qué es Splitter? | O que é o Splitter?
 Splitter takes a song apart into voice and instruments | Splitter separa la voz y los instrumentos de una canción | O Splitter separa a voz e os instrumentos de uma música
 Recent Songs | Canciones recientes | Músicas recentes
-Split any song into high–quality stems. Adjust speed and pitch, loop and more. | Separa cualquier canción en stems de alta calidad. Cambia la velocidad y el tono, haz loops y más. | Separe qualquer música em stems de alta qualidade. Mude a velocidade e o tom, faça loops e mais.
+Split any song into high–quality stems. Adjust speed and pitch, loop and more. | Separa cualquier canción en stems. Cambia la velocidad y el tono, haz loops y más. | Separe qualquer música em stems. Mude a velocidade e o tom, faça loops e mais.
 Import a Song | Importa una canción | Importe uma música
 Select any media file up to 15 minutes | Elige un archivo de hasta 15 minutos | Escolha um arquivo de até 15 minutos
 Recently Imported | Importadas hace poco | Importadas há pouco
@@ -1070,6 +1070,7 @@ Key * | Tonalidad * | Tom *
 Record or import a voice first | Primero graba o importa una voz | Grave ou importe uma voz primeiro
 Voice Cleaner applied. Your vocals have been cleaned. | Listo: tu voz está limpia. | Pronto: sua voz está limpa.
 There is no sound to clean here | Aquí no hay sonido para limpiar | Não há som para limpar aqui
+There is no sound to change here | Aquí no hay sonido para cambiar | Não há som para mudar aqui
 Noise Remover | Sin ruido | Sem ruído
 Removes background noise | Quita el ruido de fondo | Tira o ruído de fundo
 Reduces echoes | Reduce el eco | Reduz o eco

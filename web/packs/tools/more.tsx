@@ -92,7 +92,8 @@ export function Stretch({ close }: SlotProps) {
     {s.menu === 'formats' && f && <Pop x={118} y={132} w={236} items={exportItems(format => { void shareFile(f.name, format) }, songEnd(source()))} />}
     {s.menu === 'more' && <Pop x={157} y={76} w={229} items={[{ label: 'Import new song', icon: 'plus', run: open }, { label: 'Settings', icon: 'hex' }, { label: 'Reset tooltips', icon: 'reset', run: () => { quiet(false); ui.set({ toast: 'The introduction shows again next time' }) } }, { label: 'What is AudioStretch?', icon: 'help', run: intro }]} />}
     {s.sheet === 'intro' && <Sheet top={252} onClose={known}>
-      <Para y={44} s={20} h={28} style={{ fontWeight: 600 }}>{'Transcribe and learn any song with\nAudioStretch'}</Para>
+      {/* It grows from its middle: large text of the phone stays between the edge and the picture. */}
+      <Para y={72} s={20} h={28} style={{ fontWeight: 600, transform: 'translateY(-50%)' }}>Transcribe and learn any song with AudioStretch</Para>
       <Box x={32} y={115} w={338} h={179} style={{ background: c('link'), clipPath: 'polygon(0 11%,100% 0,93% 100%,3% 100%)' }} />
       <Box x={68} y={154} w={265} h={140} style={{ background: c('bg'), borderRadius: '16px 16px 0 0' }} />
       <T center y={165} h={19} s={14}>AudioStretch</T>

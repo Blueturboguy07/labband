@@ -12,7 +12,8 @@ async function work(list: Region[]) {
     const made = new Map<string, { of: string; now: Made }>()
     for (const [i, r] of list.entries()) made.set(r.id, { of: r.clip!, now: await printed({ ...r, denoised: undefined }, { soft: true }, x => cleaning.set({ part: (i + x) / list.length })) })
     // A region that is gone or has another take in the meantime stays as it is. One undo step for all.
-    const fits = (r: Region) => !!r.clip && made.get(r.id)?.of === r.clip, { tracks } = project.get()
+    if (list.length && [...made.values()].every(m => m.now.silent)) return ui.set({ toast: 'There is no sound to clean here' })
+    const fits = (r: Region) => !!r.clip && made.get(r.id)?.of === r.clip && !made.get(r.id)!.now.silent, { tracks } = project.get()
     if (!tracks.some(t => t.regions.some(fits))) return
     edit({ tracks: tracks.map(t => t.regions.some(fits) ? { ...t, regions: t.regions.map(r => fits(r) ? { ...r, ...withPrint(r, made.get(r.id)!.now) } : r) } : t) })
     ui.set({ toast: { text: 'Success', good: true } })

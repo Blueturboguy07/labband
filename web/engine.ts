@@ -58,7 +58,7 @@ export interface Sound {
   /** The notes of a voice, or the hits of a drum recording as drum numbers of our kits. */
   midi(track: string): Promise<{ kind: 'drums' | 'voice'; notes: [number, number, number, number][] }>
   /** Makes a new sound file from a part of another one. `progress` 0..1. */
-  print(clip: string, how: Print, progress?: (part: number) => void): Promise<{ clip: string; seconds: number; /** Voice Cleaner found only silence: there is no new file. */ silent?: boolean }>
+  print(clip: string, how: Print, progress?: (part: number) => void): Promise<{ clip: string; seconds: number; /** There is only silence, so there is no new file. */ silent?: boolean }>
   /** How a sound file sounds. */
   /** Takes a part of a sound apart. One new sound for each name; together they are the part again. `alive` false stops the work. */
   split(clip: string, how: { from: number; to: number; quiet?: boolean }, names: string[], progress: (part: number) => void, alive: () => boolean): Promise<{ clips: string[]; seconds: number }>

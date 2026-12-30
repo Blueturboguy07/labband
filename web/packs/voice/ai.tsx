@@ -10,7 +10,7 @@ import { colorVar } from '../../screens/Timeline'
 import { deck, enter, fileSong, leave, pause, put, toggle } from '../tools/deck'
 import { keysData, kitPads } from '../beats/song'
 import { runJob } from './job'
-import { copyOf, printAll, printed, target, withPrint } from './print'
+import { copyOf, loud, printAll, printed, target, withPrint } from './print'
 import { Face, SINGERS } from './singers'
 import { useWide } from '../../wide'
 
@@ -37,9 +37,9 @@ export function VoiceCleaner({ close }: SlotProps) {
     close()
     if (!id || !own.length) return nothing()
     void runJob('Voice Cleaner', tell => printAll(own, { clean: on }, tell), made => {
-      const loud = own.map((r, i) => [r, made[i]] as const).filter(([, m]) => !m.silent)
-      if (!loud.length) return 'There is no sound to clean here'
-      putBack(id, loud.map(x => x[0]), loud.map(x => x[1]))
+      const some = loud(own, made)
+      if (!some[0].length) return 'There is no sound to clean here'
+      putBack(id, ...some)
       return 'Voice Cleaner applied. Your vocals have been cleaned.'
     })
   }
@@ -84,7 +84,12 @@ export function VoiceChanger({ close }: SlotProps) {
     const id = t?.id
     close()
     if (!id || !own.length) return nothing()
-    void runJob('Voice Changer', tell => printAll(own, how(pick, semis), tell), m => { putBack(id, own, m); return 'Voice Changer applied. Your vocals have been transformed.' })
+    void runJob('Voice Changer', tell => printAll(own, how(pick, semis), tell), m => {
+      const some = loud(own, m)
+      if (!some[0].length) return 'There is no sound to change here'
+      putBack(id, ...some)
+      return 'Voice Changer applied. Your vocals have been transformed.'
+    })
   }
   const pull = (e: PointerEvent<HTMLDivElement>) => {
     e.stopPropagation(); seen()

@@ -588,6 +588,8 @@ impl Control {
                 let mut part = if to - from == c.frames() as i64 { c } else { Arc::new(Clip { audio: c.audio[from as usize * ch..to as usize * ch].to_vec().into(), stereo: c.stereo }) };
                 shared.progress.store(0, Relaxed);
                 let tell = |x: f32| shared.progress.store((x * 100.0) as u32, Relaxed);
+                // Denoise, Voice Cleaner and Voice Changer have nothing to do in silence. The page says so.
+                if part.audio.chunks(1 << 16).all(|p| p.iter().all(|x| x.abs() < 1e-4)) { return Ok(json!({"clip": old, "seconds": 0.0, "silent": true})) }
                 // Denoise. The song sees the new sound as it saw the old one: a take keeps its short fade at its end.
                 if v["soft"] == true {
                     // The same sound and the same work have the same name. So a second press after an undo, or after a new start of the app, takes no more room.
@@ -602,8 +604,6 @@ impl Control {
                     shared.progress.store(100, Relaxed);
                     return Ok(json!({"clip": name, "seconds": seconds}));
                 }
-                // Voice Cleaner has nothing to do in silence. The page says so.
-                if v["clean"].is_object() && part.audio.chunks(1 << 16).all(|p| p.iter().all(|x| x.abs() < 1e-4)) { return Ok(json!({"clip": old, "seconds": 0.0, "silent": true})) }
                 if let Some(k) = v["clean"].as_object() { let on = |n: &str| k.get(n).is_some_and(|x| *x == true); part = Arc::new(lab::clean(&part, lab::Clean { noise: on("noise"), echo: on("echo"), tone: on("tone") }, &tell)) }
                 if v["voice"].is_object() { let g = |n: &str| or(&v["voice"], n, 0.0) as f32; part = Arc::new(lab::voice(&part, lab::Voice { semis: g("semis").clamp(-24.0, 24.0), throat: g("throat").clamp(-12.0, 12.0), air: g("air").clamp(0.0, 2.0), grit: g("grit").clamp(0.0, 1.0), bright: g("bright").clamp(-12.0, 12.0), double: g("double").clamp(0.0, 1.0) }, &tell)) }
                 let name = self.fresh("file");

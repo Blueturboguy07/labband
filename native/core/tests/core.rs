@@ -1129,8 +1129,11 @@ fn prints_measures_and_reads_drums() {
     assert!((r["seconds"].as_f64().unwrap() - 2.0).abs() < 0.001);
     // Silence gives no new file, and the page can say so.
     let calm = phone.file(|_| 0.0, 48_000, 48_000);
-    let none = phone.cmd(json!({"cmd": "clip.print", "clip": calm, "from": 0.0, "to": 1.0, "clean": {"noise": true, "echo": true, "tone": true}}))["result"].clone();
-    assert_eq!(none, json!({"clip": calm, "seconds": 0.0, "silent": true}));
+    for how in [json!({"clean": {"noise": true, "echo": true, "tone": true}}), json!({"soft": true}), json!({"voice": {"semis": 7}})] {
+        let mut ask = json!({"cmd": "clip.print", "clip": calm, "from": 0.0, "to": 1.0});
+        ask.as_object_mut().unwrap().extend(how.as_object().unwrap().clone());
+        assert_eq!(phone.cmd(ask)["result"], json!({"clip": calm, "seconds": 0.0, "silent": true}), "{how}");
+    }
     // Denoise gives a new file. The tone and the old file stay, and a file that is not there says so.
     let calm = phone.cmd(json!({"cmd": "clip.print", "clip": clip, "from": 0.0, "to": 3.0, "soft": true}))["result"].clone();
     let (now, was) = (phone.clip(calm["clip"].as_str().unwrap()), phone.clip(&clip));

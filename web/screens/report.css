@@ -24,6 +24,7 @@
 
 /* The step "Found a bug? Have an idea?". It has the theme of the Create page. */
 .page.fstep { outline: none; --page: var(--light-card); display: flex; flex-direction: column; font-size: 16px; line-height: 23px; text-align: center; }
+.fstep .bug { background: var(--brand); color: var(--ink); }
 .fstep main { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; padding: 16px 24px; }
 .fstep main > div { margin: auto; max-width: 360px; }
 .fstep .pic { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 28px; background: var(--light-fill); }

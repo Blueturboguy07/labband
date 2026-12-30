@@ -356,8 +356,8 @@ export function Palette({ close }: { close: () => void }) {
     <button style={at(4, 28, 48, 48)} aria-label="Close" onClick={close}><I n="close" /></button>
     <T x={52} y={40} h={24} s={18}>Palette</T>
     {!s.chosen ? <>
-      <p className="bx-lead" style={wide(16, 212, 56)}>Find matching loops on Studio<br />Sounds for inspiration</p>
-      <p className="bx-sub" style={wide(16, 278, 20)}>Pick a genre to discover sounds:</p>
+      {/* One block, so with large text of the phone the second text goes down. */}
+      <div style={wide(16, 212)}><p className="bx-lead">Find matching loops on Studio<br />Sounds for inspiration</p><p className="bx-sub" style={{ marginTop: 10 }}>Pick a genre to discover sounds:</p></div>
       {GENRES.map((g, i) => <button key={g} className="bx-gtile" style={{ position: 'absolute', left: i % 2 ? 'calc(50% + 4px)' : 16, width: 'calc(50% - 20px)', top: 374 + Math.floor(i / 2) * 72, height: 64, background: art(i) }} onClick={() => bx.set({ genre: g, chosen: true })}><I n="note" s={20} />{g}</button>)}
     </> : <>
       {drop('genre', 16, 118, GENRES)}{drop('bpm', 142, 118, ['70 BPM', '84 BPM', '120 BPM', '140 BPM'])}{drop('pkey', 268, 118, ['C Major', 'G♯ Minor', 'A Minor', 'F Major'])}
