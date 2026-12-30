@@ -7,7 +7,7 @@ import { say } from '../../device'
 import { engine, source } from '../../engine'
 import { exportItems } from '../../formats'
 import { newProject } from '../../keep'
-import { edit, emptyProject, freshId, makeStore, project, removeRegion, shelf, songEnd, track, ui, type Project, type Region, type Track } from '../../store'
+import { edit, emptyProject, freshId, gesture, makeStore, project, removeRegion, shelf, songEnd, track, ui, type Project, type Region, type Track } from '../../store'
 import { copyOf, withPrint } from '../voice/print'
 import { clockText, deck, fileSong, load as pickFile, pause, put, retime, seek, shareFile, toggle } from './deck'
 import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
@@ -90,6 +90,13 @@ export function tempoOf(hits: [number, number][]) {
 }
 const mixOf = (song: Song, vols: number[], flags: string[], speed: number, pitch: number): Project => ({ ...emptyProject, tracks: song.clips.map((clip, i) => track(`stem${i}`, names(song.split)[i], META[names(song.split)[i]][0], [{ id: `stem${i}`, start: 0, dur: song.seconds / speed, len: song.seconds, offset: 0, wave: 'silent', clip, speed, transpose: pitch || undefined }], { kind: META[names(song.split)[i]][1], vol: vols[i] ?? .708, muted: flags.includes(`m${i}`), solo: flags.includes(`s${i}`) })) })
 
+/** The parts in a new song. The tempo goes first: a tempo that comes later, or in the same step, stretches the parts (report b0cc6d58). */
+export function songOfParts(tempo: number, tracks: Track[]) {
+  newProject(); gesture.start()
+  if (tempo) edit({ tempo })
+  edit({ tracks }); gesture.end()
+  project.set({ selectedTrack: tracks[0].id })
+}
 export function Splitter({ close }: SlotProps) {
   const s = tx.use(), m = mixer.use(), song = m.song, live = useRef(0), [work, setWork] = useState<Work>({ step: 2, word: 'Separating', part: s.progress / 100, left: '' })
   const d = deck.use(x => ({ file: x.file, peaks: x.peaks, playing: x.playing, end: x.end, at: x.at })), file = d.file, result = s.page === 'result', options = s.page === 'options', recent = shelf.use(x => (x.extra.splits ?? []) as Song[])
@@ -125,9 +132,7 @@ export function Splitter({ close }: SlotProps) {
   const studio = () => {
     if (!song) return
     const made = mixOf(song, m.vols, s.mutes, s.speed, s.pitch).tracks.map((t): Track => ({ ...t, id: freshId(), regions: t.regions.map((r): Region => ({ ...r, id: freshId() })) }))
-    close(); newProject()
-    edit({ ...(song.bpm ? { tempo: Math.round(song.bpm * s.speed) } : {}), tracks: made })
-    project.set({ selectedTrack: made[0].id })
+    close(); songOfParts(Math.round(song.bpm * s.speed), made)
   }
   /** First which part, then which file. -1 = the whole mix. */
   const [part, setPart] = useState(-1), share = (stem: number) => { setPart(stem); tx.set({ menu: 'formats' }) }
