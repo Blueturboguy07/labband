@@ -24,6 +24,9 @@ char *sc_poll(ScEngine *engine);
 void sc_string_free(char *text);
 /* Audio callback. Any `frames`. `input` may be NULL (silence). No allocation, no lock. One thread at a time. */
 void sc_process(ScEngine *engine, const float *input, float *output, uint32_t frames);
+/* A microphone with two sides: `input` of the next sc_process or sc_hear is the left one, and this is the right one with the
+   same number of frames (up to 4096). A take that starts then has two sides. Call it on the audio thread, just before. */
+void sc_input_right(ScEngine *engine, const float *right, uint32_t frames);
 /* In place of sc_process, when the phone is too late for this part of the song: a take gets `frames` of input and the
    song goes on, but there is no output. It costs almost nothing. The same thread as sc_process. */
 void sc_hear(ScEngine *engine, const float *input, uint32_t frames);

@@ -145,7 +145,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         } catch (e: Exception) { call.reject(e.message ?: "mic_failed", e.message ?: "mic_failed", e) }
     }
 
-    /** The channel of the microphone in use: 1, 2 …, or 0 = 1 + 2. */
+    /** The channel of the microphone in use: 1, 2 …, 0 = 1 + 2, -1 = 1 and 2 as left and right. */
     @PluginMethod
     fun setChannel(call: PluginCall) = studio.post {
         try {
@@ -159,7 +159,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         val (channels, channel) = studio.channels()
         val list = JSArray()
         for (x in all) list.put(JSObject().put("key", x.key).put("name", x.name).put("kind", x.kind))
-        return JSObject().put("list", list).put("chosen", chosen).put("channels", channels).put("channel", channel)
+        return JSObject().put("list", list).put("chosen", chosen).put("channels", channels).put("channel", channel).put("phone", studio.own())
     }
 
     /** Android opens the sound of all these. */

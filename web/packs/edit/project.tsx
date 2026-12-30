@@ -180,10 +180,10 @@ export function InputDevice({ close }: SlotProps) {
   useEffect(() => { showInputs().then(setWhy) }, [route])
   return <Choices title="Input Device" rows={[{ key: '', name: 'System Preference' }, ...list.map(x => ({ ...x, name: own(x.name) }))]} chosen={chosen} choose={chooseInput} note={why} close={close} />
 }
-/** The sockets of a box with more than one. */
+/** The sockets of a box with more than one, or mono and stereo of the phone. */
 export function InputChannel({ close }: SlotProps) {
-  const { channels, channel } = inputs.use(), all = Array.from({ length: channels }, (_, i) => i + 1)
-  return <Choices title="Input Channel" rows={[...all, ...channels > 1 ? [0] : []].map(key => ({ key, name: channelName(key) }))} chosen={channel} choose={chooseChannel} close={close} />
+  const { channels, channel, phone } = inputs.use(), all = phone ? [1] : Array.from({ length: channels }, (_, i) => i + 1)
+  return <Choices title="Input Channel" rows={[...all, ...channels > 1 ? phone ? [-1] : [0, -1] : []].map(key => ({ key, name: channelName(key, phone) }))} chosen={channel} choose={chooseChannel} close={close} />
 }
 
 export function Latency({ close }: SlotProps) {

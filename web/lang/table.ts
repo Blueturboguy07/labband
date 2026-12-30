@@ -361,6 +361,9 @@ Input Device | Dispositivo de entrada | Dispositivo de entrada
 Input Channel | Canal de entrada | Canal de entrada
 Channel # | Canal # | Canal #
 Channel # + # | Canal # + # | Canal # + #
+Mono | Mono | Mono
+Stereo | Estéreo | Estéreo
+Stereo (# + #) | Estéreo (# + #) | Estéreo (# + #)
 System Preference | Según el sistema | Padrão do sistema
 Connected MIDI Devices | Dispositivos MIDI conectados | Dispositivos MIDI conectados
 No MIDI Device | Ningún dispositivo MIDI | Nenhum dispositivo MIDI

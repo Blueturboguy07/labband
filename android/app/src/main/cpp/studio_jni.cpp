@@ -307,6 +307,7 @@ public:
                 sc_process(engine_, nullptr, output + done * 2, static_cast<uint32_t>(n));
             } else for (int32_t k = 0; k < n; k += kPiece) {
                 sc_input_time(engine_, zero_ + nanos(from_ + k));
+                if (channel_ == INPUT_STEREO) sc_input_right(engine_, right_ + k, static_cast<uint32_t>(std::min(kPiece, n - k)));
                 sc_process(engine_, block_ + k, output + (done + k) * 2, static_cast<uint32_t>(std::min(kPiece, n - k)));
                 store();
             }
@@ -383,28 +384,31 @@ private:
     }
 #ifndef NDEBUG
 #endif
-    /// The next frames of the phone. A box gives all of its channels here, and only the chosen one goes on.
-    oboe::ResultWithValue<int32_t> take(float *to, int32_t frames) {
+    /// The next frames of the phone. A box gives all of its channels here, and only the chosen one goes on, or two as left and right.
+    oboe::ResultWithValue<int32_t> take(float *to, float *right, int32_t frames) {
         if (wide_.empty()) return in->read(to, frames, 0);
         const auto channels = static_cast<int32_t>(wide_.size()) / kMaxBlock;
         auto got = in->read(wide_.data(), std::min(frames, kMaxBlock), 0);
         if (got && got.value() > 0) input_to_mono(to, wide_.data(), static_cast<uint32_t>(got.value()), static_cast<uint32_t>(channels), channel_, channel_);
+        if (got && got.value() > 0 && channel_ == INPUT_STEREO) input_right(right, wide_.data(), static_cast<uint32_t>(got.value()), static_cast<uint32_t>(channels));
         return got;
     }
-    int32_t read(float *to, int32_t frames) {
+    /// Into `block_` from the frame `at` on, and its right side into `right_`.
+    int32_t read(int32_t at, int32_t frames) {
 #ifndef NDEBUG
         if (way_ < g_deaf.load()) return 0;
         if (g_hold.load() > 0 && (frames = std::min(frames, available())) <= 0) return 0;
 #endif
         if (stored_ > 0) {
             const int32_t n = std::min({frames, stored_, kStore - first_});
-            std::memcpy(to, store_ + first_, sizeof(float) * static_cast<size_t>(n));
+            std::memcpy(block_ + at, store_ + first_, sizeof(float) * static_cast<size_t>(n));
+            std::memcpy(right_ + at, right_store_ + first_, sizeof(float) * static_cast<size_t>(n));
             first_ = (first_ + n) % kStore;
             stored_ -= n;
             used_ += n;
             return n;
         }
-        auto result = take(to, frames);
+        auto result = take(block_ + at, right_ + at, frames);
         if (!result) { dead.store(true, std::memory_order_relaxed); return 0; }
         used_ += result.value();
         return result.value();
@@ -429,7 +433,7 @@ private:
         if (!waiting || waiting.value() < in->getBufferCapacityInFrames() / 4) return;
         for (int32_t left = waiting.value(); left > 0 && stored_ < kStore;) {
             const int32_t at = (first_ + stored_) % kStore;
-            auto got = take(store_ + at, std::min({left, kStore - at, kStore - stored_}));
+            auto got = take(store_ + at, right_store_ + at, std::min({left, kStore - at, kStore - stored_}));
             if (!got || got.value() <= 0) return;
             stored_ += got.value();
             left -= got.value();
@@ -475,6 +479,7 @@ private:
     int32_t ready() { return static_cast<int32_t>(std::clamp<int64_t>(out->getFramesWritten() - out->getFramesRead(), -kStore, kStore)); }
     void hear(int32_t frames) {
         sc_input_time(engine_, zero_ + nanos(from_));
+        if (channel_ == INPUT_STEREO) sc_input_right(engine_, right_, static_cast<uint32_t>(frames));
         sc_hear(engine_, block_, static_cast<uint32_t>(frames));
         away_ = true;
         left_out_.fetch_add(frames, std::memory_order_relaxed);
@@ -482,7 +487,7 @@ private:
     /// The take gets `frames` of input, and the song goes on without a sound.
     void leap(int32_t frames) {
         while (frames > 0) {
-            const int32_t got = read(block_, std::min(frames, kMaxBlock));
+            const int32_t got = read(0, std::min(frames, kMaxBlock));
             if (got <= 0) return;
             from_ = next() - got;
             hear(got);
@@ -500,7 +505,7 @@ private:
     int32_t drop(int32_t frames) {
         int32_t dropped = 0;
         while (dropped < frames) {
-            const int32_t got = read(block_, std::min(frames - dropped, kMaxBlock));
+            const int32_t got = read(0, std::min(frames - dropped, kMaxBlock));
             if (got <= 0) break;
             dropped += got;
         }
@@ -534,7 +539,7 @@ private:
         if (gap_ == 0 && pad_ == 0) {
             int32_t have = 0;
             while (have < frames) {
-                const int32_t got = read(block_ + have, frames - have);
+                const int32_t got = read(have, frames - have);
                 if (got <= 0) break;
                 have += got;
             }
@@ -547,6 +552,7 @@ private:
         int32_t &rest = gap_ > 0 ? gap_ : pad_;
         const int32_t n = std::min(rest, frames);
         std::memset(block_, 0, sizeof(float) * static_cast<size_t>(n));
+        std::memset(right_, 0, sizeof(float) * static_cast<size_t>(n));
         if (&rest == &gap_) sc_skip_input(engine_, static_cast<uint32_t>(n));
         rest -= n;
         return n;
@@ -718,8 +724,8 @@ private:
     int64_t now_zero_ = INT64_MAX, before_zero_ = INT64_MAX; // the earliest answer of these 10 s, and of the 10 s before
     std::vector<float> wide_; // a block of all channels of a box. Empty = the microphone has one channel, as always
     int32_t channel_ = 1;
-    float store_[kStore] = {};
-    float block_[kMaxBlock] = {};
+    float store_[kStore] = {}, right_store_[kStore] = {};
+    float block_[kMaxBlock] = {}, right_[kMaxBlock] = {}; // the right side only with INPUT_STEREO
 };
 
 std::mutex g_lock; // guards g_duplex, never taken by the callback

@@ -425,7 +425,7 @@ impl Track {
         if let Some(w) = &mut self.swap { w.old.skip(now, mute, beat, n); w.wait = (w.wait - n as i64).max(0) }
     }
     /// `render` with the way from the old sound of the track to the new one.
-    pub fn sound(&mut self, now: Now, mute: bool, mic: Option<&[f32]>, beat: f64, out_l: &mut [f32], out_r: &mut [f32]) {
+    pub fn sound(&mut self, now: Now, mute: bool, mic: Option<[&[f32]; 2]>, beat: f64, out_l: &mut [f32], out_r: &mut [f32]) {
         if self.swap.as_ref().is_none_or(|w| w.on >= 1.0) { return self.render(now, mute, mic, beat, out_l, out_r) }
         let Some(mut w) = self.swap.take() else { return };
         let n = out_l.len();
@@ -438,8 +438,8 @@ impl Track {
         }
         self.swap = Some(w);
     }
-    /// Adds this track to the mix. `mic` goes through the strip like a clip. `mute` = this track records, so its old sound is off.
-    pub fn render(&mut self, now: Now, mute: bool, mic: Option<&[f32]>, beat: f64, out_l: &mut [f32], out_r: &mut [f32]) {
+    /// Adds this track to the mix. `mic` (left and right) goes through the strip like a clip. `mute` = this track records, so its old sound is off.
+    pub fn render(&mut self, now: Now, mute: bool, mic: Option<[&[f32]; 2]>, beat: f64, out_l: &mut [f32], out_r: &mut [f32]) {
         let n = out_l.len();
         let Some(mut strip) = self.strip.take() else { return };
         let s = &mut *strip;
@@ -472,7 +472,7 @@ impl Track {
         }
         if now.play { s.deaf = 0 }
         s.voices.run(&self.sound, if now.play { now.pos + late } else { now.free }, l, r);
-        if let Some(mic) = mic { for i in 0..n { l[i] += mic[i]; r[i] += mic[i] } }
+        if let Some(mic) = mic { for i in 0..n { l[i] += mic[0][i]; r[i] += mic[1][i] } }
         if s.fresh { s.feed = g }
         // The effects of a silent track hear nothing, so they are clean when the track comes back.
         if s.feed != 1.0 || g != 1.0 { for i in 0..n { let w = soft(toward(&mut s.feed, g, RAMP)); l[i] *= w; r[i] *= w } }

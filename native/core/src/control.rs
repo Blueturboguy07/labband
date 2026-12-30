@@ -148,6 +148,12 @@ impl Engine {
         unsafe { (*self.audio.get()).process(input, output) }
         self.shared.worked(begin.elapsed(), frames);
     }
+    /// The right side of the input of the next `process` or `hear`, for a microphone with two sides.
+    pub fn right(&self, side: &[f32]) {
+        // SAFETY: as above.
+        let audio = unsafe { &mut *self.audio.get() };
+        if let Some(to) = audio.right.get_mut(..side.len()) { to.copy_from_slice(side); audio.given = side.len() }
+    }
     /// In place of `process`, when the phone is too late for this part of the song.
     pub fn hear(&self, input: &[f32]) {
         // SAFETY: as above.
@@ -979,24 +985,26 @@ impl Control {
         // Before 0.1.8 the file had only the measured delay. The report counts from here, because now the microphone is on.
         let (now, then) = if self.bluetooth { (self.own_ms, &mut self.own_at) } else { (Some(self.reported_ms), &mut self.measured_at) };
         if self.measured_ms.is_some() && now.is_some() && then.is_none() { *then = now; let _ = self.save(); }
-        let clip = self.fresh("take");
-        let mut file = wav::FloatWriter::create(&self.dir.join("clips").join(format!("{clip}.wav")), 1).map_err(err)?;
+        let (clip, stereo) = (self.fresh("take"), shared.wide.load(Relaxed));
+        let mut file = wav::FloatWriter::create(&self.dir.join("clips").join(format!("{clip}.wav")), if stereo { 2 } else { 1 }).map_err(err)?;
         // A take of a sampler pad belongs to no track.
         if v["quiet"] != true { self.write("recording.json", json!({"clip": clip, "track": v["track"], "at": v["at"]}).to_string().as_bytes())?; }
-        let (sink, mut source) = RingBuffer::<f32>::new(SR as usize * 10);
+        let (sink, mut source) = RingBuffer::<f32>::new(SR as usize * if stereo { 20 } else { 10 });
         let flags = Arc::new(RecFlags::default());
         let thread_flags = flags.clone();
         let thread = std::thread::Builder::new().name("take-writer".into()).spawn(move || {
             let mut block = Vec::with_capacity(48_000);
             let mut turns = 0u32;
-            let mut part = Vec::with_capacity(240);
+            // 5 ms of one or two sides.
+            let ms5 = if stereo { 480 } else { 240 };
+            let mut part = Vec::with_capacity(ms5);
             loop {
                 let done = thread_flags.done.load(Acquire);
                 block.clear();
                 while let Ok(s) = source.pop() { block.push(s); if block.len() == 48_000 { break } }
                 if !block.is_empty() {
                     let mut wave = thread_flags.wave.lock().unwrap_or_else(|p| p.into_inner());
-                    for s in &block { part.push(*s); if part.len() == 240 { wave.extend(clip::end_bytes(&part)); part.clear() } }
+                    for s in &block { part.push(*s); if part.len() == ms5 { wave.extend(clip::end_bytes(&part)); part.clear() } }
                 }
                 if !block.is_empty() { file.write(&block).map_err(err)?; thread_flags.written.fetch_add(block.len() as i64, Relaxed); }
                 turns += 1;
@@ -1007,7 +1015,7 @@ impl Control {
         }).map_err(err)?;
         self.writer = Some(Writer { thread, flags: flags.clone(), clip });
         let skip = lead + self.latency();
-        self.send(Msg::Record { pos: at - lead, from: at, track, recording: Some(Box::new(Recording { sink, flags, skip })), quiet: v["quiet"] == true });
+        self.send(Msg::Record { pos: at - lead, from: at, track, recording: Some(Box::new(Recording { sink, stereo, flags, skip })), quiet: v["quiet"] == true });
         Ok(())
     }
     /// Result: the new clip and its length. A take under 0.1 s gives a null clip.

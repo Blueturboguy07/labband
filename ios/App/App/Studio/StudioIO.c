@@ -18,7 +18,7 @@ struct StudioIO {
     AudioUnit unit;
     ScEngine *engine;
     bool input;
-    UInt32 channels;         /* of the microphone in use; the core hears one */
+    UInt32 channels;         /* of the microphone in use; the core hears one, or two sides */
     int32_t heard_channel;   /* the choice of the last block; audio thread only */
     _Atomic int32_t channel; /* the choice of the person: see input_channel.h */
     double next_time; /* the sample time that the next callback must have; audio thread only */
@@ -26,7 +26,7 @@ struct StudioIO {
     _Atomic int32_t input_error;
     _Atomic int64_t input_latency; /* ns from the microphone to the block, says the session */
     mach_timebase_info_data_t ticks;
-    float mic[MAX_FRAMES * INPUT_CHANNELS];
+    float mic[MAX_FRAMES * INPUT_CHANNELS], right[MAX_FRAMES];
 };
 
 /* The host time in ns when the microphone heard the first frame of this cycle. The last frame came out of the microphone when the
@@ -72,6 +72,10 @@ static OSStatus render(void *context, AudioUnitRenderActionFlags *flags, const A
         else sc_add_xruns(io->engine, 1);
         if (input != NULL && io->channels > 1) {
             const int32_t choice = atomic_load_explicit(&io->channel, memory_order_relaxed);
+            if (choice == INPUT_STEREO) {
+                input_right(io->right, input, frames, io->channels);
+                sc_input_right(io->engine, io->right, frames);
+            }
             input_to_mono(io->mic, input, frames, io->channels, io->heard_channel, choice);
             io->heard_channel = choice;
             input = io->mic;

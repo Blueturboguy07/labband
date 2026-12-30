@@ -3,8 +3,9 @@
 #include <stdint.h>
 /* The core hears one channel. A box with more sockets gives more, and the person chooses one: 1 = the first one, 2 = the second one ...
    0 = the first two together, each with half of its level, so the sum is never louder than the louder one of the two.
+   INPUT_STEREO = the first two as the left and the right side of a stereo take: `input_to_mono` gives the left one here, `input_right` the right one.
    For the audio thread of both connectors: no lock, no allocation. */
-enum { INPUT_CHANNELS = 8 };
+enum { INPUT_CHANNELS = 8, INPUT_STEREO = -1 };
 
 static inline float input_channel(const float *frame, uint32_t channels, int32_t choice) {
     if (choice == 0 && channels > 1) return .5f * frame[0] + .5f * frame[1];
@@ -23,5 +24,9 @@ static inline void input_to_mono(float *to, const float *from, uint32_t frames, 
         }
         to[i] = x;
     }
+}
+/* The right side. Call it before `input_to_mono` when that one writes over `from`. */
+static inline void input_right(float *to, const float *from, uint32_t frames, uint32_t channels) {
+    for (uint32_t i = 0; i < frames; i++) to[i] = from[(uint64_t)i * channels + 1];
 }
 #endif

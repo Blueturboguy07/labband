@@ -62,13 +62,22 @@ static void hear(const float *in, uint32_t n, bool sounds) {
     moved = 0;
     heard_at = 0;
 }
+/// The right side comes just before the left one. The two sides must never be from another moment: here the right one is the opposite of the left one.
+static std::vector<float> right;
+static long pairs, split;
+void sc_input_right(ScEngine *, const float *in, uint32_t n) { right.assign(in, in ? in + n : in); }
+static void side(const float *in, uint32_t n) {
+    if (in && !right.empty()) { pairs++; for (uint32_t i = 0; i < n; i++) if (i >= right.size() || right[i] != -in[i]) { split++; break; } }
+    right.clear();
+}
 void sc_process(ScEngine *, const float *in, float *out, uint32_t n) {
+    side(in, n);
     hear(in, n, true);
     for (uint32_t i = 0; i < n; i++) { back = std::min(1., back + 1 / 240.); out[i * 2] = out[i * 2 + 1] = static_cast<float>(.5 * back); }
     place += n;
     phone.now += (take.on && phone.heavy ? phone.heavy : phone.load) * n;
 }
-void sc_hear(ScEngine *, const float *in, uint32_t n) { hear(in, n, false); back = 0; phone.now += .01 * n; }
+void sc_hear(ScEngine *, const float *in, uint32_t n) { side(in, n); hear(in, n, false); back = 0; phone.now += .01 * n; }
 void sc_skip_input(ScEngine *, uint32_t n) { moved += n; }
 void sc_input_time(ScEngine *, int64_t ns) { heard_at = ns; }
 void sc_add_xruns(ScEngine *, uint32_t) {}
@@ -457,14 +466,16 @@ int main() {
         puts(bad_phone.first);
         const Told one = phone_with("  the microphone of the phone", 3, 20, fault);
         const auto length = take.sound.size();
-        for (auto &box : {std::pair{2, 1}, {2, 2}, {2, 0}, {4, 3}, {8, 8}}) {
+        for (auto &box : {std::pair{2, 1}, {2, 2}, {2, 0}, {4, 3}, {8, 8}, {2, -1}, {8, -1}}) {
             const int sockets = box.first, socket = box.second;
             char text[80];
-            std::snprintf(text, sizeof text, socket ? "  socket %d of %d" : "  sockets 1 + 2 of %d", socket ? socket : sockets, sockets);
+            std::snprintf(text, sizeof text, socket > 0 ? "  socket %d of %d" : socket ? "  stereo of %2$d" : "  sockets 1 + 2 of %2$d", socket, sockets);
+            pairs = split = 0;
             r = phone_with(text, 3, 20, [&] { fault(); phone.channels = sockets; phone.channel = socket; });
             const float loud = *std::max_element(take.sound.begin(), take.sound.end());
             if (loud == 0) printf("%46s |  the take is silent\n", "");
             check(same(r, one) && take.sound.size() == length && loud > 100, "the take is the same as from the microphone of the phone");
+            check(socket < 0 ? pairs > 1000 && split == 0 : pairs == 0, socket < 0 ? "left and right stay together" : "one voice has no right side");
         }
     }
 

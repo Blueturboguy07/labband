@@ -45,10 +45,11 @@ OSStatus AudioUnitRender(AudioUnit unit, AudioUnitRenderActionFlags *flags, cons
 }
 
 // ---- the core: it keeps the last block ----
-static float got[MAX_FRAMES], out[MAX_FRAMES * 2 + 2];
+static float got[MAX_FRAMES], right[MAX_FRAMES], out[MAX_FRAMES * 2 + 2];
 static UInt32 got_frames, lost;
-static bool silent;
-void sc_process(ScEngine *e, const float *in, float *o, uint32_t n) { (void)e; silent = in == NULL; got_frames = n; if (in) memcpy(got, in, n * sizeof(float)); memset(o, 0, n * 2 * sizeof(float)); }
+static bool silent, sides, wide;
+void sc_input_right(ScEngine *e, const float *in, uint32_t n) { (void)e; sides = in != NULL; if (in) memcpy(right, in, n * sizeof(float)); }
+void sc_process(ScEngine *e, const float *in, float *o, uint32_t n) { (void)e; silent = in == NULL; got_frames = n; wide = sides; sides = false; if (in) memcpy(got, in, n * sizeof(float)); memset(o, 0, n * 2 * sizeof(float)); }
 void sc_add_xruns(ScEngine *e, uint32_t n) { (void)e; lost += n; }
 void sc_input_time(ScEngine *e, int64_t t) { (void)e, (void)t; }
 
@@ -69,6 +70,11 @@ static bool is_socket(UInt32 socket) {
         if (fabsf(got[i] - want) > 1e-4f) return false;
     }
     return !silent && got_frames > 0;
+}
+/// The left side has socket 1 and the right side has socket 2, both of the same moment.
+static bool is_stereo(void) {
+    for (UInt32 i = 0; i < got_frames; i++) if (right[i] != voice(box.frame - got_frames + i, 1)) return false;
+    return wide && is_socket(1);
 }
 static char core; // the test has no engine, only its address
 static StudioIO *plug(UInt32 sockets, int32_t channel) {
@@ -115,6 +121,14 @@ int main(void) {
     }
     snprintf(name, sizeof name, "the largest step at a change is %.2f of 100", step);
     check(step < 2.5f, name);
+    // Stereo: two sides, and back to one voice. A box with one socket stays one voice.
+    studio_io_set_channel(io, -1); block(io, 128); block(io, 128);
+    check(is_stereo(), "stereo: socket 1 is left and socket 2 is right");
+    studio_io_set_channel(io, 1); block(io, 128); block(io, 128);
+    check(is_socket(1) && !wide, "and back to mono");
+    StudioIO *small = plug(1, -1); block(small, 128);
+    check(is_socket(1) && !wide, "stereo on a box with one socket: mono");
+    studio_io_destroy(small); box.sockets = 2; box.frame = 0;
     // A socket that the box does not have.
     studio_io_set_channel(io, 7); block(io, 128); block(io, 128);
     check(is_socket(1), "a channel that is not there: the first one");
