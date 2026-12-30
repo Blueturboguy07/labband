@@ -151,7 +151,6 @@ export function Import({ close }: SlotProps) {
       edit({ tracks: [...p.tracks, track(id, c.name.replace(/\.[^.]*$/, ''), nextColor(), [{ id: region, start: 0, dur: c.seconds, len: c.seconds, offset: 0, clip: c.clip || undefined, wave: c.clip ? 'silent' : 'beat' }])] })
       project.set({ selectedTrack: id, selectedRegion: region })
       ui.set({ screen: 'studio', mixer: false, trackView: null })
-      void askTempo(c, region)
     }, e => { const toast = say(e); if (live) { close(); ui.set({ toast }) } })
     return () => { live = false }
   }, [])
@@ -161,7 +160,8 @@ export function Import({ close }: SlotProps) {
     <button aria-label="Cancel" style={{ position: 'absolute', right: 4, top: 'calc(var(--st) + 2px)', width: 48, height: 48 }} onClick={close}><Icon name="close" /></button></div>
 }
 
-/** A beat starts a song: with its tempo the grid, the metronome and the drums fit to it. LabBand asks only when it is sure, when the grid does not fit already, and when no other sound is in the song. */
+/** A beat starts a song: with its tempo the grid, the metronome and the drums fit to it. LabBand asks only when it is sure, when the grid does not fit already, and when no other sound is in the song.
+ *  BandLab does not ask, so the import does not call this until the owner says yes: one line at the end of `Import`, `void askTempo(c, region)`. */
 export async function askTempo(c: Clip, region: string) {
   const was = project.get().tempo, alone = () => { const p = project.get(), all = p.tracks.flatMap(t => t.regions); return all.length === 1 && all[0].id === region && p.tempo === was && p.transport === 'stopped' }
   if (!c.clip || !alone()) return
