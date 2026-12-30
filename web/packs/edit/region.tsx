@@ -14,6 +14,7 @@ import { toNotes } from '../voice/ai'
 import { openEditor } from '../../screens/tracks'
 import { Range, T, at } from './common'
 import { own } from '../../lang'
+import { gainAt, gainPlace, gainText } from '../../rules'
 import { jobs, merge } from './merge'
 import { cleaning, denoise } from './denoise'
 import { appBox, useTurned, useWide } from '../../wide'
@@ -61,7 +62,7 @@ function Panel({ r, kind, close }: { r: Region; kind: string; close: () => void 
   return <>
     {kind === 'timestretch' && <span className="ed-tip" style={at(227, 311, { ...(wide ? { left: undefined, width: 168, top: undefined, bottom: 55 } : {}), right: 16, height: 36, textAlign: 'center', padding: 0 })}>Drag to adjust speed</span>}
     <div className="ed-panel" style={{ height }}>
-      {kind === 'gain' && <>{value(15, gain ? n(gain, 'dB', 1) : '+0.0 dB')}<Range label="Gain" values={[(gain + 24) / 48]} from={0} style={slider} onChange={([v]) => editRegion(r.id, { gain: Math.round((v * 48 - 24) * 10) / 10 })} /></>}
+      {kind === 'gain' && <>{value(15, gainText(gain))}<Range label="Gain" values={[gainPlace(gain)]} from={0} style={slider} onChange={([v]) => editRegion(r.id, { gain: gainAt(v) })} /></>}
       {kind === 'transpose' && <>{value(15, n(semi, Math.abs(semi) === 1 ? 'Semitone' : 'Semitones'))}<Range label="Transpose" ticks from={.5} home={.5} values={[(semi + 12) / 24]} style={slider} onChange={([v]) => setSemis(Math.round(v * 24 - 12))} /></>}
       {kind === 'shift' && <>{value(15, n(shift, 'ms'))}<Range label="Shift" values={[(shift + 300) / 600]} from={.5} style={slider} onChange={([v]) => shiftAll(Math.round(v * 600 - 300))} /></>}
       {kind === 'fade' && <Range label="Fade" from="pair" values={[(r.fadeIn ?? 0) / r.dur, 1 - (r.fadeOut ?? 0) / r.dur]} style={{ position: 'absolute', left: 22, right: 22, top: 13 }} onChange={([a, b]) => editRegion(r.id, { fadeIn: a * r.dur, fadeOut: (1 - b) * r.dur })} />}

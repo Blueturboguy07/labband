@@ -99,6 +99,10 @@ export function bandEnd([from, to]: [number, number], end: 0 | 1, at: number, be
 /** Fader position (0..1) to dB: 0 dB at .708, +6 dB at the right end, silence at the left end. */
 export const faderDb = (t: number) => t <= .0005 ? -Infinity : 6 + 40 * Math.log10(t)
 export const dbText = (db: number, plus = true) => db === -Infinity ? '-∞ dB' : `${plus && db > .049 ? '+' : ''}${(Math.abs(db) < .05 ? 0 : db).toFixed(1)} dB`
+/** The Gain slider of a region, like in the reference: silence at the left end, 0 dB in the middle, +24 dB at the right end. Silence is kept as -200 dB, because a saved song has no -∞. */
+export const gainAt = (place: number) => { const db = 24 * Math.log2(2 * place); return db < -96 ? -200 : Math.round(db * 10) / 10 }
+export const gainPlace = (db: number) => db <= -200 ? 0 : Math.min(1, 2 ** (db / 24) / 2)
+export const gainText = (db: number) => db <= -200 ? '-∞ dB' : `${db < 0 ? '' : '+'}${db.toFixed(1)} dB`
 /** The level of the master, like in the reference: the green part is as long as the sound is high, and 0 dB is its end. `ms`: time since the sound was over 0 dB. The red part stays on for 300 ms and goes out in 200 ms. */
 export const meterOf = (v: number, ms: number) => ({ green: Math.min(1, v), red: Math.min(1, Math.max(0, (500 - ms) / 200)) })
 /** The four bars of Clean Limiter, like in the reference: left and right before it, left and right behind it. A bar is the loudness on 60 dB, and behind it the top is -4 dB.
