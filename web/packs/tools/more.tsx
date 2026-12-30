@@ -98,7 +98,7 @@ export function Stretch({ close }: SlotProps) {
       <Box x={68} y={154} w={265} h={140} style={{ background: c('bg'), borderRadius: '16px 16px 0 0' }} />
       <T center y={165} h={19} s={14}>AudioStretch</T>
       <Wave x={68} y={198} w={265} h={24} color={c('text')} /><Wave x={200} y={270} w={133} h={24} color={c('tick-bar')} />
-      <Para y={310} h={24} s={16} style={{ maxHeight: 148, overflowY: 'auto' }}>{'Use AudioStretch to speed up or slow down\nany audio or video file without changing the\npitch. Add markers for easy reference.\nDrag the wave to find a tricky passage and\nloop it between A and B. Move the pitch up\nor down without changing the speed.'}</Para>
+      <Para y={310} h={24} s={16} style={{ left: 8, right: 8, maxHeight: 148, overflowY: 'auto' }}>Use AudioStretch to speed up or slow down any audio or video file without changing the pitch. Add markers for easy reference. Drag the wave to find a tricky passage and loop it between A and B. Move the pitch up or down without changing the speed.</Para>
       <button role="checkbox" aria-checked={s.check} aria-label="Don’t show again" onClick={() => tx.set({ check: !s.check })} style={at(16, 462, 48, 48)}><i style={{ width: 16, height: 16, borderRadius: 3, border: `1px solid ${c('tick')}`, background: s.check ? c('link') : c('surface-2') }} /></button>
       <T x={60} y={477} h={19} s={14}>Don’t show again</T>
       <B x={32} y={519} w={338} run={known} style={{ borderRadius: 24, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Get Started</B>

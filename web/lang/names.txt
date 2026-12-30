@@ -621,6 +621,7 @@ Vocal Enhancer
 Vocal Enhancer:Mix=68
 Vocal Verb
 VoiceTrainer
+Voice​Trainer
 Vox
 WAV
 Warm
