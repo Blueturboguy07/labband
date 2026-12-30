@@ -77,6 +77,8 @@ pub fn make(dir: &Path, key: u64, mut t: Track, go: &mut dyn FnMut() -> bool) ->
     let last = if t.fx.is_empty() { SR } else { SR * 5 };
     fs::create_dir_all(dir)?;
     let half = dir.join(format!("{key:016x}.half"));
+    // As in an export: the tuner is late, so it hears the start of the song before.
+    t.warm(0, None);
     let mut write = || -> io::Result<Vec<Span>> {
         let mut file = wav::FloatWriter::create(&half, 2)?;
         let (mut spans, mut block, mut silence): (Vec<Span>, Vec<f32>, Vec<f32>) = (vec![], vec![], vec![]);

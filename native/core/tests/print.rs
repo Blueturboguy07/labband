@@ -159,6 +159,22 @@ fn a_frozen_track_plays_its_finished_sound() {
 }
 
 #[test]
+fn a_finished_sound_keeps_the_first_word_of_a_tuned_track() {
+    // The tuner is about 30 ms late. A sound that begins with the song must not lose its start.
+    let start = |frozen: bool| {
+        let p = Phone::new(if frozen { "first-f" } else { "first" });
+        let clip = p.voice();
+        p.set(&json!({"beat": 0.5, "beats": 4, "master": 0.6, "end": 4.0, "tracks": [{"id": "t", "vol": 0.6, "frozen": frozen, "audio": [{"clip": clip, "at": 0, "dur": 3.0, "from": 0.2}], "pitch": {"key": 9, "scale": "Minor", "amount": 1, "effect": "Classic", "harmony": 1}}]}));
+        assert_eq!(p.ready(), frozen as u64);
+        p.play(0.0); p.hear(0.03)
+    };
+    let (live, made) = (start(false), start(true));
+    assert!(live.iter().any(|x| x.abs() > 0.05));
+    // Each start of the song has a ramp of a few ms.
+    assert!(worst(&live[960..], &made[960..]) < 0.01, "{}", worst(&live[960..], &made[960..]));
+}
+
+#[test]
 fn a_phone_that_is_too_slow_gets_finished_sounds_by_itself() {
     let p = Phone::new("slow");
     p.set(&song(&p.voice()));
