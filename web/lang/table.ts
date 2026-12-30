@@ -16,6 +16,7 @@ Hide Takes | Ocultar tomas | Ocultar takes
 Show Takes | Mostrar tomas | Mostrar takes
 Remove all Takes | Quitar las tomas | Remover takes
 Unfreeze | Descongelar | Descongelar
+Unfreeze the track to edit it | Descongela la pista para editarla | Descongele a faixa para editá-la
 Freeze | Congelar | Congelar
 Rename | Renombrar | Renomear
 Change Color | Cambiar color | Mudar cor

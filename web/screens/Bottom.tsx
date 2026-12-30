@@ -25,7 +25,8 @@ export function ChipsBar() {
   const t = project.use(p => p.tracks.find(t => t.id === p.selectedTrack) ?? p.tracks[0]), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin')
   const u = ui.use(u => ({ slot: u.slot, trackView: u.trackView })), { midi, live, editing } = bx.use(s => ({ midi: s.mode === 'midi', live: s.fx === 'fx', editing: s.editing }))
   const hear = device.use(d => d.monitor)
-  if (!t) return null
+  // A frozen track has no tools and takes no recording, as in BandLab.
+  if (!t || t.frozen) return null
   const open = openPanel(u), kind = t.kind, voice = kind === 'voice', editor = editorSlot(kind) ?? 'track', notes = kind === 'instrument' || kind === 'sampler'
   const pitch = t.pitch?.on && t.pitch.knob > 0 ? t.pitch.effect : null
   const chips: ChipDef[] = [
@@ -66,7 +67,7 @@ export function Transport() {
   const wide = useWide()
   const p = project.use(s => ({ transport: s.transport, past: canUndo(s), future: canRedo(s), metronome: s.metronome, tracks: s.tracks.length > 0 }))
   const { mixer, mini, screen, slot, trackView, full } = ui.use(u => ({ mixer: u.mixer, mini: u.mini, screen: u.screen, slot: u.slot, trackView: u.trackView, full: u.full }))
-  const kind = project.use(s => (s.tracks.find(t => t.id === s.selectedTrack) ?? s.tracks[0])?.kind)
+  const { kind, frozen } = project.use(s => { const t = s.tracks.find(t => t.id === s.selectedTrack) ?? s.tracks[0]; return { kind: t?.kind, frozen: t?.frozen } })
   const still = p.transport === 'stopped', counting = p.transport === 'countin', recording = p.transport === 'recording', playing = p.transport === 'playing', drums = kind === 'drums'
   const inside = !!openPanel({ slot, trackView }), away = screen !== 'studio' || full // the chain page has no recording
   const mix = () => {
@@ -89,7 +90,7 @@ export function Transport() {
       <button style={{ left: wide ? 'calc(100% - 100px)' : 'calc(75% - 10px)' }} aria-label="Redo" disabled={!p.future || recording} onClick={redo}><Icon name="redo" size={28} stroke={1.8} /></button>
       <button style={{ left: 'calc(100% - 52px)' }} aria-label="Metronome" aria-pressed={p.metronome} disabled={slot === 'retune'} onClick={() => { project.set({ metronome: !p.metronome }); ui.set({ toast: p.metronome ? 'Metronome disabled' : 'Metronome enabled' }) }}><span className={p.metronome ? 'circle on' : 'circle'}><Icon name="metronome" /></span></button>
     </>}
-    <button className={recording ? 'rec stop' : 'rec'} style={{ left: 'calc(50% - 24px)' }} aria-label={recording ? 'Stop' : 'Record'} disabled={still && (!p.tracks || slot === 'automation') || full && (still || playing) || playing && drums} onClick={press}>
+    <button className={recording ? 'rec stop' : 'rec'} style={{ left: 'calc(50% - 24px)' }} aria-label={recording ? 'Stop' : 'Record'} disabled={(still || playing) && frozen || still && (!p.tracks || slot === 'automation') || full && (still || playing) || playing && drums} onClick={press}>
       {counting ? <CountIn /> : <i>{drums && still && <Icon name="plus" size={28} />}</i>}
     </button>
   </div>

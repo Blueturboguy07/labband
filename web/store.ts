@@ -163,9 +163,19 @@ function retime(tracks: Track[], k: number): Track[] {
 }
 /** The playhead keeps its bar too. */
 const follow = (from: number, to: number) => { if (from !== to) { const at = clock.get() * from / to; clock.set(at); engine.seek(at) } }
+/** A frozen track plays its finished sound (native/core/src/print.rs). Only things that are not in this sound can change. */
+const LOOSE = new Set(['name', 'color', 'muted', 'solo', 'vol', 'pan', 'collapsed', 'frozen', 'auto'])
+const alike = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+const locked = (old: Track[], next: Track[]) => old.some(t => {
+  const n = t.frozen && next.find(x => x.id === t.id)
+  return !!n && n !== t && n.frozen && (!alike(t.auto?.blend, n.auto?.blend) || (Object.keys({ ...t, ...n }) as (keyof Track)[]).some(k => !LOOSE.has(k) && !alike(t[k], n[k])))
+})
+export const FROZEN = 'Unfreeze the track to edit it'
 /** Every undoable change goes through here. */
 export function edit(patch: Partial<Doc>) {
   const p = project.get()
+  // A new tempo or bar changes the whole song, so a frozen track goes with it.
+  if (patch.tracks && !patch.tempo && !patch.beats && !patch.note && locked(p.tracks, patch.tracks)) return ui.set({ toast: FROZEN })
   if (patch.tempo && patch.tempo !== p.tempo) { patch = { ...patch, tracks: retime(patch.tracks ?? p.tracks, p.tempo / patch.tempo) }; follow(p.tempo, patch.tempo!) }
   project.set({ ...patch, past: held && stepped ? p.past : [...p.past.slice(-99), doc(p)], future: [] })
   stepped = true
@@ -386,6 +396,7 @@ export async function record() {
   const p = project.get()
   if (!p.tracks.length || p.transport !== 'stopped' || arming) return
   const id = p.selectedTrack ?? p.tracks[0].id, lead = p.countInBars * barSeconds(p)
+  if (p.tracks.find(t => t.id === id)?.frozen) return ui.set({ toast: FROZEN })
   const panel = NOTES[p.tracks.find(t => t.id === id)!.kind] ?? null
   // The red button shows when the microphone runs. Before, a microphone that did not start looked like a recording that stands still.
   if (!panel) {
