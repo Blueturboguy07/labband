@@ -1,7 +1,7 @@
 //! The audio thread. No allocation, no lock, no file access in here.
 use crate::bits::{soft, toward, CHUNK, RAMP};
 use crate::lab::{Lab, N};
-use crate::pitch::{Ear, WARMUP};
+use crate::pitch::{WideEar, WARMUP};
 use crate::song::{Master, Now, Plan, Strip};
 use crate::synth::{Clip, Hit};
 use rtrb::{Consumer, Producer};
@@ -163,7 +163,7 @@ pub struct Audio {
     pub trash: Producer<Trash>,
     pub shared: Arc<Shared>,
     pub plan: Box<Plan>,
-    pub ear: Box<Ear>,
+    pub ear: Box<WideEar>,
     pub master: Master,
     pub recording: Option<Box<Recording>>,
     pub calibration: Option<Box<Calibration>>,
@@ -190,7 +190,7 @@ pub struct Audio {
 
 impl Audio {
     pub fn new(inbox: Consumer<Msg>, trash: Producer<Trash>, shared: Arc<Shared>) -> Self {
-        Self { inbox, trash, shared, plan: Box::new(Plan::empty()), ear: Ear::new(), master: Master::new(), recording: None, calibration: None, jam: None, preview: None,
+        Self { inbox, trash, shared, plan: Box::new(Plan::empty()), ear: WideEar::new(), master: Master::new(), recording: None, calibration: None, jam: None, preview: None,
             playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0, back: 1.0, clock: 0, peak: [0.0; 3] }
     }
     fn discard(&mut self, item: Trash) {

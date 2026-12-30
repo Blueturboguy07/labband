@@ -6,7 +6,7 @@ import { current } from './state'
 
 /** Seconds of sound that stay on each side, so the ends of the new region can still be pulled out a little. Denoise takes a normal recording as a whole: its parts stay parts of one sound. */
 const MORE = 2, WHOLE = 300
-export type Made = { clip: string; from: number; seconds: number }
+export type Made = { clip: string; from: number; seconds: number; silent?: boolean }
 const kept = new Map<string, Promise<Made>>()
 /** Asks the core one time for the same work on the same part. */
 export function printed(r: Region, how: Pick<Print, 'soft' | 'clean' | 'voice'>, tell?: (part: number) => void): Promise<Made> {

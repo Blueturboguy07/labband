@@ -1101,10 +1101,18 @@ fn prints_measures_and_reads_drums() {
     let clip = phone.file(sine(330.0), 144_000, 48_000);
     let r = phone.cmd(json!({"cmd": "clip.print", "clip": clip, "from": 0.5, "to": 2.5, "clean": {"noise": true, "echo": true, "tone": true}}))["result"].clone();
     assert!((r["seconds"].as_f64().unwrap() - 2.0).abs() < 0.001);
+    // Silence gives no new file, and the page can say so.
+    let calm = phone.file(|_| 0.0, 48_000, 48_000);
+    let none = phone.cmd(json!({"cmd": "clip.print", "clip": calm, "from": 0.0, "to": 1.0, "clean": {"noise": true, "echo": true, "tone": true}}))["result"].clone();
+    assert_eq!(none, json!({"clip": calm, "seconds": 0.0, "silent": true}));
     // Denoise gives a new file. The tone and the old file stay, and a file that is not there says so.
     let calm = phone.cmd(json!({"cmd": "clip.print", "clip": clip, "from": 0.0, "to": 3.0, "soft": true}))["result"].clone();
     let (now, was) = (phone.clip(calm["clip"].as_str().unwrap()), phone.clip(&clip));
     assert!(calm["clip"] != json!(clip) && calm["seconds"] == 3.0 && now.len() == was.len() && (rms(&now) / rms(&was) - 1.0).abs() < 0.02, "{calm}");
+    // The same press again: each one wrote a file of the same size. Another part is another file.
+    let again = |to: f64| phone.cmd(json!({"cmd": "clip.print", "clip": clip, "from": 0.0, "to": to, "soft": true}))["result"].clone();
+    assert_eq!(again(3.0), calm);
+    assert!(again(2.0)["clip"] != calm["clip"] && again(2.0)["seconds"] == 2.0);
     let lost: Value = serde_json::from_str(&phone.engine.command(&json!({"cmd": "clip.print", "clip": "take-1-1", "from": 0.0, "to": 3.0, "soft": true}).to_string())).unwrap();
     assert_eq!(lost, json!({"ok": false, "error": "clip_missing"}));
     let sung = phone.cmd(json!({"cmd": "clip.print", "clip": clip, "voice": {"semis": 7, "throat": 2}}))["result"]["clip"].as_str().unwrap().to_string();

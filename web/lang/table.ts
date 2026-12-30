@@ -1070,6 +1070,7 @@ Key * | Tonalidad * | Tom *
 # Voice tools, AutoPitch, effects
 Record or import a voice first | Primero graba o importa una voz | Grave ou importe uma voz primeiro
 Voice Cleaner applied. Your vocals have been cleaned. | Listo: tu voz está limpia. | Pronto: sua voz está limpa.
+There is no sound to clean here | Aquí no hay sonido para limpiar | Não há som para limpar aqui
 Noise Remover | Sin ruido | Sem ruído
 Removes background noise | Quita el ruido de fondo | Tira o ruído de fundo
 Reduces echoes | Reduce el eco | Reduz o eco

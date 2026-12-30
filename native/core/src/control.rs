@@ -590,13 +590,24 @@ impl Control {
                 let tell = |x: f32| shared.progress.store((x * 100.0) as u32, Relaxed);
                 // Denoise. The song sees the new sound as it saw the old one: a take keeps its short fade at its end.
                 if v["soft"] == true {
-                    let (name, seconds) = self.store(if old.starts_with("take-") { "take" } else { "file" }, part.stereo, |put| lab::denoise(&part, &tell, put))?;
+                    // The same sound and the same work have the same name. So a second press after an undo, or after a new start of the app, takes no more room.
+                    let mut key = DefaultHasher::new();
+                    (old, from, to, v["quiet"] == true, lab::SOFT).hash(&mut key);
+                    let name = format!("{}-{:x}-0", if old.starts_with("take-") { "take" } else { "file" }, key.finish());
+                    // `clip.clean` counts its day from now.
+                    let seconds = match fs::File::options().append(true).open(self.dir.join("clips").join(format!("{name}.wav"))) {
+                        Ok(f) => { let _ = f.set_modified(std::time::SystemTime::now()); self.clip(&name)?.frames() as f64 / SR as f64 }
+                        Err(_) => self.store(&name, part.stereo, |put| lab::denoise(&part, &tell, put))?,
+                    };
                     shared.progress.store(100, Relaxed);
                     return Ok(json!({"clip": name, "seconds": seconds}));
                 }
+                // Voice Cleaner has nothing to do in silence. The page says so.
+                if v["clean"].is_object() && part.audio.chunks(1 << 16).all(|p| p.iter().all(|x| x.abs() < 1e-4)) { return Ok(json!({"clip": old, "seconds": 0.0, "silent": true})) }
                 if let Some(k) = v["clean"].as_object() { let on = |n: &str| k.get(n).is_some_and(|x| *x == true); part = Arc::new(lab::clean(&part, lab::Clean { noise: on("noise"), echo: on("echo"), tone: on("tone") }, &tell)) }
                 if v["voice"].is_object() { let g = |n: &str| or(&v["voice"], n, 0.0) as f32; part = Arc::new(lab::voice(&part, lab::Voice { semis: g("semis").clamp(-24.0, 24.0), throat: g("throat").clamp(-12.0, 12.0), air: g("air").clamp(0.0, 2.0), grit: g("grit").clamp(0.0, 1.0), bright: g("bright").clamp(-12.0, 12.0), double: g("double").clamp(0.0, 1.0) }, &tell)) }
-                let (name, seconds) = self.store("file", part.stereo, |put| part.audio.chunks(1 << 16).try_for_each(put))?;
+                let name = self.fresh("file");
+                let seconds = self.store(&name, part.stereo, |put| part.audio.chunks(1 << 16).try_for_each(put))?;
                 shared.progress.store(100, Relaxed);
                 return Ok(json!({"clip": name, "seconds": seconds}));
             }
@@ -791,14 +802,14 @@ impl Control {
         Ok(Value::Null)
     }
     /// Writes a new sound file. `fill` gives the sound part by part. A file that does not get its end goes away.
-    fn store(&mut self, kind: &str, stereo: bool, fill: impl FnOnce(&mut dyn FnMut(&[f32]) -> std::io::Result<()>) -> std::io::Result<()>) -> Res<(String, f64)> {
-        let name = self.fresh(kind);
-        let path = self.dir.join("clips").join(format!("{name}.wav"));
-        let write = || { let mut w = wav::FloatWriter::create(&path, if stereo { 2 } else { 1 })?; fill(&mut |part| w.write(part))?; w.commit() };
-        if let Err(e) = write() { let _ = fs::remove_file(&path); return Err(err(e)) }
+    fn store(&mut self, name: &str, stereo: bool, fill: impl FnOnce(&mut dyn FnMut(&[f32]) -> std::io::Result<()>) -> std::io::Result<()>) -> Res<f64> {
+        // A file with its own name is always a whole one: the phone can stop the app in the middle of the work.
+        let clips = self.dir.join("clips");
+        let half = clips.join(format!("{name}.half"));
+        let write = || { let mut w = wav::FloatWriter::create(&half, if stereo { 2 } else { 1 })?; fill(&mut |part| w.write(part))?; w.commit()?; fs::rename(&half, clips.join(format!("{name}.wav"))) };
+        if let Err(e) = write() { let _ = fs::remove_file(&half); return Err(err(e)) }
         // From now on the sound lives on the disk.
-        let seconds = self.clip(&name)?.frames() as f64 / SR as f64;
-        Ok((name, seconds))
+        Ok(self.clip(name)?.frames() as f64 / SR as f64)
     }
     /// A file in the folder `import`.
     fn incoming(&self, v: &Value) -> Res<PathBuf> {

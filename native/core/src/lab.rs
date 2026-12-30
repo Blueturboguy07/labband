@@ -181,6 +181,8 @@ impl Calm {
         }
     }
 }
+/// Another number when Denoise sounds different: then a file from before is not the answer.
+pub const SOFT: u32 = 1;
 /// Denoise of a region: steady noise gets 12 dB quieter, everything else stays. The finished sound goes to `put` part by part.
 pub fn denoise(c: &Clip, tell: &dyn Fn(f32), put: impl FnMut(&[f32]) -> io::Result<()>) -> io::Result<()> {
     let lab = Lab::new();

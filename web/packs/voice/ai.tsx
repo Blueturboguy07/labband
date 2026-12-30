@@ -36,7 +36,12 @@ export function VoiceCleaner({ close }: SlotProps) {
     const own = scope(goal, all), id = goal.t?.id
     close()
     if (!id || !own.length) return nothing()
-    void runJob('Voice Cleaner', tell => printAll(own, { clean: on }, tell), made => { putBack(id, own, made); return 'Voice Cleaner applied. Your vocals have been cleaned.' })
+    void runJob('Voice Cleaner', tell => printAll(own, { clean: on }, tell), made => {
+      const loud = own.map((r, i) => [r, made[i]] as const).filter(([, m]) => !m.silent)
+      if (!loud.length) return 'There is no sound to clean here'
+      putBack(id, loud.map(x => x[0]), loud.map(x => x[1]))
+      return 'Voice Cleaner applied. Your vocals have been cleaned.'
+    })
   }
   const wide = useWide(), rows = [['noise', 'Noise Remover', 'Removes background noise'], ['echo', 'DeReverb', 'Reduces echoes'], ['tone', 'AutoEQ', 'Makes vocals balanced']] as const
   return <Sheet top={wide ? 480 : 426} whole onClose={close}><Shut run={close} y={16} /><Title y={28}>Voice Cleaner</Title>

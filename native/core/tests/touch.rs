@@ -69,7 +69,7 @@ fn the_tuner_rests_while_nobody_looks() {
 fn deep_and_high_tones_have_their_own_note() {
     for block in [256usize, 4096] {
         for hz in [41.2f32, 55.0, 65.4, 73.4, 77.8, 82.4, 110.0, 440.0, 1046.5, 1174.7, 1318.5] {
-            let mut ear = studio_core::pitch::Ear::new();
+            let mut ear = studio_core::pitch::WideEar::new();
             // Six partials and a little breath, like a voice.
             let mut seed = 7u32;
             let x: Vec<f32> = (0..48_000).map(|i| {
