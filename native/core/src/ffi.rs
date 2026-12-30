@@ -92,6 +92,13 @@ pub unsafe extern "C" fn sc_add_xruns(engine: *mut Engine, count: u32) {
 }
 
 /// # Safety
+/// `engine` came from `sc_create`. `right` has `frames` numbers.
+#[no_mangle]
+pub unsafe extern "C" fn sc_input_right(engine: *mut Engine, right: *const f32, frames: u32) {
+    if !engine.is_null() && !right.is_null() { (*engine).right(std::slice::from_raw_parts(right, frames as usize)) }
+}
+
+/// # Safety
 /// `engine` came from `sc_create`.
 #[no_mangle]
 pub unsafe extern "C" fn sc_skip_input(engine: *mut Engine, frames: u32) {

@@ -1,12 +1,18 @@
 // The lower panels of the studio: track view, effects, AutoPitch, instruments.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointer, type ReactNode } from 'react'
 import { IN, OUT, afterPicture, drag, still, useBack, useMotion } from '../feel'
-import { edit, project, ui, useUndoScope, type Track } from '../store'
+import { edit, FROZEN, project, ui, useUndoScope, type Track } from '../store'
 import { Ask } from '../ui'
 
 const SLOTS = new Set(['fx', 'autopitch', 'drumMachine', 'virtualInstruments', 'sampler', 'looper', 'guitar', 'bass'])
 /** Name of the open panel, or null. */
 export const openPanel = (u: { slot: string | null; trackView: string | null } = ui.get()) => u.slot && SLOTS.has(u.slot) ? u.slot : u.trackView ? 'track' : null
+/** All panels change the sound of the track, so a frozen track opens none. */
+const thaw = () => {
+  const u = ui.get(), p = project.get()
+  if (openPanel(u) && p.tracks.find(t => t.id === (u.trackView ?? p.selectedTrack))?.frozen) ui.set({ trackView: null, panel: null, toast: FROZEN, ...(u.slot && SLOTS.has(u.slot) ? { slot: null } : {}) })
+}
+ui.on(thaw); project.on(thaw)
 export const closePanel = () => {
   const p = project.get(), t = ui.get().slot === 'virtualInstruments' && p.tracks.find(t => t.id === p.selectedTrack), k = t && keyOf(t)
   ui.set({ slot: k && k !== p.key && k !== asked ? 'setKey' : null, trackView: null, panel: null })

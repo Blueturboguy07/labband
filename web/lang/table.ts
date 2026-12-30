@@ -16,6 +16,7 @@ Hide Takes | Ocultar tomas | Ocultar takes
 Show Takes | Mostrar tomas | Mostrar takes
 Remove all Takes | Quitar las tomas | Remover takes
 Unfreeze | Descongelar | Descongelar
+Unfreeze the track to edit it | Descongela la pista para editarla | Descongele a faixa para editá-la
 Freeze | Congelar | Congelar
 Rename | Renombrar | Renomear
 Change Color | Cambiar color | Mudar cor
@@ -356,10 +357,19 @@ MIDI Overdub | Overdub MIDI | Overdub MIDI
 Enabling this will merge new MIDI recordings with existing regions | Une las grabaciones MIDI nuevas con las regiones que ya existen | Junta as novas gravações MIDI com as regiões que já existem
 Quantize MIDI recordings | Cuantizar grabaciones MIDI | Quantizar gravações MIDI
 With this enabled, notes in MIDI recordings will be adjusted to the nearest 1/16th | Ajusta las notas de las grabaciones MIDI a la semicorchea (1/16) más cercana | Ajusta as notas das gravações MIDI para a semicolcheia (1/16) mais próxima
+Tempo of This Sound | Tempo de este sonido | Andamento deste som
+Measured | Medido | Medido
+Half | La mitad | Metade
+Double | El doble | Dobro
+Keep # BPM | Dejar # BPM | Manter # BPM
+The grid and the metronome take this tempo. The sound does not change. | La cuadrícula y el metrónomo toman este tempo. El sonido no cambia. | A grade e o metrônomo usam este andamento. O som não muda.
 Input Device | Dispositivo de entrada | Dispositivo de entrada
 Input Channel | Canal de entrada | Canal de entrada
 Channel # | Canal # | Canal #
 Channel # + # | Canal # + # | Canal # + #
+Mono | Mono | Mono
+Stereo | Estéreo | Estéreo
+Stereo (# + #) | Estéreo (# + #) | Estéreo (# + #)
 System Preference | Según el sistema | Padrão do sistema
 Connected MIDI Devices | Dispositivos MIDI conectados | Dispositivos MIDI conectados
 No MIDI Device | Ningún dispositivo MIDI | Nenhum dispositivo MIDI

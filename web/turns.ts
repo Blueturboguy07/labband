@@ -13,7 +13,7 @@ export const TURNS = new Set([
   'looper', 'looper/kits', 'newLooper',
   'fx', 'fx/full', 'autopitch', 'retune', 'retune/full', 'retuneHelp', 'takes', 'toSampler',
   'voiceCleaner', 'voiceChanger', 'harmonizer', 'splitRegion',
-  'lyrics', 'settings', 'tuner', 'latency', 'latency/step2', 'inputDevice', 'inputChannel', 'exportAudio', 'exportAudio/m4a', 'exportAudio/wav', 'exportAudio/mp3', 'exportAudio/flac', 'exportAudio/ogg', 'import',
+  'lyrics', 'settings', 'tuner', 'latency', 'latency/step2', 'inputDevice', 'inputChannel', 'beatTempo', 'exportAudio', 'exportAudio/m4a', 'exportAudio/wav', 'exportAudio/mp3', 'exportAudio/flac', 'exportAudio/ogg', 'import',
   'save', 'save/form', 'save/leave',
   'sheet/new', 'sheet/color', 'sheet/timesig', 'sheet/key', 'sheet/countin',
 ])

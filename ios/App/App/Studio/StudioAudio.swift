@@ -121,18 +121,24 @@ final class StudioAudio {
 
     /// The microphone in use.
     private var used: AVAudioSessionPortDescription? { mic ? AVAudioSession.sharedInstance().currentRoute.inputs.first : nil }
-    /// So many channels to choose from does it have. The microphones of the phone and of a headset are one voice, so there is nothing to choose.
+    /// The place on the phone that can hear a left and a right side (iPhone XS and later).
+    private var sides: AVAudioSessionDataSourceDescription? {
+        guard let used, used.portType == .builtInMic else { return nil }
+        return used.dataSources?.first { $0.supportedPolarPatterns?.contains(.stereo) == true }
+    }
+    /// So many channels to choose from does it have. The microphone of a headset is one voice, so there is nothing to choose.
     private var channels: Int {
+        if sides != nil { return 2 }
         guard let used, used.portType != .builtInMic, used.portType != .headsetMic, !Self.bluetooth.contains(used.portType) else { return 1 }
         return min(8, max(1, AVAudioSession.sharedInstance().maximumInputNumberOfChannels))
     }
-    /// The choice for this microphone, see input_channel.h: 1, 2 ..., or 0 = 1 + 2. A box that came back with fewer channels gives the first one.
+    /// The choice for this microphone, see input_channel.h: 1, 2 ..., 0 = 1 + 2, -1 = stereo. A box that came back with fewer channels gives the first one. The phone has no sockets, only mono and stereo.
     private var channel: Int {
         let all = channels
-        guard all > 1, let used, let saved = UserDefaults.standard.dictionary(forKey: "channels")?[used.uid] as? Int, (0...all).contains(saved) else { return 1 }
+        guard all > 1, let used, let saved = UserDefaults.standard.dictionary(forKey: "channels")?[used.uid] as? Int, (-1...(sides == nil ? all : -1)).contains(saved) else { return 1 }
         return saved
     }
-    private static func needed(_ channel: Int) -> Int { channel == 0 ? 2 : channel }
+    private static func needed(_ channel: Int) -> Int { channel < 1 ? 2 : channel }
     /// The channel that the core really hears: a unit with fewer channels than the choice needs gives the first one.
     private var heard: Int { io != nil && Self.needed(channel) > openChannels ? 1 : channel }
 
@@ -141,7 +147,7 @@ final class StudioAudio {
     private func inputs() -> [String: Any] {
         let all = (AVAudioSession.sharedInstance().availableInputs ?? []).filter { !Self.bluetooth.contains($0.portType) }
             .map { ["key": $0.uid, "name": $0.portName, "kind": Self.kinds[$0.portType] ?? ""] }
-        return ["list": all, "chosen": Self.chosenInput?.uid ?? "", "channels": channels, "channel": heard]
+        return ["list": all, "chosen": Self.chosenInput?.uid ?? "", "channels": channels, "channel": heard, "phone": used?.portType == .builtInMic]
     }
     func inputs(_ done: @escaping ([String: Any]) -> Void) { audioQueue.async { done(self.inputs()) } }
 
@@ -189,7 +195,8 @@ final class StudioAudio {
         let channel = self.channel, choice = "\(used.uid) \(channel)"
         studio_io_set_channel(io, Int32(channel))
         // One new unit for each choice: a box that says something else each time must not stop the sound again and again.
-        guard Self.needed(channel) > openChannels, choice != builtFor else { return }
+        // The phone goes back to its mono microphone only in a new unit.
+        guard Self.needed(channel) > openChannels || channel == 1 && openChannels > 1 && sides != nil, choice != builtFor else { return }
         if recording { newUnit = true; return }
         close(reason: "microphone")
         restart(reason: "microphone")
@@ -215,7 +222,7 @@ final class StudioAudio {
             let chosen = Self.chosenInput.map { ", chosen \($0.portType.rawValue)" } ?? ""
             let box = route.inputs.first?.channels?.count ?? 0, unit = self.io.map { studio_io_channels($0) } ?? 0
             var parts = ["to \(types(route.outputs))", "from \(types(route.inputs))", "microphones \(types(session.availableInputs))\(chosen)"]
-            parts.append("channel \(self.channel == 0 ? "1 + 2" : String(self.channel)) of \(self.channels) (box \(box), session \(session.inputNumberOfChannels) of \(session.maximumInputNumberOfChannels), unit \(unit))")
+            parts.append("channel \(self.channel == 0 ? "1 + 2" : self.channel < 0 ? "stereo" : String(self.channel)) of \(self.channels) (box \(box), session \(session.inputNumberOfChannels) of \(session.maximumInputNumberOfChannels), unit \(unit))")
             parts.append("rate \(Int(session.sampleRate)), buffer \(Int(session.ioBufferDuration * 1000)) ms\(self.openSafe ? " (safe mode)" : "")")
             parts.append("volume \(Int(session.outputVolume * 100))%")
             parts.append("microphone \(self.allowed ? "allowed" : "not allowed")\(self.mic ? "" : ", not open")")
@@ -238,6 +245,10 @@ final class StudioAudio {
         if coreEngine == nil {
             try? FileManager.default.createDirectory(at: projectURL, withIntermediateDirectories: true)
             coreEngine = sc_create(projectURL.path)
+            // The finished sounds of tracks are large, and the core can make them again.
+            var prints = projectURL.appendingPathComponent("prints", isDirectory: true), values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? prints.setResourceValues(values)
         }
         return coreEngine
     }
@@ -353,6 +364,15 @@ final class StudioAudio {
         if #available(iOS 17.0, *) { try? session.setPrefersInterruptionOnRouteDisconnect(false) }
         try session.setActive(true)
         try? session.setPreferredInput(Self.chosenInput)
+        // Only for a person who chose stereo, or who goes back to mono. For all others the phone chooses its microphone, as always.
+        if let used, let sides, channel < 0 {
+            try? sides.setPreferredPolarPattern(.stereo)
+            try? used.setPreferredDataSource(sides)
+            try? session.setPreferredInputOrientation(.portrait) // left and right for a phone that stands upright
+        } else if let used, let sides, sides.preferredPolarPattern == .stereo {
+            try? sides.setPreferredPolarPattern(nil)
+            try? used.setPreferredDataSource(nil)
+        }
         // One channel, as always. All of a box when the person chose another one than the first: the callback takes the chosen one.
         try? session.setPreferredInputNumberOfChannels(channel == 1 ? 1 : channels)
     }

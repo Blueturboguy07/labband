@@ -210,3 +210,14 @@ fn the_picture_shows_how_loud_the_sound_goes_in_and_out() {
     assert!(none.iter().all(|x| x.abs() < 0.1) && (8.0..12.0).contains(&cut[0]) && cut[3] < 0.1, "{none:?} {cut:?}");
     assert!((free[2] - held[2] - cut[0]).abs() < 0.5, "the picture shows what the ear hears: {free:?} {held:?} {cut:?}");
 }
+
+/// The points of Volume replace the fader, as in BandLab: with the same points a moved fader changes nothing.
+#[test]
+fn the_volume_points_replace_the_fader() {
+    let d = Deck::new("fader");
+    let points = json!([[1.0, 0.7], [2.0, 0.2]]);
+    let mut all = vec![];
+    for vol in [0.7, 0.3] { d.song(json!([]), json!({"vol": vol, "volume": points}), json!({})); all.push(d.play(0.0, 3.0)) }
+    assert!(level(&all[0][..SR / 2]) > -60.0);
+    assert!(all[0].iter().zip(&all[1]).all(|(a, b)| (a - b).abs() < 1e-6));
+}

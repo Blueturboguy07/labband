@@ -5,6 +5,8 @@ import android.media.AudioManager
 
 /** A microphone of the phone. The number of a device changes each time it comes back, so `key` names it. `channels`: more than 1 = a box with more sockets. */
 internal data class Input(val key: String, val name: String, val kind: String, val id: Int, val channels: Int) {
+    /** The phone itself: nobody chooses between its microphones, only between mono and stereo. */
+    val phone get() = kind == "Built–in"
     companion object {
         /** A Bluetooth microphone is not here: it works only in the mode for calls, and there the music sounds like a telephone. */
         private val kinds = mapOf(
@@ -13,8 +15,8 @@ internal data class Input(val key: String, val name: String, val kind: String, v
             AudioDeviceInfo.TYPE_LINE_ANALOG to "Line In", AudioDeviceInfo.TYPE_DOCK to "Dock",
         )
 
-        /** The microphones of the phone and of a headset are one voice, also when Android gives them two channels. */
-        private fun channels(d: AudioDeviceInfo) = if (d.type == AudioDeviceInfo.TYPE_BUILTIN_MIC || d.type == AudioDeviceInfo.TYPE_WIRED_HEADSET) 1 else (d.channelCounts.maxOrNull() ?: 1).coerceIn(1, 8)
+        /** The microphone of a headset is one voice, also when Android gives it two channels. The phone can have a left and a right side. */
+        private fun channels(d: AudioDeviceInfo) = if (d.type == AudioDeviceInfo.TYPE_WIRED_HEADSET) 1 else if (d.type == AudioDeviceInfo.TYPE_BUILTIN_MIC) (if (2 in d.channelCounts) 2 else 1) else (d.channelCounts.maxOrNull() ?: 1).coerceIn(1, 8)
 
         /** Many phones have two or three microphones with one name. The first is the main one. */
         fun all(audio: AudioManager): List<Input> = audio.getDevices(AudioManager.GET_DEVICES_INPUTS)

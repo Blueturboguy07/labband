@@ -11,9 +11,25 @@ mod sys {
     extern "C" {
         pub fn mmap(at: *mut c_void, len: usize, prot: i32, flags: i32, fd: i32, offset: isize) -> *mut c_void;
         pub fn munmap(at: *mut c_void, len: usize) -> i32;
+        pub fn statvfs(path: *const std::ffi::c_char, out: *mut Space) -> i32;
     }
+    /// The first fields of the answer of the phone, with room for the rest of it.
+    #[repr(C)]
+    #[cfg(target_vendor = "apple")]
+    pub struct Space { pub size: usize, pub part: usize, pub all: u32, pub free: u32, pub ours: u32, pub rest: [u64; 32] }
+    #[repr(C)]
+    #[cfg(not(target_vendor = "apple"))]
+    pub struct Space { pub size: usize, pub part: usize, pub all: usize, pub free: usize, pub ours: usize, pub rest: [u64; 32] }
     pub const READ: i32 = 1;
     pub const PRIVATE: i32 = 2;
+}
+/// Free bytes for the app on the disk with this folder. None = the phone does not say it.
+pub fn free(dir: &Path) -> Option<u64> {
+    let dir = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).ok()?;
+    let mut s = std::mem::MaybeUninit::<sys::Space>::zeroed();
+    // SAFETY: `Space` begins with the fields of the system, is longer than its struct, and zeros are good numbers in it.
+    let s = unsafe { if sys::statvfs(dir.as_ptr(), s.as_mut_ptr()) != 0 { return None } s.assume_init() };
+    Some(s.ours as u64 * s.part as u64)
 }
 enum Owner { Memory(Vec<f32>), File { at: *mut std::ffi::c_void, bytes: usize } }
 /// Reads like a slice of numbers. The numbers are in memory or in a file of floats.

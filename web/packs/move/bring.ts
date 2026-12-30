@@ -191,12 +191,17 @@ async function check(id: string) {
 }
 async function guess(sounds: Row[], mix?: Row) {
   const from = sounds.find(r => DRUMS.test(r.title)) ?? mix ?? [...sounds].sort((a, b) => sum(b) - sum(a))[0], part = from && [...from.parts].sort((a, b) => b.seconds - a.seconds)[0]
-  if (!part) return 0
+  return part ? measure(part) : 0
+}
+/** The tempo of a sound from its hits, 0 = not sure. */
+async function measure(part: { clip: string; seconds: number }) {
   const hits = await engine.hits(part.clip, 0, Math.min(90, part.seconds)).catch(() => []), bpm = Math.round(tempoOf(hits)), all = hits.reduce((n, h) => n + Math.min(1, h[1]), 0)
   // Hits all over the beat are no proof: then the user types the tempo.
   const on = (m: number) => Math.hypot(...[Math.cos, Math.sin].map(f => hits.reduce((n, [t, v]) => n + Math.min(1, v) * f(Math.PI * t * bpm * m / 30), 0))) / all
   return hits.length > 15 && Math.max(on(1), on(2), on(4)) > .4 ? bpm : 0
 }
+/** The tempo of a beat that came in as one file: its name can tell it. 0 = not sure. */
+export const tempoOfBeat = async (c: { clip: string; name: string; seconds: number }) => tempoIn(c.name) || measure(c)
 const sum = (r: Row) => r.parts.reduce((n, p) => n + p.seconds, 0)
 
 export const setTempo = (id: string, tempo: number) => patch(id, s => ({ ...s, tempo: Math.round(tempo * 100) / 100, from: 'hand' }))

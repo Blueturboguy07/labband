@@ -19,7 +19,8 @@ export const lookInputs = () => (isPhone ? plugin.inputs() : Promise.resolve({ .
 export const chooseInput = (key: string) => (isPhone ? plugin.setInput({ key }) : Promise.resolve({ ...inputs.get(), chosen: key })).then(r => inputs.set(r), e => ui.set({ toast: say(e) }))
 /** Which socket of a box LabBand hears. */
 export const chooseChannel = (channel: number) => plugin.setChannel({ channel }).then(r => { inputs.set(r); if (r.channels > 1 && r.channel !== channel) ui.set({ toast: TEXT.first_channel }) }, e => ui.set({ toast: say(e) }))
-export const channelName = (channel: number) => channel ? `Channel ${channel}` : 'Channel 1 + 2'
+/** -1 = the first two as left and right. The phone itself has no numbers on its microphones. */
+export const channelName = (channel: number, phone = false) => phone ? channel < 0 ? 'Stereo' : 'Mono' : channel < 0 ? 'Stereo (1 + 2)' : channel ? `Channel ${channel}` : 'Channel 1 + 2'
 /** Newest note of the microphone. Read it in an animation frame. */
 export const ear = { voiced: false, sung: 0, target: 0 }
 

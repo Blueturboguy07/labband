@@ -2,7 +2,7 @@
 use crate::bits::{soft, toward, CHUNK, RAMP};
 use crate::lab::{Lab, N};
 use crate::pitch::{WideEar, WARMUP};
-use crate::song::{Master, Now, Plan, Strip};
+use crate::song::{Master, Now, Plan, Strip, Swap};
 use crate::synth::{Clip, Hit};
 use rtrb::{Consumer, Producer};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::*};
@@ -25,6 +25,8 @@ pub struct Shared {
     /// How often the song went around in the cycle.
     pub rounds: AtomicU32,
     pub xruns: AtomicU32,
+    /// The microphone gives two sides now (`Audio::right`), and the next take gets both.
+    pub wide: AtomicBool,
     /// So many frames of the next input are silence that makes the delay of the phone larger. A take leaves them out.
     pub padded: AtomicU32,
     /// The clock of the phone in ns when the microphone heard the first frame of the next input. 0 = not known.
@@ -43,8 +45,26 @@ pub struct Shared {
     /// So many times the audio part started again after a panic.
     pub revived: AtomicU32,
     pub progress: AtomicU32,
+    /// How much of the time the sound needs: 1 = all of it. The mean of about 1 s.
+    pub load: AtomicU32,
+    /// Blocks that needed more time than they have, lately. Each good second takes one away.
+    late: AtomicU32,
+    /// The phone is too slow for this song.
+    pub heavy: AtomicBool,
 }
 impl Shared {
+    /// The sound of `frames` took this long. Over half of the time is too much: the other programs of the phone need some too.
+    pub fn worked(&self, took: std::time::Duration, frames: usize) {
+        if !self.playing.load(Relaxed) || frames == 0 { return }
+        let part = frames as f32 / crate::SR as f32;
+        let x = took.as_secs_f32() / part;
+        let load = f32::from_bits(self.load.load(Relaxed));
+        let load = load + (x.min(4.0) - load) * part.min(1.0);
+        self.load.store(load.to_bits(), Relaxed);
+        let late = (f32::from_bits(self.late.load(Relaxed)) + if x > 1.0 { 1.0 } else { -part }).clamp(0.0, 8.0);
+        self.late.store(late.to_bits(), Relaxed);
+        if load > 0.5 || late > 3.0 { self.heavy.store(true, Relaxed) }
+    }
     /// The loudest place since the last `poll`. A lost race costs one meter frame.
     fn level(&self, peak: [f32; 3]) {
         let new = self.read.swap(false, Relaxed);
@@ -127,7 +147,7 @@ impl Head {
 
 fn nanos(frames: usize) -> i64 { frames as i64 * 1_000_000_000 / crate::SR }
 /// One recording. The writer thread owns the other end of `sink`.
-pub struct Recording { pub sink: Producer<f32>, pub flags: Arc<RecFlags>, /** Samples to drop: count-in and round-trip delay. */ pub skip: i64 }
+pub struct Recording { pub sink: Producer<f32>, /** Left and right by turns. */ pub stereo: bool, pub flags: Arc<RecFlags>, /** Samples to drop: count-in and round-trip delay. */ pub skip: i64 }
 #[derive(Default)]
 pub struct RecFlags { pub done: AtomicBool, pub dropped: AtomicU64, pub written: AtomicI64, /** The clock in ns when the microphone heard the first sample of the file. 0 = no sample yet, -1 = not known. */ pub first: AtomicI64, /** Top and bottom of each 5 ms of the take, for the screen. The audio thread does not touch it. */ pub wave: std::sync::Mutex<Vec<u8>> }
 
@@ -153,12 +173,17 @@ pub enum Msg {
 }
 /// Memory that the audio thread gives back, so that it does not free it.
 #[allow(dead_code)]
-pub enum Trash { Plan(Box<Plan>), Strip(Box<Strip>), Recording(Box<Recording>), Jam(Box<Jam>), Clip(Arc<Clip>), Calibration(Box<Calibration>) }
+pub enum Trash { Plan(Box<Plan>), Swap(Box<Swap>), Strip(Box<Strip>), Recording(Box<Recording>), Jam(Box<Jam>), Clip(Arc<Clip>), Calibration(Box<Calibration>) }
 
 /// A sound of the lists that plays without the song.
 pub struct Example { pub clip: Arc<Clip>, pub at: i64, pub again: bool, pub gain: f32, pub end: bool }
 
+/// The largest input at one time (iPhone).
+pub const SIDE: usize = 4096;
+
 pub struct Audio {
+    /// The right side of the next input, and how many frames it has. 0 = the microphone has one side.
+    pub right: Box<[f32; SIDE]>, pub given: usize,
     pub inbox: Consumer<Msg>,
     pub trash: Producer<Trash>,
     pub shared: Arc<Shared>,
@@ -190,7 +215,7 @@ pub struct Audio {
 
 impl Audio {
     pub fn new(inbox: Consumer<Msg>, trash: Producer<Trash>, shared: Arc<Shared>) -> Self {
-        Self { inbox, trash, shared, plan: Box::new(Plan::empty()), ear: WideEar::new(), master: Master::new(), recording: None, calibration: None, jam: None, preview: None,
+        Self { right: Box::new([0.0; SIDE]), given: 0, inbox, trash, shared, plan: Box::new(Plan::empty()), ear: WideEar::new(), master: Master::new(), recording: None, calibration: None, jam: None, preview: None,
             playing: false, from: 0, counting: 0, taking: None, monitor: false, monitor_gain: 0.0, armed: 0, pos: 0, free: 0, back: 1.0, clock: 0, peak: [0.0; 3] }
     }
     fn discard(&mut self, item: Trash) {
@@ -203,7 +228,13 @@ impl Audio {
         self.counting = 0;
     }
     fn end_jam(&mut self) { if let Some(j) = self.jam.take() { self.hush(); self.discard(Trash::Jam(j)) } }
-    fn hush(&mut self) { for t in &mut self.plan.tracks { if let Some(s) = &mut t.strip { s.voices.quiet() } } }
+    fn hush(&mut self) {
+        for t in &mut self.plan.tracks {
+            if let Some(s) = &mut t.strip { s.voices.quiet() }
+            // The song jumps, so the echoes of a hidden track are not needed any more.
+            if let Some(w) = &mut t.swap { w.wait = 0; if let Some(s) = &mut w.old.strip { s.voices.quiet() } }
+        }
+    }
     fn jump(&mut self, pos: i64) {
         self.hush(); self.pos = pos;
         // The old sound of the track that records is off.
@@ -234,6 +265,18 @@ impl Audio {
                         if let Some(g) = &mut o.flow { f.follow(g, was - o.at + o.from, self.pos - q.at + q.from) }
                     } } }
                 } }
+                // A track comes from its finished sound or goes to it: the old track stays until the new one is heard.
+                for t in &mut plan.tracks {
+                    let Some(o) = self.plan.tracks.iter_mut().find(|o| o.id == t.id) else { continue };
+                    if let Some(w) = &mut t.swap {
+                        std::mem::swap(&mut w.old, o);
+                        (w.on, w.wait) = (0.0, if self.playing && !t.print && w.old.print && w.old.key == t.key { Swap::HIDE } else { 0 });
+                    } else {
+                        t.swap = o.swap.take();
+                        if let Some(w) = &mut t.swap { if t.key != o.key || t.volume != o.volume || t.pans != o.pans { w.wait = 0 } }
+                    }
+                    if let Some(w) = &mut t.swap { (w.old.vol, w.old.pan, w.old.silent) = (t.vol, t.pan, t.silent) }
+                }
                 for t in plan.tracks.iter_mut().chain(std::iter::once(&mut plan.master)) {
                     let mut old = self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)).find(|o| o.id == t.id);
                     if let Some(o) = old.as_mut().filter(|o| !Arc::ptr_eq(&o.sound, &t.sound) || t.strip.is_some() && o.base != t.base) { if let Some(s) = &mut o.strip { s.voices.change(&o.sound, &t.sound) } }
@@ -282,6 +325,8 @@ impl Audio {
         let padded = self.shared.padded.swap(0, Relaxed);
         if let Some(r) = self.recording.as_mut() { r.skip += padded as i64 }
         if let Some(c) = self.calibration.as_mut() { c.skip += padded as usize }
+        let two = std::mem::take(&mut self.given) == total && input.is_some();
+        if input.is_some() { self.shared.wide.store(two, Relaxed) }
         let clock = self.shared.clock.swap(0, Relaxed);
         self.shared.frames_max.fetch_max(total as u32, Relaxed);
         let mut at = 0;
@@ -295,7 +340,9 @@ impl Audio {
             self.clock = if clock == 0 { 0 } else { clock + nanos(at) };
             let mut mic = [0.0f32; CHUNK];
             if let Some(input) = input { for (d, s) in mic[..n].iter_mut().zip(&input[at..at + n]) { *d = if s.is_finite() { *s } else { 0.0 } } }
-            self.chunk(&mic[..n], output.as_mut().map(|o| &mut o[at * 2..(at + n) * 2]));
+            let mut side = mic;
+            if two { for (d, s) in side[..n].iter_mut().zip(&self.right[at..at + n]) { *d = if s.is_finite() { *s } else { 0.0 } } }
+            self.chunk(&mic[..n], &side[..n], output.as_mut().map(|o| &mut o[at * 2..(at + n) * 2]));
             at += n;
         }
         let s = &self.shared;
@@ -315,17 +362,18 @@ impl Audio {
         else if let Some((a, b)) = self.plan.cycle { if self.pos == b { self.pos = a; self.shared.rounds.fetch_add(1, Relaxed); } }
     }
 
-    fn chunk(&mut self, mic: &[f32], out: Option<&mut [f32]>) {
+    /// `mic` and `side` are the left and the right side of the microphone. They are the same when it has only one.
+    fn chunk(&mut self, mic: &[f32], side: &[f32], out: Option<&mut [f32]>) {
         let n = mic.len();
-        self.peak[0] = mic.iter().fold(self.peak[0], |p, s| p.max(s.abs()));
+        self.peak[0] = mic.iter().chain(side).fold(self.peak[0], |p, s| p.max(s.abs()));
         if self.calibration.is_some() { return self.calibrate(mic, out) }
         if let Some(r) = self.recording.as_mut() {
             let skip = r.skip.min(n as i64).max(0) as usize;
             r.skip -= skip as i64;
             if skip < n && r.flags.first.load(Relaxed) == 0 { r.flags.first.store(if self.clock == 0 { -1 } else { self.clock + nanos(skip) }, Relaxed) }
-            for (i, s) in mic[skip..].iter().enumerate() {
+            for (i, (s, t)) in mic[skip..].iter().zip(&side[skip..]).enumerate() {
                 // The queue holds 10 s. If it still fills up, the take is damaged, and the app tells the user.
-                if r.sink.push(*s).is_err() { r.flags.dropped.fetch_add((n - skip - i) as u64, Relaxed); break; }
+                if r.stereo && r.sink.slots() < 2 || r.sink.push(*s).is_err() || r.stereo && r.sink.push(*t).is_err() { r.flags.dropped.fetch_add((n - skip - i) as u64, Relaxed); break; }
             }
         }
         let count_in = self.playing && self.counting > 0;
@@ -344,16 +392,16 @@ impl Audio {
         let (sung, target, voiced) = if self.shared.deaf.load(Relaxed) { (0.0, 0.0, false) } else { self.ear.hear(mic) };
         self.shared.sung.store(sung.to_bits(), Relaxed); self.shared.target.store(target.to_bits(), Relaxed); self.shared.voiced.store(voiced, Relaxed);
 
-        let mut wet = [0.0f32; CHUNK];
+        let (mut wet, mut far) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
         let want = if self.monitor { 1.0 } else { 0.0 };
         let hear = self.monitor || self.monitor_gain > 0.0;
-        if hear { for i in 0..n { wet[i] = mic[i] * toward(&mut self.monitor_gain, want, RAMP) } }
+        if hear { for i in 0..n { let g = toward(&mut self.monitor_gain, want, RAMP); wet[i] = mic[i] * g; far[i] = side[i] * g } }
         let mut busy = false;
         for t in &mut self.plan.tracks {
             let mine = t.id == self.armed;
             let look = self.shared.scope.slot(t.id);
             if let Some(s) = &mut t.strip { s.tap = look; if look.is_some() { (s.heard, s.cut) = ([[0.0; CHUNK]; 4], [0.0; 4]) } }
-            t.render(now, self.taking == Some(t.id) && !t.pieces.is_empty(), (hear && mine).then_some(&wet[..n]), self.plan.beat, left, right);
+            t.sound(now, self.taking == Some(t.id) && !t.pieces.is_empty(), (hear && mine).then_some([&wet[..n], &far[..n]]), self.plan.beat, left, right);
             if let Some(s) = t.strip.as_ref().filter(|_| look.is_some()) { self.shared.scope.put(&s.heard, n, &s.cut) }
             if let Some(note) = self.shared.head.note(t.id) { self.shared.head.put(t.strip.as_ref().and_then(|s| s.voices.place(&t.sound, note))) }
             busy |= t.strip.as_ref().is_some_and(|s| s.voices.busy());
@@ -361,6 +409,7 @@ impl Audio {
         for t in self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)) {
             if let Some(o) = t.strip.as_mut().and_then(|s| s.over()) { if let Err(rtrb::PushError::Full(x)) = self.trash.push(Trash::Strip(o)) { std::mem::forget(x) } }
         }
+        for t in &mut self.plan.tracks { if let Some(w) = t.swap.take_if(|w| w.on >= 1.0) { if let Err(rtrb::PushError::Full(x)) = self.trash.push(Trash::Swap(w)) { std::mem::forget(x) } } }
         // Loops that a finger starts first begin at their start; the next ones join in time.
         self.free = if busy { self.free + n as i64 } else { 0 };
         self.plan.bus(now, left, right);

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The films of Video Mix are large: they would stop the backup of the songs. -->
+<!-- The films of Video Mix and the finished sounds of tracks are large: they would stop the backup of the songs. -->
 <full-backup-content>
     <exclude domain="file" path="project/video/" />
+    <exclude domain="file" path="project/prints/" />
 </full-backup-content>

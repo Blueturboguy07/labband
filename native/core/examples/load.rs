@@ -13,6 +13,8 @@ fn wave(path: &Path) -> (Vec<f32>, u32, u16) {
     while &b[at..at + 4] != b"data" { if &b[at..at + 4] == b"fmt " { ch = u16::from_le_bytes([b[at + 10], b[at + 11]]); rate = int(at + 12) } at += 8 + int(at + 4) as usize }
     (b[at + 8..at + 8 + int(at + 4) as usize].chunks_exact(2).map(|s| i16::from_le_bytes([s[0], s[1]]) as f32 / 32_768.0).collect(), rate, ch)
 }
+/// Length of the song.
+const SECONDS: f64 = 20.0;
 fn chain() -> Vec<(&'static str, Vec<f64>)> {
     vec![("DIGI Comp", vec![1.0, 69.0, -25.3, 4.0, 6.0]), ("Dimension B", vec![3.0]), ("Noise Gate", vec![5.0, 200.0, -24.5]), ("DeEsser", vec![14_000.0, -20.7]), ("EQ3-M", vec![0.0, 0.0, 19.9, 2000.0]),
         ("D-Delay", vec![0.011, 15.0, 500.0, 2000.0, 70.0, 13.0, 0.0]), ("Studio Reverb", vec![15.0, 50.0, 50.0]), ("Graphic EQ", vec![0.0; 8])]
@@ -33,15 +35,15 @@ fn main() {
     let fxs = json!(chain().iter().map(|(n, v)| json!({"name": n, "v": v})).collect::<Vec<_>>());
     // Four settings on lines: from one end of the slider to the other in `way` seconds, and back.
     let moving = |way: f64| {
-        let points = json!((0..=(36.0 / way) as usize).map(|k| json!([k as f64 * way, k % 2])).collect::<Vec<_>>());
+        let points = json!((0..=(SECONDS / way) as usize).map(|k| json!([k as f64 * way, k % 2])).collect::<Vec<_>>());
         let (mut f, line) = (fxs.clone(), |i: usize, min: f64, max: f64, log: bool| json!([{"i": i, "min": min, "max": max, "log": log, "points": points}]));
         f[0]["auto"] = line(2, -60.0, 0.0, false); f[4]["auto"] = line(3, 100.0, 8000.0, true); f[6]["auto"] = line(0, 0.0, 100.0, false); f[7]["auto"] = line(0, -15.0, 15.0, false); f
     };
     let song_of = |fxs: &Value, tracks: usize, tuned: usize, silent: &dyn Fn(usize) -> bool| {
         let t: Vec<Value> = (0..tracks).map(|i| json!({"id": format!("t{i}"), "vol": 0.6, "pan": 0.5, "sound": null, "silent": silent(i), "fx": if i == 0 { json!([]) } else { fxs.clone() },
             "pitch": if i > 0 && i <= tuned { json!({"key": 0, "scale": "Major", "amount": 1, "effect": "Classic", "harmony": 1}) } else { Value::Null },
-            "audio": [{"clip": clips[if i == 0 { 0 } else { 1 + (i - 1) % (clips.len() - 1) }], "at": 0, "dur": 36}]})).collect();
-        say(json!({"cmd": "session.set", "song": {"tracks": t, "beat": 0.5, "beats": 4, "master": 0.70795, "end": 36.0}}));
+            "audio": [{"clip": clips[if i == 0 { 0 } else { 1 + (i - 1) % (clips.len() - 1) }], "at": 0, "dur": SECONDS}]})).collect();
+        say(json!({"cmd": "session.set", "song": {"tracks": t, "beat": 0.5, "beats": 4, "master": 0.70795, "end": SECONDS}}));
     };
     let song = |tracks: usize, tuned: usize, silent: &dyn Fn(usize) -> bool| song_of(&fxs, tracks, tuned, silent);
     let play = |name: &str, block: usize| {
@@ -91,4 +93,11 @@ fn main() {
     let r = say(json!({"cmd": "export.render", "name": "C"})); println!("export {}", r["path"]);
     song(0, 0, &|_| false);
     play("no tracks", 192);
+    // 3. The same songs with the finished sounds of their tracks (print.rs). The disk needs up to 8 MB for each track.
+    let ready = |name: &str| {
+        let t = Instant::now(); say(json!({"cmd": "print.state", "now": true}));
+        loop { let p = say(json!({"cmd": "print.state"})); if p["waiting"] == 0 { println!("{name}: {} tracks ready in {:.1} s, refused {}", p["used"], t.elapsed().as_secs_f64(), p["refused"]); break } std::thread::sleep(std::time::Duration::from_millis(50)) }
+    };
+    song(12, 0, &|_| false); ready("12 tracks"); play("12 tracks, finished sounds", 192);
+    song(12, 11, &|_| false); ready("12 tracks, 11 with AutoPitch"); play("12 tracks, 11 with AutoPitch, finished sounds", 192);
 }

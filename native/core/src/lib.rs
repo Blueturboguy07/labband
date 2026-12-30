@@ -14,6 +14,7 @@ mod howl;
 pub mod lab;
 pub mod loops;
 pub mod pitch;
+mod print;
 pub mod resample;
 pub mod song;
 pub mod split;

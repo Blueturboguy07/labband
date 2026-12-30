@@ -22,8 +22,8 @@ type Reply<T> = { ok: true; result: T; state: State } | { ok: false; error: stri
 export type Incoming = { file: string; name: string }
 export type Haptic = 'hold' | 'switch'
 /** `chosen`: a key of the list, or '' when the phone decides. `channels`: so many has the microphone in use, 1 = there is nothing to choose.
- *  `channel`: 1, 2 … = only this one. 0 = the first two together. */
-export type Inputs = { list: { key: string; name: string; kind: string }[]; chosen: string; channels: number; channel: number }
+ *  `channel`: 1, 2 … = only this one. 0 = the first two together. -1 = stereo. `phone`: it is the microphone of the phone itself. */
+export type Inputs = { list: { key: string; name: string; kind: string }[]; chosen: string; channels: number; channel: number; phone?: boolean }
 
 export interface StudioPlugin {
   /** `mic: false` = only listen, no question for the microphone. `safe` = Audio Safe Mode. `fault` = why the microphone did not start; the song plays then too. */

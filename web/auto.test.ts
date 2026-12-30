@@ -40,6 +40,10 @@ is.deepEqual(core().fx.map((f: { auto?: unknown }) => f.auto), [undefined, [{ i:
 is.deepEqual([core().blends, core().volume], [[[2, .4]], [[1, .5]]])
 is.ok(auto.moves(t()) && !auto.moves(project.get().tracks[1]))
 is.deepEqual([0, 1, 2, 3, 9].map(s => +auto.lineAt(auto.pointsOf(t(), '2/Cutoff'), s).toFixed(2)), [.9, .9, .55, .2, .2])
+// The fader of the mixer goes with the points of Volume, not with its own value. After Undo of the points it is back at its place.
+open(); editTrack('a', { vol: .3 }); is.equal(auto.faderAt(t(), 2), .3); put('volume', [[1, .5], [3, .9]])
+is.deepEqual([0, 2, 9].map(s => +auto.faderAt(t(), s).toFixed(2)), [.5, .7, .9]); undo(); is.equal(auto.faderAt(t(), 2), .3)
+open(link(1, 'DIGI Comp'), link(2, 'Filter Echo +')); put('volume', [[1, .5]]); put('2/Cutoff', [[3, .2], [1, .9]]); put('blend', [[2, .4]])
 // Undo and Redo.
 undo(); undo(); is.equal(core().fx[1].auto, undefined); is.deepEqual(core().volume, [[1, .5]]); redo(); is.equal(core().fx[1].auto.length, 1); redo()
 // Moved in the chain, off, copied: the points stay with their effect. Out of the chain: they are gone, and never on another effect. Undo brings them back.

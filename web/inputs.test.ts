@@ -42,7 +42,10 @@ is.deepEqual([inputs.get().channels, inputs.get().channel], [2, 1])
 await chooseChannel(2); is.equal(inputs.get().channel, 2)
 await chooseInput('box'); is.deepEqual([inputs.get().chosen, inputs.get().channel], ['box', 2])
 await chooseChannel(0); is.equal(inputs.get().channel, 0)
-is.deepEqual([1, 2, 0].map(channelName), ['Channel 1', 'Channel 2', 'Channel 1 + 2'])
+is.deepEqual([1, 2, 0, -1].map(n => channelName(n)), ['Channel 1', 'Channel 2', 'Channel 1 + 2', 'Stereo (1 + 2)'])
+// Stereo: a choice for a box and for the phone. The phone has only two words, because nobody sees its microphones. Mono is the start value.
+await chooseChannel(-1); is.equal(inputs.get().channel, -1)
+is.deepEqual([1, -1].map(n => channelName(n, true)), ['Mono', 'Stereo']); await chooseChannel(0)
 // The phone opens only the first socket: the page shows it and says it. Channel 2 with a silent take is what the report was about.
 phone.one = true; await chooseChannel(2)
 is.deepEqual([ui.get().toast, inputs.get().channel], ['This device gives LabBand only its first channel', 1])

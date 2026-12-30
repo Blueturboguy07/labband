@@ -58,7 +58,7 @@ struct Phone {
     int stamp = 1;              // the phone says when the microphone heard a frame: 1 = right, 0 = not at all, 2 = 3 s wrong, 3 = the time of another clock
     double way_in = 0;          // so much later a frame of the microphone comes to the app
     InputPreset preset{};       // what the app asked the last microphone for
-    int channels = 1, channel = 1; // a box with so many sockets, and the one that the person sings into (0 = into the first two)
+    int channels = 1, channel = 1; // a box with so many sockets, and the one that the person sings into (0 = into the first two, -1 = a stereo pair)
     bool ghosts = false;        // the exclusive way counts a gap for each block, although none is there
 };
 inline Phone phone;
@@ -140,6 +140,7 @@ public:
     /// The voice is only in the right socket. Two sockets together: each has a part of the number, and their middle is the number.
     float socket(int number) const {
         if (phone.channels == 1) return static_cast<float>(taken);
+        if (phone.channel < 0) return number > 2 ? 0 : static_cast<float>(number == 1 ? taken : -taken); // the other side is the opposite
         if (phone.channel == 0) return number > 2 ? 0 : static_cast<float>(taken + (number == 1 ? 8 : -8));
         return number == phone.channel ? static_cast<float>(taken) : 0;
     }
