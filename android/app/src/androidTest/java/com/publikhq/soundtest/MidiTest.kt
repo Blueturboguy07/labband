@@ -38,7 +38,7 @@ class MidiTest {
     private lateinit var midi: MidiManager
     private lateinit var web: WebView
     private var device: MidiDevice? = null
-    private lateinit var keys: MidiInputPort
+    private var port: MidiInputPort? = null
 
     private fun log(text: String) { Log.i("MidiTest", text) }
     private fun shell(text: String) = ParcelFileDescriptor.AutoCloseInputStream(tools.uiAutomation.executeShellCommand(text)).use { String(it.readBytes()).trim() }
@@ -52,11 +52,12 @@ class MidiTest {
         val done = CountDownLatch(1)
         midi.openDevice(info, { device = it; done.countDown() }, Handler(Looper.getMainLooper()))
         assertTrue(done.await(20, TimeUnit.SECONDS))
-        keys = device!!.openInputPort(0)
+        // The plug takes one player at a time, and Android frees it a moment after the test before.
+        waitFor("the plug") { port = device!!.openInputPort(0); port != null }
     }
-    @After fun closeTheKeyboard() { device?.close() }
+    @After fun closeTheKeyboard() { port?.close(); device?.close() }
 
-    private fun play(vararg bytes: Int) { val b = ByteArray(bytes.size) { bytes[it].toByte() }; keys.send(b, 0, b.size, System.nanoTime()) }
+    private fun play(vararg bytes: Int) { val b = ByteArray(bytes.size) { bytes[it].toByte() }; port!!.send(b, 0, b.size, System.nanoTime()) }
 
     @Test fun bytesComeInOrder() {
         val got = ArrayList<Int>()
@@ -66,8 +67,9 @@ class MidiTest {
             override fun changed() { changes++ }
         })
         tools.runOnMainSync { keyboards.start() }
-        waitFor("the keyboard") { keyboards.list.any { it.second == "Test Keyboard" } }
-        assertTrue(changes > 0)
+        // `changed` comes last, when its plugs are open too.
+        waitFor("the keyboard") { changes > 0 }
+        assertTrue("${keyboards.list}", keyboards.list.any { it.second == "Test Keyboard" })
         // A message in two parts, and 100 notes with one status.
         play(0x90, 60); play(100)
         val many = (0 until 100).flatMap { listOf(it, 1 + it) }
