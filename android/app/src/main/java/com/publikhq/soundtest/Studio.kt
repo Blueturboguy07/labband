@@ -412,10 +412,18 @@ internal class Studio private constructor(private val context: Context) {
     /** Tries the ways to open the stream, first the one that worked last. Returns null, or what each way said. */
     private fun openStream(): String? {
         input = if (mic) chosen() else null
-        // Only for a person who chose another channel of a box, or stereo: the stream takes this microphone, with more channels. For all others nothing is new here.
+        // A person who chose another channel of a box, or stereo: the stream takes this microphone, with more channels.
         // The phone itself counts only when nothing else is connected.
-        val box = if (mic) (input?.let { listOf(it) } ?: Input.all(audio).let { all -> all.filter { !it.phone }.ifEmpty { all } }).firstOrNull { channel(it) != 1 } else null
+        val all = if (mic) input?.let { listOf(it) } ?: Input.all(audio) else emptyList()
+        val boxes = all.filter { !it.phone }
+        val box = boxes.ifEmpty { all }.firstOrNull { channel(it) != 1 }
         if (box != null) for (channels in listOf(box.channels, maxOf(2, channel(box))).distinct()) if (openWith(box, channels, channel(box)) == null) return null
+        // Nobody chose, but a USB microphone or a box is there: two channels, and the core takes the left one, as in BandLab. Of a stream with one channel
+        // the phone makes the mix, and a phone that adds the two gives 6 dB more (report b579976e). The microphone of the phone itself stays as it was.
+        if (box == null && boxes.any { it.channels > 1 }) {
+            if (Native.open(core, true, way, input?.id ?: 0, 2, 1) == null) return null
+            Thread.sleep(200)
+        }
         // A chosen microphone that does not start must not stop the recording: then the phone decides.
         return openWith()?.let { error -> if (input == null) error else { input = null; openWith() } }
     }
