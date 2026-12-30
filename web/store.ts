@@ -446,7 +446,8 @@ export async function stop() {
 async function quietTake(clip: string) {
   // Only zeros: the recording has said why (`mic_silent` in native.ts).
   if (levels.take.length >= 30 && !levels.take.some(x => x > 0)) return
-  const shape = await engine.peaks(clip).catch(() => null)
+  let shape = null
+  try { shape = await engine.peaks(clip) } catch { return }
   if (shape?.values.length && shape.values.every(v => v < 2)) ui.set({ toast: 'That take is almost silent. Check the microphone.' })
 }
 engine.on({
