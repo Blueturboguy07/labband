@@ -589,6 +589,47 @@ fn autopitch_hears_the_note_under_a_strong_high_partial() {
     assert!(worst < 0.2, "{worst} semitones beside the note");
 }
 
+/// Report c8e5f492: "sometimes an extremely weird pitch shift between small pitch changes". Three causes, each up to twice in a second in a room or through a phone.
+#[test]
+fn autopitch_makes_no_wrong_jump_in_an_unclear_moment() {
+    use dsp::autotune::Autotune;
+    // Sings `midi(t)` with the partials `parts` and a breath of 25 ms, as loud as `air`, at each time in `breath`. Gives (t, heard, note, correction) for each frame of 256 samples.
+    let sing = |midi: &dyn Fn(f64) -> f64, parts: &[(f64, f64)], breath: &[f64], air: f64| {
+        let mut a: Box<Autotune> = unsafe { Box::new(std::mem::zeroed()) };
+        a.prepare(48_000.0); a.set_mask(0xFFF); a.set_amount(1.0); a.set_retune(1.0); a.set_smooth(0.0);
+        let (mut phase, mut random) = (0.0f64, 1u32);
+        (0..560).map(|b| {
+            let x: [f32; 256] = std::array::from_fn(|i| {
+                let t = (b * 256 + i) as f64 / 48_000.0;
+                random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = if breath.iter().any(|s| (*s..*s + 0.025).contains(&t)) { (random >> 8) as f64 / 8_388_608.0 - 1.0 } else { 0.0 };
+                phase += 440.0 * ((midi(t) - 69.0) / 12.0).exp2() / 48_000.0;
+                (parts.iter().map(|(k, level)| (phase * k * std::f64::consts::TAU).sin() * level).sum::<f64>() * 0.2 + noise * air) as f32
+            });
+            a.feed(&x, &x, 0, 256);
+            ((b + 1) as f64 * 256.0 / 48_000.0, a.detected_midi() as f64, a.target_note(), a.current_semitones() as f64)
+        }).collect::<Vec<_>>()
+    };
+    let voice = [(1.0, 1.0), (2.0, 0.5), (3.0, 0.33), (4.0, 0.25)];
+    // 1. A small microphone takes the deep tone away, and the second or third partial is much stronger. The ear took it for the note.
+    for (hz, partial) in [130.0f64, 196.0, 262.0].into_iter().flat_map(|hz| [(hz, 2.0), (hz, 3.0)]) {
+        let note = 69.0 + 12.0 * (hz / 440.0).log2();
+        let off = sing(&|_| note, &[(1.0, 0.25), (partial, 1.0)], &[], 0.0)[40..].iter().map(|f| (f.1 - note).abs()).fold(0.0, f64::max);
+        println!("{hz} Hz with a strong partial {partial}: {off:.2} semitones beside the note"); assert!(off < 0.1, "{hz} {partial}: {off}");
+    }
+    // 2. A soft vibrato and a short breath now and then: the correction stays as it is. It fell back to the sung pitch.
+    let held = sing(&|t| 60.0 + 0.45 * (t * 4.0 * std::f64::consts::TAU).sin(), &voice, &[0.55, 0.80, 1.05, 1.43, 1.68, 1.93, 2.18], 0.25);
+    let step = held[60..].windows(2).map(|w| (w[1].3 - w[0].3).abs()).fold(0.0, f64::max);
+    println!("a breath in a vibrato: the correction jumps by {step:.2} semitones"); assert!(step < 0.7 && held[60..].iter().all(|f| f.2 == 60.0), "{step}");
+    // 3. The voice goes to another note during a breath. The old note pulled it back by up to 2 semitones, before the new one came.
+    for (up, k) in [2.0f64, 5.0, 7.0].into_iter().flat_map(|up| (0..4).map(move |k| (up, k))) {
+        let at = 1.0 + k as f64 * 0.0013;
+        let leap = sing(&|t| 60.1 + up * ((t - at) / 0.025).clamp(0.0, 1.0), &voice, &[at - 0.005], 0.4);
+        let back = leap[60..].iter().map(|f| f.3.abs()).fold(0.0, f64::max);
+        println!("{up} semitones up in a breath: at most {back:.2} semitones of correction"); assert!(back < 0.7 && leap.last().unwrap().2 == 60.0 + up as f32, "{up}: {back}");
+    }
+}
+
 /// The same report: a crack at the start of a word. The marks from before the note were a guess, and the first tuned grain jumped up to
 /// half a period away from the sound before it.
 #[test]
