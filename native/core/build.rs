@@ -4,6 +4,12 @@ fn main() {
     let folder = |lib: &str| std::path::Path::new("../vendor").join(lib);
     for lib in ["lame", "vorbis", "ogg"] { println!("cargo:rerun-if-changed={}", folder(lib).display()) }
     println!("cargo:rerun-if-changed=src/encode.c");
+    // The finished sound of a track (print.rs) is good only for the effects that made it: any change here gives another number.
+    let mut sources: Vec<_> = ["src", "../vendor/dsp/src", "../vendor/math/src"].iter().flat_map(|d| { println!("cargo:rerun-if-changed={d}"); std::fs::read_dir(d).unwrap() }).map(|f| f.unwrap().path()).filter(|p| p.is_file()).collect();
+    sources.sort();
+    let mut all = std::hash::DefaultHasher::new();
+    for f in sources { std::hash::Hash::hash(&std::fs::read(f).unwrap(), &mut all) }
+    println!("cargo:rustc-env=CORE_HASH={:x}", std::hash::Hasher::finish(&all));
     let c_files = |lib: &str| {
         let mut files: Vec<_> = std::fs::read_dir(folder(lib)).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "c")).collect();
         files.sort();

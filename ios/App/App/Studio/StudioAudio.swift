@@ -238,6 +238,10 @@ final class StudioAudio {
         if coreEngine == nil {
             try? FileManager.default.createDirectory(at: projectURL, withIntermediateDirectories: true)
             coreEngine = sc_create(projectURL.path)
+            // The finished sounds of tracks are large, and the core can make them again.
+            var prints = projectURL.appendingPathComponent("prints", isDirectory: true), values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? prints.setResourceValues(values)
         }
         return coreEngine
     }

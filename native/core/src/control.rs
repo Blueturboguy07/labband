@@ -3,7 +3,8 @@ use crate::audio::{Audio, Jam, Msg, RecFlags, Recording, Shared, Trash};
 use crate::bits::CHUNK;
 use crate::fx::{make, Vals, VALS};
 use crate::pitch::{algo, mask, style, Tune};
-use crate::song::{Auto, Master, Now, Piece, Plan, Slot, Strip, Track};
+use crate::print::{self, Print};
+use crate::song::{Auto, Master, Now, Piece, Plan, Slot, Strip, Swap, Track};
 use crate::synth::{dialed, drum, patch, Clip, Hit, Pad, Sound, Tint, DRUMS};
 use crate::split::{stems, Splitter};
 use crate::disk::Samples;
@@ -11,12 +12,12 @@ use crate::{bring, calibrate, clip, encode, lab, loops, wav, SR};
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde_json::{json, Value};
 use std::cell::UnsafeCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::*};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -54,6 +55,25 @@ impl Warm {
 
 struct Writer { thread: JoinHandle<Result<(), String>>, flags: Arc<RecFlags>, clip: String }
 struct Cached { clip: Arc<Clip>, used: u64 }
+
+/// A track that waits for its finished sound (print.rs).
+struct Want { key: u64, id: u64, frozen: bool, weight: u32, since: Instant }
+#[derive(Default)]
+struct Prints {
+    /// Those of the open song, and the names of all on the disk.
+    used: HashMap<u64, Arc<Print>>, ready: HashSet<u64>,
+    /// The tracks that play their finished sound now.
+    on: HashSet<u64>,
+    wants: Vec<Want>,
+    /// No room on the disk for these.
+    refused: HashSet<u64>,
+    /// The phone is too slow for this song.
+    heavy: bool,
+    /// The thread that makes them runs.
+    busy: bool,
+}
+/// An edit is over after this time.
+const CALM: Duration = Duration::from_millis(1500);
 
 /// A song that is taken apart: the worker, one file for each stem and the length in s.
 type Split = (Splitter, Vec<(String, wav::Pcm16Writer)>, f64);
@@ -94,44 +114,52 @@ struct Control {
     offset_ms: f64,
     notice: Option<String>,
     serial: u64,
+    prints: Prints,
+    me: Weak<Mutex<Control>>,
 }
 
-pub struct Engine { audio: UnsafeCell<Audio>, control: Mutex<Control>, pub shared: Arc<Shared> }
+pub struct Engine { audio: UnsafeCell<Audio>, control: Arc<Mutex<Control>>, pub shared: Arc<Shared> }
 // SAFETY: only the audio callback touches `audio` (one thread at a time, see the C header). The rest is Sync.
 unsafe impl Sync for Engine {}
 unsafe impl Send for Engine {}
 
 impl Engine {
     pub fn open(dir: &Path) -> Res<Self> {
-        for sub in ["clips", "files"] { fs::create_dir_all(dir.join(sub)).map_err(err)? }
+        for sub in ["clips", "files", "prints"] { fs::create_dir_all(dir.join(sub)).map_err(err)? }
         let (outbox, inbox) = RingBuffer::new(512);
         let (trash, returns) = RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
         let mut control = Control {
             dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), sounds: HashMap::new(), turn: 0, writer: None,
-            monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, out_ms: None, measured_ms: None, measured_at: None, own_ms: None, own_at: None, delays: Default::default(), round: true, measured_route: String::new(), offset_ms: 0.0, notice: None, serial: 0,
+            monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, out_ms: None, measured_ms: None, measured_at: None, own_ms: None, own_at: None, delays: Default::default(), round: true, measured_route: String::new(), offset_ms: 0.0, notice: None, serial: 0, prints: Prints::default(), me: Weak::new(),
         };
         control.load();
+        control.prints.ready = print::list(&dir.join("prints")).into_iter().collect();
         let audio = Audio::new(inbox, trash, shared.clone());
-        Ok(Self { audio: UnsafeCell::new(audio), control: Mutex::new(control), shared })
+        let control = Arc::new(Mutex::new(control));
+        hold(&control).me = Arc::downgrade(&control);
+        Ok(Self { audio: UnsafeCell::new(audio), control, shared })
     }
 
     /// The audio callback. The caller keeps to one thread at a time.
     pub fn process(&self, input: Option<&[f32]>, output: &mut [f32]) {
+        let (begin, frames) = (Instant::now(), output.len() / 2);
         // SAFETY: see `Sync` above.
         unsafe { (*self.audio.get()).process(input, output) }
+        self.shared.worked(begin.elapsed(), frames);
     }
     /// In place of `process`, when the phone is too late for this part of the song.
     pub fn hear(&self, input: &[f32]) {
         // SAFETY: as above.
         unsafe { (*self.audio.get()).hear(input) }
+        self.shared.worked(Duration::from_secs(1), input.len());
     }
 
     pub fn command(&self, text: &str) -> String {
         let reply = serde_json::from_str::<Value>(text).map_err(err).and_then(|v| {
             // A song needs seconds on a slow phone. The other commands do not wait for it, when the connector gives it a thread of its own.
             if matches!(v["cmd"].as_str(), Some("clip.import" | "bring.sound")) { return self.bring(&v) }
-            let mut c = self.control.lock().unwrap_or_else(|p| p.into_inner());
+            let mut c = hold(&self.control);
             if self.shared.panicked.load(Acquire) { self.revive(&mut c) }
             c.collect();
             if self.shared.lost.swap(false, Relaxed) { c.stale = true }
@@ -147,7 +175,7 @@ impl Engine {
 
     /// A sound file comes in. Only the names and the answer need the lock of the commands.
     fn bring(&self, v: &Value) -> Res<(Value, Value)> {
-        let lock = || self.control.lock().unwrap_or_else(|p| p.into_inner());
+        let lock = || hold(&self.control);
         let one = v["cmd"] == "clip.import";
         let (dir, first, path) = { let mut c = lock(); (c.dir.join("clips"), c.fresh("file"), if one { PathBuf::from(text(v, "path")?) } else { c.incoming(v)? }) };
         // A sound file as regions. WAV files are read here. The connector decodes other files first and gives `rate` and `channels`, and `bits` 16 when the file has whole numbers and not floats.
@@ -192,6 +220,8 @@ impl Engine {
 
     pub fn poll(&self) -> String {
         let s = &self.shared;
+        // The page asks many times a second, so it does not wait for a command that runs.
+        if s.heavy.load(Relaxed) { if let Ok(mut c) = self.control.try_lock() { s.heavy.store(false, Relaxed); if !c.prints.heavy { c.prints.heavy = true; c.again() } } }
         let level = |cell: &std::sync::atomic::AtomicU32| f32::from_bits(cell.load(Relaxed));
         let mut live = json!({
             "position": s.position.load(Relaxed) as f64 / SR as f64,
@@ -210,12 +240,42 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        let c = self.control.get_mut().unwrap_or_else(|p| p.into_inner());
+        let mut c = hold(&self.control);
         if c.writer.is_some() { let _ = c.finish_recording(); }
         c.warm.off.store(true, Relaxed);
     }
 }
 
+fn hold(c: &Mutex<Control>) -> MutexGuard<'_, Control> { c.lock().unwrap_or_else(|p| p.into_inner()) }
+/// How much work a track is for the phone: a tuner is the most, then effects and synths. A plain sound is nothing.
+fn weigh(t: &Value) -> u32 {
+    if list(&t["audio"]).is_empty() && list(&t["hits"]).is_empty() { return 0 }
+    let sound = match t["sound"]["k"].as_str() { Some("keys") => 3, Some(_) => 1, None => 0 };
+    sound + if t["pitch"].is_null() { 0 } else { 10 } + 3 * list(&t["fx"]).iter().filter(|f| f["on"] != false).count() as u32
+}
+/// Makes the finished sounds that the song waits for, one by one. While the song plays, this thread rests half of the time. While a take runs, it stands still.
+fn make_prints(me: Weak<Mutex<Control>>, shared: Arc<Shared>) {
+    print::step_back();
+    let taking = || shared.recording.load(Relaxed) || shared.counting.load(Relaxed);
+    loop {
+        let Some(c) = me.upgrade() else { return };
+        let next = if taking() { None } else { let mut c = hold(&c); match c.next_print() { Some(n) => n, None => { c.prints.busy = false; return } } };
+        let dir = hold(&c).dir.join("prints");
+        drop(c);
+        let Some((key, track)) = next else { std::thread::sleep(Duration::from_millis(250)); continue };
+        let mut begin = Instant::now();
+        let made = print::make(&dir, key, track, &mut || {
+            if shared.playing.load(Relaxed) { std::thread::sleep(begin.elapsed().min(Duration::from_millis(200))) }
+            while taking() && me.strong_count() > 0 { std::thread::sleep(Duration::from_millis(100)) }
+            begin = Instant::now();
+            let Some(c) = me.upgrade() else { return false };
+            let wanted = c.try_lock().map_or(true, |c| c.prints.wants.iter().any(|w| w.key == key));
+            wanted
+        });
+        let Some(c) = me.upgrade() else { return };
+        hold(&c).printed(key, made);
+    }
+}
 fn num(v: &Value, key: &str) -> Res<f64> { v[key].as_f64().filter(|n| n.is_finite()).ok_or(format!("missing_{key}")) }
 fn or(v: &Value, key: &str, other: f64) -> f64 { v[key].as_f64().filter(|n| n.is_finite()).unwrap_or(other) }
 fn text<'a>(v: &'a Value, key: &str) -> Res<&'a str> { v[key].as_str().ok_or(format!("missing_{key}")) }
@@ -413,12 +473,68 @@ impl Control {
         s
     }
 
+    // ---- finished sounds of tracks ----
+    /// The name of the finished sound of this track, and the sound when the song may use it now.
+    fn print(&mut self, t: &Value, v: &Value) -> (u64, Option<Arc<Print>>) {
+        let (weight, frozen) = (weigh(t), t["frozen"] == true);
+        if v["live"] == true || !frozen && weight < 3 { return (0, None) }
+        let mut h = DefaultHasher::new();
+        env!("CORE_HASH").hash(&mut h);
+        for (k, x) in t.as_object().into_iter().flatten() { if !matches!(k.as_str(), "id" | "vol" | "pan" | "silent" | "volume" | "pans" | "frozen") { k.hash(&mut h); x.to_string().hash(&mut h) } }
+        let key = h.finish().max(1);
+        // The open track stays as it is, so each edit is heard at once. In a cycle the echoes of its end go on at its start: only the effects themselves can do that.
+        if !frozen && (t["id"] == v["armed"] || v["cycle"].is_array()) { return (key, None) }
+        let dir = self.dir.join("prints");
+        if !self.prints.used.contains_key(&key) && self.prints.ready.contains(&key) {
+            match print::load(&dir, key) { Some(p) => { self.prints.used.insert(key, Arc::new(p)); } None => { self.prints.ready.remove(&key); print::remove(&dir, key) } }
+        }
+        let p = self.prints.used.get(&key).cloned();
+        if p.is_none() && (frozen || self.prints.heavy) && !self.prints.refused.contains(&key) { self.prints.wants.push(Want { key, id: hash(t["id"].as_str().unwrap_or("")), frozen, weight, since: Instant::now() }) }
+        (key, p)
+    }
+    /// The song did not change, but one of its finished sounds did.
+    fn again(&mut self) { let song = std::mem::take(&mut self.song); if !song.is_null() { let _ = self.set_song(song, 1.0); } }
+    /// Some(None) = later. None = nothing to do.
+    fn next_print(&mut self) -> Option<Option<(u64, Track)>> {
+        if self.prints.wants.is_empty() { return None }
+        let Some(w) = self.prints.wants.iter().filter(|w| w.frozen || w.since.elapsed() > CALM).min_by_key(|w| (!w.frozen, u32::MAX - w.weight)) else { return Some(None) };
+        let (key, id) = (w.key, w.id);
+        let Some(t) = list(&self.song["tracks"]).iter().find(|t| hash(t["id"].as_str().unwrap_or("")) == id).cloned() else { self.prints.wants.retain(|w| w.key != key); return Some(None) };
+        let (plan, _) = self.plan(&json!({"tracks": [t]}), true);
+        Some(plan.tracks.into_iter().next().map(|t| (key, t)))
+    }
+    fn printed(&mut self, key: u64, made: std::io::Result<()>) {
+        let dir = self.dir.join("prints");
+        match made {
+            Ok(()) => {
+                self.prints.ready.insert(key);
+                let (used, wants) = (&self.prints.used, &self.prints.wants);
+                for k in print::sweep(&dir, 0, &|k| k == key || used.contains_key(&k) || wants.iter().any(|w| w.key == k)) { self.prints.ready.remove(&k); }
+            }
+            // An edit came. The new sound is in the list already.
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return,
+            // No room: the tracks play as before.
+            Err(_) => { for w in self.prints.wants.drain(..) { self.prints.refused.insert(w.key); } return }
+        }
+        if self.prints.wants.iter().any(|w| w.key == key) { self.again() }
+    }
+
     // ---- the song ----
     /// `all` = with a new strip for every track (export, first time).
     fn plan(&mut self, v: &Value, all: bool) -> (Plan, HashMap<u64, u64>) {
         let mut shapes = HashMap::new();
         let mut tracks = vec![];
         for t in list(&v["tracks"]) {
+            let id = hash(t["id"].as_str().unwrap_or(""));
+            let (key, print) = if all { (0, None) } else { self.print(t, v) };
+            let (vol, pan, silent, volume, pans) = (or(t, "vol", 0.707_945_8) as f32, or(t, "pan", 0.5) as f32, t["silent"] == true, points(&t["volume"]), points(&t["pans"]));
+            if let Some(p) = print {
+                let shape = hash(("print", key));
+                let new = self.shapes.get(&id) != Some(&shape);
+                shapes.insert(id, shape);
+                tracks.push(Track { id, shape, base: shape, sound: self.sound(&Value::Null), pieces: p.pieces(), vol, pan, silent, volume, pans, strip: new.then(|| Box::new(Strip::new(false, None, vec![], false))), key, print: true, swap: new.then(Swap::seat), ..Track::bus() });
+                continue
+            }
             let sound = self.sound(&t["sound"]);
             let mut pieces: Vec<Piece> = vec![];
             let mut ends: Vec<(i64, i64, String)> = vec![];
@@ -452,13 +568,12 @@ impl Control {
             let tune = (!pitch.is_null()).then(|| Tune { key: or(pitch, "key", 0.0) as i32, mask: mask(pitch["scale"].as_str().unwrap_or("")), amount: or(pitch, "amount", 1.0) as f32, style: style(pitch["effect"].as_str().unwrap_or("")), harmony: or(pitch, "harmony", 1.0) as f32, algo: algo(pitch["algo"].as_str().unwrap_or("")) });
             let (fx, slots, names, lines) = chain(&t["fx"]);
             let kind = match &*sound { Sound::None => 0, Sound::Keys(_) => 1, Sound::Drums(_) => 2, Sound::Pads(_) => 3, Sound::Loops(_) => 4 };
-            let id = hash(t["id"].as_str().unwrap_or(""));
             let base = hash((kind, tune.map(|t| (t.style, t.algo == 1))));
             let shape = hash((base, &names));
             let new = all || self.shapes.get(&id) != Some(&shape);
             shapes.insert(id, shape);
-            tracks.push(Track { id, shape, base, sound, pieces, hits: hits(&t["hits"]), tune, fx, blend: or(t, "blend", 1.0) as f32, vol: or(t, "vol", 0.707_945_8) as f32, pan: or(t, "pan", 0.5) as f32, silent: t["silent"] == true,
-                volume: points(&t["volume"]), pans: points(&t["pans"]), blends: points(&t["blends"]), lines, strip: new.then(|| Box::new(Strip::new(kind == 1, tune, slots, kind == 4))) });
+            tracks.push(Track { id, shape, base, sound, pieces, hits: hits(&t["hits"]), tune, fx, blend: or(t, "blend", 1.0) as f32, vol, pan, silent,
+                volume, pans, blends: points(&t["blends"]), lines, strip: new.then(|| Box::new(Strip::new(kind == 1, tune, slots, kind == 4))), key, print: false, swap: (new && !all && self.prints.on.contains(&id)).then(Swap::seat) });
         }
         let (fx, slots, names, _) = chain(&v["masterFx"]);
         let mut master = Track::bus();
@@ -479,9 +594,16 @@ impl Control {
     /// `scale`: the song is faster or slower now, and the place in it goes on at the same sound.
     fn set_song(&mut self, v: Value, scale: f64) -> Res<()> {
         self.turn += 1;
+        let before = std::mem::take(&mut self.prints.wants);
+        let other = |c: &Self| !c.shapes.is_empty() && !list(&v["tracks"]).iter().any(|t| c.shapes.contains_key(&hash(t["id"].as_str().unwrap_or(""))));
+        // Another song: it has to show first that it is too much for this phone.
+        if other(self) { self.prints.heavy = false; self.prints.refused.clear(); self.shared.heavy.store(false, Relaxed) }
         let (mut plan, shapes) = self.plan(&v, false);
         plan.scale = scale;
         self.shapes = shapes;
+        for w in &mut self.prints.wants { if let Some(old) = before.iter().find(|b| b.key == w.key) { w.since = old.since } }
+        self.prints.on = plan.tracks.iter().filter(|t| t.print).map(|t| t.id).collect();
+        self.prints.used.retain(|k, _| plan.tracks.iter().any(|t| t.print && t.key == *k));
         self.song = v;
         let near: Vec<_> = plan.tracks.iter().flat_map(|t| &t.pieces).filter(|p| p.clip.audio.on_disk()).map(|p| (p.at, p.len, p.from, p.back, p.flow.as_ref().map_or(0.0, |f| f.speed()), p.clip.clone())).collect();
         let any = !near.is_empty();
@@ -492,6 +614,10 @@ impl Control {
         self.send(Msg::Plan(Box::new(plan)));
         self.send(Msg::Arm(armed));
         self.tidy();
+        if !self.prints.wants.is_empty() && !self.prints.busy {
+            let (me, shared) = (self.me.clone(), self.shared.clone());
+            self.prints.busy = std::thread::Builder::new().name("prints".into()).spawn(move || make_prints(me, shared)).is_ok();
+        }
         Ok(())
     }
 
@@ -797,6 +923,11 @@ impl Control {
                 return Ok(json!({"runsMs": ms, "spreadMs": spread, "medianMs": self.measured_ms}));
             }
             "export.render" => return self.export(&v, shared),
+            // The finished sounds of tracks: how many play now, how many the song waits for, and how much of its time the sound needs. `now` = do not wait until the phone is too slow.
+            "print.state" => {
+                if v["now"] == true && !self.prints.heavy { self.prints.heavy = true; self.again() }
+                return Ok(json!({"used": self.prints.on.len(), "waiting": self.prints.wants.len(), "refused": self.prints.refused.len(), "heavy": self.prints.heavy, "load": f32::from_bits(shared.load.load(Relaxed))}))
+            }
             _ => return Err("unknown_command".into()),
         }
         Ok(Value::Null)

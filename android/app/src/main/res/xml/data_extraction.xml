@@ -3,8 +3,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="project/video/" />
+        <exclude domain="file" path="project/prints/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="project/video/" />
+        <exclude domain="file" path="project/prints/" />
     </device-transfer>
 </data-extraction-rules>

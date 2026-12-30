@@ -2,7 +2,7 @@
 use crate::bits::{soft, toward, CHUNK, RAMP};
 use crate::lab::{Lab, N};
 use crate::pitch::{WideEar, WARMUP};
-use crate::song::{Master, Now, Plan, Strip};
+use crate::song::{Master, Now, Plan, Strip, Swap};
 use crate::synth::{Clip, Hit};
 use rtrb::{Consumer, Producer};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::*};
@@ -43,8 +43,26 @@ pub struct Shared {
     /// So many times the audio part started again after a panic.
     pub revived: AtomicU32,
     pub progress: AtomicU32,
+    /// How much of the time the sound needs: 1 = all of it. The mean of about 1 s.
+    pub load: AtomicU32,
+    /// Blocks that needed more time than they have, lately. Each good second takes one away.
+    late: AtomicU32,
+    /// The phone is too slow for this song.
+    pub heavy: AtomicBool,
 }
 impl Shared {
+    /// The sound of `frames` took this long. Over half of the time is too much: the other programs of the phone need some too.
+    pub fn worked(&self, took: std::time::Duration, frames: usize) {
+        if !self.playing.load(Relaxed) || frames == 0 { return }
+        let part = frames as f32 / crate::SR as f32;
+        let x = took.as_secs_f32() / part;
+        let load = f32::from_bits(self.load.load(Relaxed));
+        let load = load + (x.min(4.0) - load) * part.min(1.0);
+        self.load.store(load.to_bits(), Relaxed);
+        let late = (f32::from_bits(self.late.load(Relaxed)) + if x > 1.0 { 1.0 } else { -part }).clamp(0.0, 8.0);
+        self.late.store(late.to_bits(), Relaxed);
+        if load > 0.5 || late > 3.0 { self.heavy.store(true, Relaxed) }
+    }
     /// The loudest place since the last `poll`. A lost race costs one meter frame.
     fn level(&self, peak: [f32; 3]) {
         let new = self.read.swap(false, Relaxed);
@@ -153,7 +171,7 @@ pub enum Msg {
 }
 /// Memory that the audio thread gives back, so that it does not free it.
 #[allow(dead_code)]
-pub enum Trash { Plan(Box<Plan>), Strip(Box<Strip>), Recording(Box<Recording>), Jam(Box<Jam>), Clip(Arc<Clip>), Calibration(Box<Calibration>) }
+pub enum Trash { Plan(Box<Plan>), Swap(Box<Swap>), Strip(Box<Strip>), Recording(Box<Recording>), Jam(Box<Jam>), Clip(Arc<Clip>), Calibration(Box<Calibration>) }
 
 /// A sound of the lists that plays without the song.
 pub struct Example { pub clip: Arc<Clip>, pub at: i64, pub again: bool, pub gain: f32, pub end: bool }
@@ -203,7 +221,13 @@ impl Audio {
         self.counting = 0;
     }
     fn end_jam(&mut self) { if let Some(j) = self.jam.take() { self.hush(); self.discard(Trash::Jam(j)) } }
-    fn hush(&mut self) { for t in &mut self.plan.tracks { if let Some(s) = &mut t.strip { s.voices.quiet() } } }
+    fn hush(&mut self) {
+        for t in &mut self.plan.tracks {
+            if let Some(s) = &mut t.strip { s.voices.quiet() }
+            // The song jumps, so the echoes of a hidden track are not needed any more.
+            if let Some(w) = &mut t.swap { w.wait = 0; if let Some(s) = &mut w.old.strip { s.voices.quiet() } }
+        }
+    }
     fn jump(&mut self, pos: i64) {
         self.hush(); self.pos = pos;
         // The old sound of the track that records is off.
@@ -234,6 +258,18 @@ impl Audio {
                         if let Some(g) = &mut o.flow { f.follow(g, was - o.at + o.from, self.pos - q.at + q.from) }
                     } } }
                 } }
+                // A track comes from its finished sound or goes to it: the old track stays until the new one is heard.
+                for t in &mut plan.tracks {
+                    let Some(o) = self.plan.tracks.iter_mut().find(|o| o.id == t.id) else { continue };
+                    if let Some(w) = &mut t.swap {
+                        std::mem::swap(&mut w.old, o);
+                        (w.on, w.wait) = (0.0, if self.playing && !t.print && w.old.print && w.old.key == t.key { Swap::HIDE } else { 0 });
+                    } else {
+                        t.swap = o.swap.take();
+                        if let Some(w) = &mut t.swap { if t.key != o.key || t.volume != o.volume || t.pans != o.pans { w.wait = 0 } }
+                    }
+                    if let Some(w) = &mut t.swap { (w.old.vol, w.old.pan, w.old.silent) = (t.vol, t.pan, t.silent) }
+                }
                 for t in plan.tracks.iter_mut().chain(std::iter::once(&mut plan.master)) {
                     let mut old = self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)).find(|o| o.id == t.id);
                     if let Some(o) = old.as_mut().filter(|o| !Arc::ptr_eq(&o.sound, &t.sound) || t.strip.is_some() && o.base != t.base) { if let Some(s) = &mut o.strip { s.voices.change(&o.sound, &t.sound) } }
@@ -353,7 +389,7 @@ impl Audio {
             let mine = t.id == self.armed;
             let look = self.shared.scope.slot(t.id);
             if let Some(s) = &mut t.strip { s.tap = look; if look.is_some() { (s.heard, s.cut) = ([[0.0; CHUNK]; 4], [0.0; 4]) } }
-            t.render(now, self.taking == Some(t.id) && !t.pieces.is_empty(), (hear && mine).then_some(&wet[..n]), self.plan.beat, left, right);
+            t.sound(now, self.taking == Some(t.id) && !t.pieces.is_empty(), (hear && mine).then_some(&wet[..n]), self.plan.beat, left, right);
             if let Some(s) = t.strip.as_ref().filter(|_| look.is_some()) { self.shared.scope.put(&s.heard, n, &s.cut) }
             if let Some(note) = self.shared.head.note(t.id) { self.shared.head.put(t.strip.as_ref().and_then(|s| s.voices.place(&t.sound, note))) }
             busy |= t.strip.as_ref().is_some_and(|s| s.voices.busy());
@@ -361,6 +397,7 @@ impl Audio {
         for t in self.plan.tracks.iter_mut().chain(std::iter::once(&mut self.plan.master)) {
             if let Some(o) = t.strip.as_mut().and_then(|s| s.over()) { if let Err(rtrb::PushError::Full(x)) = self.trash.push(Trash::Strip(o)) { std::mem::forget(x) } }
         }
+        for t in &mut self.plan.tracks { if let Some(w) = t.swap.take_if(|w| w.on >= 1.0) { if let Err(rtrb::PushError::Full(x)) = self.trash.push(Trash::Swap(w)) { std::mem::forget(x) } } }
         // Loops that a finger starts first begin at their start; the next ones join in time.
         self.free = if busy { self.free + n as i64 } else { 0 };
         self.plan.bus(now, left, right);

@@ -18,6 +18,18 @@ pub struct Track {
     pub blends: Vec<(i64, f32)>, pub lines: Vec<Auto>,
     /// None = the audio thread keeps the strip that it has.
     pub strip: Option<Box<Strip>>,
+    /// What this track sounds like before its fader: the same key, the same sound (print.rs).
+    pub key: u64, /** The pieces are the finished sound of the track, so it has no notes, no tuner and no effects here. */ pub print: bool,
+    /// The way from the old sound of the track to this one.
+    pub swap: Option<Box<Swap>>,
+}
+/// A track changes between its finished sound and its notes and effects. Both are the same sound, or an edit came: a short crossfade is enough.
+pub struct Swap { pub old: Track, /** So many samples nobody hears the new one: its echoes get ready. */ pub wait: i64, pub on: f32 }
+impl Swap {
+    /// Echoes need this long to be as loud as in the finished sound.
+    pub const HIDE: i64 = 3 * crate::SR;
+    /// A free place for the old track. The audio thread fills it, because it gets no memory there.
+    pub fn seat() -> Box<Self> { Box::new(Self { old: Track { id: 0, strip: None, ..Track::bus() }, wait: 0, on: 1.0 }) }
 }
 pub struct Plan { pub tracks: Vec<Track>, pub master: Track, pub beat: f64, pub beats: i64, pub click: bool, pub click_gain: f32, pub cycle: Option<(i64, i64)>, pub end: i64, /** A new speed of a tool: the place in the song times this. */ pub scale: f64 }
 
@@ -410,6 +422,21 @@ impl Track {
         s.voices.skip(&self.sound, n);
         if let Some(live) = &mut s.live { live.skip(n, beat) }
         self.strip = Some(s);
+        if let Some(w) = &mut self.swap { w.old.skip(now, mute, beat, n); w.wait = (w.wait - n as i64).max(0) }
+    }
+    /// `render` with the way from the old sound of the track to the new one.
+    pub fn sound(&mut self, now: Now, mute: bool, mic: Option<&[f32]>, beat: f64, out_l: &mut [f32], out_r: &mut [f32]) {
+        if self.swap.as_ref().is_none_or(|w| w.on >= 1.0) { return self.render(now, mute, mic, beat, out_l, out_r) }
+        let Some(mut w) = self.swap.take() else { return };
+        let n = out_l.len();
+        let [mut a, mut b, mut c, mut d] = [[0.0f32; CHUNK]; 4];
+        self.render(now, mute, mic, beat, &mut a[..n], &mut b[..n]);
+        w.old.sound(now, mute, None, beat, &mut c[..n], &mut d[..n]);
+        for i in 0..n {
+            if w.wait > 0 { w.wait -= 1 } else { toward(&mut w.on, 1.0, RAMP); }
+            out_l[i] += c[i] + (a[i] - c[i]) * w.on; out_r[i] += d[i] + (b[i] - d[i]) * w.on;
+        }
+        self.swap = Some(w);
     }
     /// Adds this track to the mix. `mic` goes through the strip like a clip. `mute` = this track records, so its old sound is off.
     pub fn render(&mut self, now: Now, mute: bool, mic: Option<&[f32]>, beat: f64, out_l: &mut [f32], out_r: &mut [f32]) {
@@ -513,7 +540,7 @@ impl Plan {
     }
 }
 impl Track {
-    pub fn bus() -> Self { Self { id: 1, shape: 0, base: 0, sound: Arc::new(Sound::None), pieces: vec![], hits: vec![], tune: None, fx: vec![], blend: 1.0, vol: 0.707_945_8, pan: 0.5, silent: false, volume: vec![], pans: vec![], blends: vec![], lines: vec![], strip: Some(Box::new(Strip::new(false, None, vec![], false))) } }
+    pub fn bus() -> Self { Self { id: 1, shape: 0, base: 0, sound: Arc::new(Sound::None), pieces: vec![], hits: vec![], tune: None, fx: vec![], blend: 1.0, vol: 0.707_945_8, pan: 0.5, silent: false, volume: vec![], pans: vec![], blends: vec![], lines: vec![], strip: Some(Box::new(Strip::new(false, None, vec![], false))), key: 0, print: false, swap: None } }
     fn through(&mut self, _: Now, l: &[f32], r: &[f32], out: &mut [[f32; CHUNK]; 2], n: usize) {
         let Some(s) = &mut self.strip else { out[0][..n].copy_from_slice(l); out[1][..n].copy_from_slice(r); return };
         let [a, b] = out;
