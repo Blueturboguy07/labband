@@ -112,8 +112,8 @@ const waits = async (what: string, begin: () => unknown, end: () => unknown, the
 }
 /** What the page of Video Mix does with it. */
 const done = async () => { is.equal(late.get().film, film); late.set({ film: null }); ui.set({ slot: null, screen: 'create' }); await wait(1100); is.equal(free, true) }
-// The first pages: "Got it", then "Skip".
-await waits('Got it', () => ui.set({ slot: 'hello' }), () => ui.set({ slot: 'move', panel: 'first' }), 'move')
+// The first pages: "Skip".
+await waits('the first page', () => ui.set({ slot: 'move', panel: 'first' }), () => ui.set({ slot: 'move', panel: 'first' }), 'move')
 ui.set({ slot: null, panel: null }); is.equal(slot(), 'videoMix'); is.equal(ui.get().panel, null); await done()
 await waits('a recording in the Studio', () => { ui.set({ screen: 'studio' }); project.set({ transport: 'recording' }) }, () => project.set({ transport: 'stopped' })); await done()
 await waits('the report page', () => report.set({ open: true }), () => report.set({ open: false })); await done()

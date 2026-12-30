@@ -1,6 +1,6 @@
 // The bug report: the text and the pictures of the person go to publik, for the people who build LabBand.
 // Nothing of a song goes with it. The page shows everything that is sent.
-import { clock, lastRecorded, makeStore, project, shelf, ui, type Region } from './store'
+import { clock, lastRecorded, makeStore, project, ui, type Region } from './store'
 import { engine } from './engine'
 import { aboutPhone, sendReport } from './publik'
 import { faults } from './device'
@@ -79,6 +79,3 @@ export async function shrink(file: File) {
   return c.toDataURL('image/jpeg', .8).split(',')[1]
 }
 
-/** The page after the sign-in that says "LabBand can have bugs". It shows once. */
-export const warned = () => !!shelf.get().extra.warned
-export const markWarned = () => shelf.set({ extra: { ...shelf.get().extra, warned: Date.now() } })
