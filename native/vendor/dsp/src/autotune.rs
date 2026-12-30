@@ -10,7 +10,7 @@
 //! points and deterministic tie-breaks, so the note sequence for a given input is reproducible —
 //! the golden-fixture test below pins it against regressions.
 
-use crate::yin::Yin;
+use crate::yin::{Yin, DEEP, KEEP, SAME};
 
 const DECIMATION: usize = 2; // box-average pairs: detection runs at sample_rate / 2
 const RING_SIZE: usize = 2048;
@@ -24,6 +24,7 @@ const SPAN: usize = WINDOW + TAU_MAX;
 const HOP: usize = 128; // decimated samples per detection frame (~5.3ms at 48k native) — fast correction updates
 const YIN_THRESHOLD: f64 = 0.15;
 const CLARITY_MAX: f64 = 0.15; // voiced requires the chosen dip's CMNDF below this
+const SURE_FRAMES: usize = 8; // LabBand: ~43ms on one pitch are a note
 const TUNER_CLARITY_MAX: f64 = 0.5; // looser gate for the TUNER display: show a pitch even when correction won't engage
 const RMS_FLOOR: f64 = 1.7782794e-3; // -55 dBFS
 const F0_MIN_HZ: f64 = 80.0;
@@ -71,6 +72,7 @@ const A4_HZ: f64 = 440.0;
 const MIDI_REF: f64 = 69.0;
 const SEARCH_SEMITONES: i32 = 7; // snap search radius; every mask has bit 0, so ±7 always hits
 const LEFT_SEMITONES: f64 = 0.5; // LabBand: so much nearer to another note, 25 cents after the middle, the held note is over. BandLab: 23 to 31 cents
+const JUMP_SEMITONES: f64 = 1.0; // LabBand: no voice glides so far in one frame: a jump, or a slip of the detector
 const SMOOTHED_SNAP_EPSILON: f64 = 1.0e-4; // pull the one-pole residual to exactly 0 for a bit-exact dry
 
 // Root-relative 12-bit pitch-class masks, indexed EXACTLY like the adapter's scale list:
@@ -122,6 +124,12 @@ pub struct Autotune {
     flatten_delay: usize,
     flatten: f64,
     heard: f64,
+    gone: bool,
+    // LabBand: the period of the note that goes on (0 = none yet), the last period, and for how many frames it was the same.
+    known: f64,
+    sure: bool, // it was very clear once
+    last_period: f64,
+    same: usize,
     off_note: f64,
     eased: f64,
 }
@@ -252,6 +260,11 @@ impl Autotune {
         self.deviation_head = 0;
         self.flatten = 0.0;
         self.heard = 0.0;
+        self.gone = false;
+        self.known = 0.0;
+        self.sure = false;
+        self.last_period = 0.0;
+        self.same = 0;
         self.off_note = 0.0;
         self.eased = 0.0;
     }
@@ -386,8 +399,10 @@ impl Autotune {
         }
         let rms = libm::sqrt(energy / SPAN as f64);
         // below the floor the frame is unvoiced whatever YIN would find: skip the O(WINDOW × TAU_MAX) pass
+        let mut period = 0.0;
         let (in_band, clarity, f0) = if rms > RMS_FLOOR {
-            let (period, clarity) = self.detector.find(&self.scratch, WINDOW, self.tau_min, TAU_MAX, YIN_THRESHOLD);
+            let (found, clarity) = self.detector.find(&self.scratch, WINDOW, self.tau_min, TAU_MAX, YIN_THRESHOLD, self.known, self.sure);
+            period = found;
             let f0 = self.detect_rate / period;
             self.last_f0 = f0;
             (f0.is_finite() && f0 >= F0_MIN_HZ && f0 <= F0_MAX_HZ, clarity, f0)
@@ -395,11 +410,21 @@ impl Autotune {
             (false, 1.0, 0.0)
         };
         self.frame_voiced = in_band && clarity < TUNER_CLARITY_MAX;
-        let voiced = in_band && clarity < CLARITY_MAX;
-        let mut deviation_now = 0.0f64;
+        // LabBand: a note that goes on needs less. A soft or noisy voice lost its tuning in the middle of a note.
+        let old = libm::fabs(period - self.known) < self.known * SAME;
+        let voiced = in_band && clarity < if old {KEEP} else {CLARITY_MAX};
+        if voiced {
+            self.same = if libm::fabs(period - self.last_period) < self.last_period * SAME {self.same + 1} else {0};
+            self.last_period = period;
+            self.sure = clarity < DEEP || old && self.sure;
+            if old || self.sure || self.same >= SURE_FRAMES {self.known = period;}
+        }
+        // LabBand: an unclear frame inside of a voice (a consonant, a quick glide, the end of a word) keeps all of the correction. Without its
+        // vibrato part the sound fell back to the sung pitch for a moment, by up to 1.6 semitones, once in a second.
+        let mut deviation_now = self.deviation_ring[(self.deviation_head + DEVIATION_RING - 1) % DEVIATION_RING];
         if voiced {
             self.voiced_run += 1;
-            self.hangover = 0;
+            let gap = core::mem::take(&mut self.hangover) > 0;
             let debounce = if self.hardness >= HARD_ONSET_HARDNESS && self.ease == 0.0 {1} else {VOICED_DEBOUNCE};
             if !self.engaged && self.voiced_run >= debounce {
                 self.engaged = true;
@@ -408,14 +433,22 @@ impl Autotune {
             if self.engaged {
                 let fresh = self.prev_target < 0;
                 let m = MIDI_REF + 12.0 * libm::log2(f0 / A4_HZ);
-                let target = self.decide(m);
+                let folded = if fresh {m} else {self.fold(m)};
+                // How much nearer the pitch is to another note.
+                let away = |target: i32| libm::fabs(folded - target as f64) - libm::fabs(folded - self.nearest_allowed(folded) as f64);
+                // LabBand: the voice went on to another note while its pitch was not clear. The old note pulls it back no more (it did, by up to
+                // 2 semitones for 10 to 20 ms), and the new one comes as soon as the pitch stands.
+                self.gone = !fresh && away(self.prev_target) > LEFT_SEMITONES && (self.gone || libm::fabs(folded - self.heard) > if gap {LEFT_SEMITONES} else {JUMP_SEMITONES});
+                let target = if self.gone && libm::fabs(folded - self.last_pitch) < SETTLED_SEMITONES {self.gone = false; self.take(folded)} else {self.decide(m)};
                 let folded = self.fold(m);
                 // The note path carries ONLY the note offset (target vs the sung centre); it is glided by
                 // retune and rounded by smooth below — their cascade makes note changes S-curved, not
                 // stepped. The vibrato deviation is handled on a SEPARATE path (ring + flatten, after the
                 // filters) so neither knob can low-pass the anti-vibrato modulation away.
-                deviation_now = math::clamp(folded - self.m_slow, -FLATTEN_MAX_DEVIATION, FLATTEN_MAX_DEVIATION);
-                self.note_target = target as f64 - self.m_slow;
+                if !self.gone {
+                    deviation_now = math::clamp(folded - self.m_slow, -FLATTEN_MAX_DEVIATION, FLATTEN_MAX_DEVIATION);
+                    self.note_target = target as f64 - self.m_slow;
+                }
                 // `set_ease` hears the pitch one frame late, as BandLab does: then as much of a vibrato stays. A step is no vibrato.
                 let pitch = if fresh || libm::fabs(folded - self.heard) > SETTLED_SEMITONES {folded} else {self.heard};
                 // While the voice is on its way to another note, the old note pulls no more: in 15 ms it pulled the sound up to 20 cents away.
@@ -436,7 +469,7 @@ impl Autotune {
                 self.hangover += 1;
                 if self.hangover > HANGOVER_FRAMES {self.engaged = false;}
             }
-            if !self.engaged {self.note_target = 0.0; self.off_note = 0.0;}
+            if !self.engaged {self.note_target = 0.0; self.off_note = 0.0; deviation_now = 0.0; self.known = 0.0;}
         }
         // Retune glides the note offset on note changes; smooth then damps the whole correction so the
         // ratio stays steady; finally clamp to keep the pitch inside the current octave.
@@ -451,7 +484,7 @@ impl Autotune {
             self.correction = 0.0;
         }
         // Vibrato-flatten path: scaled by hardness, delayed to meet the shifter's output timing, applied
-        // outside the one-poles (see FLATTEN_DELAY_FRAMES). Unvoiced frames push 0 so it dies out quickly.
+        // outside the one-poles (see FLATTEN_DELAY_FRAMES).
         self.deviation_ring[self.deviation_head] = deviation_now;
         self.deviation_head = (self.deviation_head + 1) % DEVIATION_RING;
         let delayed = self.deviation_ring[(self.deviation_head + DEVIATION_RING - 1 - self.flatten_delay) % DEVIATION_RING];

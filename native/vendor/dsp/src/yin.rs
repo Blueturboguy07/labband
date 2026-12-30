@@ -1,5 +1,11 @@
 /// `find` looks no further than a dip under this.
-const DEEP: f64 = 0.03;
+pub const DEEP: f64 = 0.03;
+/// A dip at the period of the note that goes on may be less deep than a new one: a breath or a consonant hides it for a moment.
+pub const KEEP: f64 = 0.3;
+/// A dip further away counts only when it is under this part of the first one.
+const TRUER: f64 = 0.25;
+/// Periods with less difference than this belong to the same note (one semitone).
+pub const SAME: f64 = 0.06;
 
 pub struct Yin<const LAGS: usize> {
     difference: [f64; LAGS],
@@ -49,25 +55,36 @@ impl<const LAGS: usize> Yin<LAGS> {
     }
 
     /// The same as `advance` over all lags and `estimate` up to `max_lag - 1`, but it stops at the first dip that is deep,
-    /// or takes the deepest one up to half a period after a dip that is not.
-    pub fn find(&mut self, samples: &[f32], window: usize, min: usize, max_lag: usize, threshold: f64) -> (f64, f64) {
+    /// or takes the deepest one up to half a period after a dip that is not. `known` = the period of a note that goes on, 0 = none,
+    /// and `sure` = it was very clear once.
+    pub fn find(&mut self, samples: &[f32], window: usize, min: usize, max_lag: usize, threshold: f64, known: f64, sure: bool) -> (f64, f64) {
         self.reset();
         for lag in 1..=max_lag {
             let sum = distance(&samples[..window], &samples[lag..lag + window]);
             self.running += sum;
             self.difference[lag] = if self.running > 0.0 { sum * lag as f64 / self.running } else { 1.0 };
             let d = &self.difference;
-            if lag > min && d[lag - 1] < threshold && d[lag - 1] <= d[lag - 2] && d[lag - 1] <= d[lag] {
+            let old = libm::fabs(lag as f64 - 1.0 - known) < known * SAME;
+            if lag > min && d[lag - 1] < if old {KEEP} else {threshold} && d[lag - 1] <= d[lag - 2] && d[lag - 1] <= d[lag] {
                 // LabBand: a strong high partial makes small dips beside the deep one, up to a whole tone away from the note. So a dip that
                 // is not deep is no answer yet: the deepest one before the next octave is the note.
+                // In a room or through a phone one strong partial alone makes such a dip a half or a third of the period away. The dip of the
+                // note is then many times deeper, so further away only a dip like that counts. Not when a clear note goes on: beside a short
+                // consonant three periods can fit better than one.
                 let mut best = lag - 1;
-                let end = if d[best] < DEEP {lag} else {(best + best / 2).min(max_lag)};
-                for lag in lag + 1..=end {
+                let (half, mut end) = (best + best * 2 / 3, if d[best] < DEEP {lag} else {max_lag});
+                let mut lag = lag + 1;
+                while lag <= end {
                     let sum = distance(&samples[..window], &samples[lag..lag + window]);
                     self.running += sum;
                     self.difference[lag] = sum * lag as f64 / self.running;
-                    let d = &self.difference;
-                    if d[lag - 1] < d[best] && d[lag - 1] <= d[lag - 2] && d[lag - 1] <= d[lag] {best = lag - 1;}
+                    let (d, at) = (&self.difference, lag - 1);
+                    if d[at] < if at < half {d[best]} else {bottom(d, best) * TRUER} && d[at] <= d[at - 1] && d[at] <= d[lag] {
+                        best = at;
+                        if at >= half {end = (at + at / 4).min(max_lag);}
+                    }
+                    if lag == half && (old && sure || bottom(d, best) < DEEP) {break;}
+                    lag += 1;
                 }
                 return self.exact(samples, window, best);
             }
@@ -132,6 +149,12 @@ impl<const LAGS: usize> Yin<LAGS> {
     }
 }
 
+/// How deep a dip is between the lags. The period of a high note is short, and half a lag beside it the dip looks much less deep.
+fn bottom(d: &[f64], at: usize) -> f64 {
+    let (below, above) = (d[at - 1], d[at + 1]);
+    d[at] - (below - above) * (below - above) / (8.0 * (below - 2.0 * d[at] + above)).max(1.0e-12)
+}
+
 /// Sum of the squared differences, in parts so that the processor can work on several at a time.
 fn distance(a: &[f32], b: &[f32]) -> f64 {
     let mut sum = [0.0f32; 16];
@@ -162,7 +185,7 @@ mod tests {
             let mut quick: Yin<131> = unsafe { core::mem::zeroed() };
             full.reset();
             full.advance(&samples, 70, 130, usize::MAX);
-            let (a, b) = (full.estimate(6, 129, 0.15), quick.find(&samples, 70, 6, 130, 0.15));
+            let (a, b) = (full.estimate(6, 129, 0.15), quick.find(&samples, 70, 6, 130, 0.15, 0.0, false));
             assert!((a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-5, "{step}: {a:?} {b:?}");
         }
     }
