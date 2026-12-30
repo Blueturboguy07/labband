@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<devices>
+    <device name="Test Keyboard" manufacturer="publik" product="Keys">
+        <input-port name="what the test plays" />
+        <output-port name="what the keyboard sends" />
+    </device>
+</devices>

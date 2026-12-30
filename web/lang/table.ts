@@ -363,6 +363,9 @@ Channel # + # | Canal # + # | Canal # + #
 System Preference | Según el sistema | Padrão do sistema
 Connected MIDI Devices | Dispositivos MIDI conectados | Dispositivos MIDI conectados
 No MIDI Device | Ningún dispositivo MIDI | Nenhum dispositivo MIDI
+Bluetooth MIDI Devices | Dispositivos MIDI Bluetooth | Dispositivos MIDI Bluetooth
+Turn on Bluetooth and try again | Activa el Bluetooth e inténtalo de nuevo | Ative o Bluetooth e tente de novo
+Allow nearby devices in the phone settings to connect a Bluetooth keyboard | Permite los dispositivos cercanos en los ajustes del teléfono para conectar un teclado Bluetooth | Permita os dispositivos próximos nas configurações do celular para conectar um teclado Bluetooth
 Monitoring | Monitoreo | Monitoramento
 Hear yourself in your headphones while you record. | Escúchate en los auriculares mientras grabas. | Ouça você mesmo no fone enquanto grava.
 Track monitoring has been disabled to prevent audio feedback. Plug in your headphones to enable monitoring. | El monitoreo está desactivado para evitar acoples. Conecta auriculares para activarlo. | O monitoramento está desligado para evitar microfonia. Conecte um fone para ligar.

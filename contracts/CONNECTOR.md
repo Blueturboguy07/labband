@@ -73,6 +73,22 @@ A song without points gives the core the same text as before version 0.1.13. The
 9. When the microphone opens after a stream without it, playback goes on in the new stream.
 10. Each callback says when the microphone heard its first frame (`sc_input_time`), just before `sc_process` or `sc_hear`. This is one atomic number. On Android the callback never asks the phone for a time stamp: the command queue does it before a take (`look`).
 
+# Connector contract (Capacitor plugin `Midi`)
+
+MIDI keyboards (USB, Bluetooth, other apps). The connector does not read the bytes: `web/midi-in.ts` does it for both systems, and it plays, lights and records the notes.
+
+| Method | Answer | Meaning |
+|---|---|---|
+| `open()` | `{list: [{id, name}]}` | Listens to all keyboards from now on |
+| `bluetooth()` | `{found}` | Opens the list of the phone for Bluetooth keyboards. Rejects with `bluetooth_off` or `bluetooth_denied` (Android) |
+
+| Event | Data | Meaning |
+|---|---|---|
+| `bytes` | `{list: [{id, at, bytes}]}` | Bytes as a cable has them, in their order. A part can end in the middle of a message. `id`: the keyboard, or one of its plugs (`12/0`). `at`: the clock of the phone (ms) when the bytes came |
+| `keyboards` | `{list}` | A keyboard came or went. When one is gone, the page ends its notes |
+
+For the core, a wheel is a note below all keys, in `live.touch` and in the `hits` of a track: -1 = pitch bend, -2 = modulation. Its `vel` is 2 + its place: -1..1 is two semitones down or up, 0..1 is a vibrato of up to half a semitone. `vel` 0 puts it at rest.
+
 # Connector contract (Capacitor plugin `Camera`)
 
 Video Mix: a person films, and the core records the sound over a track. The types are in `web/camera.ts`. The formula is in `web/film.ts`. `web/host.ts` has a drawn camera for a browser.

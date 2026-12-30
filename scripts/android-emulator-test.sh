@@ -6,7 +6,7 @@ set -eu
 # ABI=armeabi-v7a = the library for phones with 32 bits. The emulator must be able to translate it.
 [ -z "${ABI:-}" ] || adb shell getprop ro.product.cpu.abilist
 # CLASSES="SoundTest" = only these tests.
-CLASSES=${CLASSES:-StudioTest BadPhoneTest ImportTest SoundTest SilentTest CameraTest FilmTest}
+CLASSES=${CLASSES:-StudioTest BadPhoneTest ImportTest SoundTest SilentTest CameraTest FilmTest MidiTest}
 adb install ${ABI:+--abi "$ABI"} -r -t "$1"
 adb shell dumpsys package com.publikhq.soundtest | grep primaryCpuAbi
 adb install -r -t "$2"
@@ -21,7 +21,7 @@ adb pull /sdcard/Android/data/com.publikhq.soundtest/files/shots shots || true
 adb logcat -d > logcat.txt
 cat instrument.txt
 echo "---- values from the tests"
-grep -E "StudioTest|Studio  |FATAL|F DEBUG" logcat.txt || true
+grep -E "StudioTest|MidiTest|Studio  |FATAL|F DEBUG" logcat.txt || true
 # `am instrument` ends with 0 even when a test fails.
 for class in $CLASSES; do grep -q "^OK (" instrument-$class.txt; done
 [ -f "${3:-}" ] || exit 0

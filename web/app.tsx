@@ -17,6 +17,7 @@ import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, shelf, son
 import { changed, language, leaveStudio, mayLeave, start, tidy, wipe } from './keep'
 import { useSound } from './engine'
 import { open, phone, rescue } from './native'
+import { openMidi } from './midi-in'
 import { applyRef } from './refs'
 import { SlotHost } from './routes'
 import { Arrange, removeTrack, rowSize } from './screens/Arrange'
@@ -223,6 +224,7 @@ async function boot() {
   if (!again && !still() && !seen()) ui.set({ slot: 'move', panel: 'first' })
   void watch()
   await open()
+  openMidi().catch(e => console.warn('midi', e))
   plugin.addListener('incoming', d => arrive(d.files))
   plugin.addListener('late', () => ui.set({ slot: 'import', panel: 'late' }))
   waitForFilm()

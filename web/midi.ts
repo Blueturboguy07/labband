@@ -1,5 +1,5 @@
 // Writes the notes of a track as a standard MIDI file (format 0, 480 ticks a beat).
-import { barSeconds, beatSeconds, loopSeconds, project, songEnd, type Project, type Track } from './store'
+import { barSeconds, beatSeconds, loopSeconds, project, songEnd, type Project, type Region, type Track } from './store'
 import { source } from './engine'
 import { drums, force, stepSeconds } from './packs/beats/song'
 import { isPhone, run, shareOut } from './studio'
@@ -25,10 +25,25 @@ export function hitsOf(t: Track, raw = false, p: Pick<Project, 'tempo' | 'beats'
   }
   return out.sort((a, b) => a.at - b.at)
 }
+/** The turns of the wheels in song time, for each copy of a loop. A region begins where its wheels stand, and behind it they are at rest. */
+export function wheelsOf(regions: Region[], p: Pick<Project, 'tempo' | 'beats' | 'note' | 'tracks'> = source()): { at: number; k: 0 | 1; v: number }[] {
+  const beat = beatSeconds(p), out: { at: number; k: 0 | 1; v: number }[] = []
+  for (const r of regions) if (r.wheels?.length) for (let base = r.start, end = r.start + loopSeconds(p, r); base < end - .001; base += r.dur) {
+    const stop = Math.min(base + r.dur, end)
+    for (const k of [0, 1] as const) {
+      const all = r.wheels.filter(w => w.k === k), first = all.findLast(w => w.t <= 0)?.v ?? 0, own = all.filter(w => w.t > 0 && base + w.t * beat < stop - .001)
+      if (first) out.push({ at: base, k, v: first })
+      for (const w of own) out.push({ at: base + w.t * beat, k, v: w.v })
+      if (own.at(-1)?.v ?? first) out.push({ at: stop, k, v: 0 })
+    }
+  }
+  return out.sort((a, b) => a.at - b.at)
+}
 export function midiFile(t: Track): Uint8Array {
   const p = project.get(), end = songEnd(p) - .001, ticks = 480 * p.tempo / 60, channel = t.kind === 'drums' ? 9 : 0
   const vlq = (n: number) => { const b = [n & 127]; while (n >>= 7) b.unshift(n & 127 | 128); return b }
   const events: [number, number[]][] = hitsOf(t).filter(h => h.at < end).flatMap(h => [[Math.round(h.at * ticks), [0x90 | channel, h.m, Math.max(1, Math.round(h.v * 127))]], [Math.round((h.at + h.dur) * ticks), [0x80 | channel, h.m, 0]]] as [number, number[]][])
+  for (const w of wheelsOf(t.regions)) if (w.at < end) { const n = Math.round(w.k ? w.v * 127 : 8192 + w.v * (w.v < 0 ? 8192 : 8191)); events.push([Math.round(w.at * ticks), w.k ? [0xb0 | channel, 1, n] : [0xe0 | channel, n & 127, n >> 7]]) }
   events.sort((a, b) => a[0] - b[0] || a[1][0] - b[1][0])
   const name = [...new TextEncoder().encode(t.name)].slice(0, 120), tempo = Math.round(6e7 / p.tempo)
   const body = [0, 0xff, 3, name.length, ...name, 0, 0xff, 0x51, 3, tempo >> 16 & 255, tempo >> 8 & 255, tempo & 255, 0, 0xff, 0x58, 4, p.beats, Math.log2(p.note), 24, 8]

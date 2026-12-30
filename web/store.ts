@@ -6,12 +6,14 @@ export { dbText, faderDb } from './rules'
 
 export type Wave = 'silent' | 'beat' | 'melody' | 'loud'
 export type Note = { t: number; d: number; m: number; v: number }   // beats from the region start, beats, MIDI number, 0..1
+/** A wheel of a MIDI keyboard moved. `k`: 0 = pitch bend, `v` -1..1; 1 = modulation, `v` 0..1. */
+export type Wheel = { t: number; k: 0 | 1; v: number }
 /** One recording of a part. `offset`: where the part starts in the sound file (below 0 = before the file starts). */
 export type Layer = Pick<Region, 'offset' | 'len' | 'gain' | 'tunes' | 'denoised'> & { clip: string }
 export type Region = { id: string; start: number; dur: number; wave: Wave
   /** Sound file, where the region starts in it (s) and its full length (s). Regions of the reference pictures have none. */
   clip?: string; offset?: number; len?: number
-  notes?: Note[]; pattern?: number
+  notes?: Note[]; pattern?: number; wheels?: Wheel[]
   gain?: number; fadeIn?: number; fadeOut?: number; transpose?: number; shift?: number; speed?: number; loop?: number; reversed?: boolean; denoised?: boolean; take?: boolean
   /** All recordings of this part, the used one too. `used` is its place in the list. */
   takes?: Layer[]; used?: number
@@ -281,11 +283,13 @@ export function dropTake(id: string, i: number) {
 const alone = (r: Region): Region => r.takes ? { ...r, takes: undefined, used: undefined, take: undefined } : r
 export const dropTakes = (id: string) => editRegion(id, { takes: undefined, used: undefined, take: undefined })
 export const dropAllTakes = (track: string) => edit({ tracks: project.get().tracks.map(t => t.id === track ? { ...t, regions: t.regions.map(alone) } : t) })
+/** The same turns of the wheels, `by` beats later. A turn before the start of a region stays: it says where the wheel stands at the start. */
+const later = (list: Wheel[] | undefined, by: number) => (list ?? []).map(w => ({ ...w, t: w.t + by }))
 /** The part of a region between two song times. The sound stays where it is. */
 export function part(r: Region, from: number, to: number): Region {
   const a = Math.max(0, from - r.start), b = Math.max(0, r.start + r.dur - to), k = r.speed ?? 1
   return { ...r, start: r.start + a, dur: r.dur - a - b, offset: (r.offset ?? 0) + (r.reversed ? b : a) * k, takes: takesBy(r, (r.reversed ? b : a) * k), fadeIn: a ? 0 : r.fadeIn, fadeOut: b ? 0 : r.fadeOut,
-    notes: r.notes?.map(n => ({ ...n, t: n.t - a / beatSeconds(project.get()) })).filter(n => n.t > -.01) }
+    notes: r.notes?.map(n => ({ ...n, t: n.t - a / beatSeconds(project.get()) })).filter(n => n.t > -.01), ...(r.wheels && { wheels: later(r.wheels, -a / beatSeconds(project.get())) }) }
 }
 /** Moves one end of a region. It cannot go past the end of its sound. */
 export function trim(r: Region, end: 'start' | 'end', d: number, least: number): Region {
@@ -293,7 +297,7 @@ export function trim(r: Region, end: 'start' | 'end', d: number, least: number):
   const before = r.reversed ? left : r.notes ? Infinity : off, after = r.reversed ? off : left
   if (end === 'end') { const add = Math.min(after, Math.max(least - r.dur, d)); return { ...r, dur: r.dur + add, offset: r.reversed ? (r.offset ?? 0) - add * k : r.offset, takes: r.reversed ? takesBy(r, -add * k) : r.takes } }
   const cut = Math.max(-r.start, -before, Math.min(r.dur - least, d))
-  return { ...r, start: r.start + cut, dur: r.dur - cut, offset: r.reversed ? r.offset : (r.offset ?? 0) + cut * k, takes: r.reversed ? r.takes : takesBy(r, cut * k), notes: r.notes?.map(n => ({ ...n, t: n.t - cut / beatSeconds(project.get()) })) }
+  return { ...r, start: r.start + cut, dur: r.dur - cut, offset: r.reversed ? r.offset : (r.offset ?? 0) + cut * k, takes: r.reversed ? r.takes : takesBy(r, cut * k), notes: r.notes?.map(n => ({ ...n, t: n.t - cut / beatSeconds(project.get()) })), ...(r.wheels && { wheels: later(r.wheels, -cut / beatSeconds(project.get())) }) }
 }
 /** Slice can cut this region at `at`, also in a copy of its loop. The reference app never cuts a drum pattern. */
 export const cuts = (p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>, r: Region, at: number) => r.pattern === undefined && at > r.start + SHORT && at < r.start + loopSeconds(p, r) - SHORT
@@ -341,7 +345,10 @@ function placeNotes(t: Track, r: Region, join: boolean) {
   const beat = beatSeconds(project.get()), all = [...own, r], start = Math.min(...all.map(q => q.start)), end = Math.max(...all.map(q => q.start + q.dur))
   // Hidden notes (before the start or after the end of a cut region) stay out.
   const notes = all.flatMap(q => q.notes!.filter(n => n.t > -.01 && n.t * beat < q.dur - .001).map(n => ({ ...n, t: n.t + (q.start - start) / beat }))).sort((x, y) => x.t - y.t)
-  const one = { ...own[0], start, dur: end - start, notes }
+  // The new turns of a wheel take the place of the old ones from the first to the last.
+  const fresh = r.wheels ?? [], span = [0, 1].map(k => { const t = fresh.filter(w => w.k === k).map(w => w.t + (r.start - start) / beat); return [Math.min(...t), Math.max(...t)] })
+  const wheels = [...own.flatMap(q => later(q.wheels, (q.start - start) / beat)).filter(w => w.t < span[w.k][0] || w.t > span[w.k][1]), ...later(fresh, (r.start - start) / beat)].sort((x, y) => x.t - y.t)
+  const one = { ...own[0], start, dur: end - start, notes, ...(wheels.length && { wheels }) }
   edit({ tracks: project.get().tracks.map(x => x.id === t.id ? { ...x, regions: [...x.regions.filter(q => !own.includes(q)), one] } : x) })
   project.set({ selectedTrack: t.id, selectedRegion: one.id })
 }
@@ -350,7 +357,7 @@ function placeNotes(t: Track, r: Region, join: boolean) {
 /** The start mark: where Play or Record was pressed last. */
 let playFrom = 0, tapped = -1e9
 export const unmark = () => { playFrom = 0; tapped = -1e9 }
-export const lastTake = { start: 0, track: null as string | null, notes: [] as Note[] }
+export const lastTake = { start: 0, track: null as string | null, notes: [] as Note[], wheels: [] as Wheel[] }
 /** These tracks record notes, not sound. */
 const NOTES: Record<string, string> = { instrument: 'virtualInstruments', sampler: 'sampler', looper: 'looper' }
 /** The pad that records now. With the lock closed it goes on without the finger. */
@@ -393,7 +400,7 @@ export async function record() {
     const on = await engine.ready().finally(() => { arming = false }), q = project.get()
     if (!on || q.transport !== 'stopped' || !q.tracks.some(t => t.id === id)) return
   }
-  Object.assign(lastTake, { start: now, track: id, notes: [] })
+  Object.assign(lastTake, { start: now, track: id, notes: [], wheels: [] })
   playFrom = now
   // A singer reads the lyrics during the take (report 6242933d). An instrument needs its own page.
   const reads = !panel && [ui.get().screen, ui.get().slot].includes('lyrics')
@@ -436,7 +443,7 @@ export async function stop() {
     // In a cycle all rounds play together, from the start of the cycle.
     const start = round ? a : lastTake.start, len = round ? long : dur, shift = (lastTake.start - start) / beat
     const notes = lastTake.notes.map(n => ({ ...n, t: q(n.t + shift), d: n.d || Math.max(.05, len / beat - n.t - shift) })).filter(n => n.t > -.01)
-    return placeNotes(target, { id: freshId(), start, dur: len, wave: 'silent', notes }, p.settings.overdub)
+    return placeNotes(target, { id: freshId(), start, dur: len, wave: 'silent', notes, ...(lastTake.wheels.length && { wheels: later(lastTake.wheels, shift) }) }, p.settings.overdub)
   }
   if (!take) return
   endTake(target, take.clip, lastTake.start, dur, p)
