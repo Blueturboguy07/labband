@@ -295,7 +295,7 @@ impl Audio {
                       if let (Some(s), Some(o)) = (&mut t.strip, self.plan.tracks.iter().find(|o| o.id == t.id).and_then(|o| o.strip.as_ref())) { s.after(o); s.voices.after(&o.voices) }
                       if self.playing && self.counting < WARMUP && self.taking != Some(t.id) { t.warm(self.pos, plan.cycle) } }
                 }
-                for t in plan.tracks.iter_mut().filter(|t| t.pieces.iter().any(|q| q.flow.is_some())) { if let Some(s) = &mut t.strip { s.moved(self.pos - was) } }
+                for t in &mut plan.tracks { if let Some(s) = &mut t.strip { if t.pieces.iter().any(|q| q.flow.is_some()) { s.moved(self.pos - was) } else if plan.scale != 1.0 { s.anew(plan.scale) } } }
                 let old = std::mem::replace(&mut self.plan, plan);
                 self.discard(Trash::Plan(old));
             }

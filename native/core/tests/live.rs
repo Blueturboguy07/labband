@@ -95,6 +95,31 @@ fn a_stretched_sound_does_not_click() {
     assert!(bad.is_empty(), "{bad:?}");
 }
 
+/// A new tempo during Play stretches the sounds of the song. It goes on without a click, and a note that is held ends where it ends in the new time.
+#[test]
+fn a_new_tempo_while_playing_does_not_click() {
+    let d = Deck::new("tempo");
+    let set = |scale: f64, t: Value| { d.say(json!({"cmd": "session.set", "scale": scale, "song": {"tracks": [t], "beat": 0.5, "beats": 4, "master": 0.70795, "end": 12.0}})); };
+    let mut bad = vec![];
+    for (name, tune) in [("sound", json!(null)), ("AutoPitch", json!({"key": 0, "scale": "Chromatic", "amount": 1, "effect": "Classic"}))] { for speed in [121.0 / 120.0, 0.5, 1.6] {
+        let song = |speed: f64| { let mut t = d.track("a", &json!([])); t["pitch"] = tune.clone(); t["audio"][0]["speed"] = json!(speed); t["audio"][0]["dur"] = json!(12.0 / speed); t };
+        set(1.0, song(1.0));
+        let (still, change) = d.click(|_| set(1.0 / speed, song(speed)), |_| ());
+        println!("{name}, {speed:.3} x {still:6.1} {change:6.1}");
+        if change > -40.0 && change > still + 3.0 { bad.push(format!("{name}, {speed:.3} x")) }
+    } }
+    for speed in [0.5, 2.0] {
+        // 3 s long, and the tempo changes after 1 s.
+        let song = |speed: f64| json!({"id": "a", "vol": 0.6, "pan": 0.5, "sound": {"k": "keys", "inst": "Suspended 5th"}, "hits": [[0.5 / speed, 3.0 / speed, 57, 0.8]]});
+        set(1.0, song(1.0)); d.say(json!({"cmd": "transport.play", "at": 0})); d.hear(1.5); set(1.0 / speed, song(speed));
+        let (x, end) = (d.hear(6.0), 2.0 / speed); d.say(json!({"cmd": "transport.stop"})); d.hear(3.0);
+        let at = |a: f64| rms(&x[(a * 48_000.0) as usize..][..4800]);
+        println!("held note, {speed} x: before its end {:.4}, 1.2 s behind it {:.4}", at(end - 0.2), at(end + 1.2));
+        if at(end - 0.2) < 0.01 || at(end + 1.2) > at(end - 0.2) * 0.1 { bad.push(format!("held note, {speed} x")) }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
 /// A muted track costs nothing after its last echo, and it comes back without old sound.
 #[test]
 fn a_silent_track_rests_and_comes_back_clean() {

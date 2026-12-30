@@ -555,6 +555,11 @@ impl Voices {
     pub fn chase(&mut self, before: &[Hit]) { for (w, x) in WHEELS.iter().zip(&mut self.wheels.tape) { *x = before.iter().rev().find(|h| h.note == *w).map_or(0.0, |h| h.vel - 2.0) } }
     /// All notes fade out (stop, jump).
     pub fn quiet(&mut self) { self.due = i64::MIN; self.wheels.tape = [0.0; 2]; for t in self.tones.iter_mut().filter(|t| t.on && !t.live) { t.free() } for s in self.shots.iter_mut().filter(|s| s.on && !s.live) { s.freed = true; s.left = -1 } }
+    /// The song has another tempo: the notes that sound now end where they end in the new time.
+    pub fn pace(&mut self, k: f64) {
+        let left = self.tones.iter_mut().filter(|t| t.on && !t.live && !t.freed).map(|t| &mut t.left).chain(self.shots.iter_mut().filter(|s| s.on && !s.live && !s.freed).map(|s| &mut s.left));
+        for x in left { *x = (*x as f64 * k).round() as i64 }
+    }
     /// The track gets another sound. The notes go on in it, but a note of another body ends: a string cannot go on with the numbers of a piano.
     /// The old sound plays on for 5 ms and goes down while the new one comes up. So nothing jumps, and a sample that did not change stays as it is.
     pub fn change(&mut self, old: &Sound, new: &Sound) {

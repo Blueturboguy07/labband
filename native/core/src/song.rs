@@ -253,6 +253,8 @@ impl Strip {
     }
     /// The time of the song has a new scale (a stretched sound with a new speed): this is no jump.
     pub fn moved(&mut self, by: i64) { if let Some(p) = &mut self.next { *p += by } }
+    /// The song has another tempo, so its clips are new sounds: the place where the old ones went on means nothing in them. The last sample goes over into the new ones without a click.
+    pub fn anew(&mut self, scale: f64) { (self.next, self.ghost) = (None, None); self.voices.pace(scale) }
     pub fn delay(&self) -> i64 { self.pitch.as_ref().map_or(0, |p| p.delay()) }
     /// Takes over the settings of the plan.
     pub fn follow(&mut self, t: &Track) {
