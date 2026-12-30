@@ -101,14 +101,14 @@ pub fn zip_take(path: &Path, e: &Entry, to: &Path) -> Res<()> {
 
 // ---- sound files ----
 /// A sound file without compression. Reads the first two channels.
-pub struct Pcm { file: BufReader<File>, start: u64, pub frames: u64, channels: usize, pub rate: u32, bits: usize, float: bool, /** Tempo that some programs write into a loop file. */ pub tempo: Option<f32> }
+pub struct Pcm { file: BufReader<File>, start: u64, pub frames: u64, /** So many bytes of sound can still come: after them a WAV file has names and pictures. */ left: u64, channels: usize, pub rate: u32, bits: usize, float: bool, /** Tempo that some programs write into a loop file. */ pub tempo: Option<f32> }
 impl Pcm {
     /// Numbers as the phone decodes them (M4A, MP3 …): floats, or whole numbers with 16 bits.
     pub fn raw(path: &Path, rate: u32, channels: usize, bits: usize) -> Res<Self> {
         if !matches!(bits, 16 | 32) { return Err("bad_format".into()) }
         let file = File::open(path).map_err(err)?;
         let frames = file.metadata().map_err(err)?.len() / (bits / 8 * channels) as u64;
-        Ok(Self { file: BufReader::with_capacity(1 << 18, file), start: 0, frames, channels, rate, bits, float: bits == 32, tempo: None })
+        Ok(Self { file: BufReader::with_capacity(1 << 18, file), start: 0, frames, left: 0, channels, rate, bits, float: bits == 32, tempo: None })
     }
     /// None = not a WAV file that we read here.
     pub fn wav(path: &Path) -> Res<Option<Self>> {
@@ -138,13 +138,18 @@ impl Pcm {
         let ok = matches!((tag, bits), (1, 8 | 16 | 24 | 32) | (3, 32 | 64)) && (1..=8).contains(&channels) && (8_000..=192_000).contains(&rate);
         if !ok { return Ok(None) }
         file.seek(SeekFrom::Start(start)).map_err(err)?;
-        Ok(Some(Self { file: BufReader::with_capacity(1 << 18, file), start, frames: size / (channels * bits / 8) as u64, channels, rate, bits, float: tag == 3, tempo }))
+        Ok(Some(Self { file: BufReader::with_capacity(1 << 18, file), start, frames: size / (channels * bits / 8) as u64, left: 0, channels, rate, bits, float: tag == 3, tempo }))
     }
-    fn seek(&mut self, frame: u64) -> Res<()> { self.file.seek(SeekFrom::Start(self.start + frame.min(self.frames) * (self.channels * self.bits / 8) as u64)).map(|_| ()).map_err(err) }
+    fn seek(&mut self, frame: u64) -> Res<()> {
+        let (frame, step) = (frame.min(self.frames), (self.channels * self.bits / 8) as u64);
+        self.left = (self.frames - frame) * step;
+        self.file.seek(SeekFrom::Start(self.start + frame * step)).map(|_| ()).map_err(err)
+    }
     /// The next frames, left and right.
     fn read(&mut self, frames: usize, l: &mut Vec<f32>, r: &mut Vec<f32>) -> Res<usize> {
         let width = self.bits / 8; let step = width * self.channels;
-        let mut b = vec![0u8; frames * step];
+        let mut b = vec![0u8; ((frames * step) as u64).min(self.left) as usize];
+        self.left -= b.len() as u64;
         let mut have = 0;
         while have < b.len() { let n = self.file.read(&mut b[have..]).map_err(err)?; if n == 0 { break } have += n }
         let n = have / step;
@@ -174,10 +179,11 @@ const EDGE: f64 = 0.15;
 /// Takes a sound file apart into the regions that sound. The silence between them needs no room on the phone.
 /// `whole`: one file from the start to the end.
 pub fn stem(src: &mut Pcm, whole: bool, name: &mut dyn FnMut() -> (String, PathBuf), tell: &mut dyn FnMut(f32)) -> Res<Stem> {
-    const CELL: f64 = 0.01; const QUIET: f32 = 2.0 / 32_768.0;
+    const QUIET: f32 = 2.0 / 32_768.0;
     if src.frames < 64 { return Err("empty_file".into()) }
     // First look: loud places, one or two channels, peak, sketch.
-    let cell = (src.rate as f64 * CELL) as usize;
+    // About 0.01 s. The true length: at 22,050 Hz the places were 0.5 s off at the end of a song.
+    let cell = src.rate as usize / 100; let time = cell as f64 / src.rate as f64;
     let (mut loud, mut stereo, mut peak, mut sketch): (Vec<bool>, bool, f32, Vec<[f32; 2]>) = (vec![], false, 0.0, vec![]);
     let (mut l, mut r, mut at) = (Vec::new(), Vec::new(), 0u64);
     src.seek(0)?;
@@ -195,7 +201,7 @@ pub fn stem(src: &mut Pcm, whole: bool, name: &mut dyn FnMut() -> (String, PathB
     let frames = at; // the header can promise more
     let mut spans: Vec<(f64, f64)> = vec![];
     for (i, _) in loud.iter().enumerate().filter(|x| *x.1) {
-        let (a, b) = (i as f64 * CELL, (i + 1) as f64 * CELL);
+        let (a, b) = (i as f64 * time, (i + 1) as f64 * time);
         match spans.last_mut() { Some(s) if a - s.1 < GAP => s.1 = b, _ => spans.push((a, b)) }
     }
     let re = Resampler::new(src.rate);

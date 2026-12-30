@@ -285,6 +285,35 @@ fn other_commands_do_not_wait_for_an_import() {
     assert!(clips[0].len() > 40 * 48_000 * 8 && clips[0] == clips[1], "16 bits in half the room are the same sound");
 }
 
+/// Some programs write names and a picture behind the sound. They came in as a loud noise at the end of the track.
+#[test]
+fn nothing_behind_the_sound_comes_in() {
+    let d = Desk::new();
+    let x: Sound = (0..48_000).map(|i| [(i as f32 * 0.05).sin() * 0.1; 2]).collect();
+    let mut b = wav16(&x, 48_000);
+    b.extend(b"id3 "); b.extend(40_000u32.to_le_bytes()); b.extend((0..40_000u32).map(|i| (i * 7_919 >> 3) as u8));
+    for whole in [true, false] {
+        let file = d.put("a.wav", &b);
+        let r = d.cmd(json!({"cmd": "bring.sound", "file": file, "whole": whole}));
+        assert_eq!(r["seconds"], 1.0);
+        let got = bring::floats(&d.dir.join(format!("clips/{}.wav", r["parts"][0]["clip"].as_str().unwrap())));
+        assert!(got.len() == 48_000 && got.iter().all(|s| s.abs() < 0.11));
+    }
+}
+
+/// At 22,050 Hz the places of the regions were too late, more and more: a sound at 200 s lost its first 0.3 s.
+#[test]
+fn a_late_sound_keeps_its_start() {
+    let d = Desk::new();
+    for rate in [22_050u32, 44_100] {
+        let x: Sound = (0..rate as usize * 201).map(|i| [if i >= rate as usize * 200 { 0.2 } else { 0.0 }; 2]).collect();
+        let r = d.sound("a.wav", &wav16(&x, rate));
+        let (at, clip) = (r["parts"][0]["at"].as_f64().unwrap(), bring::floats(&d.dir.join(format!("clips/{}.wav", r["parts"][0]["clip"].as_str().unwrap()))));
+        let first = at + clip.iter().position(|s| *s > 0.1).unwrap() as f64 / 48_000.0;
+        assert!((first - 200.0).abs() < 0.001, "{rate} Hz: {first}");
+    }
+}
+
 #[test]
 fn reads_midi_files() {
     let d = Desk::new();
