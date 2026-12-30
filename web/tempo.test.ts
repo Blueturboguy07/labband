@@ -1,8 +1,16 @@
-// A beat starts a song: LabBand asks for its tempo, and the beat keeps its speed.
+// A beat starts a song: LabBand asks for its tempo, and the beat keeps its speed. At the end: a new tempo while the song plays and while it stands still.
 import { strict as is } from 'node:assert'
 import { createServer } from 'vite'
 
 const none = () => {}, events = { addEventListener: none, removeEventListener: none }
+/** The core: it writes down what it gets, and `hold` keeps back its answer to a song. */
+const sent: { cmd: string; scale?: number; at?: number; song?: { beat: number } }[] = [], hears: Record<string, (d: unknown) => void> = {}
+let hold: Promise<void> | null = null, frame: () => void = none
+const reply = JSON.stringify({ ok: true, result: null, state: { recording: false, monitor: false, notice: null, route: { name: '', headphones: false, bluetooth: false }, latency: { outMs: 0 } } })
+const calls: Record<string, (o: any) => Promise<unknown>> = { command: async ({ json }: { json: string }) => { const c = JSON.parse(json); if (/^(session.set|transport)/.test(c.cmd)) sent.push(c); if (c.cmd === 'session.set') await hold; return { reply } }, start: async () => ({ reply, mic: true }), volume: async () => ({ volume: 1 }) }
+Object.assign(globalThis, { CapacitorCustomPlatform: { name: 'android', plugins: {} }, requestAnimationFrame: (f: () => void) => { frame = f; return 1 }, cancelAnimationFrame: () => { frame = none }, Capacitor: {
+  PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }] }],
+  nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: (_: string, _name: string, o: { eventName: string }, cb: (d: unknown) => void) => { hears[o.eventName] = cb; return '1' } } })
 Object.assign(globalThis, events, { window: globalThis, location: { hash: '' }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none, removeItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
@@ -28,5 +36,28 @@ await ask(140); const was = JSON.stringify(project.get().tracks)
 takeTempo(140); is.deepEqual([project.get().tempo, JSON.stringify(project.get().tracks), project.get().past.length], [140, was, 1])
 undo(); is.deepEqual([project.get().tempo, JSON.stringify(project.get().tracks)], [120, was])
 edit({ tempo: 140 }); is.ok(JSON.stringify(project.get().tracks) !== was, 'by hand it stretches, as before')
-await vite.close()
+
+// The song plays: the core gets the new place together with the new song. A place that came alone was old when the sounds were ready, and the song went back to it.
+const [native, sound, { clock, play, stop }] = await Promise.all(['/native.ts', '/engine.ts', '/store.ts'].map(f => vite.ssrLoadModule(f)))
+sound.useSound(native.phone); await native.open()
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), names = () => sent.splice(0).map(c => c.cmd + (c.scale && c.scale !== 1 ? ` x${+c.scale.toFixed(3)}` : ''))
+const report = (position: number) => { hears.live({ json: JSON.stringify({ position, playing: true, recording: false, counting: 0, monitor: false, rounds: 0, input: 0, left: 0, right: 0, tuner: {}, progress: 100 }) }); frame() }
+const near = (at: number, why: string) => is.ok(Math.abs(clock.get() - at) < .25, `${why}: ${clock.get()}, not ${at}`)
+project.set({ tempo: 120, tracks: [track('t', 'beat', 1, [region('r')])], past: [], future: [] }); clock.set(10)
+play(); await wait(60); report(10); names()
+let done = none; hold = new Promise(r => { done = r })
+edit({ tempo: 100 }); await wait(400)
+is.deepEqual(names(), ['session.set x1.2'], 'one command with the song and the place')
+report(10.4); near(12.4, 'until the core has the new song, its reports count in the old time')
+done(); hold = null; await wait(300); report(13); near(13, 'then they count again')
+undo(); await wait(100); is.deepEqual(names(), ['session.set x0.833']); near(13.1 / 1.2, 'Undo')
+await stop(); names()
+// It stands still: a held + gives the core one song, when the finger has stopped. Play does not wait for that.
+clock.set(10); await wait(100); names()
+for (let i = 1; i <= 6; i++) { edit({ tempo: 120 + i }); await wait(100) }
+is.deepEqual(names(), [], 'the + is still down'); await wait(400); is.deepEqual(names(), ['session.set x0.952'])
+edit({ tempo: 60 }); play(); await wait(60)
+is.equal(sent[0]?.song?.beat, 1, 'Play has the new tempo'); is.ok(Math.abs(sent[1]?.at! - 20) < .01, 'and starts at the same bar'); is.deepEqual(names(), ['session.set x2.1', 'transport.play'])
+await stop(); await vite.close()
 console.log('tempo ok')
+process.exit(0)
