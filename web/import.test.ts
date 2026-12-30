@@ -17,5 +17,8 @@ is.match(fault('not_found', 'mp3, FileNotFoundException'), /Choose it again/)
 is.match(fault('busy', 'busy'), /Another window/)
 // Both places that open one sound take their text from say().
 for (const f of ['packs/edit/project.tsx', 'packs/beats/browse.tsx']) is.ok(!readFileSync(`${import.meta.dirname}/${f}`, 'utf8').includes('This file does not open'), f)
+// A slow phone: 6 s in the decoder, 6 s in the core. The bar goes on all the time and is not at its end before the file.
+const { importBar } = await vite.ssrLoadModule('/native.ts'), bars = Array.from({ length: 12 }, (_, s) => importBar(s * 1000, Math.min(1, s / 6), Math.max(0, (s - 6) / 6)))
+is.ok(bars.every((b: number, i: number) => !i || b > bars[i - 1]) && bars[11] < .97, `${bars}`)
 await vite.close()
 console.log('import ok')

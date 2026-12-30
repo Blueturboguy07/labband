@@ -159,6 +159,16 @@ class ImportTest {
                 assertEquals("${file.name}: one packet at a time", emptySet<String>(), BeatDecoder.alone)
                 assertTrue("${file.name}: another sound", one.readBytes().contentEquals(many.readBytes()))
                 assertEquals(1.0, told, .03)
+                // The import takes 16 bits: half the room, the same numbers.
+                val small = File(folder, "small.raw")
+                assertEquals(slow.copy(bits = 16), BeatDecoder.decode(context, Uri.fromFile(file), small, small = true))
+                val (whole, floats) = listOf(small, one).map { ByteBuffer.wrap(it.readBytes()).order(ByteOrder.LITTLE_ENDIAN) }.let { it[0].asShortBuffer() to it[1].asFloatBuffer() }
+                assertEquals(floats.limit(), whole.limit())
+                for (i in 0 until whole.limit()) if (whole[i] / 32768f != floats[i]) fail("${file.name}: sample $i is ${whole[i]} and not ${floats[i]}")
+                // A file with a damaged middle, chosen two times. The next good file is as quick as before.
+                val bad = File(folder, "bad.${file.extension}").apply { writeBytes(file.readBytes().also { b -> for (i in b.size / 2 until b.size / 2 + 3000) b[i] = (i * 31).toByte() }) }
+                repeat(2) { runCatching { BeatDecoder.decode(context, Uri.fromFile(bad), small) } }
+                assertEquals("${file.name}: slow after a damaged file", emptySet<String>(), BeatDecoder.alone)
             }
         } finally { folder.deleteRecursively() }
     }

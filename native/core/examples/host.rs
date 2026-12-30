@@ -56,7 +56,10 @@ fn main() {
     }) };
     engine.command(r#"{"cmd":"route.set","name":"Speaker","headphones":false,"bluetooth":false,"latencyMs":0}"#);
     let (tx, rx) = mpsc::channel::<(String, String)>();
-    let worker = { let engine = engine.clone(); std::thread::spawn(move || for (id, text) in rx { say(&id, &engine.command(&text)) }) };
+    let worker = { let engine = engine.clone(); std::thread::spawn(move || for (id, text) in rx {
+        // As on Android: a file that comes in has a thread of its own.
+        if text.contains(r#""cmd":"bring.sound""#) || text.contains(r#""cmd":"clip.import""#) { let engine = engine.clone(); std::thread::spawn(move || say(&id, &engine.command(&text))); } else { say(&id, &engine.command(&text)) }
+    }) };
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let Some((id, text)) = line.split_once(' ') else { continue };
         let word: Vec<&str> = text.split(' ').collect();

@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.provider.OpenableColumns
 import android.system.ErrnoException
 import android.system.Os
@@ -210,10 +211,20 @@ internal class Studio private constructor(private val context: Context) {
         .filter { it.clientAudioSource == MediaRecorder.AudioSource.VOICE_RECOGNITION }.let { all -> all.isNotEmpty() && all.all { it.isClientSilenced } }
 
     /** Runs `clip.import` for a decoded file. */
-    private fun load(raw: File, format: BeatDecoder.Result, name: String): String = command(
+    private fun load(raw: File, format: BeatDecoder.Result, name: String): String = bring(
         JSONObject().put("cmd", "clip.import").put("path", raw.path).put("rate", format.rate)
-            .put("channels", format.channels).put("name", name).toString()
+            .put("channels", format.channels).put("bits", format.bits).put("name", name).toString()
     )
+
+    /**
+     * `clip.import` and `bring.sound`: a song needs seconds on a slow phone. They run on the thread of the caller, so Play, the save of the song and all other work of `queue` do not wait.
+     * The core uses many threads for it, and they get the priority of the caller: the page comes first.
+     */
+    fun bring(json: String): String {
+        if (core == 0L) try { queue.submit { open() }.get() } catch (e: Exception) { return """{"ok":false,"error":"no_engine"}""" }
+        Process.setThreadPriority(5)
+        return String(Native.command(core, json.toByteArray()))
+    }
 
     /** The details of the open streams, for tests. */
     fun describe(): String = String(Native.describe())
@@ -260,7 +271,7 @@ internal class Studio private constructor(private val context: Context) {
     }
 
     /** Decodes on the thread of the caller. Returns the reply of `clip.import`. */
-    fun importAudio(uri: Uri, done: (Result<String>) -> Unit) {
+    fun importAudio(uri: Uri, tell: (Double) -> Unit = {}, done: (Result<String>) -> Unit) {
         // Not in the cache: a phone with little space empties it, also while the app is open.
         val folder = File(projectDir, "import").apply { mkdirs() }
         val raw = File(folder, "beat-${UUID.randomUUID()}.f32")
@@ -269,28 +280,24 @@ internal class Studio private constructor(private val context: Context) {
         val format = try {
             try {
                 if (stream(uri)) throw BeatDecoder.Unknown(IOException("a stream"))
-                BeatDecoder.decode(context, uri, raw)
+                BeatDecoder.decode(context, uri, raw, small = true, tell = tell)
             } catch (e: BeatDecoder.Unknown) {
                 copyIn(uri, copy)
-                BeatDecoder.decode(context, Uri.fromFile(copy), raw)
+                BeatDecoder.decode(context, Uri.fromFile(copy), raw, small = true, tell = tell)
             }
         } catch (e: Exception) {
             raw.delete()
             val fault = ImportFault.unheard(e, end, copy.takeIf { it.isFile })
             if (e !is BeatDecoder.Unknown) { copy.delete(); return done(Result.failure(fault)) }
             // The core reads some WAV files that Android does not know.
-            return post {
-                val answer = runCatching { wav(copy, displayName(uri)) }.getOrNull()
-                copy.delete()
-                done(if (answer != null) Result.success(answer) else Result.failure(fault))
-            }
+            val answer = runCatching { wav(copy, displayName(uri)) }.getOrNull()
+            copy.delete()
+            return done(if (answer != null) Result.success(answer) else Result.failure(fault))
         }
         copy.delete()
-        post {
-            val result = runCatching { load(raw, format, displayName(uri)) }
-            raw.delete()
-            done(result)
-        }
+        val result = runCatching { load(raw, format, displayName(uri)) }
+        raw.delete()
+        done(result)
     }
 
     /** True when nobody can jump in the data. Android 9 opens such a file and then loses its end without an error. */
@@ -309,7 +316,7 @@ internal class Studio private constructor(private val context: Context) {
 
     /** The reply of `clip.import` for a WAV file, or null when it is none. */
     private fun wav(file: File, name: String): String? {
-        val answer = JSONObject(command(JSONObject().put("cmd", "bring.sound").put("file", "import/${file.name}").put("whole", true).toString()))
+        val answer = JSONObject(bring(JSONObject().put("cmd", "bring.sound").put("file", "import/${file.name}").put("whole", true).toString()))
         if (!answer.optBoolean("ok")) return if ("os error 28" in answer.optString("error")) answer.toString() else null
         val part = answer.getJSONObject("result").getJSONArray("parts").getJSONObject(0)
         return answer.put("result", JSONObject().put("clip", part["clip"]).put("name", name).put("seconds", part["seconds"])).toString()

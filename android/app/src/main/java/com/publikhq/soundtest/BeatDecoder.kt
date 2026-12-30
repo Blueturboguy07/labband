@@ -49,12 +49,12 @@ internal class ImportFault(val code: String, facts: String) : IOException(facts)
     }
 }
 
-/** Decodes an audio file to raw interleaved float32 little-endian, piece by piece. */
+/** Decodes an audio file to raw interleaved numbers, little-endian, piece by piece: float32, or 16 bits when the caller takes them (`small`) and the decoder gives them. */
 internal object BeatDecoder {
-    /** `startUs`: the time of the first data. `delayUs`: the decoder left out so much silence at the start. */
-    data class Result(val rate: Int, val channels: Int, val frames: Long, val startUs: Long = 0, val delayUs: Long = 0)
+    /** `startUs`: the time of the first data. `delayUs`: the decoder left out so much silence at the start. `bits`: of each number in the file, 32 = float. */
+    data class Result(val rate: Int, val channels: Int, val frames: Long, val startUs: Long = 0, val delayUs: Long = 0, val bits: Int = 32)
 
-    /** The floats need about 23 MB of the disk per minute. */
+    /** The floats need about 23 MB of the disk per minute, 16 bits half of it. */
     private const val MAX_SECONDS = 60 * 60
     private const val STALL_MS = 10_000L
 
@@ -64,13 +64,16 @@ internal object BeatDecoder {
     /** A decoder of this phone that does not take [Pack], until the app starts again. */
     @Volatile var alone = emptySet<String>()
         private set
+    /** Files (their lengths) that came in only one packet at a time, since the last file that came in with [Pack]. One can be damaged: that says nothing about the decoder, and before, all next files were slow. */
+    private val odd = HashMap<String, Set<Long>>()
+    private const val ODD = 3
 
-    /** Ends at the time `until` (µs). `check` can stop the work with an error. `tell` hears 0..1 of the file, at most 50 times. */
-    fun decode(context: Context, uri: Uri, target: File, until: Long = Long.MAX_VALUE, check: () -> Unit = {}, tell: (Double) -> Unit = {}): Result =
-        decode(context, uri, target, until, check, tell, until == Long.MAX_VALUE) ?: decode(context, uri, target, until, check, tell, false)!!
+    /** Ends at the time `until` (µs). `check` can stop the work with an error. `small`: the caller also takes 16 bits. `tell` hears 0..1 of the file, at most 50 times. */
+    fun decode(context: Context, uri: Uri, target: File, until: Long = Long.MAX_VALUE, check: () -> Unit = {}, small: Boolean = false, tell: (Double) -> Unit = {}): Result =
+        decode(context, uri, target, until, check, small, tell, until == Long.MAX_VALUE) ?: decode(context, uri, target, until, check, small, tell, false)!!
 
     /** With `many`, a buffer holds many packets of a song. null = that did not work. */
-    private fun decode(context: Context, uri: Uri, target: File, until: Long, check: () -> Unit, tell: (Double) -> Unit, many: Boolean): Result? {
+    private fun decode(context: Context, uri: Uri, target: File, until: Long, check: () -> Unit, small: Boolean, tell: (Double) -> Unit, many: Boolean): Result? {
         val extractor = MediaExtractor()
         try {
             try { extractor.setDataSource(context, uri, null) } catch (e: Exception) { throw Unknown(e) }
@@ -91,20 +94,21 @@ internal object BeatDecoder {
             if (Build.VERSION.SDK_INT < 29) trueDelay(format)
             val pack = if (many && mime !in alone) Pack.of(format) else null
             val start = extractor.sampleTime
+            val long = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0
             val delay = if (format.containsKey("encoder-delay")) format.getInteger("encoder-delay") * 1_000_000L / format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 0L
             try {
                 codec.configure(format, null, null, 0)
                 codec.start()
                 val made = RandomAccessFile(target, "rw").use { file ->
                     file.setLength(0)
-                    pump(extractor, codec, file.channel, mime.startsWith("audio/g711"), pack, until, check, if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0, tell).copy(startUs = start, delayUs = delay)
+                    pump(extractor, codec, Writer(file.channel, small), mime.startsWith("audio/g711"), pack, until, check, long, tell).copy(startUs = start, delayUs = delay)
                 }
-                pack?.proof(made)
+                if (pack != null) { pack.proof(made); synchronized(odd) { odd.remove(mime) } }
                 return made
             } catch (e: Exception) {
                 if (pack == null) throw e
                 Log.w("Studio", "$mime, one packet at a time: $e")
-                alone = alone + mime
+                synchronized(odd) { odd[mime] = odd[mime].orEmpty() + long; if (odd[mime]!!.size >= ODD) alone = alone + mime }
                 return null
             } finally {
                 codec.release()
@@ -189,9 +193,8 @@ internal object BeatDecoder {
         }
     }
 
-    private fun pump(extractor: MediaExtractor, codec: MediaCodec, out: FileChannel, pieces: Boolean, pack: Pack?, until: Long, check: () -> Unit, long: Long, tell: (Double) -> Unit): Result {
+    private fun pump(extractor: MediaExtractor, codec: MediaCodec, writer: Writer, pieces: Boolean, pack: Pack?, until: Long, check: () -> Unit, long: Long, tell: (Double) -> Unit): Result {
         val info = MediaCodec.BufferInfo()
-        val writer = Writer(out)
         // Android reads up to 64 KB of A-law or µ-law at once, but its decoder takes only 8 KB.
         val big = if (pieces) ByteBuffer.allocateDirect(1 shl 17).apply { window(0, 0) } else null
         var inputDone = false
@@ -260,8 +263,9 @@ internal object BeatDecoder {
         base.position(from)
     }
 
-    /** Turns PCM of the current format into float. The file keeps the rate and the channels of the first half second. */
-    internal class Writer(private val out: FileChannel) {
+    /** Turns PCM of the current format into float, or keeps 16 bits (`small`). The file keeps the rate and the channels of the first half second. */
+    internal class Writer(private val out: FileChannel, private val small: Boolean = false) {
+        private var bits = 32
         private var rate = 0
         private var inRate = 0
         /** Frames of the file at the last change of the rate, and frames that came in since then. */
@@ -285,6 +289,7 @@ internal object BeatDecoder {
             inRate = newRate
             // HE-AAC can say the half rate and mono first.
             if (frames == 0L) {
+                bits = if (small && encoding == AudioFormat.ENCODING_PCM_16BIT) 16 else 32
                 rate = newRate
                 channels = inChannels
             } else if (frames < rate / 2 && (newRate != rate || inChannels > channels)) again()
@@ -294,13 +299,13 @@ internal object BeatDecoder {
 
         /** Writes the short start once more, in the new format. */
         private fun again() {
-            val old = ByteBuffer.allocate((frames * channels * 4).toInt())
+            val old = ByteBuffer.allocate((frames * channels * bits / 8).toInt())
             out.position(0)
             while (old.hasRemaining() && out.read(old) > 0) { /* more */ }
             out.truncate(0)
             old.window(0, old.capacity())
             val next = Triple(inRate, inChannels, encoding)
-            inRate = rate; inChannels = channels; encoding = AudioFormat.ENCODING_PCM_FLOAT
+            inRate = rate; inChannels = channels; encoding = if (bits == 16) AudioFormat.ENCODING_PCM_16BIT else AudioFormat.ENCODING_PCM_FLOAT
             rate = next.first; channels = next.second
             frames = 0; base = 0; fed = 0
             write(old.order(ByteOrder.LITTLE_ENDIAN))
@@ -319,26 +324,30 @@ internal object BeatDecoder {
             val count = source.remaining() / (width * inChannels)
             fed += count
             val made = if (inRate == rate) count else (base + fed * rate / inRate - frames).toInt()
-            val need = made * channels * 4
+            val need = made * channels * bits / 8
             if (buffer.capacity() < need) buffer = ByteBuffer.allocateDirect(need).order(ByteOrder.LITTLE_ENDIAN)
             buffer.window(0, need)
             val start = source.position()
+            fun put(v: Float) { if (bits == 16) buffer.putShort(Math.round(v * 32768).coerceIn(-32768, 32767).toShort()) else buffer.putFloat(v) }
             // After a change of the channels: mono goes to all, and extra channels fall away.
             fun at(frame: Int, c: Int) = sample(source, start + (frame * inChannels + (if (inChannels == 1) 0 else c % inChannels)) * width)
-            if (made == count && channels == inChannels && encoding == AudioFormat.ENCODING_PCM_16BIT) {
+            if (bits == 16 && made == count && channels == inChannels && encoding == AudioFormat.ENCODING_PCM_16BIT) {
+                source.window(start, start + need)
+                buffer.put(source)
+            } else if (made == count && channels == inChannels && encoding == AudioFormat.ENCODING_PCM_16BIT) {
                 // Almost every file. A song of 3 minutes: 0.2 s, and 0.5 s with a call for each sample (emulator).
                 if (shorts.size < count * channels) { shorts = ShortArray(count * channels); floats = FloatArray(count * channels) }
                 source.asShortBuffer().get(shorts, 0, count * channels)
                 for (i in 0 until count * channels) floats[i] = shorts[i] / 32768f
                 buffer.asFloatBuffer().put(floats, 0, count * channels)
             } else if (made == count) {
-                for (frame in 0 until count) for (c in 0 until channels) buffer.putFloat(at(frame, c))
+                for (frame in 0 until count) for (c in 0 until channels) put(at(frame, c))
             } else {
                 // Another rate than the file: on a line between two samples.
                 for (frame in 0 until made) {
                     val x = frame.toDouble() * count / made
                     val i = x.toInt()
-                    for (c in 0 until channels) buffer.putFloat(at(i, c).let { it + (at(minOf(i + 1, count - 1), c) - it) * (x - i).toFloat() })
+                    for (c in 0 until channels) put(at(i, c).let { it + (at(minOf(i + 1, count - 1), c) - it) * (x - i).toFloat() })
                 }
             }
             buffer.window(0, need)
@@ -357,7 +366,7 @@ internal object BeatDecoder {
 
         fun finish(): Result {
             if (frames == 0L) throw ImportFault("empty_file", "no sound")
-            return Result(rate, channels, frames)
+            return Result(rate, channels, frames, bits = bits)
         }
     }
 }

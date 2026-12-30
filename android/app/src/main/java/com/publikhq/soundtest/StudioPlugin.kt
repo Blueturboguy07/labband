@@ -120,7 +120,9 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     @PluginMethod
     fun command(call: PluginCall) {
         val json = call.getString("json") ?: return call.reject("json is missing")
-        studio.post { call.resolve(reply(studio.command(json))) }
+        // The other commands do not wait for a song that comes in.
+        if (json.startsWith("""{"cmd":"bring.sound"""")) thread(name = "studio-bring") { call.resolve(reply(studio.bring(json))) }
+        else studio.post { call.resolve(reply(studio.command(json))) }
     }
 
     /** One line about the sound, for a bug report. */
@@ -200,7 +202,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     private fun soundIn(call: PluginCall, uri: Uri) {
         notifyListeners("picked", JSObject())
         thread(name = "studio-import") {
-            studio.importAudio(uri) { answer ->
+            studio.importAudio(uri, { notifyListeners("decoding", JSObject().put("file", "").put("part", it)) }) { answer ->
                 answer.fold(
                     { call.resolve(reply(it)) },
                     { call.reject(it.message, (it as? ImportFault)?.code ?: "decode_failed") },
@@ -251,8 +253,8 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
             val target = File(source.parentFile, "${source.nameWithoutExtension}.f32")
             try {
                 val name = "import/${source.name}"
-                val raw = BeatDecoder.decode(context, Uri.fromFile(source), target) { notifyListeners("decoding", JSObject().put("file", name).put("part", it)) }
-                call.resolve(JSObject().put("file", "import/${target.name}").put("rate", raw.rate).put("channels", raw.channels))
+                val raw = BeatDecoder.decode(context, Uri.fromFile(source), target, small = true) { notifyListeners("decoding", JSObject().put("file", name).put("part", it)) }
+                call.resolve(JSObject().put("file", "import/${target.name}").put("rate", raw.rate).put("channels", raw.channels).put("bits", raw.bits))
             } catch (e: Exception) {
                 target.delete()
                 ImportFault.unheard(e, source.extension, source).let { call.reject(it.message, it.code) }

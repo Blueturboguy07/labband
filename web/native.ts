@@ -18,6 +18,8 @@ export function padAt(was: typeof levels.pad, now: Live['pad'], at: number): typ
   const want = was.x + (at - was.at) / 1000 * pace, off = x - want
   return { note, x: Math.abs(off) > .08 * pace ? x : want + off * .1, pace, at }
 }
+/** The bar of an import, as in packs/move/bring.ts: `part` of the decoder, then `core`. It moves from the first moment on, in 25 steps: each paint takes time from the decoder. */
+export const importBar = (ms: number, part: number, core: number) => Math.round(25 * (.1 * (1 - Math.exp(-ms / 1000)) + .9 * (.6 * part + .4 * core))) / 25
 /** A drag changes the song 60 times a second. The core gets the newest state at most this often (ms). */
 const PACE = 40
 const tell = (e: unknown) => ui.set({ toast: say(e) })
@@ -188,10 +190,14 @@ class Phone implements Sound {
 
   // ---- files ----
   async pick(progress: (part: number) => void, how?: { track?: true; late?: true }): Promise<Clip | null> {
-    // The import has no real progress: the bar gets slower and slower and ends with the file.
-    let timer = 0
-    const heard = await plugin.addListener('picked', () => { const from = performance.now(); progress(0); timer = window.setInterval(() => progress(1 - Math.exp((from - performance.now()) / 1500)), 60) })
-    try { const r = await during(plugin.pickAudio(how)); return r.cancelled || !r.reply ? null : read<Clip>(r.reply).result } finally { clearInterval(timer); heard.remove() }
+    // The iPhone tells no progress, and it is quick: the bar gets slower and slower and ends with the file. On a slow Android phone this bar stood still at its end for seconds.
+    let timer = 0, part = -1, old = -1
+    const heard = [await plugin.addListener('decoding', d => { if (!d.file) { part = d.part; old = levels.done } }), await plugin.addListener('picked', () => { const from = performance.now(); progress(0); timer = window.setInterval(() => {
+      // The core begins when the decoder is ready. Its number still shows the end of the work before, until then.
+      if (old >= 0 && levels.done !== old) old = -2
+      progress(part < 0 ? 1 - Math.exp((from - performance.now()) / 1500) : importBar(performance.now() - from, part, old === -2 ? levels.done / 100 : 0))
+    }, 60) })]
+    try { const r = await during(plugin.pickAudio(how)); return r.cancelled || !r.reply ? null : read<Clip>(r.reply).result } finally { clearInterval(timer); heard.forEach(h => h.remove()) }
   }
   async peaks(clip: string) {
     const { result } = await run<{ rate: number; base64: string }>('clip.peaks', { clip, rate: 50 })

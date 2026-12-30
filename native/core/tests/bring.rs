@@ -266,6 +266,25 @@ fn the_end_of_an_import_leaves_another_import() {
     assert_eq!(d.sound("new.wav", &wav16(&band[5], 44_100))["n"], 0, "the sketches stay in memory");
 }
 
+/// Report cdad4807: "after importing a beat the app freezes". Play, the save of the song and all other commands waited for the end of an import (seconds on a slow phone).
+#[test]
+fn other_commands_do_not_wait_for_an_import() {
+    let d = Desk::new();
+    let mut dice = Dice(5);
+    let whole: Vec<i16> = (0..44_100 * 2 * 40).map(|_| (dice.next() * 9_000.0) as i16).collect();
+    let small = d.put("small.raw", &whole.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>());
+    let large = d.put("large.raw", &whole.iter().flat_map(|s| (*s as f32 / 32_768.0).to_le_bytes()).collect::<Vec<u8>>());
+    let mut came = 0;
+    let clips: Vec<Vec<u8>> = [(small, 16), (large, 32)].iter().map(|(file, bits)| std::thread::scope(|s| {
+        let work = s.spawn(|| d.cmd(json!({"cmd": "bring.sound", "file": file, "rate": 44_100, "channels": 2, "bits": bits, "whole": true})));
+        while !work.is_finished() { d.cmd(json!({"cmd": "state.get"})); came += 1; std::thread::sleep(std::time::Duration::from_millis(1)) }
+        let made = work.join().unwrap();
+        std::fs::read(d.dir.join(format!("clips/{}.wav", made["parts"][0]["clip"].as_str().unwrap()))).unwrap()
+    })).collect();
+    assert!(came > 20, "{came} commands came through");
+    assert!(clips[0].len() > 40 * 48_000 * 8 && clips[0] == clips[1], "16 bits in half the room are the same sound");
+}
+
 #[test]
 fn reads_midi_files() {
     let d = Desk::new();

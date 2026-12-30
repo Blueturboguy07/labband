@@ -129,6 +129,8 @@ impl Engine {
 
     pub fn command(&self, text: &str) -> String {
         let reply = serde_json::from_str::<Value>(text).map_err(err).and_then(|v| {
+            // A song needs seconds on a slow phone. The other commands do not wait for it, when the connector gives it a thread of its own.
+            if matches!(v["cmd"].as_str(), Some("clip.import" | "bring.sound")) { return self.bring(&v) }
             let mut c = self.control.lock().unwrap_or_else(|p| p.into_inner());
             if self.shared.panicked.load(Acquire) { self.revive(&mut c) }
             c.collect();
@@ -141,6 +143,33 @@ impl Engine {
             Ok((result, state)) => json!({"ok": true, "result": result, "state": state}),
             Err(e) => json!({"ok": false, "error": e}),
         }.to_string()
+    }
+
+    /// A sound file comes in. Only the names and the answer need the lock of the commands.
+    fn bring(&self, v: &Value) -> Res<(Value, Value)> {
+        let lock = || self.control.lock().unwrap_or_else(|p| p.into_inner());
+        let one = v["cmd"] == "clip.import";
+        let (dir, first, path) = { let mut c = lock(); (c.dir.join("clips"), c.fresh("file"), if one { PathBuf::from(text(v, "path")?) } else { c.incoming(v)? }) };
+        // A sound file as regions. WAV files are read here. The connector decodes other files first and gives `rate` and `channels`, and `bits` 16 when the file has whole numbers and not floats.
+        let mut pcm = if if one { v["wav"] != true } else { v["rate"].is_number() } {
+            let (rate, channels) = (num(v, "rate")? as u32, num(v, "channels")? as usize);
+            if !(8_000..=192_000).contains(&rate) || !(1..=8).contains(&channels) { return Err("bad_format".into()) }
+            bring::Pcm::raw(&path, rate, channels, or(v, "bits", 32.0) as usize)?
+        } else { bring::Pcm::wav(&path)?.ok_or("not_wav")? };
+        if !(8_000..=192_000).contains(&pcm.rate) { return Err("bad_format".into()) }
+        self.shared.progress.store(0, Relaxed);
+        let mut n = 0;
+        let mut name = || { n += 1; let id = format!("{first}-{n}"); let path = dir.join(format!("{id}.wav")); (id, path) };
+        let made = bring::stem(&mut pcm, one || v["whole"] == true, &mut name, &mut |x| self.shared.progress.store((x * 100.0) as u32, Relaxed));
+        self.shared.progress.store(100, Relaxed);
+        let made = made?;
+        if one { return Ok((json!({"clip": made.parts[0].0, "name": v["name"].as_str().unwrap_or("Audio"), "seconds": made.parts[0].2}), lock().state())) }
+        let _ = fs::remove_file(path);
+        let mut c = lock();
+        // Only the page with many files looks for the finished mix.
+        let n = (v["whole"] != true).then(|| { c.sketches.push(Some(made.sketch)); c.sketches.len() - 1 });
+        Ok((json!({"n": n, "seconds": made.seconds, "stereo": made.stereo, "peak": made.peak, "rate": pcm.rate, "tempo": pcm.tempo,
+            "parts": made.parts.iter().map(|(c, at, s)| json!({"clip": c, "at": at, "seconds": s})).collect::<Vec<_>>()}), c.state()))
     }
 
     /// A fault stopped the audio part. Before, the phone stayed silent until the user closed the app. Now a new part takes the same song.
@@ -505,17 +534,6 @@ impl Control {
             "live.loop" => { let len = samples(or(&v, "seconds", 0.0)); let jam = (len > 480).then(|| Box::new(Jam { track: id(&v), len, hits: hits(&v["hits"]), pos: 0 })); self.send(Msg::Jam(jam)) }
             "live.fx" => { let which = match text(&v, "name")? { "Filter" => 0, "Gater" => 1, "Repeat" => 2, _ => 3 }; let at = v["x"].as_f64().map(|x| (x as f32, or(&v, "y", 0.0) as f32)); self.send(Msg::Live { track: id(&v), which, at }) }
             "live.preview" => { let c = match v["clip"].as_str() { Some(c) => Some(self.clip(c)?), None => None }; let seconds = c.as_ref().map(|c| c.frames() as f64 / SR as f64); self.send(Msg::Preview(c, v["clip"].as_str().is_some_and(|n| n.starts_with("click:")))); self.turn += 1; self.tidy_after_preview(); return Ok(json!({"seconds": seconds})) }
-            "clip.import" => {
-                let path = Path::new(text(&v, "path")?);
-                // A file of `export.render`: a song becomes one sound (the track of a Video Mix).
-                let mut pcm = if v["wav"] == true { bring::Pcm::wav(path)?.ok_or("not_wav")? } else {
-                    let (rate, channels) = (num(&v, "rate")? as u32, num(&v, "channels")? as usize);
-                    if !(8_000..=192_000).contains(&rate) || !(1..=8).contains(&channels) { return Err("bad_format".into()) }
-                    bring::Pcm::raw(path, rate, channels)?
-                };
-                let made = self.stem(&mut pcm, true, shared)?;
-                return Ok(json!({"clip": made.parts[0].0, "name": v["name"].as_str().unwrap_or("Audio"), "seconds": made.parts[0].2}));
-            }
             // ---- songs from another app. The connector puts the files into the folder `import`. ----
             "bring.list" => {
                 let path = self.incoming(&v)?;
@@ -532,19 +550,6 @@ impl Control {
                 let to = self.dir.join(&file);
                 bring::zip_take(&path, e, &to).inspect_err(|_| { let _ = fs::remove_file(&to); })?;
                 return Ok(json!({"file": file, "name": e.name}));
-            }
-            // A sound file as regions. WAV files are read here. The connector decodes other files first and gives `rate` and `channels`.
-            "bring.sound" => {
-                let path = self.incoming(&v)?;
-                let mut pcm = if v["rate"].is_number() { bring::Pcm::raw(&path, num(&v, "rate")? as u32, (num(&v, "channels")? as usize).clamp(1, 8))? } else { bring::Pcm::wav(&path)?.ok_or("not_wav")? };
-                if !(8_000..=192_000).contains(&pcm.rate) { return Err("bad_format".into()) }
-                let tempo = pcm.tempo;
-                let made = self.stem(&mut pcm, v["whole"] == true, shared)?;
-                let _ = fs::remove_file(path);
-                // Only the page with many files looks for the finished mix.
-                let n = (v["whole"] != true).then(|| { self.sketches.push(Some(made.sketch)); self.sketches.len() - 1 });
-                return Ok(json!({"n": n, "seconds": made.seconds, "stereo": made.stereo, "peak": made.peak, "rate": pcm.rate, "tempo": tempo,
-                    "parts": made.parts.iter().map(|(c, at, s)| json!({"clip": c, "at": at, "seconds": s})).collect::<Vec<_>>()}));
             }
             "bring.notes" => {
                 let path = self.incoming(&v)?;
@@ -800,16 +805,6 @@ impl Control {
         let name = safe(text(v, "file")?)?;
         if !name.starts_with("import/") { return Err("bad_name".into()) }
         Ok(self.dir.join(name))
-    }
-    fn stem(&mut self, src: &mut bring::Pcm, whole: bool, shared: &Shared) -> Res<bring::Stem> {
-        shared.progress.store(0, Relaxed);
-        let clips = self.dir.join("clips");
-        let first = self.fresh("file");
-        let mut n = 0;
-        let mut name = || { n += 1; let id = format!("{first}-{n}"); let path = clips.join(format!("{id}.wav")); (id, path) };
-        let made = bring::stem(src, whole, &mut name, &mut |x| shared.progress.store((x * 100.0) as u32, Relaxed));
-        shared.progress.store(100, Relaxed);
-        made
     }
     /// Forgets a stopped split and its half files.
     fn drop_split(&mut self) { if let Some(job) = self.split.take() { for (name, w) in job.1 { drop(w); let _ = fs::remove_file(self.dir.join("clips").join(format!("{name}.wav"))); } } }

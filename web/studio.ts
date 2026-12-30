@@ -33,8 +33,8 @@ export interface StudioPlugin {
   pickAudio(options?: { track?: true; late?: true }): Promise<{ reply?: string; cancelled?: boolean }>
   /** Many files at once (sound, MIDI, ZIP). They are now in the folder `import` of the core. */
   pickFiles(): Promise<{ files?: Incoming[]; cancelled?: boolean }>
-  /** A file of the folder `import` that the core does not read: raw floats next to it. */
-  decode(options: { file: string }): Promise<{ file: string; rate: number; channels: number }>
+  /** A file of the folder `import` that the core does not read: raw numbers next to it. */
+  decode(options: { file: string }): Promise<{ file: string; rate: number; channels: number; /** Of each number. Without it: 32 = floats. */ bits?: number }>
   /** Opens the share sheet. Android also writes a copy into the folder Downloads, see the event `saved`. */
   share(options: { path: string; m4a?: boolean }): Promise<void>
   /** The microphones of the phone. */
@@ -67,7 +67,7 @@ export interface StudioPlugin {
   addListener(event: 'saved', cb: (data: { fault: string }) => void): Promise<PluginListenerHandle>
   /** The file is chosen, its import starts. */
   addListener(event: 'picked', cb: () => void): Promise<PluginListenerHandle>
-  /** `decode` is at work: 0..1 of this file. */
+  /** `decode` is at work: 0..1 of this file. On Android also the file of `pickAudio`, without a name. */
   addListener(event: 'decoding', cb: (data: { file: string; part: number }) => void): Promise<PluginListenerHandle>
 }
 

@@ -103,11 +103,12 @@ pub fn zip_take(path: &Path, e: &Entry, to: &Path) -> Res<()> {
 /// A sound file without compression. Reads the first two channels.
 pub struct Pcm { file: BufReader<File>, start: u64, pub frames: u64, channels: usize, pub rate: u32, bits: usize, float: bool, /** Tempo that some programs write into a loop file. */ pub tempo: Option<f32> }
 impl Pcm {
-    /// Floats as the phone decodes them (M4A, MP3 …).
-    pub fn raw(path: &Path, rate: u32, channels: usize) -> Res<Self> {
+    /// Numbers as the phone decodes them (M4A, MP3 …): floats, or whole numbers with 16 bits.
+    pub fn raw(path: &Path, rate: u32, channels: usize, bits: usize) -> Res<Self> {
+        if !matches!(bits, 16 | 32) { return Err("bad_format".into()) }
         let file = File::open(path).map_err(err)?;
-        let frames = file.metadata().map_err(err)?.len() / (4 * channels as u64);
-        Ok(Self { file: BufReader::with_capacity(1 << 18, file), start: 0, frames, channels, rate, bits: 32, float: true, tempo: None })
+        let frames = file.metadata().map_err(err)?.len() / (bits / 8 * channels) as u64;
+        Ok(Self { file: BufReader::with_capacity(1 << 18, file), start: 0, frames, channels, rate, bits, float: bits == 32, tempo: None })
     }
     /// None = not a WAV file that we read here.
     pub fn wav(path: &Path) -> Res<Option<Self>> {
