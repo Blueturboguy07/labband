@@ -1,9 +1,10 @@
-// Tests only. `host`: the plugin `Studio` over HTTP (scripts/drive.mjs --sound), the real Rust core runs beside the browser with a made-up
+// Tests only. `midi`: a keyboard that `window.__midi` plays. `host`: the plugin `Studio` over HTTP (scripts/drive.mjs --sound), the real Rust core runs beside the browser with a made-up
 // microphone. `camera`: the plugin `Camera` with a drawn picture, in each browser.
 import { Capacitor, WebPlugin } from '@capacitor/core'
 import type { Allowed, CameraFault, CameraPlugin, Ended, Facing, Join, Place } from './camera'
 import type { Film } from './film'
 import type { StudioPlugin } from './studio'
+import type { MidiPlugin } from './midi-in'
 
 const ask = async (body: string) => (await fetch('/core', { method: 'POST', body })).text()
 class Host extends WebPlugin {
@@ -51,6 +52,18 @@ class Host extends WebPlugin {
   async turn({ free, awake }: { free: boolean; awake: boolean }) { Object.assign(window, { __free: free, __awake: awake }) }
 }
 export const host = new Host() as unknown as StudioPlugin
+
+/** `window.__midi(bytes, id)`: these bytes come from a keyboard. `window.__keyboards(names)`: these keyboards are in the phone. */
+class Midi extends WebPlugin {
+  private list = [] as { id: string; name: string }[]
+  async open() {
+    Object.assign(window, { __midi: (bytes: number[], id = '0') => this.notifyListeners('bytes', { list: [{ id, at: Date.now(), bytes }] }),
+      __keyboards: (names: string[]) => { this.list = names.map((name, i) => ({ id: `${i}`, name })); this.notifyListeners('keyboards', { list: this.list }) } })
+    return { list: this.list }
+  }
+  async bluetooth() { return { found: false } }
+}
+export const midi = new Midi() as unknown as MidiPlugin
 
 // ---- the camera ----
 type Fakes = { /** What the person answers. */ allow?: Allowed; /** The phone has only this camera. */ only?: Facing; /** The next call of this method fails with this code. */ fail?: { method: string; code: CameraFault }

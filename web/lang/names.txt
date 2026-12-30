@@ -677,3 +677,4 @@ another track solo
 track volume 0
 play line after it
 Last take: *
+Midi

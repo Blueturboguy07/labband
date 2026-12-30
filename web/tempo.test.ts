@@ -6,7 +6,7 @@ const none = () => {}, events = { addEventListener: none, removeEventListener: n
 Object.assign(globalThis, events, { window: globalThis, location: { hash: '' }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none, removeItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
-const [{ project, ui, edit, undo, track }, { engine }, { askTempo, takeTempo }] = await Promise.all(['/store.ts', '/engine.ts', '/packs/edit/project.tsx'].map(f => vite.ssrLoadModule(f)))
+const [{ project, ui, edit, undo, track, takeTempo }, { engine }, { askTempo }] = await Promise.all(['/store.ts', '/engine.ts', '/packs/edit/project.tsx'].map(f => vite.ssrLoadModule(f)))
 /** A drum hit on each half beat, or hits at any time. */
 let hits: [number, number][] = []
 engine.hits = async () => hits

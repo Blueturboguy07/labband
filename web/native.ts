@@ -252,6 +252,8 @@ class Phone implements Sound {
     plugin.command({ json: text }).catch(() => {})
   }
   async preview(clip: string | null) { return (await run<{ seconds: number | null }>('live.preview', { clip })).result.seconds ?? undefined }
+  hand(at: number, file?: { clip: string; semis: number }) { plugin.command({ json: JSON.stringify(file ? { cmd: 'live.preview', ...file, at } : { cmd: 'live.hand', at }) }).catch(() => {}) }
+  async tones(clip: string, at: number, semis: number) { return (await run<number[]>('clip.tones', { clip, at, semis })).result }
   async notes(track: string) { await this.push(); return (await run<[number, number, number, number][]>('clip.notes', { track })).result ?? [] }
   async midi(track: string) { await this.push(); return (await run<{ kind: 'drums' | 'voice'; notes: [number, number, number, number][] }>('clip.midi', { track })).result }
   /** The core tells its progress with the live reports. */

@@ -7,7 +7,7 @@ const none = () => {}, events = { addEventListener: none, removeEventListener: n
 Object.assign(globalThis, events, { window: globalThis, location: { hash: '' }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
 console.warn = none
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
-const [{ PACKS, BEAT_PACKS, packOf, count, order, shuffle, topBeats }, { SAMPLES }, { BEATS, libClip, exampleOf }, { shelf }] = await Promise.all(['/packs/beats/packs.ts', '/packs/beats/samples.ts', '/packs/beats/library.ts', '/store.ts'].map(f => vite.ssrLoadModule(f)))
+const [{ PACKS, BEAT_PACKS, packOf, count, madeFor, order, shuffle, topBeats }, { SAMPLES }, { BEATS, libClip, exampleOf }, { shelf }] = await Promise.all(['/packs/beats/packs.ts', '/packs/beats/samples.ts', '/packs/beats/library.ts', '/store.ts'].map(f => vite.ssrLoadModule(f)))
 const page = readFileSync(`${import.meta.dirname}/packs/beats/browse.tsx`, 'utf8'), names = SAMPLES.map((s: { n: string }) => s.n)
 type Pack = { name: string; by: 'genre' | 'inst' | 'char'; tags: string[]; list: string[] }
 
@@ -40,7 +40,7 @@ for (const w of waves) {
 }
 
 // The words of the page.
-for (const w of ['NEW<', '>New<', 'Popular', 'Claimed', 'Downloaded', 'Free sounds', 'Fresh sounds', 'Monday', 'SATIN', 'Satin', '"cloud" s={15}', '5 beats']) is.ok(!page.includes(w), `the page does not say ${w}`)
+for (const w of ['NEW<', '>New<', 'Popular', 'Claimed', 'Downloaded', 'Free sounds', 'Fresh sounds', 'Monday', 'SATIN', 'Satin', '"cloud" s={15}', '5 beats', 'Trending', 'Studio Picks', 'Creator Kits', 'Recent Releases']) is.ok(!page.includes(w), `the page does not say ${w}`)
 
 // The order of a list.
 const by = (o: string) => order(['b', 'c', 'a'], o, (x: string) => [x])
@@ -51,6 +51,17 @@ is.deepEqual(order([['x', 'a'], ['y', 'c'], ['z', 'b']], 'Most used', (x: string
 const some = () => order(names, 'Random', (x: string) => [x]).join(), first = some()
 is.equal(some(), first, 'the order stays while the page is open'); is.notEqual(first, names.join()); shuffle(); is.notEqual(some(), first)
 is.deepEqual(first.split(',').sort(), [...names].sort())
+
+// "Made For You" knows the genres of the songs of this person and the sounds in them. Nothing known = no row.
+const made = (...songs: (string | undefined)[]) => madeFor(songs).map((p: Pack) => p.name)
+is.deepEqual([made(), made('Other', undefined, 'Classical')], [[], []])
+is.deepEqual(made('Hip Hop'), ['Block Party']); is.deepEqual(made('R&B & Soul', 'Lo–fi', 'Lo–fi'), ['Quiet Hours', 'Soul & Groove'], 'the most used genre stands first')
+is.deepEqual([made('Dance & EDM'), made('Afro'), made('K–Pop')], [['Circuit Board'], ['Night Heat'], ['Pop Colors']], 'the names of the genres differ a little')
+{
+  const metal = SAMPLES.find((s: { genre: string }) => s.genre === 'Metal').n, old = shelf.get().extra
+  count(metal); count(metal); count('Rooks'); is.deepEqual(made('Pop'), ['Distortion Room', 'Pop Colors', 'Trap & Drill'], 'sounds in songs count')
+  shelf.set({ extra: old })
+}
 
 // Beats.
 is.deepEqual(topBeats(), [])

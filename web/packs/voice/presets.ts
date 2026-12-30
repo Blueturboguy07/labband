@@ -6,7 +6,7 @@ import { SOUND, english } from '../../lang/words'
 
 export type Preset = OwnPreset
 /** Tabs with presets of other people: their bar shows the author and a Save button. */
-export const SHARED = new Set(['New', 'Trending', 'From LabBand'])
+export const SHARED = new Set(['New', 'Browse', 'From LabBand'])
 const TEXT = `
 @New
 East Bay Preset (lead) | Bright lead with a tight slap. | Noise Gate:Threshold=-42; EQ3-M:Low=-5,High=4; FBK Compressor:Threshold=4,Ratio=5,Gain=1.5; D-Delay:Time=2.6,Feedback=12,Wet Level=16; Studio Reverb:Mix=12,Size=20 | 3
@@ -31,7 +31,7 @@ Sub Boom | More low end for bass and kicks. | EQ3-M:Low=6,Mid=-2,Mid Sweep=400; 
 Wide Double | Two takes left and right. | Vocal Doubler:Depth=45,Spread=100; FBK Compressor:Threshold=4,Gain=0.5 | 2
 Clean Guitar | Light compression and room. | GTR Squeeze:Sustain=6,Volume=5; EQ3-M:Low=-2,High=2; Univerb:Mix=18 | 9
 Drum Glue | Holds a drum loop together. | BL 1176:Input=17,Attack=6,Release=7; Tape Simulator:Drive=40,Flutter=0,Volume=0 | -5
-@Trending
+@Browse
 Blue Hour Lead | Soft, wide and tuned feeling. | DeEsser:Threshold=-26; EQ3-M:Low=-4,High=4; Vocal Doubler:Depth=28; Ping Pong Delay:Mix=18,Feedback=30; Studio Reverb:Mix=28,Size=55
 Basement Take | Rough room and tape. | Tape Simulator:Drive=62,Flutter=22; EQ3-M:Low=-2,High=-3; Univerb:Mix=30
 Rage Stack | Hard and wide. | Noise Gate:Threshold=-38; BL Driver:Drive=3.2,Volume=4.6,Tone=7000; DIGI Comp:Threshold=-28,Ratio=10; Vocal Doubler:Depth=38 | -2

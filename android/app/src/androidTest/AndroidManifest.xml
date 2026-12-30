@@ -3,5 +3,10 @@
     <application>
         <!-- Another app that gives files, in its own process: see TestFiles. -->
         <provider android:name="com.publikhq.soundtest.TestFiles" android:authorities="com.publikhq.soundtest.testfiles" android:exported="true" />
+        <!-- A MIDI keyboard for MidiTest. -->
+        <service android:name="com.publikhq.soundtest.TestKeyboard" android:permission="android.permission.BIND_MIDI_DEVICE_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.media.midi.MidiDeviceService" /></intent-filter>
+            <meta-data android:name="android.media.midi.MidiDeviceService" android:resource="@xml/test_keyboard" />
+        </service>
     </application>
 </manifest>

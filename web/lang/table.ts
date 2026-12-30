@@ -373,6 +373,9 @@ Stereo (# + #) | Estéreo (# + #) | Estéreo (# + #)
 System Preference | Según el sistema | Padrão do sistema
 Connected MIDI Devices | Dispositivos MIDI conectados | Dispositivos MIDI conectados
 No MIDI Device | Ningún dispositivo MIDI | Nenhum dispositivo MIDI
+Bluetooth MIDI Devices | Dispositivos MIDI Bluetooth | Dispositivos MIDI Bluetooth
+Turn on Bluetooth and try again | Activa el Bluetooth e inténtalo de nuevo | Ative o Bluetooth e tente de novo
+Allow nearby devices in the phone settings to connect a Bluetooth keyboard | Permite los dispositivos cercanos en los ajustes del teléfono para conectar un teclado Bluetooth | Permita os dispositivos próximos nas configurações do celular para conectar um teclado Bluetooth
 Monitoring | Monitoreo | Monitoramento
 Hear yourself in your headphones while you record. | Escúchate en los auriculares mientras grabas. | Ouça você mesmo no fone enquanto grava.
 Track monitoring has been disabled to prevent audio feedback. Plug in your headphones to enable monitoring. | El monitoreo está desactivado para evitar acoples. Conecta auriculares para activarlo. | O monitoramento está desligado para evitar microfonia. Conecte um fone para ligar.
@@ -638,7 +641,7 @@ Reset tooltips | Ver ayudas | Ver dicas
 The introduction shows again next time | La introducción se verá la próxima vez | A introdução aparece na próxima vez
 What is AudioStretch? | ¿Cómo funciona? | Como funciona?
 Transcribe and learn any song with AudioStretch | Saca cualquier canción con AudioStretch | Tire qualquer música com o AudioStretch
-Use AudioStretch to speed up or slow down any audio or video file without changing the pitch. Add markers for easy reference. Drag the wave to find a tricky passage and loop it between A and B. Move the pitch up or down without changing the speed. | Con AudioStretch aceleras o frenas cualquier audio o video sin cambiar el tono. Pon marcadores para ubicarte. Arrastra la onda hasta la parte difícil y repítela entre A y B. Sube o baja el tono sin cambiar la velocidad. | Com o AudioStretch você acelera ou desacelera qualquer áudio ou vídeo sem mudar o tom. Coloque marcadores para se achar. Arraste a onda até a parte difícil e repita entre A e B. Suba ou desça o tom sem mudar a velocidade.
+Use AudioStretch to speed up or slow down any audio or video file without changing the pitch. Add markers for easy reference. Live-scrub audio or even freeze it at zero speed to work out tricky passages. Identify any note with the spectrum keyboard. | Con AudioStretch aceleras o frenas cualquier audio o video sin cambiar el tono. Pon marcadores para ubicarte. Escucha el audio mientras mueves la onda, o congélalo a velocidad cero, para sacar las partes difíciles. Identifica cualquier nota con el teclado de espectro. | Com o AudioStretch você acelera ou desacelera qualquer áudio ou vídeo sem mudar o tom. Coloque marcadores para se achar. Ouça o áudio enquanto move a onda, ou congele-o em velocidade zero, para tirar as partes difíceis. Identifique qualquer nota com o teclado de espectro.
 Don’t show again | No mostrar más | Não mostrar mais
 Get Started | Empezar | Começar
 Jumpstart your next hit | Arranca tu próximo éxito | Comece seu próximo hit
@@ -886,6 +889,8 @@ Recent | Recientes | Recentes
 Favorites | Favoritos | Favoritos
 Favorite | Favorito | Favorito
 Favorite * | Favorito * | Favorito *
+Favorite Packs | Packs favoritos | Packs favoritos
+Favorite Samples | Samples favoritos | Samples favoritos
 Character | Carácter | Caráter
 Key | Tonalidad | Tom
 # pads | # pads | # pads
@@ -894,8 +899,7 @@ No packs found | No hay packs | Nenhum pack
 Featured | Destacados | Destaques
 Essential Keyboards | Teclados básicos | Teclados básicos
 Explore | Explorar | Explorar
-Recent Releases | Lanzamientos recientes | Lançamentos recentes
-Creator Kits | Kits de creadores | Kits de criadores
+All Kits | Todos los kits | Todos os kits
 * added | Agregado: * | Adicionado: *
 Added to Studio | Agregado al Studio | Adicionado ao Studio
 Browse | Explorar | Explorar
@@ -908,7 +912,6 @@ Newest | Nuevos | Novos
 Studio Sounds | Sonidos del Studio | Sons do Studio
 Search anything | Busca lo que quieras | Busque o que quiser
 Made For You | Para ti | Para você
-Studio Picks | Elegidos del Studio | Escolhas do Studio
 All Packs | Todos los packs | Todos os packs
 All Samples | Todos los samples | Todos os samples
 Filters | Filtros | Filtros
@@ -959,7 +962,6 @@ Tap ⋮ on a sound, then Find Similar Sounds | Toca ⋮ en un sonido y luego Bus
 Generate matching loops in your genre for quick inspiration. | Crea loops que combinan en tu género para inspirarte rápido. | Crie loops que combinam no seu gênero para se inspirar rápido.
 Try Now | Probar ahora | Testar agora
 All Beats | Todos | Todos
-Trending | Populares | Em alta
 My Beats | Mis beats | Meus beats
 Use | Usar | Usar
 Latest Beats | Beats nuevos | Beats novos
@@ -969,10 +971,10 @@ LabBand • * • * BPM | = | =
 Genres | Géneros | Gêneros
 No beats found | No hay beats | Nenhum beat
 No favorites yet | Todavía no hay favoritos | Ainda não há favoritos
+Browse Beats | Explorar beats | Explorar beats
 Beats you have favorited will show up here | Aquí verás tus beats favoritos | Seus beats favoritos aparecem aqui
 Beats that you use show here. | Aquí verás los beats que uses. | Aqui aparecem os beats que você usar.
-Show Trending | Ver tendencias | Ver em alta
-Explore Trending | Ver tendencias | Ver em alta
+Browse Presets | Explorar presets | Explorar presets
 Find matching loops on Studio | Loops que combinan | Loops que combinam
 Sounds for inspiration | Sonidos para inspirarte | Sons para se inspirar
 Pick a genre to discover sounds: | Elige un género para descubrir sonidos: | Escolha um gênero para descobrir sons:

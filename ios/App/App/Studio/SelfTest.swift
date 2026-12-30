@@ -1,6 +1,7 @@
 #if DEBUG
 import AVFoundation
 import Capacitor
+import CoreMIDI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -28,14 +29,16 @@ final class SelfTestController: CAPBridgeViewController {
         bridge?.registerPluginInstance(plugin)
         bridge?.registerPluginInstance(camera)
         bridge?.registerPluginInstance(PublikPlugin())
+        bridge?.registerPluginInstance(midi)
     }
+    private let midi = MidiPlugin()
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         CAPLog.enableLogging = false
         Task {
             let test = SelfTest(folder: folder, plugin: plugin, web: webView!)
-            await test.run()
+            await test.run(midi)
             try? FileManager.default.removeItem(at: folder)
             print("SELFTEST \(test.failed == 0 ? "PASS" : "FAIL"): \(test.passed) passed, \(test.failed) failed")
             fflush(stdout)
@@ -60,11 +63,12 @@ final class SelfTest {
         fflush(stdout)
     }
 
-    func run() async {
+    func run(_ midi: MidiPlugin) async {
         do {
             let m4a = try await decoding()
             try await core(m4a)
             try await bridge(m4a)
+            try await keyboard(midi)
             try await video()
         } catch {
             check("no error", false, "\(error)")
@@ -252,6 +256,38 @@ final class SelfTest {
         try await sheets(beat)
         print("     state: \(Self.object(restarted)["state"] ?? "")")
         print("     streams: \(try await js("return JSON.stringify(window.log.stream)"))")
+    }
+
+    /// The bytes of a MIDI keyboard go to the page. The packets are as CoreMIDI makes them. A source of our own needs a right that this app does not have, so it only shows what the system says.
+    private func keyboard(_ midi: MidiPlugin) async throws {
+        let names = try await js("""
+            window.log.bytes = [];
+            await Capacitor.Plugins.Midi.addListener('bytes', d => window.log.bytes.push(...d.list));
+            return JSON.stringify(await Capacitor.Plugins.Midi.open());
+            """)
+        check("the list of the keyboards", names.contains(#""list":["#), names)
+        var list = MIDIPacketList(), next = MIDIPacketListInit(&list)
+        let from = Date().timeIntervalSince1970 * 1000
+        for part: [UInt8] in [[0x90, 60], [100, 0xF8, 0x80, 60, 0]] { next = MIDIPacketListAdd(&list, MemoryLayout<MIDIPacketList>.size, next, mach_absolute_time() + (part.count > 2 ? 1 : 0), part.count, part) }
+        midi.keyboards.read(&list, "7")
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let got = try JSONSerialization.jsonObject(with: Data(try await js("return JSON.stringify(window.log.bytes)").utf8)) as? [[String: Any]] ?? []
+        check("the bytes of a keyboard in the page", got.flatMap { $0["bytes"] as? [Int] ?? [] } == [0x90, 60, 100, 0xF8, 0x80, 60, 0] && got.allSatisfy { $0["id"] as? String == "7" }, "\(got)")
+        check("the time of the bytes", got.allSatisfy { abs(($0["at"] as? Double ?? 0) - from) < 300 })
+        var client = MIDIClientRef(), source = MIDIEndpointRef()
+        MIDIClientCreateWithBlock("Test" as CFString, &client, nil)
+        let made = MIDISourceCreate(client, "Test Keyboard" as CFString, &source)
+        guard made == noErr else { return print("     no keyboard of our own here: \(made)") }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        check("a new keyboard is in the list", midi.keyboards.list.contains { $0.name.contains("Test Keyboard") }, "\(midi.keyboards.list)")
+        MIDIReceived(source, &list)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let more = try await count("bytes")
+        check("a keyboard of the system plays", more > got.count, "\(more)")
+        MIDIEndpointDispose(source)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        check("a keyboard that is gone leaves the list", !midi.keyboards.list.contains { $0.name.contains("Test Keyboard") })
+        MIDIClientDispose(client)
     }
 
     /// Report c74cc14d: the end of one import took the file of the next one.

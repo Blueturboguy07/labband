@@ -1,6 +1,6 @@
 // The beat tracks: what they hold and how their parts get into the song. The settings live in Track.data, so undo and save cover them.
 import { addTrack, barSeconds, beatSeconds, carve, clock, edit, editRegion, freshId, lastTake, makeStore, placeRegion, project, seek, ui, type Note, type Project, type Region, type Track } from '../../store'
-import { engine } from '../../engine'
+import { engine, levels } from '../../engine'
 
 const data = <T,>(t: Track, base: T): T => ({ ...base, ...t.data as Partial<T> })
 /** `quiet` changes make no undo step (octave, keyboard layout). */
@@ -99,14 +99,29 @@ export const newDrums = () => { addTrack('Drum Machine', 'drums', { data: { ...D
 
 // Notes: a finger on a key or pad sounds at once. While the song records, it is also written down, at the place that the person heard when the finger came down.
 const down = new Map<string, Note>()
+/** Beats from the start of the recording. In a later round of the cycle, a place before that start counts too. */
+const heardBeat = (when: number) => Math.max(levels.round ? -Infinity : 0, engine.heardAt(when) - lastTake.start) / beatSeconds(project.get())
 export function touchNote(t: Track, m: number, v: number, when = performance.now()) {
   engine.touch(t.id, m, v)
-  const k = `${t.id}:${m}`, rec = project.get().transport === 'recording' && lastTake.track === t.id, at = () => Math.max(0, engine.heardAt(when) - lastTake.start) / beatSeconds(project.get())
+  const k = `${t.id}:${m}`, rec = project.get().transport === 'recording' && lastTake.track === t.id, at = () => heardBeat(when)
   // The same key again, without an "up" between: the note before ends here.
   const n = down.get(k)
   down.delete(k)
-  if (n) n.d = Math.max(.05, at() - n.t)
+  // The cycle went around while the key was down: the note goes to the end of the cycle (0, see `stop`).
+  if (n) { const end = at(); n.d = end < n.t && levels.round ? 0 : Math.max(.05, end - n.t) }
   if (v > 0 && rec) { const next = { t: at(), d: 0, m, v }; lastTake.notes.push(next); down.set(k, next) }
+}
+/** The two wheels of a keyboard as the core knows them (`WHEELS` in native/core/src/synth.rs): a note below all keys, and its place + 2. 0 = up, so at rest. */
+export const wheelTouch = (k: 0 | 1, v: number): [note: number, vel: number] => [-1 - k, 2 + v]
+/** A wheel moves. `k`: 0 = pitch bend, `v` -1..1; 1 = modulation, `v` 0..1. While the song records, its way is written down, one place each 10 ms. */
+export function touchWheel(t: Track, k: 0 | 1, v: number, when = performance.now()) {
+  engine.touch(t.id, ...wheelTouch(k, v))
+  if (project.get().transport !== 'recording' || lastTake.track !== t.id) return
+  const x = +heardBeat(when).toFixed(4), own = lastTake.wheels.filter(w => w.k === k), last = own.at(-1), next = { t: x, k, v: +v.toFixed(4) }
+  if (last && Math.abs(x - last.t) * beatSeconds(project.get()) < .01) { last.v = next.v; return }
+  // In a cycle the newest round counts: it takes the older turns away on its way.
+  if (last && x > last.t) lastTake.wheels = lastTake.wheels.filter(w => w.k !== k || w.t <= last.t || w.t > x)
+  lastTake.wheels.push(next)
 }
 
 // Virtual instrument

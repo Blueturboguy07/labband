@@ -9,7 +9,7 @@ import { keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, u
 import { PickCover } from '../../screens/Crop'
 import { channelName, chooseChannel, chooseInput, device, inputs, say } from '../../device'
 import { showInputs } from '../../native'
-import { edit, freshId, gesture, nextColor, project, stop, track, ui } from '../../store'
+import { edit, freshId, nextColor, project, stop, takeTempo, track, ui } from '../../store'
 import { isPhone } from '../../studio'
 import { importFile, tempoOfBeat } from '../move/bring'
 import { tx } from '../tools/parts'
@@ -168,11 +168,6 @@ export async function askTempo(c: Clip, region: string) {
   const tempo = await tempoOfBeat(c).catch(() => 0), u = ui.get()
   if (!tempo || [.5, 1, 2].some(k => tempo * k === was) || !alone() || u.screen !== 'studio' || u.slot || u.sheet || u.trackView || u.mixer) return
   ui.set({ slot: 'beatTempo', panel: `:${tempo}` })
-}
-/** The song takes the tempo of the beat. The beat itself keeps its speed: a new tempo by hand would stretch it. */
-export function takeTempo(tempo: number) {
-  const { tracks } = project.get()
-  gesture.start(); edit({ tempo }); edit({ tracks }); gesture.end()
 }
 export function BeatTempo({ close }: SlotProps) {
   const tempo = Number(ui.use(u => u.panel)?.slice(1)), now = project.use(p => p.tempo)

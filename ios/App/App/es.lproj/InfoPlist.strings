@@ -1,3 +1,4 @@
+NSBluetoothAlwaysUsageDescription = "LabBand conecta tu teclado MIDI Bluetooth.";
 NSCameraUsageDescription = "LabBand usa la cámara para grabarte en Video Mix y cuando tomas una foto para un preset o un reporte de error.";
 NSMicrophoneUsageDescription = "LabBand graba tu voz para tu canción.";
 NSPhotoLibraryAddUsageDescription = "LabBand guarda tus videos en tus fotos.";

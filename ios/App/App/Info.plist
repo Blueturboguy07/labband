@@ -41,6 +41,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>LabBand connects your Bluetooth MIDI keyboard.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>LabBand uses the camera to film you in Video Mix, and when you take a picture for a preset or a bug report.</string>
 	<key>NSMicrophoneUsageDescription</key>

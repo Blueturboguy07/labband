@@ -1,5 +1,6 @@
 //! The audio thread. No allocation, no lock, no file access in here.
 use crate::bits::{soft, toward, CHUNK, RAMP};
+use crate::clip::Flow;
 use crate::lab::{Lab, N};
 use crate::pitch::{WideEar, WARMUP};
 use crate::song::{Master, Now, Plan, Strip, Swap};
@@ -11,6 +12,8 @@ use std::sync::{Arc, OnceLock};
 #[derive(Default)]
 pub struct Shared {
     pub fingers: Fingers,
+    /// The place in a file (samples, f64) where a finger holds the sound: see `Example::hand`.
+    pub hand: AtomicU64,
     pub scope: Scope,
     pub head: Head,
     /// Nobody looks at the note of the microphone, so its detector rests.
@@ -167,16 +170,16 @@ pub enum Msg {
     Touch { track: u64, note: i32, vel: f32 },
     Jam(Option<Box<Jam>>),
     Live { track: u64, which: u8, at: Option<(f32, f32)> },
-    /// The second value: round and round.
-    Preview(Option<Arc<Clip>>, bool),
+    /// The second value: round and round. The third: the sound stands at `Shared::hand`.
+    Preview(Option<Arc<Clip>>, bool, Option<Box<Flow>>),
     Calibrate(Box<Calibration>),
 }
 /// Memory that the audio thread gives back, so that it does not free it.
 #[allow(dead_code)]
-pub enum Trash { Plan(Box<Plan>), Swap(Box<Swap>), Strip(Box<Strip>), Recording(Box<Recording>), Jam(Box<Jam>), Clip(Arc<Clip>), Calibration(Box<Calibration>) }
+pub enum Trash { Plan(Box<Plan>), Swap(Box<Swap>), Strip(Box<Strip>), Recording(Box<Recording>), Jam(Box<Jam>), Example(Example), Calibration(Box<Calibration>) }
 
 /// A sound of the lists that plays without the song.
-pub struct Example { pub clip: Arc<Clip>, pub at: i64, pub again: bool, pub gain: f32, pub end: bool }
+pub struct Example { pub clip: Arc<Clip>, pub at: i64, pub again: bool, /** The sound does not go on by itself: it stays at the place of the finger (`Shared::hand`). */ pub hand: Option<Box<Flow>>, pub gain: f32, pub end: bool }
 
 /// The largest input at one time (iPhone).
 pub const SIDE: usize = 4096;
@@ -310,8 +313,8 @@ impl Audio {
                     match which { 0 => l.filter = at, 1 => l.gater = at, 2 => l.again(at.map(|a| (beat / a.0.max(0.25) as f64) as usize)), _ => l.stop(at.map(|_| beat as usize)) }
                 }
             }
-            Msg::Preview(None, _) => if let Some(e) = &mut self.preview { e.end = true },
-            Msg::Preview(Some(clip), again) => if let Some(old) = self.preview.replace(Example { clip, at: 0, again, gain: 0.0, end: false }) { self.discard(Trash::Clip(old.clip)) },
+            Msg::Preview(None, ..) => if let Some(e) = &mut self.preview { e.end = true },
+            Msg::Preview(Some(clip), again, hand) => if let Some(old) = self.preview.replace(Example { clip, at: 0, again, hand, gain: 0.0, end: false }) { self.discard(Trash::Example(old)) },
             Msg::Calibrate(c) => { self.end_recording(); self.playing = false; self.hush(); if let Some(old) = self.calibration.replace(c) { self.discard(Trash::Calibration(old)) } }
         }
     }
@@ -414,14 +417,15 @@ impl Audio {
         self.free = if busy { self.free + n as i64 } else { 0 };
         self.plan.bus(now, left, right);
         if let Some(e) = &mut self.preview {
+            let place = f64::from_bits(self.shared.hand.load(Relaxed));
             for i in 0..n {
-                let g = toward(&mut e.gain, if e.end { 0.0 } else { 0.8 }, RAMP);
-                let y = e.clip.at(e.at);
+                let g = toward(&mut e.gain, if e.end { 0.0 } else if e.hand.is_some() { 1.0 } else { 0.8 }, RAMP);
+                let y = if let Some(f) = &mut e.hand { f.hold(&e.clip, place) } else { e.clip.at(e.at) };
                 left[i] += y[0] * g; right[i] += y[1] * g;
-                e.at += 1;
+                if e.hand.is_none() { e.at += 1 }
                 if e.again && e.at >= e.clip.frames() as i64 { e.at = 0 }
             }
-            if e.end && e.gain <= 0.0 || e.at > e.clip.frames() as i64 { if let Some(e) = self.preview.take() { self.discard(Trash::Clip(e.clip)) } }
+            if e.end && e.gain <= 0.0 || e.at > e.clip.frames() as i64 { if let Some(e) = self.preview.take() { self.discard(Trash::Example(e)) } }
         }
         self.clicks(count_in, left, right);
         self.step(n);

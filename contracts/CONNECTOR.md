@@ -45,6 +45,8 @@ On Android, `window.studioFingers.touch(track, note, vel)` brings a finger on a 
 - `{"cmd":"route.set","name":"<port type + name>","headphones":bool,"bluetooth":bool,"latencyMs":n}`: at start and at each route change. `headphones` is true for wired and USB headsets and for Bluetooth output. `latencyMs` is the best round-trip number that the phone reports (input + output + buffers). `outMs` is its part from the core to the loudspeaker.
 - `{"cmd":"record.stop"}`: at an interruption, or when the stream dies during a take. Then send `state`. Its result is `{clip, seconds, firstMs}` of the saved take, or null. `firstMs`: see "The clock" in the part about the plugin `Camera`.
 - `{"cmd":"clip.import", ...}`: from `pickAudio`.
+- `{"cmd":"live.preview","clip":...,"at":seconds,"semis":n}`: the sound of the file stands at this place, under a finger. `{"cmd":"live.hand","at":seconds}` moves it, `{"cmd":"live.preview","clip":null}` ends it.
+- `{"cmd":"clip.tones","clip":...,"at":seconds,"semis":n}`: how loud each of the 73 notes from C1 to C7 is there, in dB.
 
 The web side sends the `bring.*` commands (a song from another app). They work on files in `import/`. `bring.end` deletes only the files that it names: another import can be at work. The connector empties the folder when the app starts, before the first file comes in.
 
@@ -72,6 +74,22 @@ A song without points gives the core the same text as before version 0.1.13. The
 8. The app does not record in the background: when the app leaves the front during a take, the take ends cleanly and stays.
 9. When the microphone opens after a stream without it, playback goes on in the new stream.
 10. Each callback says when the microphone heard its first frame (`sc_input_time`), just before `sc_process` or `sc_hear`. This is one atomic number. On Android the callback never asks the phone for a time stamp: the command queue does it before a take (`look`).
+
+# Connector contract (Capacitor plugin `Midi`)
+
+MIDI keyboards (USB, Bluetooth, other apps). The connector does not read the bytes: `web/midi-in.ts` does it for both systems, and it plays, lights and records the notes.
+
+| Method | Answer | Meaning |
+|---|---|---|
+| `open()` | `{list: [{id, name}]}` | Listens to all keyboards from now on |
+| `bluetooth()` | `{found}` | Opens the list of the phone for Bluetooth keyboards. Rejects with `bluetooth_off` or `bluetooth_denied` (Android) |
+
+| Event | Data | Meaning |
+|---|---|---|
+| `bytes` | `{list: [{id, at, bytes}]}` | Bytes as a cable has them, in their order. A part can end in the middle of a message. `id`: the keyboard, or one of its plugs (`12/0`). `at`: the clock of the phone (ms) when the bytes came |
+| `keyboards` | `{list}` | A keyboard came or went. When one is gone, the page ends its notes |
+
+For the core, a wheel is a note below all keys, in `live.touch` and in the `hits` of a track: -1 = pitch bend, -2 = modulation. Its `vel` is 2 + its place: -1..1 is two semitones down or up, 0..1 is a vibrato of up to half a semitone. `vel` 0 puts it at rest.
 
 # Connector contract (Capacitor plugin `Camera`)
 

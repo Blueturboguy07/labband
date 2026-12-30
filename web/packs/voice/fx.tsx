@@ -109,7 +109,7 @@ function Presets() {
         <i className="vx-blob" style={at({ x: 'calc(50% - 48px)', y: 52, w: 96, h: 88 })}><I n="note" size={36} /></i>
         <T x={16} r={16} y={145} h={23} cls="vx-h">No favorite presets</T>
         <T x={32} r={32} y={175} style={{ textAlign: 'center', whiteSpace: 'normal' }}>Presets that you have marked as “Favorite” will appear here</T>
-        <B x="calc(50% - 79px)" y={229} w={158} h={38} cls="vx-light" onClick={() => set({ presetTab: 'Trending' })}>Explore Trending</B>
+        <B x="calc(50% - 79px)" y={229} w={158} h={38} cls="vx-light" onClick={() => set({ presetTab: 'Browse' })}>Browse Presets</B>
       </> : <div className="vx-grid">
         {id === MINE && tile && !many && <button className={custom ? 'sel' : ''} onClick={switchCustom}><i style={{ background: cover('Custom') }} /><span>Custom</span></button>}
         {list.map(n => <button key={n} className={(many ? many.includes(n) : loaded && !custom && v.preset === n) ? 'sel' : ''} onClick={() => pick(n)} onContextMenu={e => e.preventDefault()}
@@ -128,7 +128,7 @@ function Presets() {
   return <>
     {many ? <Several ids={many} /> : <div ref={tabs} className="vx-scroll-x vx-ptabs" style={at({ x: 0, r: 0, y: 169, h: 48 })}>
       <button aria-label="Favorites" className={tab === FAV ? 'sel' : ''} style={{ marginLeft: 4, width: 64, padding: 0 }} onClick={() => set({ presetTab: FAV })}><I n="star" fill={tab === FAV} /></button>
-      {ids.slice(1).map(n => <button key={n} className={tab === n ? 'sel' : ''} onClick={() => set({ presetTab: n })}><span className="vx-t">{n}</span>{(n === 'New' || n === 'Trending') && <sup />}</button>)}
+      {ids.slice(1).map(n => <button key={n} className={tab === n ? 'sel' : ''} onClick={() => set({ presetTab: n })}><span className="vx-t">{n}</span>{(n === 'New' || n === 'Browse') && <sup />}</button>)}
     </div>}
     <Pager ids={ids} value={tab} bottom={loaded && !many ? 163 : 55} onChange={presetTab => { setTipAt(null); set({ presetTab, several: null }) }}>{grid}</Pager>
     {loaded && !many && <PresetBar />}
@@ -269,7 +269,7 @@ function Search() {
   return <Full back={back}>
     <B x={4} y={4} w={48} h={48} label="Go Back" onClick={back}><I n="back" /></B>
     <Input />
-    <Groups names={PRESET_TABS} dots={['New', 'Trending']} recent={recent.length > 0} />
+    <Groups names={PRESET_TABS} dots={['New', 'Browse']} recent={recent.length > 0} />
     <Sections top={115} groups={groups}>{id => {
       const p = presetOf(id)!, shared = !p.mine && SHARED.has(p.tab), on = v.preset === id && v.chain.length > 0 && !v.dirty
       return <div key={id} className="vx-card" onClick={() => on ? load(null) : guard(() => load(id))}>

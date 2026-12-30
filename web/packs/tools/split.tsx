@@ -7,7 +7,7 @@ import { say } from '../../device'
 import { engine, source } from '../../engine'
 import { exportItems } from '../../formats'
 import { newProject } from '../../keep'
-import { edit, emptyProject, freshId, gesture, makeStore, project, removeRegion, shelf, songEnd, track, ui, type Project, type Region, type Track } from '../../store'
+import { edit, emptyProject, freshId, makeStore, project, removeRegion, shelf, songEnd, takeTempo, track, ui, type Project, type Region, type Track } from '../../store'
 import { copyOf, withPrint } from '../voice/print'
 import { clockText, deck, fileSong, load as pickFile, pause, put, retime, seek, shareFile, toggle } from './deck'
 import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
@@ -90,11 +90,9 @@ export function tempoOf(hits: [number, number][]) {
 }
 const mixOf = (song: Song, vols: number[], flags: string[], speed: number, pitch: number): Project => ({ ...emptyProject, tracks: song.clips.map((clip, i) => track(`stem${i}`, names(song.split)[i], META[names(song.split)[i]][0], [{ id: `stem${i}`, start: 0, dur: song.seconds / speed, len: song.seconds, offset: 0, wave: 'silent', clip, speed, transpose: pitch || undefined }], { kind: META[names(song.split)[i]][1], vol: vols[i] ?? .708, muted: flags.includes(`m${i}`), solo: flags.includes(`s${i}`) })) })
 
-/** The parts in a new song. The tempo goes first: a tempo that comes later, or in the same step, stretches the parts (report b0cc6d58). */
+/** The parts in a new song. They keep their speed (report b0cc6d58). */
 export function songOfParts(tempo: number, tracks: Track[]) {
-  newProject(); gesture.start()
-  if (tempo) edit({ tempo })
-  edit({ tracks }); gesture.end()
+  newProject(); takeTempo(tempo || project.get().tempo, tracks)
   project.set({ selectedTrack: tracks[0].id })
 }
 export function Splitter({ close }: SlotProps) {

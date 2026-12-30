@@ -24,6 +24,14 @@ export const uses = () => (shelf.get().extra.uses ?? {}) as Record<string, numbe
 export const count = (n: string) => { const all = uses(); shelf.set({ extra: { ...shelf.get().extra, uses: { ...all, [n]: (all[n] ?? 0) + 1 } } }) }
 /** The ten beats that this person used most. */
 export const topBeats = () => { const u = uses(); return order(BEATS.filter(b => u[b[0]]), 'Most used', b => [b[0]]).slice(0, 10) }
+const plain = (genre: string) => genre.split(' & ').map(w => w.toLowerCase().replace(/[^a-z]/g, '').replace(/^afro$/, 'afrobeats'))
+/** The packs in the genres of this person, the most used first: `songs` are the genres of the saved songs, and each sound and beat that went into a song counts too. Nothing known = no pack. */
+export const madeFor = (songs: (string | undefined)[]) => {
+  const u = uses(), all: Record<string, number> = {}, add = (genre = '', n = 0) => { for (const w of plain(genre)) if (w && n) all[w] = (all[w] ?? 0) + n }
+  songs.forEach(g => add(g, 1)); SAMPLES.forEach(s => add(s.genre, u[s.n])); BEATS.forEach(b => add(b[1], u[b[0]]))
+  const sum = (p: Pack) => p.tags.reduce((n, t) => n + (all[plain(t)[0]] ?? 0), 0)
+  return PACKS.filter(p => p.by === 'genre' && sum(p)).sort((a, b) => sum(b) - sum(a)).slice(0, 6)
+}
 
 let seed = Math.random()
 export const shuffle = () => { seed = Math.random() }
