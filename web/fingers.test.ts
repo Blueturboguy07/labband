@@ -176,6 +176,54 @@ await check('My Kits after an instrument was used', async () => {
   is.deepEqual(mine(), ['My Kit'], 'the own kit stays, also after 21 instruments')
 })
 
+// Reports cd57fc98 and 4f533c6d: a box to choose notes, a velocity that follows the finger, a grid that gets finer with the zoom. All as measured in BandLab.
+await check('the note editor: box, velocity, zoom and Snap', async () => {
+  const { NoteEditor } = await vite.ssrLoadModule('/packs/beats/notes.tsx'), wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+  Object.assign(globalThis, { requestAnimationFrame: (f: any) => setTimeout(() => f(performance.now()), 16), cancelAnimationFrame: clearTimeout, ResizeObserver: class { observe() {} disconnect() {} } })
+  start(); song.newKeys('Saw'); const { clock } = store; clock.set(0)
+  const at = track(), fresh = (...n: number[][]) => store.editTrack(at.id, { regions: [{ id: 'r', start: 0, dur: 2, wave: 'silent', notes: n.map(([t, m]) => ({ t, d: .25, m, v: .8 })) }] })
+  fresh([0, 72], [.5, 69], [1, 67], [2, 71]); project.set({ snap: true })
+  const node = { clientWidth: 434, clientHeight: 640, style: {}, className: '', getBoundingClientRect: () => ({ left: 0, top: 0, width: 434 }) }, c = open(() => NoteEditor({ t: track(), low: 0, high: 127 }), node)
+  const get = () => { const list = all(c.draw()); return { list, field: list.find(e => e.props.className === 'bx-midi'), chosen: list.filter(e => e.props.className === 'bx-note sel').map(e => e.props['aria-label']), tools: list.filter(e => e.type === 'button').map(e => e.props['aria-label']) } }
+  // The middle of the notes is in the middle of the page. A row is 32 px, a beat 128, and the names of the keys take 34.
+  const y = (m: number) => 320 + (69.75 - .5 - m) * 32 + 16, x = (b: number) => 34 + b * 128, notes = () => track().regions[0].notes.map((n: any) => [n.t, n.d, n.m, +n.v.toFixed(2)])
+  const e = (px: number, py: number) => ({ clientY: py, isPrimary: true, stopPropagation: none }), down = (id: number, px: number, py: number) => get().field.props.onPointerDown(finger('pointerdown', id, px, performance.now(), e(px, py))), go = (type: string, id: number, px: number, py: number) => page.dispatchEvent(finger(`pointer${type}`, id, px, performance.now(), e(px, py)))
+  get(); const top = y(72)
+  down(1, x(1.6), y(66)); await wait(430); go('move', 1, x(1.3), y(67)); go('move', 1, x(.6), y(69)); await wait(40)
+  is.deepEqual(get().chosen, ['note A4', 'note G4'], 'the box chooses what it touches while it grows')
+  go('up', 1, x(.6), y(69)); is.deepEqual([get().chosen.length, get().tools], [2, ['Delete', 'Copy', 'Velocity', 'Quantize']])
+  // The slider keeps its first function during a drag. Before, only the first step came to the notes.
+  get().list.find(e => e.props['aria-label'] === 'Velocity').props.onClick()
+  const slide = get().list.find(e => e.props.label === 'Velocity').props.onChange; slide(.7); slide(.5); slide(.3)
+  is.deepEqual([notes().map((n: number[]) => n[3]), get().chosen.length], [[.8, .3, .3, .8], 2])
+  const tap = (px: number, py: number) => get().field.props.onClick({ clientX: px, clientY: py })
+  tap(x(3), top); tap(x(2.6), y(74)); is.deepEqual(notes().at(-1), [2.5, .25, 74, .3], 'a new note has the last velocity')
+  // The middle of the two fingers is at beat 0, so beat 0 stays there.
+  const pinch = (from: number, to: number) => { down(1, 34 - from / 2, 300); down(2, 34 + from / 2, 300); go('move', 2, 34 - from / 2 + to, 300); go('up', 2, 34, 300); go('up', 1, 34 - from / 2, 300) }
+  pinch(100, 900); fresh([0, 60]); tap(34 + 256 * .7, y(70)); is.deepEqual(notes().at(-1).slice(0, 2), [.625, .25], 'at the largest zoom the grid is 1/32')
+  project.set({ snap: false }); tap(34 + 256 * .9, y(68)); is.equal(+notes().at(-1)[0].toFixed(3), .9, 'without Snap a note begins at the finger'); project.set({ snap: true })
+  pinch(900, 34); fresh([0, 60]); tap(34 + 32 * 2.8, y(70)); is.deepEqual(notes().at(-1).slice(0, 2), [2, .5], 'at the smallest zoom it is one beat')
+  c.close()
+})
+
+// Report 4f533c6d: a double tap on a region opens its big page. Report 1881c4bc: Save without a change.
+await check('a double tap on a region, and Save without a change', async () => {
+  const [{ RegionBox }, { Save }, keep] = await Promise.all(['/screens/Arrange.tsx', '/packs/edit/project.tsx', '/keep.ts'].map(f => vite.ssrLoadModule(f)))
+  start(); const pad = track().id; song.newKeys('Saw'); store.addTrack('Voice', 'voice'); const [keys, voice] = project.get().tracks.slice(-2)
+  store.editTrack(keys.id, { regions: [{ id: 'k', start: 0, dur: 2, wave: 'silent', notes: [{ t: 0, d: 1, m: 60, v: .8 }] }] }); store.editTrack(voice.id, { regions: [{ id: 'v', start: 0, dur: 2, wave: 'beat' }] })
+  const opened = (id: string, pause: number) => {
+    ui.set({ slot: null, panel: null, trackView: null, also: [] }); project.set({ selectedRegion: null, selectedTrack: pad }); bx.reset()
+    const t = project.get().tracks.find((t: any) => t.id === id), c = open(() => (RegionBox as any).type({ r: t.regions[0], t, px: 40, sel: project.get().selectedRegion === t.regions[0].id, more: false, shown: false }))
+    for (const time of [1000, 1100 + pause]) { const b = all(c.draw()).find(e => e.type === 'button')!, e = { stopPropagation: none, preventDefault: none }; b.props.onPointerDown(finger('pointerdown', 1, 50, time, e)); page.dispatchEvent(finger('pointerup', 1, 50, time + 50)); b.props.onClick(finger('click', 1, 50, time + 50, e)) }
+    return [ui.get().slot, ui.get().trackView, bx.get().mode, project.get().selectedRegion]
+  }
+  is.deepEqual(opened(keys.id, 100), ['virtualInstruments', null, 'midi', 'k'], 'notes'); is.deepEqual(opened(voice.id, 100), [null, voice.id, 'keys', 'v'], 'a sound')
+  is.deepEqual(opened(voice.id, 500), [null, null, 'keys', 'v'], 'two slow taps only show and hide the tools')
+  const press = async () => { ui.set({ toast: null }); all(open(() => Save({ close: none })).draw()).find(e => e.type === 'button')!.props.onClick(); for (let i = 0; i < 50 && !ui.get().toast; i++) await new Promise(r => setTimeout(r, 10)); return ui.get().toast?.text ?? ui.get().toast }
+  await keep.saveProject('One'); is.equal(await press(), 'No changes to save')
+  store.editTrack(voice.id, { vol: .3 }); is.equal(await press(), 'Project saved'); is.equal(await press(), 'No changes to save'); is.equal(keep.library.get()[0].revs.length, 2)
+})
+
 // Report b3e57237: with Automation open, a drag beside the lanes did nothing. With one track that is most of the page.
 await check('Automation: the empty place moves the song, and a touch that stops the song makes no point', async () => {
   const [{ Automation }, { pointsOf }] = await Promise.all(['/packs/edit/timeline.tsx', '/auto.ts'].map(f => vite.ssrLoadModule(f))), { clock } = store

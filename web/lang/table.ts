@@ -437,6 +437,7 @@ Export the track as audio first | Primero exporta la pista como audio | Primeiro
 No free pads | No hay pads libres | Nenhum pad livre
 Select the sampler track to use region as a pad. | Elige la pista del Sampler para usar la región como pad. | Escolha a faixa do Sampler para usar a região como pad.
 Project saved | Proyecto guardado | Projeto salvo
+No changes to save | No hay cambios para guardar | Nenhuma alteração para salvar
 Stop recording first | Primero detén la grabación | Pare a gravação primeiro
 View | Ver | Ver
 Learn More | Saber más | Saiba mais
