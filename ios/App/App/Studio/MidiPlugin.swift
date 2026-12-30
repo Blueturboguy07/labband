@@ -36,15 +36,17 @@ final class Keyboards {
     private static func name(of source: UnsafeMutableRawPointer?) -> String { String(Int32(truncatingIfNeeded: Int(bitPattern: source))) }
 
     private func look() {
-        let now = (0..<MIDIGetNumberOfSources()).map { MIDIGetSource($0) }.filter { $0 != 0 }
+        // A keyboard whose plug is out can stay in the list of the phone. It is a new one when it comes back.
+        let now = (0..<MIDIGetNumberOfSources()).map { MIDIGetSource($0) }.filter { source in
+            var off: Int32 = 0
+            MIDIObjectGetIntegerProperty(source, kMIDIPropertyOffline, &off)
+            return source != 0 && off == 0
+        }
         for old in sources where !now.contains(old) { MIDIPortDisconnectSource(port, old) }
         list = []
         for source in now {
-            var id: Int32 = 0, name: Unmanaged<CFString>?, off: Int32 = 0
+            var id: Int32 = 0, name: Unmanaged<CFString>?
             MIDIObjectGetIntegerProperty(source, kMIDIPropertyUniqueID, &id)
-            // A keyboard whose plug is out stays in the list of the iPhone.
-            MIDIObjectGetIntegerProperty(source, kMIDIPropertyOffline, &off)
-            guard off == 0 else { continue }
             MIDIObjectGetStringProperty(source, kMIDIPropertyDisplayName, &name)
             if !sources.contains(source) { MIDIPortConnectSource(port, source, UnsafeMutableRawPointer(bitPattern: Int(id))) }
             list.append((String(id), name?.takeRetainedValue() as String? ?? "MIDI"))
