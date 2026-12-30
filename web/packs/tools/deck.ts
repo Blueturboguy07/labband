@@ -33,7 +33,8 @@ function moved(t: number) {
 }
 export function pause() { if (!deck.get().playing) return; deck.set({ playing: false }); engine.stop('playing') }
 export function toggle() { if (deck.get().playing) return pause(); deck.set({ playing: true }); engine.play(deck.get().at) }
-export function seek(t: number) { const at = Math.max(0, Math.min(deck.get().end || Infinity, t)); deck.set({ at }); engine.seek(at) }
+/** A finger can still be down when the tool closes. It does not move the song of the Studio. */
+export function seek(t: number) { if (!was) return; const at = Math.max(0, Math.min(deck.get().end || Infinity, t)); deck.set({ at }); engine.seek(at) }
 /** Another speed: the same sound has another time. The next `put` brings the song with this speed. */
 export function retime(k: number) { const { at, end } = deck.get(); deck.set({ at: at * k, end: end * k }); engine.retime(k) }
 /** Puts a song under the player. Seconds are the seconds of this song. */

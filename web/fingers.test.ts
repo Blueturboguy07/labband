@@ -228,6 +228,21 @@ await check('the part of the track begins where the finger leaves it', async () 
   engine.peaks = peaks
 })
 
+await check('AudioStretch: a finger that is still down when the page closes, and Play during a drag', async () => {
+  const [{ Stretch }, deck] = await Promise.all(['/packs/tools/more.tsx', '/packs/tools/deck.ts'].map(f => vite.ssrLoadModule(f))), was = { ...engine }, sent: string[] = []
+  for (const k of ['seek', 'hand', 'play', 'stop']) engine[k] = () => { sent.push(k) }
+  const drag = async (label: string, run: () => void, playing = false) => {
+    await deck.enter(); deck.deck.set({ file: { clip: 'c', name: 'Song', seconds: 20 }, end: 20, at: 5, playing })
+    const page = open(() => Stretch({ close: none }))
+    all(page.draw()).find(e => e.props['aria-label'] === label).props.onPointerDown(finger('pointerdown', 1, 200, 0, { isPrimary: true, currentTarget: { getBoundingClientRect: () => ({ left: 0, width: 400 }) } }))
+    const go = (type: string, x: number) => globalThis.dispatchEvent(finger(`pointer${type}`, 1, x, 0, { isPrimary: true }))
+    go('move', 180); sent.length = 0; run(); go('move', 100); go('up', 100)
+  }
+  for (const label of ['Song', 'Position']) { await drag(label, deck.leave); is.deepEqual(sent, [], `${label}: the song of the Studio stays at its place`) }
+  await drag('Song', deck.toggle, true); is.equal(deck.deck.get().playing, true, 'the finger that leaves the wave does not stop the song'); deck.leave()
+  Object.assign(engine, was)
+})
+
 await vite.close()
 is.equal(red, 0, `${red} red`)
 console.log('fingers: ok')

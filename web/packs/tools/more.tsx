@@ -66,8 +66,8 @@ export function Stretch({ close }: SlotProps) {
     const from = here, was = d.playing, x0 = e.clientX
     if (was) pause()
     deck.set({ held: true }); engine.hand(from, { clip: f.clip, semis: s.pitch })
-    const move = (m: PointerEvent) => { if (!m.isPrimary) return; const t = Math.max(0, Math.min(f.seconds, from - (m.clientX - x0) / 402 * VIEW)); seek(t / s.speed); engine.hand(t) }
-    const up = (m: PointerEvent) => { if (!m.isPrimary) return; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (!deck.get().held) return; deck.set({ held: false }); engine.preview(null); if (was) toggle() }
+    const move = (m: PointerEvent) => { if (!m.isPrimary || !deck.get().held) return; const t = Math.max(0, Math.min(f.seconds, from - (m.clientX - x0) / 402 * VIEW)); seek(t / s.speed); engine.hand(t) }
+    const up = (m: PointerEvent) => { if (!m.isPrimary) return; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (!deck.get().held) return; deck.set({ held: false }); engine.preview(null); if (was && !deck.get().playing) toggle() }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
   }
   const tones = useTones(f && (d.playing || d.held) ? f.clip : undefined, here, s.pitch)
