@@ -3,15 +3,15 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Ask, Fade, Icon, Repeat, Sheet, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { still, useBack } from '../../feel'
-import { engine } from '../../engine'
+import { engine, type Clip } from '../../engine'
 import type { Format } from '../../formats'
 import { keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, usePicture, type Saved } from '../../keep'
 import { PickCover } from '../../screens/Crop'
 import { channelName, chooseChannel, chooseInput, device, inputs, say } from '../../device'
 import { showInputs } from '../../native'
-import { edit, freshId, nextColor, project, stop, track, ui } from '../../store'
+import { edit, freshId, gesture, nextColor, project, stop, track, ui } from '../../store'
 import { isPhone } from '../../studio'
-import { importFile } from '../move/bring'
+import { importFile, tempoOfBeat } from '../move/bring'
 import { tx } from '../tools/parts'
 import { Range, T, at, pc } from './common'
 import { locale, own, t } from '../../lang'
@@ -151,6 +151,7 @@ export function Import({ close }: SlotProps) {
       edit({ tracks: [...p.tracks, track(id, c.name.replace(/\.[^.]*$/, ''), nextColor(), [{ id: region, start: 0, dur: c.seconds, len: c.seconds, offset: 0, clip: c.clip || undefined, wave: c.clip ? 'silent' : 'beat' }])] })
       project.set({ selectedTrack: id, selectedRegion: region })
       ui.set({ screen: 'studio', mixer: false, trackView: null })
+      void askTempo(c, region)
     }, e => { const toast = say(e); if (live) { close(); ui.set({ toast }) } })
     return () => { live = false }
   }, [])
@@ -158,6 +159,25 @@ export function Import({ close }: SlotProps) {
   if (part < 0) return <Loading />
   return <div className="ed-busy"><T x={12} y={16} style={{ top: 'calc(var(--st) + 16px)' }}>Importing...</T><i style={at(0, 0, { top: 'calc(var(--st) + 52px)', width: `${part * 100}%`, height: 3, background: 'var(--text)' })} />
     <button aria-label="Cancel" style={{ position: 'absolute', right: 4, top: 'calc(var(--st) + 2px)', width: 48, height: 48 }} onClick={close}><Icon name="close" /></button></div>
+}
+
+/** A beat starts a song: with its tempo the grid, the metronome and the drums fit to it. LabBand asks only when it is sure, when the grid does not fit already, and when no other sound is in the song. */
+export async function askTempo(c: Clip, region: string) {
+  const was = project.get().tempo, alone = () => { const p = project.get(), all = p.tracks.flatMap(t => t.regions); return all.length === 1 && all[0].id === region && p.tempo === was && p.transport === 'stopped' }
+  if (!c.clip || !alone()) return
+  const tempo = await tempoOfBeat(c).catch(() => 0), u = ui.get()
+  if (!tempo || [.5, 1, 2].some(k => tempo * k === was) || !alone() || u.screen !== 'studio' || u.slot || u.sheet || u.trackView || u.mixer) return
+  ui.set({ slot: 'beatTempo', panel: `:${tempo}` })
+}
+/** The song takes the tempo of the beat. The beat itself keeps its speed: a new tempo by hand would stretch it. */
+export function takeTempo(tempo: number) {
+  const { tracks } = project.get()
+  gesture.start(); edit({ tempo }); edit({ tracks }); gesture.end()
+}
+export function BeatTempo({ close }: SlotProps) {
+  const tempo = Number(ui.use(u => u.panel)?.slice(1)), now = project.use(p => p.tempo)
+  return <Choices title="Tempo of This Sound" rows={[...([[tempo, 'Measured'], [tempo / 2, 'Half'], [tempo * 2, 'Double']] as [number, string][]).filter(([n]) => n >= 40 && n <= 240).map(([key, kind]) => ({ key, name: `${key} BPM`, kind })), { key: now, name: `Keep ${now} BPM` }]}
+    chosen={now} choose={n => { if (n !== now) takeTempo(n); close() }} note="The grid and the metronome take this tempo. The sound does not change." close={close} />
 }
 
 /** One choice of a list, on a sheet as high as the list. A choice with a kind is higher. */
