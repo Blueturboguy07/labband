@@ -65,8 +65,14 @@ struct Prints {
     /// The tracks that play their finished sound now.
     on: HashSet<u64>,
     wants: Vec<Want>,
-    /// No room on the disk for these.
-    refused: HashSet<u64>,
+    /// The names that the open song can use. true = the person froze the track.
+    song: HashMap<u64, bool>,
+    /// No room for these. false = as an automatic sound: a frozen track can still take the room of the others.
+    refused: HashMap<u64, bool>,
+    /// The phone could not load these. A second time it is `refused`.
+    lost: HashSet<u64>,
+    /// The limit in a test (print::ROOM).
+    room: Option<u64>,
     /// The phone is too slow for this song.
     heavy: bool,
     /// The thread that makes them runs.
@@ -268,9 +274,9 @@ fn make_prints(me: Weak<Mutex<Control>>, shared: Arc<Shared>) {
         let next = if taking() { None } else { let mut c = hold(&c); match c.next_print() { Some(n) => n, None => { c.prints.busy = false; return } } };
         let dir = hold(&c).dir.join("prints");
         drop(c);
-        let Some((key, track)) = next else { std::thread::sleep(Duration::from_millis(250)); continue };
+        let Some((key, track, room)) = next else { std::thread::sleep(Duration::from_millis(250)); continue };
         let mut begin = Instant::now();
-        let made = print::make(&dir, key, track, &mut || {
+        let made = print::make(&dir, key, track, room, &mut || {
             if shared.playing.load(Relaxed) { std::thread::sleep(begin.elapsed().min(Duration::from_millis(200))) }
             while taking() && me.strong_count() > 0 { std::thread::sleep(Duration::from_millis(100)) }
             begin = Instant::now();
@@ -488,39 +494,52 @@ impl Control {
         env!("CORE_HASH").hash(&mut h);
         for (k, x) in t.as_object().into_iter().flatten() { if !matches!(k.as_str(), "id" | "vol" | "pan" | "silent" | "volume" | "pans" | "frozen") { k.hash(&mut h); x.to_string().hash(&mut h) } }
         let key = h.finish().max(1);
+        *self.prints.song.entry(key).or_default() |= frozen;
         // The open track stays as it is, so each edit is heard at once. In a cycle the echoes of its end go on at its start: only the effects themselves can do that.
         if !frozen && (t["id"] == v["armed"] || v["cycle"].is_array()) { return (key, None) }
         let dir = self.dir.join("prints");
         if !self.prints.used.contains_key(&key) && self.prints.ready.contains(&key) {
-            match print::load(&dir, key) { Some(p) => { self.prints.used.insert(key, Arc::new(p)); } None => { self.prints.ready.remove(&key); print::remove(&dir, key) } }
+            match print::load(&dir, key) { Some(p) => { self.prints.used.insert(key, Arc::new(p)); } None => { self.prints.ready.remove(&key); print::remove(&dir, key); if !self.prints.lost.insert(key) { self.prints.refused.insert(key, true); } } }
         }
         let p = self.prints.used.get(&key).cloned();
-        if p.is_none() && (frozen || self.prints.heavy) && !self.prints.refused.contains(&key) { self.prints.wants.push(Want { key, id: hash(t["id"].as_str().unwrap_or("")), frozen, weight, since: Instant::now() }) }
+        if frozen && p.as_ref().is_some_and(|p| !p.frozen.swap(true, Relaxed)) { print::mark(&dir, key) }
+        if p.is_none() && (frozen || self.prints.heavy) && self.prints.refused.get(&key).is_none_or(|as_frozen| frozen && !as_frozen) { self.prints.wants.push(Want { key, id: hash(t["id"].as_str().unwrap_or("")), frozen, weight, since: Instant::now() }) }
         (key, p)
     }
     /// The song did not change, but one of its finished sounds did.
     fn again(&mut self) { let song = std::mem::take(&mut self.song); if !song.is_null() { let _ = self.set_song(song, 1.0); } }
     /// Some(None) = later. None = nothing to do.
-    fn next_print(&mut self) -> Option<Option<(u64, Track)>> {
+    fn next_print(&mut self) -> Option<Option<(u64, Track, u64)>> {
         if self.prints.wants.is_empty() { return None }
         let Some(w) = self.prints.wants.iter().filter(|w| w.frozen || w.since.elapsed() > CALM).min_by_key(|w| (!w.frozen, u32::MAX - w.weight)) else { return Some(None) };
         let (key, id) = (w.key, w.id);
         let Some(t) = list(&self.song["tracks"]).iter().find(|t| hash(t["id"].as_str().unwrap_or("")) == id).cloned() else { self.prints.wants.retain(|w| w.key != key); return Some(None) };
         let (plan, _) = self.plan(&json!({"tracks": [t]}), true);
-        Some(plan.tracks.into_iter().next().map(|t| (key, t)))
+        // The sounds of the open song stay. Only for a frozen track the automatic ones can go.
+        let (dir, song) = (self.dir.join("prints"), &self.prints.song);
+        let stay: u64 = song.iter().filter(|&(k, frozen)| *k != key && (*frozen || song.get(&key) != Some(&true))).map(|(k, _)| print::size(&dir, *k)).sum();
+        let room = self.prints.room.unwrap_or(print::ROOM).saturating_sub(stay);
+        Some(plan.tracks.into_iter().next().map(|t| (key, t, room)))
     }
     fn printed(&mut self, key: u64, made: std::io::Result<()>) {
         let dir = self.dir.join("prints");
         match made {
             Ok(()) => {
                 self.prints.ready.insert(key);
-                let (used, wants) = (&self.prints.used, &self.prints.wants);
-                for k in print::sweep(&dir, 0, &|k| k == key || used.contains_key(&k) || wants.iter().any(|w| w.key == k)) { self.prints.ready.remove(&k); }
+                self.prints.refused.remove(&key);
+                let song = &self.prints.song;
+                let turn = |k: u64| match song.get(&k) { None => Some(0), Some(false) if k != key && song.get(&key) == Some(&true) => Some(1), _ => None };
+                for k in print::sweep(&dir, self.prints.room.unwrap_or(print::ROOM), &turn) {
+                    self.prints.ready.remove(&k); self.prints.used.remove(&k);
+                    if self.prints.song.contains_key(&k) { self.prints.refused.insert(k, false); }
+                }
             }
             // An edit came. The new sound is in the list already.
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return,
-            // No room: the tracks play as before.
-            Err(_) => { for w in self.prints.wants.drain(..) { self.prints.refused.insert(w.key); } return }
+            // No room for this one: its track plays as before. A shorter one can still have room.
+            Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => { let p = &mut self.prints; p.wants.retain(|w| w.key != key || { p.refused.insert(key, w.frozen); false }); return }
+            // The phone is full: all tracks play as before.
+            Err(_) => { for w in self.prints.wants.drain(..) { self.prints.refused.insert(w.key, w.frozen); } return }
         }
         if self.prints.wants.iter().any(|w| w.key == key) { self.again() }
     }
@@ -604,6 +623,7 @@ impl Control {
         let other = |c: &Self| !c.shapes.is_empty() && !list(&v["tracks"]).iter().any(|t| c.shapes.contains_key(&hash(t["id"].as_str().unwrap_or(""))));
         // Another song: it has to show first that it is too much for this phone.
         if other(self) { self.prints.heavy = false; self.prints.refused.clear(); self.shared.heavy.store(false, Relaxed) }
+        self.prints.song.clear();
         let (mut plan, shapes) = self.plan(&v, false);
         plan.scale = scale;
         self.shapes = shapes;
@@ -935,8 +955,9 @@ impl Control {
                 return Ok(json!({"runsMs": ms, "spreadMs": spread, "medianMs": self.measured_ms}));
             }
             "export.render" => return self.export(&v, shared),
-            // The finished sounds of tracks: how many play now, how many the song waits for, and how much of its time the sound needs. `now` = do not wait until the phone is too slow.
+            // The finished sounds of tracks: how many play now, how many the song waits for, and how much of its time the sound needs. `now` = do not wait until the phone is too slow. `room` = another limit in bytes, for a test.
             "print.state" => {
+                if let Some(room) = v["room"].as_u64() { self.prints.room = Some(room) }
                 if v["now"] == true && !self.prints.heavy { self.prints.heavy = true; self.again() }
                 return Ok(json!({"used": self.prints.on.len(), "waiting": self.prints.wants.len(), "refused": self.prints.refused.len(), "heavy": self.prints.heavy, "load": f32::from_bits(shared.load.load(Relaxed))}))
             }
