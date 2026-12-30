@@ -112,3 +112,28 @@ fn search() {
         if best - before < 0.02 { wide *= 0.5 }
     }
 }
+
+/// Hits with nothing between them, as in the drums of the Splitter. In the silence all places fit equally well, and the first one won: each hit came up to 13 ms too early, in each stem another time.
+#[test]
+fn a_hit_after_silence_keeps_its_time() {
+    use studio_core::clip::{stretch, Flow};
+    let every = 23_917; // not a whole number of pieces
+    let c = Clip { audio: (0..480_000).map(|i| { let k = (i % every) as f32 / 48_000.0; if k < 0.06 { (k * 6283.0).sin() * (-k * 60.0).exp() * 0.6 } else { 0.0 } }).collect::<Vec<f32>>().into(), stereo: false };
+    let mut same = Flow::new(1.0, 0.0);
+    let off = (0..470_000).map(|i| (same.at(&c, i)[0] - c.audio[i as usize]).abs()).fold(0.0, f32::max);
+    println!("1.00 x while it plays: {off} beside the file");
+    let late = |x: &[f32], speed: f64| -> f64 {
+        let mut worst = 0.0f64;
+        for k in 1..18 { let want = k as f64 * every as f64 / speed; let from = (want - 1500.0) as usize; let at = (from..from + 3000).find(|i| x[*i].abs() > 0.1).map_or(9999.0, |i| i as f64 - want); worst = if at.abs() > worst.abs() { at } else { worst } }
+        worst / 48.0
+    };
+    let mut bad = vec![];
+    for speed in [0.75, 1.25, 1.5] {
+        let mut f = Flow::new(speed, 0.0);
+        let live: Vec<f32> = (0..(470_000.0 / speed) as i64).map(|i| f.at(&c, i)[0]).collect();
+        let (a, b) = (late(&live, speed), late(&stretch(&c, speed, 0.0).audio, speed));
+        println!("{speed} x: the worst hit is {a:.1} ms late while it plays, {b:.1} ms in a file");
+        if a.abs().max(b.abs()) > 9.0 { bad.push(speed) }
+    }
+    assert!(off < 1e-3 && bad.is_empty(), "{off} {bad:?}");
+}

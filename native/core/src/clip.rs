@@ -9,6 +9,10 @@ pub fn peaks(c: &Clip, rate: usize) -> Vec<u8> {
 }
 
 const PIECE: usize = 2048; const HOP: usize = PIECE / 2; const SEEK: i64 = 600;
+/// In silence, and in a tone that dies away, all places of a piece fit equally well. Then the one wins that has the middle of the piece at its right time: a hit after silence is at most half a piece times the change of the speed beside its time, and at 1.00 x nothing moves.
+/// Another place must be better by this factor.
+const SURE: f32 = 1.001;
+fn right(ratio: f64) -> i64 { (((ratio - 1.0) * HOP as f64) as i64).clamp(-SEEK, SEEK) }
 /// The real top and bottom of `count` equal parts from `from` to `to` (samples): two bytes for each part, 128 = silence.
 pub fn ends(c: &Clip, from: f64, to: f64, count: usize) -> Vec<u8> {
     let ch = if c.stereo { 2 } else { 1 };
@@ -57,11 +61,12 @@ pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
             let go_on = last + HOP as i64;
             // Compare with every 4th sample first, then look closer.
             let score = |s: i64, step: usize| { let (mut dot, mut e) = (0.0f32, 1e-6f32); let mut i = 0; while i < HOP { let (a, b) = (mono(go_on + i as i64), mono(s + i as i64)); dot += a * b; e += b * b; i += step } dot / e.sqrt() };
-            let mut top = f32::MIN;
+            best = want + right(ratio);
+            let mut top = score(best, 8) * SURE;
             let mut s = want - SEEK;
-            while s <= want + SEEK { let v = score(s, 8); if v > top { top = v; best = s } s += 6 }
-            let near = best; top = f32::MIN;
-            for s in near - 5..=near + 5 { let v = score(s, 4); if v > top { top = v; best = s } }
+            while s <= want + SEEK { let v = score(s, 8); if v > top { top = v * SURE; best = s } s += 6 }
+            let near = best; top = score(near, 4) * SURE;
+            for s in near - 5..=near + 5 { let v = score(s, 4); if v > top { top = v * SURE; best = s } }
         }
         for i in 0..PIECE {
             let j = best + i as i64;
@@ -127,10 +132,11 @@ impl Stretch {
             for (i, s) in line.iter_mut().enumerate() { *s = near(go_on + (low + i as i64) as f64 * self.rate) }
             for i in (0..HOP).step_by(4) { old[i] = near(go_on + i as f64 * self.rate) }
             let score = |s: i64, step: usize| { let (mut dot, mut e) = (0.0f32, 1e-6f32); for (a, b) in old.iter().step_by(step).zip(line[s as usize..].iter().step_by(step)) { dot += a * b; e += b * b } dot / e.sqrt() };
-            let (mut top, mut best) = (f32::MIN, SEEK + 5);
-            for s in (5..=5 + SEEK * 2).step_by(6) { let v = score(s, 8); if v > top { top = v; best = s } }
-            let around = best; top = f32::MIN;
-            for s in around - 5..=around + 5 { let v = score(s, 4); if v > top { top = v; best = s } }
+            let mut best = SEEK + 5 + right(self.speed / self.rate);
+            let mut top = score(best, 8) * SURE;
+            for s in (5..=5 + SEEK * 2).step_by(6) { let v = score(s, 8); if v > top { top = v * SURE; best = s } }
+            let around = best; top = score(around, 4) * SURE;
+            for s in around - 5..=around + 5 { let v = score(s, 4); if v > top { top = v * SURE; best = s } }
             go_on + (low + best) as f64 * self.rate
         } };
         // The filter needs a few samples before the piece. It takes the tones away that a higher pitch cannot hold.
