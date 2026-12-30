@@ -114,7 +114,8 @@ async function run() {
   check('the film opens on the edit page when the system closes the app', late.width === 640 && late.height === 360 && Math.abs(late.seconds - 3) < .1, `${JSON.stringify(late)} ${files()}`)
   await sleep(12_000) // the page deletes old films 8 s after its start
   const places = []
-  for (let i = 0; i < 8; i++) { places.push((await edit())?.at); await sleep(400) }
+  // The film has no picture for a moment when it starts from new, so only its clock counts here.
+  for (let i = 0; i < 8; i++) { places.push(await js(`document.querySelector('.vm video.vm-film')?.currentTime`)); await sleep(400) }
   shot('22-edit')
   check('it stays there and plays', files().length === 1 && new Set(places).size > 4 && !places.includes(undefined), `${places.map(p => p?.toFixed(2))} ${files()}`)
   const tap = label => js(`(() => { const b = [...document.querySelectorAll('.app button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === '${label}'); b?.click(); return !!b })()`)
