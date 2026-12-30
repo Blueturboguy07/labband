@@ -1,15 +1,17 @@
 // The arrangement: lanes with regions, track names, and the mixer layer that comes in from the left.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../ui'
-import { afterPicture, drag, hold, letGo, still } from '../feel'
+import { afterPicture, drag, hold, letGo, still, useTwice } from '../feel'
 import { SPRING, spring } from '../spring'
-import { LETTERS } from '../packs/beats/song'
+import { LETTERS, openPattern } from '../packs/beats/song'
+import { bx } from '../packs/beats/state'
 import { edit, loopSeconds, project, ui, useClock, type Region, type Track } from '../store'
 import { LiveTake, MoveMark, Waveform, colorVar, dragRegion, fits, regionLabel, spanOf, toggle, usePps, useSong, useWidth, useWindow } from './Timeline'
 import { boxed, boxing } from './Box'
 import { TAKE, TakeLane, TakeNumbers, TakesBar, showTakes, takeLanes, takeRows } from './Takes'
 import { Card, MixTools, trackPress, useLift } from './Mixer'
 import { openPanel } from './Panel'
+import { openEditor } from './tracks'
 import { silent } from '../rules'
 import { own } from '../lang'
 import { useWide } from '../wide'
@@ -41,14 +43,22 @@ function Copies({ r, px, n }: { r: Region; px: number; n: number }) {
 
 /** The letter of a pattern, once in every copy. */
 const Letter = ({ n, w, left = 0 }: { n: number; w: number; left?: number }) => <span className="pat" style={{ left, width: w }}>{w > 52 && <Icon name="drum" size={18} />}{w > 14 && LETTERS[n]}</span>
+/** A double tap on a region opens its big page: the notes, the pattern, or the wave of the track. */
+function openRegion(t: Track, r: Region) {
+  if (r.pattern !== undefined) return openPattern(t, r.pattern)
+  if (r.notes) bx.set({ mode: 'midi', pop: '' })
+  openEditor(t)
+}
 /** `page`: on the page of one track. There the style sheet gives the height. */
 export const RegionBox = memo(function RegionBox({ r, t, px, sel, more, shown, rowAt, page }: { r: Region; t: Track; px: number; sel: boolean; more: boolean; shown: boolean; rowAt?: (y: number) => string | undefined; page?: boolean }) {
   const p = project.get(), w = r.dur * px, left = r.start * px, big = page || laneHeight(t) > 40, height = page ? undefined : laneHeight(t) - 2
-  const loopW = r.loop ? (loopSeconds(p, r) - r.dur) * px : 0, pattern = r.pattern !== undefined, looped = pattern || !!r.loop, lit = sel || more, dots = page ? sel : lit, panel = ui.use(u => sel && u.slot === 'regionToolbar' ? u.panel : null)
+  const loopW = r.loop ? (loopSeconds(p, r) - r.dur) * px : 0, pattern = r.pattern !== undefined, looped = pattern || !!r.loop, lit = sel || more, dots = page ? sel : lit, panel = ui.use(u => sel && u.slot === 'regionToolbar' ? u.panel : null), twice = useTwice()
   const tap = (e: React.MouseEvent) => {
     e.stopPropagation()
     if (ui.get().slot === 'automation' || project.get().transport !== 'stopped') return
+    const second = twice.tap(e)
     if (more || ui.get().also.length) { ui.set({ also: [] }); project.set({ selectedTrack: t.id, selectedRegion: r.id }); return ui.set({ slot: 'regionToolbar', panel: null }) }
+    if (second && !page) return openRegion(t, r)
     // First tap: select and show the tools. Next taps hide and show the tools.
     const open = ui.get().slot === 'regionToolbar'
     project.set({ selectedTrack: t.id, selectedRegion: r.id })
@@ -67,11 +77,13 @@ export const RegionBox = memo(function RegionBox({ r, t, px, sel, more, shown, r
   const grip = (e: React.PointerEvent, end: 'start' | 'end' | 'loop') => {
     const id = below(e)?.dataset.id ?? r.id
     if (!e.button) hold(e, () => { letGo(e.pointerId); toggle(id) }, page)
+    if (id === r.id) twice.down(e)
     dragRegion(e, r.id, end)
   }
   // A hold adds the region to the chosen ones, or takes it away. The only chosen region goes away only on the page of the track.
   const down = (e: React.PointerEvent) => {
     if (e.button || ui.get().slot === 'automation') return
+    twice.down(e)
     if (project.get().selectedRegion && (!sel || page || ui.get().also.length)) hold(e, () => { if (lit) letGo(e.pointerId); toggle(r.id) }, page)
     if (lit) dragRegion(e, r.id, 'move', rowAt)
   }
