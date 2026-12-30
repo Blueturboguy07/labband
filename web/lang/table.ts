@@ -737,6 +737,7 @@ Turn up the volume to hear the notes | Sube el volumen para oír las notas | Aum
 I did not hear you. Come closer to the phone. | No te oí. Acércate al teléfono. | Não ouvi você. Chegue mais perto do celular.
 Great, in tune | Muy bien, afinado | Muito bem, afinado
 Nearly. Keep each note steady. | Casi. Mantén firme cada nota. | Quase. Mantenha cada nota firme.
+Right notes, but late. Sing with the line. | Notas correctas, pero tarde. Canta con la línea. | Notas certas, mas atrasadas. Cante com a linha.
 Listen again and follow the notes. | Escucha otra vez y sigue las notas. | Ouça de novo e siga as notas.
 Too low. Listen again. | Muy grave. Escucha otra vez. | Grave demais. Ouça de novo.
 Too high. Listen again. | Muy agudo. Escucha otra vez. | Agudo demais. Ouça de novo.

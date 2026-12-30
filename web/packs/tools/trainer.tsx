@@ -13,7 +13,7 @@ import { Icon } from '../../ui'
 import { keysData } from '../beats/song'
 import { deck, pause, put, toggle } from './deck'
 import { Box, c, Head, Ic, PAUSE, STOP, Tri, tx } from './parts'
-import { beatsOf, beside, clean, doneOn, exercise, EXERCISES, finish, held, inTune, levelOf, match, NORMAL, normal, noteOf, overRoom, PARTS, plan, readKept, rounds, score, tempoOf, today, total, week, words, wrong, type Exercise, type Heard, type Kept, type Range, type Round, type Score } from './singing'
+import { beatsOf, beside, clean, doneOn, exercise, EXERCISES, finish, held, inTune, levelOf, match, NORMAL, normal, noteOf, overRoom, PARTS, plan, readKept, rounds, score, tempoOf, today, total, wayIn, week, words, wrong, type Exercise, type Heard, type Kept, type Range, type Round, type Score } from './singing'
 import './trainer.css'
 
 const kept = () => readKept(shelf.get().extra.trainer)
@@ -285,7 +285,7 @@ function Sing({ e }: { e: Exercise }) {
       // The phone stopped the sound: a call, or the headphones came out.
       if (!deck.get().playing) return halt()
       const t = engine.heardAt(performance.now()), note = tone()
-      if (t >= start - .1) { heard.current.push([t - start - LATE, note]); loud.current = Math.max(loud.current, levels.input) }
+      if (t >= start - .1) { heard.current.push([t - start - wayIn(device.get().latency), note]); loud.current = Math.max(loud.current, levels.input) }
       setAt(t)
       if (t < end + .25) return
       pause()
@@ -324,9 +324,6 @@ function Sing({ e }: { e: Exercise }) {
     </div>}
   </>
 }
-/** The detector needs this long (s) for a new note, with the way of the sound into the app. Measured: 0.01 to 0.02 s in the core, and a report comes each 0.03 s. */
-const LATE = .04
-
 const BOX: [string, number][] = [['Breathe in', 4], ['Hold', 4], ['Breathe out', 8]]
 const CYCLE = 16
 /** A clock that runs only while `on`. */

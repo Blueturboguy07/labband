@@ -4,7 +4,7 @@ import { strict as is } from 'node:assert'
 import { createRequire } from 'node:module'
 import { createServer } from 'vite'
 import { TABLE } from './lang/table.ts'
-import { beatsOf, clean, EXERCISES, exercise, finish, held, NEW, noteOf, NORMAL, normal, overRoom, PARTS, plan, readKept, rounds, score, tempoOf, today, total, week, words, wrong, type Heard, type Level, type Range, type Step } from './packs/tools/singing.ts'
+import { beatsOf, clean, EXERCISES, exercise, finish, held, NEW, noteOf, NORMAL, normal, overRoom, PARTS, plan, readKept, rounds, score, tempoOf, today, total, wayIn, week, words, wrong, type Heard, type Level, type Range, type Step } from './packs/tools/singing.ts'
 
 const RATE = 30, near = (a: number, b: number, by: number, what: string) => is.ok(Math.abs(a - b) <= by, `${what}: ${a}, not ${b}`)
 /** `note(t)` in seconds. */
@@ -83,6 +83,12 @@ is.ok(LEVELS.every(l => tempoOf(l, true) < tempoOf(l, false)))
   is.ok(score(notes, voice(end, t => t < end / 2 ? at(t).from : null))!.value < 70, 'half of the notes')
   is.equal(words(score(notes, voice(end, t => t < end * .3 ? at(t).from : null))), 'Listen again and follow the notes.', 'a few right notes are not "nearly"')
   is.ok(score(notes, voice(end, t => at(Math.max(0, t - .1)).from))!.value >= 90, 'a little late')
+  // A singer who comes late with right notes got "Keep each note steady".
+  const late = (by: number, off = 0) => score(notes, voice(end + .2, t => t < by ? null : at(t - by).from + off))
+  for (const by of [.4, .5, .65]) { is.ok(late(by)!.value < 80, `${by} s late is not in tune`); is.match(words(late(by)), /Right notes, but late/, `${by} s`) }
+  is.equal(late(.1)!.late, 0); is.equal(sung(-.7)!.late, 0, 'flat is not late'); is.doesNotMatch(words(late(.4, -.7)), /late/, 'late and flat'); is.doesNotMatch(words(score(notes, voice(end, () => notes[0].from))), /late/, 'one note for all')
+  // The safe way of Android hears the voice 0.13 s later than a quick phone: that is no fault of the singer.
+  is.equal(wayIn({ usedMs: 0, outMs: 0 }), .04); near(wayIn({ usedMs: 300, outMs: 170 }), .15, .001, 'large sound blocks'); is.equal(wayIn({ usedMs: 5000, outMs: 0 }), .52)
   const slide: Step[] = [{ at: 0, len: 2, from: 48, to: 57 }, { at: 2, len: 2, from: 57, to: 48 }], way = (t: number) => t < 2 ? 48 + 4.5 * t : 57 - 4.5 * (t - 2)
   is.ok(score(slide, voice(4, way))!.value >= 95, 'a slide'); is.ok(score(slide, voice(4, () => 48))!.value < 50, 'no slide')
   is.equal(total([sung(0)!, sung(0)!]), sung(0)!.value); is.equal(total([]), null)
@@ -124,7 +130,7 @@ const [{ slots }, { tx }, { shelf, ui }, { device }, native, sound] = await Prom
 const { createElement } = await import('react'), { renderToStaticMarkup } = await import('react-dom/server')
 const draw = (trainer?: object, page = {}) => { shelf.set({ extra: trainer ? { trainer } : {} }); tx.reset(page); return renderToStaticMarkup(createElement(slots.voiceTrainer, { close: none })) }
 device.set({ mic: true })
-const mine = { ...NEW, answers: answers(1, 0, 0), range: [45, 64], tested: true, day: today(), done: ['five'], days: [today()], best: { five: 88 } }
+const mine = { ...NEW, answers: answers(1, 0, 0), range: [45, 64], tested: true, day: today(), done: [plan(answers(1, 0, 0), today())[0].id], days: [today()], best: { five: 88 } }
 is.match(draw(), /I’m In/, 'the first time: the intro')
 is.match(draw(undefined, { page: 'survey', step: 0 }), /"Close"/); is.match(draw(undefined, { page: 'survey', step: 2 }), /"Go Back".*How often/s, 'back goes to the question before')
 is.match(draw({ answers: mine.answers }), /Sing your lowest note and hold it.*Nothing is recorded, nothing is sent\..*Skip the test/s, 'after the questions: the range test')

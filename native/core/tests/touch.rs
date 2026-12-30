@@ -64,6 +64,25 @@ fn the_tuner_rests_while_nobody_looks() {
     assert!(near(&note(500)));
 }
 
+/// The Voice Trainer and the tuner: a tone under 80 Hz was not there or a high note, and a tone over C6 came one octave low.
+#[test]
+fn deep_and_high_tones_have_their_own_note() {
+    for block in [256usize, 4096] {
+        for hz in [41.2f32, 55.0, 65.4, 73.4, 77.8, 82.4, 110.0, 440.0, 1046.5, 1174.7, 1318.5] {
+            let mut ear = studio_core::pitch::Ear::new();
+            // Six partials and a little breath, like a voice.
+            let mut seed = 7u32;
+            let x: Vec<f32> = (0..48_000).map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (1..=6).map(|k| (i as f32 * hz * k as f32 / 48_000.0).fract()).zip(1..).map(|(turn, k)| (turn * std::f32::consts::TAU).sin() * 0.15 / (k * k) as f32).sum::<f32>() + (seed >> 16) as f32 / 65_536.0 * 0.01
+            }).collect();
+            let want = 69.0 + 12.0 * (hz / 440.0).log2();
+            let all: Vec<_> = x.chunks(block).map(|b| ear.hear(b)).collect();
+            for (sung, target, voiced) in &all[all.len() / 3..] { assert!(*voiced && (sung - want).abs() < 0.1 && (target - want).abs() < 0.6, "{hz} Hz, blocks of {block}: {sung} and not {want}, {voiced}") }
+        }
+    }
+}
+
 /// After a fault nobody took the touches of the short way: 16 taps were silent, then all of them sounded at once.
 #[test]
 fn the_first_tap_after_a_fault_sounds() {

@@ -122,7 +122,7 @@ export const tempoOf = (level: Level, slow: boolean) => Math.round([80, 92, 104]
 // ---- the score ----
 /** In tune: at most 50 cents beside the note. A singer can also come this early or late (s); a slide has no clear moment, so it gets more. */
 const TUNE = .5, EARLY = .15, SLIDE = .3
-export type Score = { /** 0..100. */ value: number; /** The middle of the voice: half steps over the notes. */ off: number; /** 0..1 for each step. */ steps: number[]; /** The octave in which the person sang: -12, 0 or 12. */ octave: number }
+export type Score = { /** 0..100. */ value: number; /** The middle of the voice: half steps over the notes. */ off: number; /** 0..1 for each step. */ steps: number[]; /** The octave in which the person sang: -12, 0 or 12. */ octave: number; /** The notes are right, but so many seconds late. 0 = no. */ late: number }
 /** How far a tone is from the nearest note of this moment, and which note that is. */
 export function beside(notes: Step[], t: number, n: number): [off: number, step: number] {
   let best = Infinity, step = 0
@@ -153,14 +153,19 @@ export function match(notes: Step[], voice: Heard[]) {
 }
 /** null = the app did not hear a voice. */
 export function score(notes: Step[], heard: Heard[]): Score | null {
-  const { good, sung, off, steps, octave } = match(notes, clean(heard)), end = beatsOf(notes)
+  const voice = clean(heard), { good, sung, off, steps, octave } = match(notes, voice), end = beatsOf(notes)
   if (sung < end * .25) return null
   // A breath and the start of a word have no tone: a fifth of the time is free.
-  return { value: Math.round(Math.min(1, good / Math.max(sung, end * .8)) * 100), off, steps, octave }
+  const worth = (m: { good: number; sung: number }) => Math.round(Math.min(1, m.good / Math.max(m.sung, end * .8)) * 100), value = worth({ good, sung })
+  let late = 0, most = Math.max(GOOD, value + 10)
+  if (value < GOOD) for (let d = .1; d < .85; d += .05) { const v = worth(match(notes, voice.map(([t, n]) => [t - d, n]))); if (v >= most) { most = v + 1; late = d } }
+  return { value, off, steps, octave, late }
 }
 export const GOOD = 80
+/** The sound of the voice needs this long (s) to the detector: the phone tells its way in, the detector needs 0.01 to 0.02 s for a new note, and a report comes each 0.03 s. */
+export const wayIn = (l: { usedMs: number; outMs: number }) => .02 + fit((l.usedMs - l.outMs) / 1000, .02, .5)
 /** Small words after a round. */
-export const words = (s: Score | null) => !s ? 'I did not hear you. Come closer to the phone.' : s.value >= GOOD ? 'Great, in tune' : Math.abs(s.off) < .3 ? s.value < 50 ? 'Listen again and follow the notes.' : 'Nearly. Keep each note steady.'
+export const words = (s: Score | null) => !s ? 'I did not hear you. Come closer to the phone.' : s.value >= GOOD ? 'Great, in tune' : s.late ? 'Right notes, but late. Sing with the line.' : Math.abs(s.off) < .3 ? s.value < 50 ? 'Listen again and follow the notes.' : 'Nearly. Keep each note steady.'
   : s.off < -1.5 ? 'Too low. Listen again.' : s.off > 1.5 ? 'Too high. Listen again.' : s.off < 0 ? 'A little low' : 'A little high'
 /** The number of the whole exercise. */
 export const total = (l: Score[]) => l.length ? Math.round(l.reduce((a, s) => a + s.value, 0) / l.length) : null

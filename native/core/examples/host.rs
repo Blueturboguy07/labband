@@ -2,11 +2,11 @@
 //! One request per line on stdin, one answer per line on stdout, both start with a number: `7 {"cmd":"state.get"}`.
 //! BLOCK=4096 = a phone that asks for so many frames at once (256 without it).
 //! `7 POLL` = live values. `7 HEAR 2.5 out.wav` = the last 2.5 s of the loudspeaker: level in dB, pitch, WAV file.
-//! `7 MIC off|sing|loop|FILE.wav` = what the microphone hears. `loop` = the loudspeaker, 1024 frames late and quieter.
+//! `7 MIC off|sing|loop|FILE.wav` = what the microphone hears. `loop` = the loudspeaker, 1024 frames late and quieter. `loop 5.2` = so many seconds later: a person sings it back.
 use serde_json::json;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{atomic::{AtomicBool, Ordering::*}, mpsc, Arc, Mutex};
+use std::sync::{atomic::{AtomicBool, AtomicUsize, Ordering::*}, mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use studio_core::{wav, Engine};
 
@@ -37,14 +37,14 @@ fn main() {
     let mic = Arc::new(Mutex::new(sing()));
     let heard = Arc::new(Mutex::new(Vec::<f32>::new()));
     let run = Arc::new(AtomicBool::new(true));
-    let looped = Arc::new(AtomicBool::new(false));
-    let audio = { let (engine, mic, heard, run, looped) = (engine.clone(), mic.clone(), heard.clone(), run.clone(), looped.clone()); std::thread::spawn(move || {
+    let (looped, later) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+    let audio = { let (engine, mic, heard, run, looped, later) = (engine.clone(), mic.clone(), heard.clone(), run.clone(), looped.clone(), later.clone()); std::thread::spawn(move || {
         let n = std::env::var("BLOCK").ok().and_then(|x| x.parse().ok()).unwrap_or(256usize);
         let (mut input, mut output) = (vec![0.0f32; n], vec![0.0f32; n * 2]);
         let (start, mut frame) = (Instant::now(), 0usize);
         while run.load(Relaxed) {
             { let m = mic.lock().unwrap(); for (i, x) in input.iter_mut().enumerate() { *x = if m.is_empty() { 0.0 } else { m[(frame + i) % m.len()] } } }
-            if looped.load(Relaxed) { let h = heard.lock().unwrap(); let at = h.len().saturating_sub(2048); for (i, x) in input.iter_mut().enumerate() { *x = h.get(at + i * 2).copied().unwrap_or(0.0) * 0.3 } }
+            if looped.load(Relaxed) { let (h, later) = (heard.lock().unwrap(), later.load(Relaxed)); let at = h.len().saturating_sub(2048 + later); for (i, x) in input.iter_mut().enumerate() { *x = h.get(at + i * 2).copied().unwrap_or(0.0) * if later > 0 { 2.0 } else { 0.3 } } }
             // The clock of the browser is `performance.timeOrigin + performance.now()`. The newest frame of the block is heard now.
             engine.shared.clock.store(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64 - n as i64 * 1_000_000_000 / 48_000, Relaxed);
             engine.process(Some(&input), &mut output);
@@ -74,6 +74,7 @@ fn main() {
                 say(id, &json!({"rmsDb": (20.0 * rms.max(1e-6).log10() * 10.0).round() / 10.0, "peak": (peak * 1000.0).round() / 1000.0, "seconds": part.len() as f64 / 96_000.0}).to_string());
             }
             "MIC" => {
+                later.store((word.get(2).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0) * 48_000.0) as usize * 2, Relaxed);
                 looped.store(word.get(1) == Some(&"loop"), Relaxed);
                 let new = match word.get(1).copied().unwrap_or("off") { "off" | "loop" => vec![], "sing" => sing(), f => match wav::read_float(Path::new(f)) { Ok((a, c)) => a.chunks(c as usize).map(|x| x.iter().sum::<f32>() / c as f32).collect(), Err(_) => { say(id, "null"); continue } } };
                 *mic.lock().unwrap() = new; say(id, "true");

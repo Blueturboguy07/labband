@@ -2,7 +2,7 @@
 //! 64-sample grid, so the result does not depend on the phone's buffer size.
 use crate::bits::*;
 use crate::fx::{make, Fx, VALS};
-use dsp::{autotune::{Autotune, SCALE_MASKS}, psola::{Psola, LATENCY_FRAMES}};
+use dsp::{autotune::{Autotune, SCALE_MASKS}, pitch_detector::Detector, psola::{Psola, LATENCY_FRAMES}};
 
 pub const DELAY: i64 = LATENCY_FRAMES as i64;
 /// Low-Latency hears less sound ahead: 20 ms and not 27 ms. Its deepest note is 100 Hz.
@@ -181,14 +181,31 @@ impl Pitch {
 }
 
 /// The note display while no AutoPitch runs.
-pub struct Ear { core: Autotune }
+/// 0.1 s.
+const HOLD: usize = 4800;
+/// `low` = the last note under the range of the quick detector, for `left` samples more.
+pub struct Ear { core: Autotune, wide: Detector, low: f32, left: usize }
 impl Ear {
     pub fn new() -> Box<Self> {
         // SAFETY: as above.
         let mut e: Box<Self> = unsafe { Box::<Self>::new_zeroed().assume_init() };
         e.core.prepare(FS);
         e.core.set_mask(0xFFF);
+        e.wide.prepare(FS);
         e
     }
-    pub fn hear(&mut self, x: &[f32]) -> (f32, f32, bool) { self.core.feed(x, x, 0, x.len()); (self.core.detected_midi(), self.core.target_note(), self.core.is_voiced()) }
+    /// The detector of AutoPitch is the quick one, but it knows only 80 to 1100 Hz. A deeper tone gave its own edge or a high partial, a higher one
+    /// came an octave low. A slower detector hears these tones. A strong second partial looks like the next octave, so there the tone must be clear.
+    pub fn hear(&mut self, x: &[f32]) -> (f32, f32, bool) {
+        self.core.feed(x, x, 0, x.len());
+        for &v in x { self.wide.feed(v, v, 1, -55.0) }
+        let (hz, sure) = (self.wide.frequency, self.wide.confidence);
+        let note = 69.0 + 12.0 * (hz.max(1.0) / 440.0).log2();
+        if hz > 1080.0 && sure > 0.9 { return (note, note.round(), true) }
+        // A breath hides a deep tone for a moment. Then the quick detector would guess again.
+        self.left = self.left.saturating_sub(x.len());
+        if hz > 0.0 && hz < 81.0 { (self.low, self.left) = (note, HOLD) }
+        if self.left > 0 && (!self.core.is_tuning() || self.core.detected_midi() < 40.1) { return (self.low, self.low.round(), true) }
+        (self.core.detected_midi(), self.core.target_note(), self.core.is_voiced())
+    }
 }
