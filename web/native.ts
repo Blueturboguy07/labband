@@ -22,6 +22,8 @@ export function padAt(was: typeof levels.pad, now: Live['pad'], at: number): typ
 export const importBar = (ms: number, part: number, core: number) => Math.round(25 * (.1 * (1 - Math.exp(-ms / 1000)) + .9 * (.6 * part + .4 * core))) / 25
 /** A drag changes the song 60 times a second. The core gets the newest state at most this often (ms). */
 const PACE = 40
+/** A new tempo makes the sounds of all regions again. While nothing plays, the core waits until the person has stopped looking for it (ms): each step of a held + took its time from the last one. */
+const REST = 300
 const tell = (e: unknown) => ui.set({ toast: say(e) })
 const NOTES = new Set(['instrument', 'sampler', 'looper', 'drums'])
 
@@ -57,7 +59,12 @@ class Phone implements Sound {
   private due: { at: number } | null = null
 
   // ---- the song ----
-  sync() { if (this.changed() && !this.timer) this.timer = window.setTimeout(() => { this.timer = 0; this.push() }, PACE) }
+  sync() {
+    if (!this.changed()) return
+    const rest = this.scale !== 1 && !this.moving
+    if (this.timer) { if (!rest) return; clearTimeout(this.timer) }
+    this.timer = window.setTimeout(() => { this.timer = 0; this.push() }, rest ? REST : PACE)
+  }
   private changed() {
     const p = source(), now = [p.tracks, p.tempo, p.beats, p.note, p.key, p.metronome, p.metVol, p.cycle && p.cycleFrom, p.cycle && p.cycleTo, p.master, p.mastering, p.masterMix, p.selectedTrack]
     return now.some((x, i) => x !== this.sent[i]) ? now : null
@@ -77,7 +84,8 @@ class Phone implements Sound {
     const tracks = source().tracks
     if (song === this.text) { this.has = tracks; return Promise.resolve() }
     this.text = song
-    return this.sending = plugin.command({ json: `{"cmd":"session.set","scale":${scale},"song":${song}}` }).then(r => { read(r.reply); this.has = tracks }).catch(e => { this.sent = []; this.text = ''; this.has = []; console.warn('session.set', e) }).finally(() => { this.sending = null; if (this.changed()) this.sync() })
+    this.late = scale !== 1
+    return this.sending = plugin.command({ json: `{"cmd":"session.set","scale":${scale},"song":${song}}` }).then(r => { read(r.reply); this.has = tracks }).catch(e => { this.sent = []; this.text = ''; this.has = []; console.warn('session.set', e) }).finally(() => { this.sending = null; if (this.late) { this.late = false; this.trust = performance.now() + 250 } if (this.changed()) this.sync() })
   }
 
   // ---- transport ----
@@ -121,9 +129,12 @@ class Phone implements Sound {
   /** The sound came back after another app had it. Its first reports still show the old state. */
   woke() { this.trust = performance.now() + 250 }
   private scale = 1
+  /** A song with a new speed is on its way to the core. */
+  private late = false
   /** The new speed and the new place come in one command, so the sound goes on without a jump. */
   retime(k: number) {
     this.scale *= k
+    if (Math.abs(this.scale - 1) < 1e-9) this.scale = 1 // + and then Undo
     if (this.aim !== null) this.aim *= k
     if (this.due) this.due.at *= k
     if (this.moving) { this.base = this.now() * k; this.since = performance.now(); this.trust = this.since + 250 }
@@ -354,7 +365,8 @@ class Phone implements Sound {
     levels.input = l.input; levels.done = l.progress
     Object.assign(ear, l.tuner)
     if (!this.moving) return
-    if (now < this.trust && !(l.playing && Math.abs(l.position - this.now()) < .3)) return
+    // Until the core has the new speed, it counts in the old time.
+    if (this.late || this.scale !== 1 || now < this.trust && !(l.playing && Math.abs(l.position - this.now()) < .3)) return
     if (!l.playing) return engine.tell().stopped()
     this.trust = Math.min(this.trust, now)
     // Small differences are the jitter of the reports: take them over slowly. Large ones are jumps.

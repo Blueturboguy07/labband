@@ -163,8 +163,8 @@ function retime(tracks: Track[], k: number): Track[] {
   return tracks.map(t => ({ ...t, ...(t.auto ? { auto: moved(t.auto) } : {}), ...(t.chain?.some(l => l.auto) ? { chain: later(t.chain) } : {}), ...(t.aside ? { aside: { ...t.aside, chain: later(t.aside.chain) } } : {}),
     regions: t.regions.map(r => ({ ...r, start: r.start * k, dur: r.dur * k, ...(r.fadeIn ? { fadeIn: r.fadeIn * k } : {}), ...(r.fadeOut ? { fadeOut: r.fadeOut * k } : {}), ...(r.clip || r.len !== undefined ? { speed: (r.speed ?? 1) / k } : {}) })) }))
 }
-/** The playhead keeps its bar too. */
-const follow = (from: number, to: number) => { if (from !== to) { const at = clock.get() * from / to; clock.set(at); engine.seek(at) } }
+/** The playhead keeps its bar too. The core gets the new place together with the song of the new tempo: a place that came alone was seconds old when the song was ready, and the sound went back to it. A take does not move. */
+const follow = (from: number, to: number) => { if (from !== to) { const at = clock.get() * from / to; clock.set(at); if (/recording|countin/.test(project.get().transport)) engine.seek(at); else engine.retime(from / to) } }
 /** A frozen track plays its finished sound (native/core/src/print.rs). Only things that are not in this sound can change. */
 const LOOSE = new Set(['name', 'color', 'muted', 'solo', 'vol', 'pan', 'collapsed', 'frozen', 'auto'])
 const alike = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)

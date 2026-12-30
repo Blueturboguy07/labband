@@ -215,26 +215,29 @@ function useEnds(clip: string, from: number, to: number, count: number, on: bool
 }
 /** Waveform of a region. Only the pieces near the screen exist; a pinch stretches them and draws new ones at each doubling. */
 function ClipWave({ r, px }: { r: Region; px: number }) {
-  const curve = useCurve(r.clip), [a, b] = useWindow(px)
+  // The pieces count in the time of 120 BPM: there a region has the same place and length at every tempo, so a new tempo draws and asks for nothing.
+  const same = project.use(p => p.tempo) / 120, even = (x: number) => Math.round(x * 1e6) / 1e6, dur = even(r.dur * same), speed = even((r.speed ?? 1) / same), start = r.start * same
+  px = even(px / same)
+  const curve = useCurve(r.clip), [a, b] = useWindow(px * same)
   const lod = PPS * 2 ** Math.round(Math.log2(px / PPS)), secs = CHUNK / lod
-  const first = Math.max(0, Math.floor((a / px - r.start) / secs)), last = Math.min(Math.ceil(r.dur / secs), Math.ceil((b / px - r.start) / secs))
-  return <>{curve && Array.from({ length: Math.max(0, last - first) }, (_, k) => first + k).map(k => <Chunk key={k} curve={curve} r={r} k={k} lod={lod} secs={secs} px={px} />)}</>
+  const first = Math.max(0, Math.floor((a / px - start) / secs)), last = Math.min(Math.ceil(dur / secs), Math.ceil((b / px - start) / secs))
+  return <>{curve && Array.from({ length: Math.max(0, last - first) }, (_, k) => first + k).map(k => <Chunk key={k} curve={curve} clip={r.clip!} dur={dur} speed={speed} off={r.offset ?? 0} back={!!r.reversed} k={k} lod={lod} secs={secs} px={px} />)}</>
 }
-const Chunk = memo(function Chunk({ curve, r, k, lod, secs, px }: { curve: { rate: number; values: Uint8Array }; r: Region; k: number; lod: number; secs: number; px: number }) {
-  const from = k * secs, n = Math.min(CHUNK, Math.ceil((r.dur - from) * lod)), speed = r.speed ?? 1, off = r.offset ?? 0
+const Chunk = memo(function Chunk({ curve, clip, dur, speed, off, back, k, lod, secs, px }: { curve: { rate: number; values: Uint8Array }; clip: string; dur: number; speed: number; off: number; back: boolean; k: number; lod: number; secs: number; px: number }) {
+  const from = k * secs, n = Math.min(CHUNK, Math.ceil((dur - from) * lod))
   // One part more than the width, so that two pieces meet.
-  const place = (s: number) => off + (r.reversed ? r.dur - s : s) * speed, a = place(from), b = place(from + (n + 1) / lod)
-  const real = useEnds(r.clip!, Math.min(a, b), Math.max(a, b), n + 1, lod / speed >= 20) // far out, the short list of `peaks` is enough
+  const place = (s: number) => off + (back ? dur - s : s) * speed, a = place(from), b = place(from + (n + 1) / lod)
+  const real = useEnds(clip, Math.min(a, b), Math.max(a, b), n + 1, lod / speed >= 20) // far out, the short list of `peaks` is enough
   const d = useMemo(() => {
-    if (real) { if (!r.reversed) return shapeOf(real); const back = new Float32Array(real.length); for (let i = 0; i <= n; i++) { back[i * 2] = real[(n - i) * 2]; back[i * 2 + 1] = real[(n - i) * 2 + 1] } return shapeOf(back) }
-    const at = (s: number) => Math.floor((off + (r.reversed ? r.dur - s : s) * speed) * curve.rate)
+    if (real) { if (!back) return shapeOf(real); const turned = new Float32Array(real.length); for (let i = 0; i <= n; i++) { turned[i * 2] = real[(n - i) * 2]; turned[i * 2 + 1] = real[(n - i) * 2 + 1] } return shapeOf(turned) }
+    const at = (s: number) => Math.floor(place(s) * curve.rate)
     return outline(Array.from({ length: n + 1 }, (_, i) => {
       const x = at(from + i / lod), y = at(from + (i + 1) / lod), lo = Math.max(0, Math.min(x, y)), hi = Math.min(curve.values.length - 1, Math.max(lo, Math.max(x, y) - 1))
       let m = 0
       if (Math.max(x, y) > 0) for (let j = lo; j <= hi; j++) if (curve.values[j] > m) m = curve.values[j]
       return Math.max(.006, m / 255)
     }))
-  }, [real, curve, n, from, lod, speed, off, r.reversed, r.dur])
+  }, [real, curve, n, from, lod, speed, off, back, dur])
   return <svg viewBox={`0 -1 ${n} 2`} preserveAspectRatio="none" aria-hidden="true" style={{ left: from * px, width: n / lod * px + .5 }}><path d={d} /></svg>
 })
 /** Demo shapes of the reference pictures. */
