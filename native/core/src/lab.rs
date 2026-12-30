@@ -17,7 +17,7 @@ impl Lab {
         let bits = N.trailing_zeros();
         Self { turn: (0..HALF).map(|i| { let a = -TAU * i as f32 / N as f32; [a.cos(), a.sin()] }).collect(), order: (0..N).map(|i| i.reverse_bits() >> (usize::BITS - bits)).collect(), fade: (0..N).map(|i| window((i as f32 + 0.5) / N as f32).sqrt()).collect() }
     }
-    fn fft(&self, re: &mut [f32], im: &mut [f32]) {
+    pub(crate) fn fft(&self, re: &mut [f32], im: &mut [f32]) {
         for i in 0..N { let j = self.order[i]; if i < j { re.swap(i, j); im.swap(i, j) } }
         let mut size = 1;
         while size < N {

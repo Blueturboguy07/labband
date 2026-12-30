@@ -10,6 +10,7 @@ pub mod encode;
 mod ffi;
 pub mod flac;
 pub mod fx;
+mod howl;
 pub mod lab;
 pub mod loops;
 pub mod pitch;
