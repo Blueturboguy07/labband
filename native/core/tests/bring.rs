@@ -399,7 +399,7 @@ fn a_wav_file_comes_in_straight_from_the_other_app() {
     let edit = |at: usize, v: &[u8]| { let mut b = good.clone(); b[at..at + v.len()].copy_from_slice(v); b };
     let kept = std::fs::read_dir(d.dir.join("clips")).unwrap().count();
     for (name, bytes) in [("cut", good[..good.len() / 2].to_vec()), ("adpcm", edit(20, &2u16.to_le_bytes())), ("rf64", edit(0, b"RF64")), ("three", edit(22, &3u16.to_le_bytes())), ("rate", edit(24, &1_000u32.to_le_bytes())),
-        ("streamed", edit(40, &u32::MAX.to_le_bytes())), ("no size", edit(40, &0u32.to_le_bytes())), ("f64", wav(&x, 48_000, 3, 64, |s| (s as f64).to_le_bytes().to_vec())), ("8", wav(&x, 48_000, 1, 8, |s| vec![(s * 128.0 + 128.0) as u8])), ("no wav", b"ID3 and more bytes".to_vec())] {
+        ("f64", wav(&x, 48_000, 3, 64, |s| (s as f64).to_le_bytes().to_vec())), ("8", wav(&x, 48_000, 1, 8, |s| vec![(s * 128.0 + 128.0) as u8])), ("no wav", b"ID3 and more bytes".to_vec())] {
         let (_, got, _open) = take(name, &bytes);
         assert_eq!((got["ok"].as_bool(), got["error"].as_str()), (Some(false), Some("not_wav")), "{name}");
     }
@@ -409,6 +409,29 @@ fn a_wav_file_comes_in_straight_from_the_other_app() {
     open.set_len(2_200_000_044).unwrap();
     assert_eq!(d.no(json!({"cmd": "clip.import", "fd": open.as_raw_fd(), "name": "x"})), "not_wav");
     assert_eq!(std::fs::read_dir(d.dir.join("clips")).unwrap().count(), kept);
+}
+
+/// Some recorders, and programs that write into a stream, leave the size of the sound at 0 or at its highest number. The sound goes to the end of the file then.
+#[cfg(unix)]
+#[test]
+fn a_wav_file_without_a_size_opens() {
+    use std::os::fd::AsRawFd;
+    let d = Desk::new();
+    let good = wav16(&band(48_000, 2.0).remove(1), 48_000);
+    let edit = |size: u32| { let mut b = good.clone(); b[4..8].copy_from_slice(&size.to_le_bytes()); b[40..44].copy_from_slice(&size.to_le_bytes()); b };
+    let bytes = |clip: &Value| std::fs::read(d.dir.join(format!("clips/{}.wav", clip.as_str().unwrap()))).unwrap();
+    let want = bytes(&d.sound("good.wav", &good)["parts"][0]["clip"]);
+    for size in [0, u32::MAX] {
+        let r = d.sound("a.wav", &edit(size));
+        assert!(r["seconds"] == 2.0 && bytes(&r["parts"][0]["clip"]) == want, "{size} {r}");
+        let open = std::fs::File::open(d.dir.join(d.put("b.wav", &edit(size)))).unwrap();
+        let r = d.cmd(json!({"cmd": "clip.import", "fd": open.as_raw_fd(), "name": "x"}));
+        assert!(bytes(&r["clip"]) == want, "{size}, straight: {r}");
+    }
+    // A sound that is really empty, with the name of the song behind it.
+    let mut none = good[..40].to_vec();
+    none.extend(0u32.to_le_bytes()); none.extend(b"LIST"); none.extend(1_000u32.to_le_bytes()); none.extend([b'x'; 1_000]);
+    for (name, bytes) in [("names", &none[..]), ("nothing", &none[..44])] { let file = d.put("none.wav", bytes); assert_eq!(d.no(json!({"cmd": "bring.sound", "file": file})), "empty_file", "{name}") }
 }
 
 /// Broken WAV files must not bring silence or a page that waits for ever: the first part `data` is the sound, whatever stands behind it.
