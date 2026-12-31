@@ -1,5 +1,5 @@
 // Splitter: takes a song apart into voice and instruments. The work runs in the core (native/core/src/split.rs), nothing leaves the phone.
-import { useEffect, useRef, useState, type PointerEvent as Press } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as Press } from 'react'
 import { Ask, Icon, Sheet } from '../../ui'
 import { hold, useBack } from '../../feel'
 import type { SlotProps } from '../../routes'
@@ -162,9 +162,12 @@ export function Splitter({ close }: SlotProps) {
     {s.page === '' && <>
       {/* It grows from its middle: large text of the phone stays between the title and the card. */}
       <Para y={111} s={16} h={23} color={c('muted')} style={{ left: 8, right: 8, transform: 'translateY(-50%)' }}>Split any song into high–quality stems. Adjust speed and pitch, loop and more.</Para>
-      <ImportCard y={166} h={recent.length ? 501 : 565} color={c('link')} accent={c('track-6')} title="Import a Song" sub="" cy={recent.length ? 382 : 413} r={52} run={load} />
-      <T center y={recent.length ? 451 : 483} h={27} s={20} w={600} style={{ pointerEvents: 'none' }}>Import a Song</T>
-      <T center y={recent.length ? 486 : 517} h={19} s={14} color={c('text', 55)} style={{ pointerEvents: 'none' }}>Select any media file up to 15 minutes</T>
+      {/* With own songs under it, the card gets lower on a small phone, and what is in it goes up by half of that. */}
+      <div style={recent.length ? { '--up': 'calc(var(--short) / 2)' } as CSSProperties : undefined}>
+      <ImportCard y={166} h={recent.length ? 'calc(501px - var(--short))' : 565} color={c('link')} accent={c('track-6')} title="Import a Song" sub="" cy={recent.length ? 382 : 413} r={52} run={load} />
+      <T center y={recent.length ? 451 : 483} h={27} s={20} w={600} style={{ pointerEvents: 'none', translate: '0 calc(0px - var(--up, 0px))' }}>Import a Song</T>
+      <T center y={recent.length ? 486 : 517} h={19} s={14} color={c('text', 55)} style={{ pointerEvents: 'none', translate: '0 calc(0px - var(--up, 0px))' }}>Select any media file up to 15 minutes</T>
+      </div>
       {recent.length > 0 && <div className="tx-again"><h3>Recently Imported</h3>{recent.map(x => <button key={x.id} aria-label={`${own(x.name)}, ${SPLITS[x.split][0]}`} onPointerDown={e => hold(e, () => tx.set({ sheet: 'recent' }))} onClick={() => show(x)}>{own(x.name)}</button>)}</div>}
     </>}
     {s.page === 'processing' && <>

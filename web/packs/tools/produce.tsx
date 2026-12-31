@@ -17,7 +17,7 @@ export const corners = (col: string) => <>
 export function ImportCard({ y, h, color, accent, title, sub, cy, r, run }: { y: number; h: number | string; color: string; accent: string; title: string; sub: string; cy: number; r: number; run: () => void }) {
   return <>
     <button aria-label={title} onClick={run} style={{ ...at(24, y, 354, h), maxHeight: `calc(100% - ${y + 16}px)`, background: color, borderRadius: 8, overflow: 'hidden' }}>{corners(accent)}</button>
-    <span style={{ position: 'absolute', left: `calc(50% - ${r}px)`, top: cy - r, width: 2 * r, height: 2 * r, borderRadius: r, background: c('text'), color, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}><Ic n="close" s={0} /><svg width="28" height="28" viewBox="0 0 28 28" stroke="currentColor" strokeWidth="2.5"><path d="M2 14h24M14 2v24" /></svg></span>
+    <span style={{ position: 'absolute', left: `calc(50% - ${r}px)`, top: `calc(${cy - r}px - var(--up, 0px))`, width: 2 * r, height: 2 * r, borderRadius: r, background: c('text'), color, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}><Ic n="close" s={0} /><svg width="28" height="28" viewBox="0 0 28 28" stroke="currentColor" strokeWidth="2.5"><path d="M2 14h24M14 2v24" /></svg></span>
   </>
 }
 
