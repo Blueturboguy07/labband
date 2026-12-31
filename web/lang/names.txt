@@ -680,3 +680,4 @@ track volume 0
 play line after it
 Last take: *
 Midi
+Shots

@@ -1313,6 +1313,37 @@ The app finds the start and the end of each segment. Use the slice tool to cut y
 Hear the change | Escucha el cambio | Ouça a mudança
 Use Solo to hear only this track. Undo takes back one step, Reset Edits takes back all of them. | Usa Solo para oír solo esta pista. Deshacer quita un paso; Deshacer todo los quita todos. | Use Solo para ouvir só esta faixa. Desfazer tira um passo; Desfazer tudo tira todos.
 
+# Effects from screenshots
+From Screenshots | Desde capturas | De capturas de tela
+Do you have a preset in another music app with the same effects? Open it there and take one screenshot of each effect. | ¿Tienes un preset en otra app de música con los mismos efectos? Ábrelo ahí y haz una captura de pantalla de cada efecto. | Você tem um preset em outro app de música com os mesmos efeitos? Abra ele lá e faça uma captura de tela de cada efeito.
+Does an effect have more settings below? Move its page up and take one more. | ¿Un efecto tiene más ajustes abajo? Sube su página y haz otra captura. | Um efeito tem mais ajustes embaixo? Suba a página dele e faça mais uma captura.
+Choose up to # pictures here, in the order of the effects. They stay on your phone, and LabBand does not keep them. | Elige aquí hasta # imágenes, en el orden de los efectos. Se quedan en tu teléfono y LabBand no las guarda. | Escolha aqui até # imagens, na ordem dos efeitos. Elas ficam no seu celular e o LabBand não as guarda.
+Choose Screenshots | Elegir capturas | Escolher capturas
+Choose Other Screenshots | Elegir otras capturas | Escolher outras capturas
+Reading picture # of # | Leyendo la imagen # de # | Lendo a imagem # de #
+There is no effect in this picture. | No hay ningún efecto en esta imagen. | Não há nenhum efeito nesta imagem.
+This picture is too dark to read. | Esta imagen es muy oscura para leerla. | Esta imagem é escura demais para ler.
+This picture is too small to read. | Esta imagen es muy pequeña para leerla. | Esta imagem é pequena demais para ler.
+This picture does not open. | Esta imagen no se abre. | Esta imagem não abre.
+The pictures did not open. Try again | Las imágenes no se abrieron. Prueba otra vez | As imagens não abriram. Tente de novo
+This effect is in another language. Set the other app to English and take the picture again. | Este efecto está en otro idioma. Pon la otra app en inglés y repite la captura. | Este efeito está em outro idioma. Coloque o outro app em inglês e refaça a captura.
+One side of this picture is cut off. Take the whole screen. | A esta imagen le falta un lado. Captura toda la pantalla. | Falta um lado desta imagem. Capture a tela inteira.
+The name of the effect is missing. Choose the picture with the name first, and this one after it. | Falta el nombre del efecto. Elige primero la imagen con el nombre y después esta. | Falta o nome do efeito. Escolha primeiro a imagem com o nome e depois esta.
+LabBand does not have this effect. | LabBand no tiene este efecto. | O LabBand não tem este efeito.
+The other app locks this effect. Check all its values. | La otra app bloquea este efecto. Revisa todos sus valores. | O outro app bloqueia este efeito. Confira todos os valores dele.
+LabBand cannot see if this effect was on or off. | LabBand no ve si este efecto estaba activado o no. | O LabBand não vê se este efeito estava ligado ou não.
+Two pictures show the same values. LabBand takes them as one effect. | Dos imágenes muestran los mismos valores. LabBand las toma como un solo efecto. | Duas imagens mostram os mesmos valores. O LabBand entende como um só efeito.
+LabBand read all values. | LabBand leyó todos los valores. | O LabBand leu todos os valores.
+1 value needs a look | Revisa 1 valor | Confira 1 valor
+# values need a look | Revisa # valores | Confira # valores
+LabBand is not sure about them. You can also change them later. | LabBand no está seguro de ellos. También puedes cambiarlos después. | O LabBand não tem certeza deles. Você também pode mudar depois.
+Blend was #% there. A preset does not keep it. | La mezcla estaba en #% ahí. Un preset no la guarda. | A mistura estava em #% lá. Um preset não guarda isso.
+Check this value | Revisa este valor | Confira este valor
+Not in the pictures | No está en las imágenes | Não está nas imagens
+* is right | * está bien | * está certo
+1 setting is not in the pictures | 1 ajuste no está en las imágenes | 1 ajuste não está nas imagens
+# settings are not in the pictures | # ajustes no están en las imágenes | # ajustes não estão nas imagens
+Show picture | Ver la imagen | Ver a imagem
 # What each effect does
 Clean reverb for an uncolored ambiance. | Reverb limpia que no colorea el ambiente. | Reverb limpa que não colore o ambiente.
 Ethereal reverb with modulation and smooth decay. | Reverb etérea con modulación y caída suave. | Reverb etérea com modulação e queda suave.

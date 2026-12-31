@@ -224,3 +224,11 @@ class Lens extends WebPlugin {
   async drop({ paths }: { paths?: string[] }) { for (const p of paths ?? []) URL.revokeObjectURL(p) }
 }
 export const camera = new Lens() as unknown as CameraPlugin
+
+/** `window.__shots`: these pictures are chosen, with the text that a phone reads in them. */
+class Shots extends WebPlugin {
+  private list: unknown[] = []
+  async pick({ most }: { most: number }) { this.list = (window.__shots ?? []).slice(0, most); return { count: this.list.length } }
+  async read({ index }: { index: number }) { const shot = this.list[index]; if (!shot) throw this.unavailable('unread'); return shot }
+}
+export const shots = new Shots() as unknown as import('./shots').ShotsPlugin

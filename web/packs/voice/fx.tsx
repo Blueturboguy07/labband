@@ -15,6 +15,8 @@ import { MOST, PRESETS, PRESET_TABS, SHARED, fromWords, refine, titleFrom } from
 import { Blend, Editor, Items, gone } from './chain'
 import { Face } from './faces'
 import { useWide } from '../../wide'
+import { canRead } from '../../shots'
+import { Shots } from './shots'
 
 const set = vx.set, MINE = 'My Presets', FAV = 'fav'
 const load = (id: string | null) => {
@@ -41,6 +43,7 @@ export function Effects(_: SlotProps) {
     {page === 'picker' && <Picker />}
     {page === 'save' && <Save />}
     {page === 'gen' && <Generator />}
+    {page === 'shots' && <Shots />}
     <Gone />
   </>
 }
@@ -82,7 +85,7 @@ function Browser() {
 }
 function Presets() {
   const v = vx.use(), many = v.several, { favs, presets } = shelf.use(s => ({ favs: s.favs, presets: s.presets })), tabs = useRef<HTMLDivElement>(null), first = useRef(true), wide = useWide()
-  const loaded = v.chain.length > 0, custom = loaded && (!v.preset || v.dirty), tile = custom || !!v.aside, own = tile || presets.length > 0, ids = [FAV, ...(own ? [MINE] : []), ...PRESET_TABS], tab = ids.includes(v.presetTab) ? v.presetTab : 'New'
+  const loaded = v.chain.length > 0, custom = loaded && (!v.preset || v.dirty), tile = custom || !!v.aside, own = tile || presets.length > 0 || canRead(), ids = [FAV, ...(own ? [MINE] : []), ...PRESET_TABS], tab = ids.includes(v.presetTab) ? v.presetTab : 'New'
   const [tipAt, setTipAt] = useState<string | null>(null)
   useLayoutEffect(() => {
     const row = tabs.current, el = row?.querySelector<HTMLElement>('.sel')
@@ -112,6 +115,7 @@ function Presets() {
         <B x="calc(50% - 79px)" y={229} w={158} h={38} cls="vx-light" onClick={() => set({ presetTab: 'Browse' })}>Browse Presets</B>
       </> : <div className="vx-grid">
         {id === MINE && tile && !many && <button className={custom ? 'sel' : ''} onClick={switchCustom}><i style={{ background: cover('Custom') }} /><span>Custom</span></button>}
+        {id === MINE && canRead() && !many && <button onClick={() => set({ page: 'shots' })}><i className="vx-new"><I n="camera" size={32} /></i><span>From Screenshots</span></button>}
         {list.map(n => <button key={n} className={(many ? many.includes(n) : loaded && !custom && v.preset === n) ? 'sel' : ''} onClick={() => pick(n)} onContextMenu={e => e.preventDefault()}
           onPointerDown={id === MINE && !many ? e => hold(e, () => { setTipAt(null); set({ several: [n] }) }, true) : undefined}>
           <i style={{ background: cover(n) }}>{id === 'New' && <b>New</b>}{many?.includes(n) && <em className="vx-tick"><Icon name="check" size={16} /></em>}</i><span>{favs.includes(n) && <I n="star" size={12} fill />}{asIs(titleOf(n))}</span>

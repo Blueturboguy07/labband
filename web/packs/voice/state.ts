@@ -8,7 +8,7 @@ export type { Link } from '../../store'
 
 type Screen = {
   keyMenu: boolean; detect: boolean; adv: boolean; info: boolean
-  page: 'browser' | 'editor' | 'picker' | 'save' | 'search' | 'gen'; from: 'browser' | 'editor'
+  page: 'browser' | 'editor' | 'picker' | 'save' | 'search' | 'gen' | 'shots'; from: 'browser' | 'editor'
   presetTab: string; presetMenu: boolean; tooltip: boolean
   sel: number; fxInfo: boolean; menu: boolean; drop: string | null; number: string | null
   group: string; searching: boolean; query: string; refine: boolean; presetInfo: string | null
