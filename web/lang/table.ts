@@ -70,7 +70,8 @@ That take is almost silent. Check the microphone. | Esa toma casi no tiene sonid
 The phone did not start the sound. Close other sound apps | El teléfono no inició el sonido. Cierra otras apps de audio | O celular não ligou o som. Feche outros apps de áudio
 The sound does not run. Open the app again | El sonido no funciona. Abre la app otra vez | O som parou. Abra o app de novo
 Use wired headphones to enable monitoring | Usa auriculares con cable para activar el monitoreo | Use um fone com fio para ligar o monitoramento
-No beeps heard. Turn the volume up, or use Advanced Settings | No se oyeron los pitidos. Sube el volumen o usa los ajustes avanzados | Não ouvi os bipes. Aumente o volume ou use os ajustes avançados
+No beeps heard. Unplug headphones and turn the volume up, or use Advanced Settings | No se oyeron los pitidos. Desconecta los auriculares y sube el volumen, o usa los ajustes avanzados | Não ouvi os bipes. Tire o fone e aumente o volume, ou use os ajustes avançados
+Please do the test in Latency Fix again: this phone now plays the sound in another way | Repite la prueba de Corregir latencia: este teléfono ahora reproduce el sonido de otra forma | Repita o teste em Corrigir latência: este celular agora toca o som de outro jeito
 The results were not steady. Find a quiet place | Los resultados no fueron estables. Busca un lugar tranquilo | Os resultados não foram estáveis. Procure um lugar silencioso
 This recording has gaps. The phone was too slow | Esta grabación tiene cortes. El teléfono iba muy lento | Esta gravação tem falhas. O celular estava lento demais
 The phone is full. A part of the recording is not saved | El teléfono está lleno. Una parte de la grabación no se guardó | O celular está cheio. Uma parte da gravação não foi salva
@@ -482,7 +483,7 @@ Advanced Settings | Ajustes avanzados | Ajustes avançados
 Testing... | Probando... | Testando...
 Keep the phone still and stay quiet. | No muevas el teléfono y no hagas ruido. | Não mexa no celular e fique em silêncio.
 Your latency is # ms | Tu latencia es de # ms | Sua latência é de # ms
-Studio now moves every new recording by this time. Run the test again when you change your headphones. | Ahora el Studio corre cada grabación nueva este tiempo. Repite la prueba si cambias de auriculares. | Agora o Studio ajusta cada nova gravação por esse tempo. Repita o teste se trocar de fone.
+Studio now moves every new recording by this time, also with wired headphones. Bluetooth headphones need their own number. | Ahora el Studio corre cada grabación nueva este tiempo, también con auriculares con cable. Los auriculares Bluetooth necesitan su propio número. | Agora o Studio ajusta cada nova gravação por esse tempo, também com fone com fio. Fones Bluetooth precisam de um número próprio.
 Set the delay by hand when the test does not work. Record a short clap to a beat, then change the number until both are together. A higher number moves new recordings earlier. | Si la prueba no funciona, ajusta el retraso a mano. Graba un aplauso sobre un beat y cambia el número hasta que suenen juntos. Un número más alto adelanta las grabaciones nuevas. | Se o teste não funcionar, ajuste o atraso à mão. Grave uma palma em cima de um beat e mude o número até os dois soarem juntos. Um número maior adianta as novas gravações.
 1 ms more | 1 ms más | 1 ms a mais
 1 ms less | 1 ms menos | 1 ms a menos

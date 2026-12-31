@@ -1145,7 +1145,8 @@ fn a_measured_delay_follows_the_phone() {
     p.cmd(json!({"cmd": "latency.set", "ms": null}));
     assert_eq!(route(&p, "speaker", 18.0), (18.0, None));
     p.cmd(json!({"cmd": "latency.set", "ms": 131.0}));
-    assert_eq!(route(&p, "wired", 30.0), (30.0, None));
+    near(route(&p, "wired", 30.0), 143.0); // headphones with a cable hang on the same part of the phone
+    assert_eq!(route(&p, "usb", 30.0), (30.0, None));
     // The file of an older version has no reported delay. The first take gives it.
     let dir = std::env::temp_dir().join(format!("studio-core-{}-older", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -1371,6 +1372,69 @@ fn a_typed_delay_stays_with_bluetooth() {
     p.cmd(json!({"cmd": "route.set", "name": "speaker", "latencyMs": 7.0, "input": false}));
     set(&p, 20.0);
     assert_eq!(on(&p, "speaker", 40.0, 30.0), (20.0, Some(20.0)));
+}
+
+/// Report ea4c1b6f (TECNO CC7, Android 9, way 1). The page of the test says "Unplug any headphones", and then the person records with headphones.
+/// The microphone hears the song 240 ms later. The phone reports 155 ms: the part after the mixer is missing.
+#[test]
+fn the_test_without_headphones_counts_with_headphones() {
+    let p = Phone::new("latencyfix", 11_520, 0.8, 4.0, silent());
+    let c = p.file(|i| if i < 100 { 0.6 } else { 0.0 }, 4800, 48_000);
+    let route = |out: &str, ms: f64, own: f64| p.cmd(json!({"cmd": "route.set", "name": format!("{out} TECNO CC7"), "headphones": out == "wired", "bluetooth": false, "latencyMs": ms, "ownMs": own, "path": "1 4096"}))["state"].clone();
+    // How many ms is the click of the song too late in a new take?
+    let take = || {
+        p.song(song_of(vec![track("beat", json!({"audio": [{"clip": c, "at": 1.5, "dur": 0.1}]})), track("voice", json!({}))], json!({"click": false, "armed": "voice"})));
+        p.cmd(json!({"cmd": "record.start", "track": "voice", "at": 1.0, "lead": 0.5}));
+        while serde_json::from_str::<Value>(&p.engine.poll()).unwrap()["position"].as_f64().unwrap() > 1.5 { std::thread::sleep(std::time::Duration::from_millis(2)) } // the place of the take before
+        p.wait(2.0);
+        let r = p.cmd(json!({"cmd": "record.stop"}));
+        (first(&p.clip(r["result"]["clip"].as_str().unwrap()), 0.2) as f64 - 24_000.0) / 48.0
+    };
+    route("speaker", 155.0, 200.0);
+    p.cmd(json!({"cmd": "latency.calibrate"}));
+    let places = [("speaker", 155.0, 200.0), ("wired", 155.0, 200.0), ("wired", 240.0, 200.0), ("wired", 215.0, 200.0), ("speaker", 240.0, 200.0)].map(|(out, ms, own)| { route(out, ms, own); (out, ms, take().round()) });
+    println!("{places:?}");
+    assert!(places.iter().all(|x| x.2.abs() < 2.0), "output, report of the phone, ms too late: {places:?}");
+}
+
+/// Each way of the sound through Android has its own number. A number of another way goes with the report of the phone, and LabBand asks one time for a new test.
+#[test]
+fn another_way_of_the_sound_asks_one_time_for_a_new_test() {
+    let dir = std::env::temp_dir().join(format!("studio-core-{}-ways", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // The file of 0.1.30: the test was on the fast way.
+    std::fs::write(dir.join("device.json"), r#"{"delays":{"speaker CC7":{"ms":40.0,"at":35.0,"own":20.0}},"offsetMs":0.0}"#).unwrap();
+    let mut p = Phone::open(dir, 960, 0.0, 4.0, silent());
+    // What the next take uses, and what the person reads.
+    let on = |p: &Phone, name: &str, path: &str, ms: f64, own: Option<f64>| { let s = p.cmd(json!({"cmd": "route.set", "name": name, "headphones": name != "speaker CC7", "bluetooth": name.starts_with("blue"), "latencyMs": ms, "ownMs": own, "path": path}))["state"].clone(); (s["latency"]["usedMs"].as_f64().unwrap().round(), s["notice"].as_str().filter(|x| *x != "headphones_removed").map(String::from)) };
+    let again = Some("latency_again".to_string());
+    assert_eq!(on(&p, "speaker CC7", "0", 36.0, None), (40.0, None));
+    assert_eq!(on(&p, "speaker CC7", "0", 45.0, None), (50.0, None), "a larger buffer of the fast way");
+    assert_eq!(on(&p, "wired CC7", "1 4096", 300.0, Some(250.0)), (305.0, again.clone()));
+    assert_eq!(on(&p, "wired CC7", "1 4096", 300.0, Some(250.0)), (305.0, None));
+    p.halt();
+    let mut p = Phone::open(p.dir.clone(), 960, 0.0, 4.0, silent());
+    assert_eq!(on(&p, "speaker CC7", "1 4096", 300.0, Some(250.0)), (305.0, None), "one time, also after a new start");
+    // The new test. Now only the buffers of the app move it, and the first way keeps its number.
+    p.cmd(json!({"cmd": "latency.set", "ms": 330.0}));
+    assert_eq!(on(&p, "speaker CC7", "1 4096", 215.0, Some(250.0)), (330.0, None));
+    assert_eq!(on(&p, "wired CC7", "1 4096", 215.0, Some(270.0)), (350.0, None));
+    assert_eq!(on(&p, "speaker CC7", "0", 35.0, None), (40.0, None));
+    // Another size of the plain mixer.
+    assert_eq!(on(&p, "speaker CC7", "1 8192", 400.0, Some(420.0)).1, again);
+    // Bluetooth has no ways, and nobody can test it.
+    on(&p, "bluetooth A|B", "0", 150.0, Some(90.0));
+    p.cmd(json!({"cmd": "latency.set", "ms": 430.0}));
+    assert_eq!(on(&p, "bluetooth A|B", "3", 800.0, Some(90.0)), (430.0, None));
+    p.cmd(json!({"cmd": "latency.set", "ms": null}));
+    p.halt();
+    let p = Phone::open(p.dir.clone(), 960, 0.0, 4.0, silent());
+    assert_eq!(on(&p, "bluetooth A|B", "3", 150.0, Some(90.0)), (150.0, None));
+    // Remove takes the number away from the speaker and the headphones, on each way.
+    on(&p, "wired CC7", "1 4096", 215.0, Some(250.0));
+    p.cmd(json!({"cmd": "latency.set", "ms": null}));
+    assert_eq!((on(&p, "speaker CC7", "1 4096", 215.0, Some(250.0)), on(&p, "speaker CC7", "0", 35.0, None)), ((215.0, None), (35.0, None)));
 }
 
 /// Video Mix: a song becomes one sound for the track, and its sounds go away when the page closes.

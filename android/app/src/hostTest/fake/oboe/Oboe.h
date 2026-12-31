@@ -41,6 +41,7 @@ struct Phone {
     int32_t chip = 0;           // the output takes so many frames at once, or 0 = one burst. Then some blocks come at once
     int32_t group = 0;          // the microphone gives so many frames at once, or 0 = one burst
     int32_t inner = 0;          // one burst of the microphone, or 0 = the same as `burst`
+    int32_t mixer = 0;          // the burst that the phone tells for the output, when it is not `burst`: way 1 has 4096 and a full buffer of 8192 (report ea4c1b6f)
     int bursts = 2;             // the output buffer starts with so many bursts
     double uneven = 0;          // the output takes each group up to so much later. Its buffer does not run empty
     bool bluetooth = false;     // the output is not the low latency one, although the app asks for it
@@ -57,6 +58,7 @@ struct Phone {
     bool waits = false;         // the plain mixer of Android: a late app stops the song, and the song goes on later
     int stamp = 1;              // the phone says when the microphone heard a frame: 1 = right, 0 = not at all, 2 = 3 s wrong, 3 = the time of another clock
     double way_in = 0;          // so much later a frame of the microphone comes to the app
+    double wrong_out = 0, wrong_in = 0; // the phone reports so many ms too much for the output and for the microphone. Android has the time of the sound chip only now and then; without it the part after the mixer is not in the report
     InputPreset preset{};       // what the app asked the last microphone for
     int channels = 1, channel = 1; // a box with so many sockets, and the one that the person sings into (0 = into the first two, -1 = a stereo pair)
     bool unchosen = false;      // the person never chose a channel of the box: the app takes the first two together
@@ -80,14 +82,15 @@ public:
     double later = 0; // so much later than planned the song plays (phone.waits)
     double begin = 0;
 
-    int32_t getFramesPerBurst() const { return direction == Direction::Input && phone.inner ? phone.inner : phone.burst; }
+    int32_t getFramesPerBurst() const { if (direction == Direction::Output && phone.mixer) return phone.mixer; return direction == Direction::Input && phone.inner ? phone.inner : phone.burst; }
     int32_t getBufferSizeInFrames() const { return buffer; }
     int32_t getBufferCapacityInFrames() const { return phone.bluetooth && direction == Direction::Input ? asked : direction == Direction::Input && phone.input ? phone.input : phone.space; }
     ResultWithValue<int32_t> setBufferSizeInFrames(int32_t n) {
+        if (phone.mixer) return {buffer = std::min(n, phone.space)};
         n = (n + phone.burst - 1) / phone.burst * phone.burst;
         return {buffer = std::clamp(n, phone.burst, phone.space - phone.burst)};
     }
-    int64_t getFramesWritten() const { return written; }
+    int64_t getFramesWritten() const { return direction == Direction::Input ? given() : written; }
     int64_t getFramesRead() const { if (direction == Direction::Input) return taken; return static_cast<int64_t>(phone.waits ? std::min<double>(written, phone.now - later) : phone.now); }
     ResultWithValue<int32_t> getXRunCount() const { return {gaps}; }
     int32_t getSampleRate() const { return 48000; }
@@ -156,7 +159,7 @@ public:
     }
     ResultWithValue<double> calculateLatencyMillis() const {
         if (phone.bluetooth && direction == Direction::Output) return {phone.told};
-        return {(direction == Direction::Output ? written + later - phone.now : heard(phone.now) - taken) / 48.0};
+        return {(direction == Direction::Output ? written + later - phone.now : heard(phone.now) - taken) / 48.0 + (direction == Direction::Output ? phone.wrong_out : phone.wrong_in)};
     }
 };
 

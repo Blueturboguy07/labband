@@ -249,7 +249,7 @@ export function Latency({ close }: SlotProps) {
       {centre(402, 300, 'Keep the phone still and stay quiet.')}
     </> : step === 4 ? <>
       {centre(297, 330, `Your latency is ${ms} ms`, { fontSize: 22, lineHeight: '30px', fontWeight: 620 })}
-      {centre(339, 300, 'Studio now moves every new recording by this time. Run the test again when you change your headphones.')}
+      {centre(339, 300, 'Studio now moves every new recording by this time, also with wired headphones. Bluetooth headphones need their own number.')}
       {button(549, 111, 'Done', close)}
       {link(611, 'Retake Test', () => setStep(2))}{link(651, 'Advanced Settings', own)}
     </> : step === 5 ? <>
