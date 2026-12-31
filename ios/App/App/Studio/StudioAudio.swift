@@ -93,8 +93,21 @@ final class StudioAudio {
         coreQueue.async { done(self.run(json)) }
     }
 
-    /// Decodes an audio file and gives it to the core. Throws when the file is not readable audio.
+    /// Gives an audio file to the core. Fails when the file is not readable audio.
     func importAudio(_ file: URL, name: String, _ done: @escaping (Result<String, Error>) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            // The core reads a WAV file by itself. Before, the phone decoded it into a second and larger file, and the core read that one.
+            guard let wav = BeatDecoder.wav(file) else { return self.importDecoded(file, name: name, done) }
+            self.command(Self.json(["cmd": "clip.import", "fd": Int(wav.fileDescriptor), "name": name])) { reply in
+                try? wav.close()
+                // A full phone stays a full phone. What the core does not take goes through the decoder, without a message.
+                if reply.contains(#""ok":true"#) || reply.contains("os error 28") { return done(.success(reply)) }
+                self.importDecoded(file, name: name, done)
+            }
+        }
+    }
+
+    private func importDecoded(_ file: URL, name: String, _ done: @escaping (Result<String, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let raw = try BeatDecoder.decode(file)

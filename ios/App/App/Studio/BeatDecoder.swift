@@ -5,6 +5,12 @@ enum BeatDecoder {
     struct Result { let url: URL; let rate: Double; let channels: Int; let frames: Int64 }
     enum Failure: Error { case empty, noMemory }
 
+    /// The open file when it is a WAV file, else nil.
+    static func wav(_ source: URL) -> FileHandle? {
+        guard let file = try? FileHandle(forReadingFrom: source), let head = try? file.read(upToCount: 12), head.count == 12, head.suffix(4) == Data("WAVE".utf8) else { return nil }
+        return file
+    }
+
     /// `tell` hears 0..1 of the file, at most 50 times.
     static func decode(_ source: URL, to place: URL? = nil, tell: (Double) -> Void = { _ in }) throws -> Result {
         let file = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: true)

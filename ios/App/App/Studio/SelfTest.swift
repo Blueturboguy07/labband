@@ -220,6 +220,16 @@ final class SelfTest {
             plugin.audio.importAudio(beat, name: "Tone") { done.resume(with: $0) }
         }
         check("importAudio", Self.ok(Self.object(imported)), Self.text(Self.object(imported)))
+        // The core reads a WAV file itself. A recorder left its size at 0: the decoder of the iPhone does not open it.
+        let wav = folder.appendingPathComponent("no size.wav")
+        try Self.writeTone(wav, 48_000, 2, 330, 4, [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16])
+        var bytes = try Data(contentsOf: wav)
+        if let size = bytes.range(of: Data("data".utf8))?.upperBound { bytes.replaceSubrange(size..<size + 4, with: Data(count: 4)) }
+        try bytes.write(to: wav)
+        let whole: String = try await withCheckedThrowingContinuation { done in
+            plugin.audio.importAudio(wav, name: "Tone") { done.resume(with: $0) }
+        }
+        check("a WAV file without a size", abs(((Self.object(whole)["result"] as? [String: Any])?["seconds"] as? Double ?? 0) - 4) < 0.1, Self.text(Self.object(whole)))
         let left = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasSuffix(".raw") }
         check("no temp file stays", left.isEmpty)
         try await imports(beat)
