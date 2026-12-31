@@ -106,6 +106,9 @@ export function hold(e: Down, run: () => void, quiet = false) {
 
 /** All other gestures of this finger end here: a hold starts something new. */
 export const letGo = (pointerId: number) => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId }))
+// A list that takes a finger to scroll says so only to the element that the finger touched. A region that just went to another track is a new element, so nobody on the page heard the end of the finger, and each finger after it was the second one of a zoom.
+const lost = (e: Event) => { if ((e.currentTarget as Element).isConnected === false) letGo((e as PointerEvent).pointerId) }
+window.addEventListener('pointerdown', e => e.target?.addEventListener('pointercancel', lost), true)
 
 /** Runs once at the touch, again after 400 ms, then every 100 ms until the finger goes up. */
 export function repeat(run: () => void) {
