@@ -133,6 +133,7 @@ export function Splitter({ close }: SlotProps) {
     close(); songOfParts(Math.round(song.bpm * s.speed), made)
   }
   /** First which part, then which file. -1 = the whole mix. */
+  const [gone, setGone] = useState<Song | null>(null), keepIt = () => setGone(null) // the question before a split song goes
   const [part, setPart] = useState(-1), share = (stem: number) => { setPart(stem); tx.set({ menu: 'formats' }) }
   const flip = (k: string) => tx.set({ mutes: s.mutes.includes(k) ? s.mutes.filter(x => x !== k) : [...s.mutes, k] })
   const fader = (i: number) => (e: Press<HTMLElement>) => {
@@ -215,7 +216,8 @@ export function Splitter({ close }: SlotProps) {
       ? <Pop x={156} y={76} w={230} right items={[{ label: 'Reset all tracks', icon: 'refresh', run: () => { mixer.set({ vols: stems.map(() => .708), loop: [0, seconds] }); tx.set({ mutes: [], speed: 1, pitch: 0, loop: true }) } }, { label: 'Import new song', icon: 'plus', run: load }, { label: 'Share', icon: 'share', run: () => share(-1) }, what, { label: 'Change instruments', icon: 'music', dot: true, run: () => { pause(); tx.set({ page: 'options' }) } }]} />
       : <Pop x={143} y={76} w={243} right items={[what]} />)}
     {s.sheet === 'recent' && <Sheet top={874 - 100 - Math.max(1, recent.length) * 64} onClose={() => tx.set({ sheet: null })}><span className="sheet-title" style={{ top: 14 }}>Recent Songs</span>
-      <div className="tx-recent">{recent.map(x => <div key={x.id} role="button" aria-label={own(x.name)} onClick={() => { tx.set({ sheet: null }); show(x) }}><span className="t">{own(x.name)}<small>{`${SPLITS[x.split][0]} • ${clockText(x.seconds)}`}</small></span><button aria-label={`Delete ${own(x.name)}`} onClick={e => { e.stopPropagation(); keep(recent.filter(y => y.id !== x.id)); if (recent.length === 1) tx.set({ sheet: null }) }}><Icon name="trash" size={20} /></button></div>)}</div></Sheet>}
+      <div className="tx-recent">{recent.map(x => <div key={x.id} role="button" aria-label={own(x.name)} onClick={() => { tx.set({ sheet: null }); show(x) }}><span className="t">{own(x.name)}<small>{`${SPLITS[x.split][0]} • ${clockText(x.seconds)}`}</small></span><button aria-label={`Delete ${own(x.name)}`} onClick={e => { e.stopPropagation(); setGone(x) }}><Icon name="trash" size={20} /></button></div>)}</div></Sheet>}
+    {gone && <Ask title={`Delete “${own(gone.name)}”?`} text="You won’t be able to undo this action." onClose={keepIt} buttons={[['Cancel', keepIt], ['Delete', () => { keepIt(); keep(recent.filter(y => y.id !== gone.id)); if (recent.length === 1) tx.set({ sheet: null }) }, true]]} />}
     {(s.sheet === 'speed' || s.sheet === 'pitch') && <Sheet top={655} onClose={() => tx.set({ sheet: null })}>
       {(() => {
         const speed = s.sheet === 'speed'

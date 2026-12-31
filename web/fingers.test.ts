@@ -193,6 +193,18 @@ await check('a saved kit goes only after the question', async () => {
   dots(); del(); answer('Delete'); is.deepEqual([part('Ask'), kits(), loaded], [undefined, ['Day'], []])
 })
 
+// The same tap in Sounds > My Sounds: a collection and an own sound.
+await check('a collection or an own sound goes only after the question', async () => {
+  const { MySounds } = await vite.ssrLoadModule('/packs/beats/browse.tsx')
+  shelf.set({ extra: { collections: [{ name: 'Rain', items: [] }, { name: 'Sun', items: [] }], uploads: [{ n: 'Dog', clip: 'a', seconds: 1 }, { n: 'Cat', clip: 'b', seconds: 1 }] } })
+  const names = () => [shelf.get().extra.collections.map((g: any) => g.name), shelf.get().extra.uploads.map((u: any) => u.n)].flat().join()
+  const p = open(() => MySounds({ close: none })), find = (f: (e: any) => boolean) => all(p.draw()).find(f), ask = () => find(e => e.type?.name === 'Ask'), answer = (label: string) => ask().props.buttons.find((b: any) => b[0] === label)[1]()
+  const rain = () => find(e => e.props['aria-label'] === 'Delete Rain').props.onClick({ stopPropagation: none }), dog = () => find(e => e.type?.name === 'SoundRow' && e.props.n === 'Dog').props.drop[1]()
+  bx.set({ mine: 'Collections' }); rain(); is.deepEqual([ask().props.title, names()], ['Delete “Rain”?', 'Rain,Sun,Dog,Cat']); answer('Cancel'); is.deepEqual([ask(), names()], [undefined, 'Rain,Sun,Dog,Cat'])
+  rain(); answer('Delete'); is.deepEqual([ask(), names()], [undefined, 'Sun,Dog,Cat'])
+  bx.set({ mine: 'Uploads' }); dog(); is.deepEqual([ask().props.title, names()], ['Delete “Dog”?', 'Sun,Dog,Cat']); answer('Delete'); is.equal(names(), 'Sun,Cat'); bx.set({ mine: '' })
+})
+
 // Report 5dd4c773: 16 takes filled the screen, and the bar that says "Takes" and puts them away was below it.
 await check('the bar of many takes stays on the screen', async () => {
   const { TakesBar } = await vite.ssrLoadModule('/screens/Takes.tsx'), bar = (n: number) => all(TakesBar({ id: 'a', top: 84, n })).map(e => e.props.className).find(c => /^tk-bar/.test(c))

@@ -263,8 +263,9 @@ function ToCollection({ n, close }: { n: string; close: () => void }) {
     <div className="bx-patlist" style={{ top: 58, maxHeight: rows * 48, overflowY: 'auto' }}><button onClick={() => setName('')}><span className="t">New Collection</span><I n="plus" s={20} /></button>{all.map(g => <button key={g.name} onClick={() => put(g.name)}><span className="t">{own(g.name)}</span><span className="t" style={{ color: 'var(--muted)' }}>{g.items.length}</span></button>)}</div></Sheet>
 }
 /** Favorites (packs and sounds), used sounds, own files and collections. */
-function MySounds({ pick, close }: { pick?: (n: string, clip: string) => void; close: () => void }) {
+export function MySounds({ pick, close }: { pick?: (n: string, clip: string) => void; close: () => void }) {
   const tab = bx.use(s => s.mine), back = () => bx.set({ mine: '' }), [q, setQ] = useState(''), [open, setOpen] = useState(''), [busy, setBusy] = useState(false), favs = shelf.use(s => s.favs), more = shelf.use(s => s.extra)
+  const [gone, setGone] = useState<{ name: string; run: () => void } | null>(null), keepIt = () => setGone(null) // the question before an own sound or a collection goes
   const uploads = (more.uploads ?? []) as Upload[], groups = (more.collections ?? []) as Group[], group = groups.find(g => g.name === open), known = (n: string) => SAMPLES.some(x => x.n === n) || uploads.some(u => u.n === n)
   const names = (tab === 'Favorites' ? favs.filter(known) : tab === 'Recent' ? ((more.sounds ?? []) as string[]).filter(known) : tab === 'Uploads' ? uploads.map(u => u.n) : group?.items.filter(known) ?? []).filter(n => has(q, n.replace(/_/g, ' ')))
   const packs = tab === 'Favorites' ? favs.map(n => PACKS.find(p => p.name === n)).filter(p => !!p).filter(p => has(q, p.name, ...p.tags)) : []
@@ -274,7 +275,7 @@ function MySounds({ pick, close }: { pick?: (n: string, clip: string) => void; c
     try { const c = await engine.pick(() => {}); if (c) { let n = c.name.replace(/\.[^.]*$/, ''); const base = n; for (let k = 2; known(n); k++) n = `${base} (${k})`; keep('uploads', [{ n, clip: c.clip, seconds: c.seconds }, ...extra<Upload>('uploads')]) } } catch (e) { ui.set({ toast: say(e) }) }
     setBusy(false)
   }
-  const drop = (n: string): [string, () => void] | undefined => tab === 'Uploads' ? ['Delete', () => keep('uploads', extra<Upload>('uploads').filter(u => u.n !== n))] : group ? ['Remove from Collection', () => keep('collections', extra<Group>('collections').map(g => g.name === open ? { ...g, items: g.items.filter(x => x !== n) } : g))] : undefined
+  const drop = (n: string): [string, () => void] | undefined => tab === 'Uploads' ? ['Delete', () => setGone({ name: n, run: () => keep('uploads', extra<Upload>('uploads').filter(u => u.n !== n)) })] : group ? ['Remove from Collection', () => keep('collections', extra<Group>('collections').map(g => g.name === open ? { ...g, items: g.items.filter(x => x !== n) } : g))] : undefined
   const list = tab === 'Collections' && !group
   const NONE_YET: Record<string, [string, string]> = { Favorites: ['star', 'You don’t have favorites yet.'], Recent: ['history', 'Sounds that you use show here.'], Uploads: ['cloud', 'You don’t have uploads yet.'], Collections: ['grid', group ? 'This collection is empty.' : 'You don’t have collections yet.'] }
   return <Page back={() => open ? setOpen('') : back()}>
@@ -288,7 +289,7 @@ function MySounds({ pick, close }: { pick?: (n: string, clip: string) => void; c
         <T x={16} y={15} h={19} style={{ fontWeight: 600 }}>{packs.length ? 'Favorite Samples' : list ? `${groups.length} collection${groups.length > 1 ? 's' : ''}` : `${names.length} sample${names.length > 1 ? 's' : ''}`}</T>
         {tab === 'Uploads' && <button style={{ ...right(296, 11, 90, 28), justifyContent: 'flex-end', gap: 6, fontWeight: 600 }} disabled={busy} onClick={load}><I n="plus" s={18} />Upload</button>}
         {list ? groups.map((g, i) => <div key={g.name} role="button" aria-label={own(g.name)} style={wide(0, 48 + i * 64, 64)} onClick={() => setOpen(g.name)}><span style={{ ...at(16, 8, 48, 48), background: art(g.name.length + 2), borderRadius: 4 }} /><T x={76} y={13} h={19} s={15}>{own(g.name)}</T><T x={76} y={34} h={16} s={12} c="var(--muted)">{`${g.items.length} sound${g.items.length === 1 ? '' : 's'}`}</T>
-          <button style={right(346, 8, 48, 48)} aria-label={`Delete ${own(g.name)}`} onClick={e => { e.stopPropagation(); keep('collections', groups.filter(x => x !== g)) }}><I n="trash" s={20} /></button></div>)
+          <button style={right(346, 8, 48, 48)} aria-label={`Delete ${own(g.name)}`} onClick={e => { e.stopPropagation(); setGone({ name: g.name, run: () => keep('collections', groups.filter(x => x !== g)) }) }}><I n="trash" s={20} /></button></div>)
           : names.map((n, i) => <SoundRow key={n} n={n} i={i} y={48 + i * 64} own={uploads.find(u => u.n === n)} add={() => add(n)} drop={drop(n)} />)}
       </div> : packs.length ? null : q ? <Nothing text="No sounds found" /> : <div style={{ position: 'relative', height: 580 }}>
         <span className="bx-empty" style={{ position: 'absolute', left: 'calc(50% - 48px)', top: 72, width: 96, height: 92 }}><I n={NONE_YET[tab]?.[0] ?? 'star'} s={36} /></span>
@@ -297,6 +298,7 @@ function MySounds({ pick, close }: { pick?: (n: string, clip: string) => void; c
         <Latest y={287} />
       </div>}
     </div>
+    {gone && <Ask title={`Delete “${own(gone.name)}”?`} text="You won’t be able to undo this action." onClose={keepIt} buttons={[['Cancel', keepIt], ['Delete', () => { keepIt(); gone.run() }, true]]} />}
   </Page>
 }
 /** The three cards at the top. They turn by themselves and with a swipe. */
