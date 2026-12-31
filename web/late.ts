@@ -11,7 +11,7 @@ export const late = makeStore<{ film: Brought | null; coming: boolean }>({ film:
 /** Not over the first pages ("Got it", "Skip"), another tool, a dialog, a report, a recording, and not in the back. An open Video Mix takes the film itself. */
 const clear = () => {
   const u = ui.get()
-  return !document.hidden && (!u.slot || u.slot === 'library' && !tx.get().page) && !u.sheet && !u.menu && !u.rename && !report.get().open && !job.get().text && !/recording|countin/.test(project.get().transport)
+  return !document.hidden && (!u.slot || u.slot === 'library' && !tx.get().page && !tx.get().ask) && !u.sheet && !u.menu && !u.rename && !report.get().open && !job.get().text && !/recording|countin/.test(project.get().transport)
 }
 const look = () => { if (late.get().film && clear()) ui.set({ slot: 'videoMix', panel: null }) }
 

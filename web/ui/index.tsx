@@ -241,7 +241,7 @@ function useTyping() {
   }, [])
 }
 /** It stands in the middle of the free part of the screen. When the keyboard comes or goes, the box moves with it. */
-export function Dialog({ title, onClose, children, style }: { title: string; onClose: () => void; children: ReactNode; style?: CSSProperties }) {
+export function Dialog({ title, light, onClose, children, style }: { title: string; light?: boolean; onClose: () => void; children: ReactNode; style?: CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null), last = useRef(0)
   useTyping()
   useLayoutEffect(() => {
@@ -255,7 +255,7 @@ export function Dialog({ title, onClose, children, style }: { title: string; onC
     window.addEventListener('resize', follow)
     return () => window.removeEventListener('resize', follow)
   }, [])
-  return <Fade onClose={onClose}><div ref={ref} className="dialog" role="dialog" aria-label={title} style={style}><h2><span className="t">{title}</span></h2>{children}</div></Fade>
+  return <Fade onClose={onClose}><div ref={ref} className={light ? 'dialog light' : 'dialog'} role="dialog" aria-label={title} style={style}><h2><span className="t">{title}</span></h2>{children}</div></Fade>
 }
 /** The two buttons at the bottom right of a dialog. */
 export function DialogButtons({ yes, onYes, onNo, danger, off, no = 'Cancel' }: { yes: string; no?: string; danger?: boolean; off?: boolean; onYes: () => void; onNo: () => void }) {

@@ -9,6 +9,7 @@ import { isPhone, run, shareOut } from './studio'
 import { clipsIn } from './spec'
 import { fileName, type Format } from './formats'
 import { FX } from './packs/voice/data'
+import { besideSong, openFolders, takeOut } from './folders'
 
 const web = { read: (k: string) => localStorage.getItem('studio/' + k), write: (k: string, v: string | null) => v === null ? localStorage.removeItem('studio/' + k) : localStorage.setItem('studio/' + k, v) }
 const read = async (k: string): Promise<string | null> => isPhone ? (await run<{ text: string | null }>('file.read', { name: k })).result.text : web.read(k)
@@ -18,6 +19,7 @@ const write = (k: string, v: string | null) => {
   writing.add(w)
   return w
 }
+export { read as readText, write as writeText }
 const parse = <T,>(s: string | null): T | null => { try { return s ? JSON.parse(s) as T : null } catch { return null } }
 
 /** Every save is a version with its own file. */
@@ -176,6 +178,7 @@ export async function deleteForever(id: string) {
   await setLibrary(saved.filter(s => s.id !== id))
   for (const r of old?.revs ?? []) await write(`song-${r.id}.json`, null)
   if (old?.cover) await write(`cover-${id}.json`, null)
+  await takeOut([id])
 }
 export async function duplicateProject(id: string) {
   const from = saved.find(s => s.id === id), text = from && await read(`song-${from.revs[0].id}.json`)
@@ -183,6 +186,7 @@ export async function duplicateProject(id: string) {
   const rev = freshId(), date = Date.now(), copy = freshId(), picture = await loadPicture(from)
   await write(`song-${rev}.json`, text)
   await setLibrary([{ ...from, id: copy, cover: undefined, name: `${from.name} (copy)`, date, made: date, revs: [{ id: rev, date }] }, ...saved])
+  await besideSong(id, copy)
   if (picture) await keepPicture(copy, picture)
 }
 /** Puts a song on the desk. The page stays. */
@@ -245,6 +249,7 @@ export async function start(): Promise<boolean> {
   shelf.on(() => { write('shelf.json', JSON.stringify(shelf.get())).catch(() => {}) })
   saved = parse<Saved[]>(list) ?? []
   sort()
+  await openFolders()
   for (const s of bin) if (Date.now() - s.gone! > DAYS30) deleteForever(s.id).catch(() => {})
   project.set(parse<Prefs>(prefs) ?? {})
   const s = parse<Session>(session), again = !!s?.open && !!s.song

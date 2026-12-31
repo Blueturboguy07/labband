@@ -36,7 +36,7 @@ export const shows = (n = news.get()) => n.offered && (n.done !== null || n.card
  *  Video Mix is a slot: it is not free from its camera page to its end, and before it while a film waits for it. */
 export const runs = () => {
   const u = ui.get(), r = report.get(), l = late.get()
-  return u.screen !== 'create' || !!u.slot && u.slot !== 'library' || u.slot === 'library' && (tx.get().page === 'settings' || tx.get().page === 'me')
+  return u.screen !== 'create' || !!u.slot && u.slot !== 'library' || u.slot === 'library' && (/^(settings|me|add)$/.test(tx.get().page) || !!tx.get().ask)
     || project.get().transport !== 'stopped' || !!job.get().text || work.open() > 0 || !!words
     || r.open || r.state === 'sending' || !!r.text.trim() || r.pictures.length > 0
     || !!l.film || l.coming

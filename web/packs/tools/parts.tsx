@@ -1,9 +1,11 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { makeStore, ui } from '../../store'
 import { Icon, type IconName } from '../../ui'
+import type { FolderAsk } from './folders'
 import './tx.css'
 
 export type Tx = {
+  /** The open folder of the Library, and the box for a folder. */ folder?: string; ask: FolderAsk | null
   page: string; id?: string; /** The version to download. Without it: the newest. */ rev?: string; menu: string | null; sheet: string | null; tip: string | null
   auto: boolean; string: number; mode: string; open: string | null; freq: boolean; chime: boolean
   playing: boolean; beat: number; bpm: number; beats: number; note: number; sub: number; sound: string
@@ -13,6 +15,7 @@ export type Tx = {
   sort: string; /** The text of the Library search. null = closed. */ find: string | null; name: string; desc: string; extra: boolean; step: number; toast: string | null
 }
 const start: Tx = {
+  folder: undefined, ask: null,
   page: '', id: undefined, rev: undefined, menu: null, sheet: null, tip: null, auto: true, string: -1, mode: 'Guitar Standard', open: null, freq: true, chime: true,
   playing: false, beat: 0, bpm: 120, beats: 4, note: 4, sub: 1, sound: 'Side-stick',
   preset: 'Universal', master: true, eq: false, eqOn: true, knobs: [.5, .5, .5], intensity: 5, scroll: 0,
@@ -43,12 +46,17 @@ const PATHS = {
   spark: 'M10 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2z M19 3v4 M17 5h4', head: 'M7 3h6l5 5-9 9-6-5z M9 17l-3 4 M17 3h4v4', fork: 'M5 19l6-6 M8 9l8-7 M15 16l7-8 M8 9c-1 3 4 8 7 7',
   vol: 'M3 9h4l5-4v14l-5-4H3z M16 9c2 2 2 4 0 6 M19 6c4 4 4 8 0 12',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M4.500 11.500c0 5 3.500 7 7.500 7s7.500-2 7.500-7 M12 18.500V21', kit: 'M12 5.300a8.200 8.200 0 1 0 .01 0 M2.500 4 11 13v.2 M19.500 3.500 14 16v.2', neck: 'M3 21c1-1.500 0-2.500 2-4.500L17 5a2.900 2.900 0 0 1 4 4c-1 1.300-3 1.200-4 2-.5 2.500-1 5-3 6.500-2 1.300-4.500 1-5.500 3 M3.200 11.500v.01 M6 8.700v.01 M8.800 5.900v.01 M11.800 3.200v.01',
+  folder: 'M3 18.500V6a1.500 1.500 0 0 1 1.500-1.500h4.700l2.300 2.500h8A1.500 1.500 0 0 1 21 8.500v10a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500z', folderPlus: 'M3 18.500V6a1.500 1.500 0 0 1 1.500-1.500h4.700l2.300 2.500h8A1.500 1.500 0 0 1 21 8.500v10a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500z M12 10.500v6 M9 13.500h6',
   plusDoc: 'M4 6h5l2-2h9v16H4z M12 17a2 2 0 1 0 .01 0 M14 17V9l3 2 M6 9v4 M4 11h4',
 } as const
 export type P = keyof typeof PATHS
 export const Ic = ({ n, s = 24, w = 1.8, fill }: { n: P; s?: number; w?: number; fill?: boolean }) =>
   <svg width={s} height={s} viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none' }}><path d={PATHS[n]} /></svg>
 export const Tri = ({ s = 28, d = 'M6 4l15 8-15 8z' }: { s?: number; d?: string }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="currentColor"><path d={d} /></svg>
+/** The three dots of a menu, the plus of a button, and the two colors of the light pages. */
+export const Dots = () => <svg width="24" height="24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg>
+export const Plus = ({ s = 14 }) => <svg width={s} height={s} viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.8"><path d="M1 7h12M7 1v12" /></svg>
+export const card: CSSProperties = { background: c('light-card') }, dark: CSSProperties = { background: c('light-text'), color: c('light-ink') }
 export const PAUSE = 'M6 4h4v16H6z M14 4h4v16h-4z', PREV = 'M4 4h3v16H4z M20 4 9 12l11 8z', NEXT = 'M17 4h3v16h-3z M4 4l11 8-11 8z', STOP = 'M5 5h14v14H5z'
 
 /** One line of text at a design position. `center` centers it on the screen, moved by x. */

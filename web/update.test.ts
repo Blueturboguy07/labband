@@ -81,6 +81,7 @@ await stops('a report that is not sent', () => report.set({ text: 'The mixer' })
 ui.set({ slot: 'library' }); await wait(1100)
 is.equal(free, true, 'the list of songs is free')
 await stops('the name of a song', () => tx.set({ page: 'settings' }), () => tx.set({ page: '' }))
+await stops('the name of a folder', () => tx.set({ ask: { kind: 'name' } }), () => tx.set({ ask: null })); await stops('songs for a folder', () => tx.set({ page: 'add' }), () => tx.set({ page: '' }))
 // Sign out starts the page again. The phone must hear "not free" before that, or Android closes LabBand during the next sign-in.
 await stops('My Profile', () => tx.set({ page: 'me' }), () => tx.set({ page: '' }))
 ui.set({ slot: null }); await wait(1100)
