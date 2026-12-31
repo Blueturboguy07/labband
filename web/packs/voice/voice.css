@@ -26,6 +26,8 @@
 /* AutoPitch */
 .vx-key { position: absolute; height: 36px; border-radius: 18px; background: var(--surface-2); padding: 0 12px 0 16px; gap: 8px; font-weight: 620; }
 .vx-key.on, .vx-round.on { background: var(--text); color: var(--ink); }
+/* On a low screen the knob goes up to these two buttons. A finger on them must not turn it. */
+.vx-key, .vx-key + .vx-round { z-index: 1; }
 .vx-dial { position: absolute; left: calc(50% - 100px); top: calc(min(51.3%, 100% - 298px) - 100px); width: 200px; height: 200px; touch-action: none; cursor: ns-resize; }
 .vx-dial svg { display: block; overflow: visible; }
 .vx-word { position: absolute; left: 50%; top: 166px; transform: translateX(-50%); height: 28px; line-height: 28px; white-space: nowrap; font-size: 16px; color: var(--muted); }

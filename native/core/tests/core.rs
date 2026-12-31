@@ -1176,6 +1176,14 @@ fn a_measured_delay_follows_the_phone() {
     p.cmd(json!({"cmd": "latency.set", "ms": 131.0}));
     near(route(&p, "wired", 30.0), 143.0); // headphones with a cable hang on the same part of the phone
     assert_eq!(route(&p, "usb", 30.0), (30.0, None));
+    // Up to 0.1.30 the speaker and the headphones each had a number. An iPhone sends no path: both numbers count until the next test.
+    let dir = std::env::temp_dir().join(format!("studio-core-{}-two", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("device.json"), r#"{"delays":{"Speaker Speaker":{"ms":30.0,"at":28.0},"Headphones Headphones":{"ms":24.0,"at":20.0}},"offsetMs":0.0}"#).unwrap();
+    let two = Phone::open(dir, 960, 0.0, 4.0, silent());
+    near(route(&two, "Headphones Headphones", 20.0), 24.0);
+    near(route(&two, "Speaker Speaker", 28.0), 30.0);
+    near(route(&two, "Headphones Headphones", 20.0), 24.0);
     // The file of an older version has no reported delay. The first take gives it.
     let dir = std::env::temp_dir().join(format!("studio-core-{}-older", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
