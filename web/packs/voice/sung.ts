@@ -7,6 +7,8 @@ import { NAMES, SCALES } from '../beats/song'
 export type Cut = [from: number, to: number, semis: number]
 /** One sung note: start and length in seconds of the region, and its pitch as a MIDI number with cents. */
 export type Sung = [at: number, len: number, pitch: number]
+/** What is known of a region until now: its notes between two places (s) in it. */
+export type Known = { notes: Sung[]; from: number; to: number }
 /** `root` 0 = C, `scale` = steps above it. */
 export type Key = { root: number; scale: number[]; name: string }
 export const MOST = 12, LEAST = .06
@@ -25,7 +27,7 @@ const plain = (r: Region) => pieces(project.get(), { ...r, start: 0, shift: unde
 const PART = 30
 const heard = new Map<string, Promise<Sung[]>>()
 const listen = (id: string, r: Region, from: number): Promise<Sung[]> => {
-  const to = Math.min(r.dur, from + PART), a = Math.max(0, from - .5), sound = plain(part(r, a, Math.min(r.dur, to + 1))), name = JSON.stringify(sound), old = heard.get(name)
+  const to = from + PART > r.dur - .01 * PART ? r.dur : from + PART, a = Math.max(0, from - .5), sound = plain(part(r, a, Math.min(r.dur, to + 1))), name = JSON.stringify(sound), old = heard.get(name)
   if (old) return old
   if (!sound.length) return Promise.resolve([])
   // A note belongs to the piece where it starts.
@@ -36,13 +38,14 @@ const listen = (id: string, r: Region, from: number): Promise<Sung[]> => {
   return now
 }
 /** Finds the notes of these regions, first near the place `at` in the song. `tell` gets all notes that are known. */
-export async function notesOf(id: string, regions: Region[], at: number, tell: (found: Map<string, Sung[]>, first: boolean) => void, alive: () => boolean) {
-  const all = regions.flatMap(r => Array.from({ length: Math.max(1, Math.ceil(r.dur / PART - .01)) }, (_, i) => ({ r, from: i * PART }))), found = new Map<string, Sung[]>()
+export async function notesOf(id: string, regions: Region[], at: number, tell: (found: Map<string, Known>, first: boolean) => void, alive: () => boolean) {
+  const all = regions.flatMap(r => Array.from({ length: Math.max(1, Math.ceil(r.dur / PART - .01)) }, (_, i) => ({ r, from: i * PART }))), found = new Map<string, Known>()
   const far = (x: { r: Region; from: number }) => { const a = x.r.start + x.from, b = Math.min(x.r.start + x.r.dur, a + PART); return at < a ? a - at : at > b ? at - b : 0 }
   for (const [i, { r, from }] of all.sort((x, y) => far(x) - far(y)).entries()) {
     const more = await listen(id, r, from)
     if (!alive()) return
-    found.set(r.id, [...found.get(r.id) ?? [], ...more].sort((x, y) => x[0] - y[0]))
+    const was = found.get(r.id), to = from + PART > r.dur - .01 * PART ? r.dur : from + PART
+    found.set(r.id, { notes: [...was?.notes ?? [], ...more].sort((x, y) => x[0] - y[0]), from: Math.min(from, was?.from ?? from), to: Math.max(to, was?.to ?? to) })
     tell(new Map(found), i === 0)
   }
 }
@@ -54,6 +57,13 @@ export function blocks(r: Region, found: number[]): Cut[] {
   const [a, b] = range(r), was = (r.tunes ?? []).filter(t => t[1] > a && t[0] < b), free = (x: number) => !was.some(t => t[0] - LEAST < x && t[1] + LEAST > x)
   const all = [a, ...was.flatMap(t => [t[0], t[1]]), ...found.filter(free), b].filter(x => x >= a && x <= b).sort((x, y) => x - y), some = all.filter((x, i) => i === 0 || x - all[i - 1] > .002)
   return some.slice(1).map((x, i) => [some[i], x, was.find(t => t[0] < (some[i] + x) / 2 && t[1] > (some[i] + x) / 2)?.[2] ?? 0])
+}
+/** The blocks that are final: at the ends of the known part, a block can still get another border. */
+export const known = (r: Region, k: Known): Cut[] => blocks(r, borders(r, k.notes)).filter(c => { const [a, b] = [inSong(r, c[0]) - r.start, inSong(r, c[1]) - r.start].sort((x, y) => x - y); return (k.from === 0 || a >= k.from) && (k.to === r.dur || b <= k.to) })
+/** The moves of a region with these blocks in the place of the block `c`. The other blocks stay as they are. */
+export function withCuts(r: Region, c: Cut, make: (whole: Cut) => Cut[]): Cut[] {
+  const mid = (c[0] + c[1]) / 2, was = r.tunes?.find(t => t[0] < mid && t[1] > mid)
+  return [...(r.tunes ?? []).filter(t => t !== was), ...make(was ?? c)].sort((x, y) => x[0] - y[0])
 }
 /** How high a block was sung: the pitch of its longest note. null = there is no note in it, only breath or noise. */
 export function pitchOf(r: Region, [from, to]: Cut, notes: Sung[]): number | null {

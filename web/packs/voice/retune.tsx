@@ -13,7 +13,7 @@ import { TrackIcon } from '../../screens/Mixer'
 import { Pages } from '../../screens/Takes'
 import { Full } from './parts'
 import { current } from './state'
-import { LEAST, MOST, blocks, borders, hearKey, inFile, inKey, inSong, keyOf, moveBy, notesOf, onKey, part, pitchOf, type Cut, type Key, type Sung } from './sung'
+import { LEAST, MOST, hearKey, inFile, inKey, inSong, keyOf, known, moveBy, notesOf, onKey, part, pitchOf, withCuts, type Cut, type Key, type Known } from './sung'
 import { own } from '../../lang'
 
 const LANE = 32
@@ -47,10 +47,10 @@ function NoteBar({ pitch, semis, move, set, alone, hear, tune }: { pitch: number
   const now = pitch === null ? null : pitch + semis, whole = Math.trunc(semis), sign = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}`
   const step = (name: string, value: number, by: number, less: string, more: string) => <div className="rt-step"><Repeat aria-label={less} disabled={semis <= -MOST} run={() => move(-by)}><Icon name="minus" size={20} /></Repeat><span><b>{sign(value)}</b><small>{name}</small></span><Repeat aria-label={more} disabled={semis >= MOST} run={() => move(by)}><Icon name="plus" size={20} /></Repeat></div>
   return <div className="rt-note" onClick={e => e.stopPropagation()}>
-    <button className="ear" aria-label={alone ? 'Stop' : 'Play Note'} onClick={hear}><Solid name={alone ? 'pause' : 'play'} size={22} /></button>
+    <div className="first"><button className="ear" aria-label={alone ? 'Stop' : 'Play Note'} onClick={hear}><Solid name={alone ? 'pause' : 'play'} size={22} /></button>
     <span className="name">{now === null ? <small>No clear note</small> : <><b>{noteName(Math.round(now))}</b><small>{`${sign(Math.round((now - Math.round(now)) * 100))} ct`}</small></>}</span>
     <button className="chip" disabled={pitch === null || tune === semis} onClick={() => set(tune)}><span className="t">To Key</span></button>
-    <button className="chip" disabled={!semis} onClick={() => set(0)}><span className="t">Reset</span></button>
+    <button className="chip" disabled={!semis} onClick={() => set(0)}><span className="t">Reset</span></button></div>
     {step('Semitones', whole, 1, 'Semitone Down', 'Semitone Up')}
     {step('Cents', Math.round((semis - whole) * 100), .01, 'Cent Down', 'Cent Up')}
   </div>
@@ -58,7 +58,7 @@ function NoteBar({ pitch, semis, move, set, alone, hear, tune }: { pitch: number
 
 export function Retune({ close }: SlotProps) {
   const id = current()?.id, t = project.use(p => p.tracks.find(t => t.id === id)), px = usePps(), snap = project.use(p => p.snap), songKey = project.use(p => p.key)
-  const [found, setFound] = useState<Map<string, Sung[]> | null>(null), [guess, setGuess] = useState<Key | null>(null), [sel, setSel] = useState<{ r: string; i: number } | null>(null), [held, setHeld] = useState<{ r: string; i: number; semis: number } | null>(null), [menu, setMenu] = useState(false), [solo, setSoloed] = useState(false)
+  const [found, setFound] = useState<Map<string, Known> | null>(null), [guess, setGuess] = useState<Key | null>(null), [sel, setSel] = useState<{ r: string; from: number } | null>(null), [held, setHeld] = useState<{ r: string; from: number; semis: number } | null>(null), [menu, setMenu] = useState(false), [solo, setSoloed] = useState(false)
   const song = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), regions = t?.regions.filter(r => r.clip) ?? [], [left, right] = useWindow(px)
   useSong(song, px)
   const key = t ? keyOf(t, songKey) ?? guess : null
@@ -73,11 +73,11 @@ export function Retune({ close }: SlotProps) {
   }, [])
   // Solo is only for this page.
   useEffect(() => () => { alone?.(); const was = soloed; soloed = null; if (was) setSolo(was, false) }, [])
-  const cuts = useMemo(() => new Map(found ? regions.map(r => { const l = found.get(r.id) ?? []; return [r.id, blocks(r, borders(r, l)).map(c => ({ c, pitch: pitchOf(r, c, l) }))] }) : []), [t, found])
+  const cuts = useMemo(() => new Map(found ? regions.map(r => { const k = found.get(r.id); return [r.id, k ? known(r, k).map(c => ({ c, pitch: pitchOf(r, c, k.notes) })) : []] }) : []), [t, found])
   // The lanes reach an octave over the highest and under the lowest note.
   const sung = [...cuts.values()].flat().flatMap(x => x.pitch ?? []), sorted = [...sung].sort((x, y) => x - y), mid = sorted[sorted.length >> 1] ?? 60, top = Math.ceil(sorted.at(-1) ?? mid) + MOST, low = Math.floor(sorted[0] ?? mid) - MOST, yOf = (m: number) => (top - m) * LANE
-  const here = useClock(s => { const r = regions.find(r => s > r.start && s < r.start + r.dur), l = r && cuts.get(r.id); if (!r || !l) return ''; const x = inFile(r, s), i = l.findIndex(({ c }) => c[0] < x - LEAST && c[1] > x + LEAST); return i < 0 ? '' : `${r.id} ${i}` })
-  const mine = sel && regions.find(r => r.id === sel.r), one = mine && cuts.get(mine.id)?.[sel.i], semis = held && sel && held.r === sel.r && held.i === sel.i ? held.semis : one?.c[2] ?? 0, place = one ? yOf((one.pitch ?? mid) + semis) : null
+  const here = useClock(s => { const r = regions.find(r => s > r.start && s < r.start + r.dur), l = r && cuts.get(r.id); if (!r || !l) return ''; const x = inFile(r, s), one = l.find(({ c }) => c[0] < x - LEAST && c[1] > x + LEAST); return one ? `${r.id} ${one.c[0]}` : '' })
+  const mine = sel && regions.find(r => r.id === sel.r), blockAt = (r: string, from: number) => cuts.get(r)?.find(x => x.c[0] === from), one = mine && blockAt(mine.id, sel.from), semis = held && sel && held.r === sel.r && held.from === sel.from ? held.semis : one?.c[2] ?? 0, place = one ? yOf((one.pitch ?? mid) + semis) : null
   // At the start: the notes near the playhead stand in the middle. More notes can bring more lanes at the top.
   const lanes = useRef<number | null>(null)
   useLayoutEffect(() => {
@@ -91,13 +91,14 @@ export function Retune({ close }: SlotProps) {
   useLayoutEffect(() => { const box = list.current; if (!box || place === null || held) return; if (place - 48 < box.scrollTop) box.scrollTop = place - 48; else if (place + LANE + 8 > box.scrollTop + box.clientHeight) box.scrollTop = place + LANE + 8 - box.clientHeight }, [place, !!held])
   if (!t) return null
   const save = (r: Region, next: Cut[]) => { alone?.(); editRegion(r.id, { tunes: next }) }
-  const put = (rid: string, i: number, to: (semis: number) => number) => { const r = regionOf(project.get(), rid), l = cuts.get(rid); if (!r || !l) return; const now = r.tunes?.find(c => c[0] === l[i].c[0])?.[2] ?? l[i].c[2], next = to(now); if (next !== now) save(r, l.map(({ c }, k) => k === i ? [c[0], c[1], next] : c)) }
-  const pull = (e: PointerEvent, r: Region, i: number) => {
-    const from = cuts.get(r.id)![i].c[2]; let now = from
-    drag(e, { axis: 'y', slop: 4, start: () => { alone?.(); gesture.start(); setSel({ r: r.id, i }) }, move: (_, dy) => { now = moveBy(from, -dy / LANE); setHeld({ r: r.id, i, semis: now }) },
-      end: () => { put(r.id, i, () => now); gesture.end(); setHeld(null); muteClick() } })
+  /** Moves one block. `to` gets the newest move: a button that repeats is quicker than the page. */
+  const put = (id: string, c: Cut, to: (semis: number) => number) => { const r = regionOf(project.get(), id); if (!r) return; let same = false; const next = withCuts(r, c, ([a, b, was]) => { const now = to(was); same = now === was; return [[a, b, now]] }); if (!same) save(r, next) }
+  const pull = (e: PointerEvent, r: Region, c: Cut) => {
+    const [from, , was] = c; let now = was
+    drag(e, { axis: 'y', slop: 4, start: () => { alone?.(); gesture.start(); setSel({ r: r.id, from }) }, move: (_, dy) => { now = moveBy(was, -dy / LANE); setHeld({ r: r.id, from, semis: now }) },
+      end: () => { put(r.id, c, () => now); gesture.end(); setHeld(null); muteClick() } })
   }
-  const slice = () => { const [rid, n] = here.split(' '), r = regions.find(r => r.id === rid), l = r && cuts.get(r.id)?.map(x => x.c); if (!r || !l) return; const i = +n, x = inFile(r, clock.get()), [a, b, s] = l[i]; save(r, [...l.slice(0, i), [a, x, s], [x, b, s], ...l.slice(i + 1)]); setSel(null) }
+  const slice = () => { const [id, from] = here.split(' '), r = regions.find(r => r.id === id), l = r && blockAt(id, +from); if (!r || !l) return; const x = inFile(r, clock.get()); save(r, withCuts(r, l.c, ([a, b, s]) => [[a, x, s], [x, b, s]])); setSel(null) }
   const hear = () => { if (alone) return alone(); if (!mine || !one) return; if (t.frozen) return ui.set({ toast: FROZEN }); stop(); hearOnly(t, mine, one.c, setSoloed) }
   const moved = regions.some(r => r.tunes?.length)
   return <Full back={close} bar><div className={one ? 'rt bared' : 'rt'} style={colorVar(t)}>
@@ -110,11 +111,12 @@ export function Retune({ close }: SlotProps) {
       <div className="rt-rows">{Array.from({ length: top - low + 1 }, (_, i) => top - i).map(n => <i key={n} className={inKey(n, key) ? 'in' : ''} />)}</div>
       <div ref={song} className="song">
         {regions.map(r => <div key={r.id} className="rt-region" style={{ left: r.start * px, width: r.dur * px }}><span className="wave"><Waveform r={r} px={px} /></span>
-          {cuts.get(r.id)?.map(({ c: [a, b, was], pitch }, i) => {
-            const x = [inSong(r, a), inSong(r, b)].sort((p, q) => p - q), on = sel?.r === r.id && sel.i === i
+          {cuts.get(r.id)?.map(({ c, pitch }, i) => {
+            const [a, b, was] = c
+            const x = [inSong(r, a), inSong(r, b)].sort((p, q) => p - q), on = sel?.r === r.id && sel.from === a
             if (!on && (x[1] * px < left || x[0] * px > right)) return null
-            const semis = held?.r === r.id && held.i === i ? held.semis : was, m = (pitch ?? mid) + semis
-            return <button key={i} className={`cut${on ? ' on' : ''}${pitch === null ? ' dim' : ''}`} aria-label={pitch === null ? `Segment ${i + 1}, ${text(semis)}` : `Segment ${i + 1}, ${noteName(Math.round(m))}, ${text(semis)}`} aria-pressed={on} style={{ left: (x[0] - r.start) * px, width: Math.max(4, (x[1] - x[0]) * px), top: yOf(m) }} onPointerDown={e => pull(e, r, i)} onClick={e => { e.stopPropagation(); alone?.(); setSel(on ? null : { r: r.id, i }) }}>{on && <span className="tip">{text(semis)}</span>}</button>
+            const semis = held?.r === r.id && held.from === a ? held.semis : was, m = (pitch ?? mid) + semis
+            return <button key={a} className={`cut${on ? ' on' : ''}${pitch === null ? ' dim' : ''}`} aria-label={pitch === null ? `Segment ${i + 1}, ${text(semis)}` : `Segment ${i + 1}, ${noteName(Math.round(m))}, ${text(semis)}`} aria-pressed={on} style={{ left: (x[0] - r.start) * px, width: Math.max(4, (x[1] - x[0]) * px), top: yOf(m) }} onPointerDown={e => pull(e, r, c)} onClick={e => { e.stopPropagation(); alone?.(); setSel(on ? null : { r: r.id, from: a }) }}>{on && <span className="tip">{text(semis)}</span>}</button>
           })}</div>)}
       </div>
       <div className="rt-lanes">{Array.from({ length: top - low + 1 }, (_, i) => top - i).map(n => <span key={n} className={inKey(n, key) ? 'in' : ''}>{noteName(n)}</span>)}</div>
@@ -122,7 +124,7 @@ export function Retune({ close }: SlotProps) {
     {!found && <i className="vx-spin rt-wait" />}
     <div className="playhead" style={{ top: 68, bottom: 0 }} />
     <button className="rt-slice" aria-label="Slice" disabled={!here || !!held} onClick={slice}><Icon name="split" size={26} /></button>
-    {mine && one && <NoteBar pitch={one.pitch} semis={semis} move={by => put(mine.id, sel.i, s => moveBy(s, by))} set={s => put(mine.id, sel.i, () => s)} alone={solo} hear={hear} tune={one.pitch === null ? semis : onKey(one.pitch, semis, key)} />}
+    {mine && one && <NoteBar pitch={one.pitch} semis={semis} move={by => put(mine.id, one.c, s => moveBy(s, by))} set={s => put(mine.id, one.c, () => s)} alone={solo} hear={hear} tune={one.pitch === null ? semis : onKey(one.pitch, semis, key)} />}
     {menu && <Menu left={window.innerWidth - 220} top={46} onClose={() => setMenu(false)} items={[{ label: 'Reset Edits', run: () => { alone?.(); editRegions(regions.map(r => r.id), { tunes: undefined }); setSel(null) } }]} />}
   </div></Full>
 }
