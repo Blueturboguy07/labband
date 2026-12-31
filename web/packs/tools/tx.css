@@ -40,6 +40,19 @@
 .tx-screen button, .tx-screen button span.t, .library button, .library button span.t { font-weight: 620; }
 .tx-menu button, .tx-menu button span.t, .tx-low button, .tx-low button span.t, .tx-splits button span.t { font-weight: 455; }
 .light .tx-menu { background: var(--light-card); color: var(--light-text); border: 0; padding: 4px; box-shadow: 0 0 0 1px var(--light-edge), 0 2px 12px color-mix(in srgb, var(--ink) 22%, transparent); }
+/* Folders of the Library. */
+.fold-row { position: relative; height: 72px; } .fold-row.mixrow, .fold-row .body { height: 72px; background: var(--light-card); }
+.fold-row.mixrow.held .body { border-radius: 8px; box-shadow: 0 0 0 1px var(--light-edge), 0 4px 14px rgb(0 0 0 / .24); }
+.fold-row .open { position: absolute; left: 0; top: 0; width: 86%; height: 72px; justify-content: flex-start; gap: 11px; padding-left: 15px; text-align: left; } .fold-row .open[aria-pressed] { width: 100%; padding-right: 16px; }
+.fold-row .more { position: absolute; left: 87.06%; top: 12px; width: 11.94%; height: 48px; }
+.fold-row .two { flex: 1; min-width: 0; } .fold-row .two .t, .fold-top .t { width: auto; overflow: hidden; text-overflow: ellipsis; font-size: 16px; line-height: 22px; } .fold-row .two .t + .t, .fold-top .t + .t { font-size: 14px; line-height: 19px; }
+.fold-tile { flex: none; width: 50px; height: 48px; border-radius: 4px; background: var(--light-fill); color: var(--muted); display: flex; align-items: center; justify-content: center; }
+.fold-check { flex: none; width: 24px; height: 24px; border-radius: 12px; border: 2px solid var(--muted); display: flex; align-items: center; justify-content: center; } .fold-check.on { border-color: var(--light-text); background: var(--light-text); color: var(--light-ink); }
+.fold-top { display: flex; flex-direction: column; justify-content: center; } .library .fold-top .t:first-child { font-size: 18px; line-height: 24px; font-weight: 600; }
+.fold-bar { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px; } .fold-bar p { flex: 1; margin: 0; font-size: 13px; line-height: 17px; color: var(--muted); } .fold-bar button { flex: none; height: 32px; padding: 0 14px; border-radius: 16px; gap: 8px; font-size: 14px; }
+.fold-none { margin: 72px 32px 0; text-align: center; font-size: 16px; line-height: 24px; color: var(--muted); }
+.fold-move h2 { margin-bottom: 8px; } .ask.fold-move > div { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; gap: 0; max-height: min(336px, 100vh - 240px); margin: 0 8px 16px -8px; overflow-y: auto; scrollbar-width: none; touch-action: pan-y; overscroll-behavior: contain; }
+.fold-move button { flex: none; width: 100%; min-width: 0; padding: 0 8px; gap: 12px; justify-content: flex-start; font-weight: 450; font-size: 16px; } .fold-move button svg { flex: none; width: 20px; } .fold-move button .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; line-height: 22px; }
 .tx-help .list { position: absolute; inset: 56px 0 0; overflow-y: auto; padding: 8px 16px 32px; } .tx-help section { margin-bottom: 8px; padding: 14px 16px; border-radius: 12px; background: var(--surface-1); } .tx-help h2 { margin: 0 0 4px; font-size: 16px; line-height: 22px; font-weight: 600; } .tx-help p { margin: 0; font-size: 15px; line-height: 21px; color: var(--muted); }
 .tx-x { position: absolute; left: 4px; top: 4px; width: 48px; height: 48px; }
 .tx-splits { position: absolute; left: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; scrollbar-width: none; }

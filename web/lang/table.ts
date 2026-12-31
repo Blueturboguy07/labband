@@ -214,6 +214,21 @@ No results found | Sin resultados | Nada encontrado
 Your saved projects show here | Aquí verás tus proyectos guardados | Seus projetos salvos aparecem aqui
 Bring songs from BandLab | Traer canciones de BandLab | Trazer músicas do BandLab
 My Profile | Mi perfil | Meu perfil
+New Folder | Carpeta nueva | Nova pasta
+Folder name | Nombre de la carpeta | Nome da pasta
+Move to Folder | Mover a una carpeta | Mover para uma pasta
+Remove from Folder | Quitar de la carpeta | Tirar da pasta
+Add Songs | Agregar canciones | Adicionar músicas
+1 song | 1 canción | 1 música
+# songs | # canciones | # músicas
+Hold a song to move it | Mantén una canción para moverla | Segure uma música para movê-la
+This folder has no songs yet | Esta carpeta aún no tiene canciones | Esta pasta ainda não tem músicas
+All your songs are in this folder | Todas tus canciones están en esta carpeta | Todas as suas músicas estão nesta pasta
+Moved to * | Movida a * | Movida para *
+Removed from the folder | Quitada de la carpeta | Tirada da pasta
+Delete this folder? | ¿Eliminar esta carpeta? | Excluir esta pasta?
+Your songs stay in the Library. | Tus canciones se quedan en la Biblioteca. | Suas músicas ficam na Biblioteca.
+Folder deleted | Carpeta eliminada | Pasta excluída
 Deleted projects will be stored here for 30 days. | Los proyectos eliminados se quedan aquí 30 días. | Os projetos excluídos ficam aqui por 30 dias.
 Deleted * | Eliminado: * | Excluído: *
 Description | Descripción | Descrição

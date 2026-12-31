@@ -19,6 +19,7 @@ Run `npm run dev` for the look only. The sound needs a phone or `scripts/drive.m
 | `overlay.ts` | Texts and stickers on the film of Video Mix: one function draws them for the page and for the video |
 | `device.ts` | Headphones, monitoring, delay and the texts of all sound errors |
 | `keep.ts` | Saves the open song and the project list on the phone |
+| `folders.ts` | The folders of the Library, in a file of their own (`folders.json`). They only list songs, so a damaged file costs no song |
 | `midi.ts` | Notes of patterns, MIDI export |
 | `screens/` | Arrange, Mixer, TrackView, Bottom (chip bar, transport), Settings, Create, Sheets |
 | `packs/voice` | AutoPitch, effects, Voice Cleaner, Voice Changer, Harmonizer, Retune |

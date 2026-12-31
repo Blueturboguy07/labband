@@ -59,7 +59,7 @@ export const Card = memo(function Card({ t, n, sel, off, tip }: { t: Track; n: n
 })
 
 /** Hold a card of the mixer and drag it up or down: its track gets another place, like in the reference. The others go out of its way, and the list scrolls at its ends. Gives what runs at the touch of a row. */
-export function useLift(layer: RefObject<HTMLElement | null>) {
+export function useLift(layer: RefObject<HTMLElement | null>, place: (id: string, by: number) => void = moveTrack) {
   const busy = useRef(false)
   useEffect(() => { // the list must not scroll with the finger while a card is held
     const node = layer.current!, stop = (e: TouchEvent) => { if (busy.current) e.preventDefault() }
@@ -70,7 +70,7 @@ export function useLift(layer: RefObject<HTMLElement | null>) {
     if (e.button || busy.current || (e.target as Element).closest('.side, .tk-side, .ms, .knob')) return
     const row = e.currentTarget, { pointerId, clientY } = e
     hold(e, () => {
-      const rows = ([...row.parentElement!.children] as HTMLElement[]).filter(r => r.classList.contains('mixrow')), i = rows.indexOf(row), high = rows.map(r => r.offsetHeight), list = row.closest('.lanes')!, from = list.scrollTop
+      const rows = ([...row.parentElement!.children] as HTMLElement[]).filter(r => r.classList.contains('mixrow')), i = rows.indexOf(row), high = rows.map(r => r.offsetHeight), list = row.closest('.lanes, .tx-scroll')!, from = list.scrollTop
       let y = clientY, to = i, frame = 0, last = performance.now(), part = 0
       if (i < 0) return
       letGo(pointerId)
@@ -99,7 +99,7 @@ export function useLift(layer: RefObject<HTMLElement | null>) {
         busy.current = false
         const was = rows.map(r => r.getBoundingClientRect().top)
         for (const r of rows) { r.style.transition = 'none'; r.style.transform = '' }
-        flushSync(() => { if (to !== i) moveTrack(id, to - i) })
+        flushSync(() => { if (to !== i) place(id, to - i) })
         row.classList.replace('held', 'down')
         const moves = rows.map((r, k) => { const d = was[k] - r.getBoundingClientRect().top; r.style.cssText = ''; return d ? r.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 280, easing: OUT }) : null })
         const over = () => row.classList.remove('down')
