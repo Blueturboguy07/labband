@@ -5,7 +5,7 @@ import type { SlotProps } from '../../routes'
 import { still, useBack } from '../../feel'
 import { engine, type Clip } from '../../engine'
 import type { Format } from '../../formats'
-import { changed, keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, usePicture, type Saved } from '../../keep'
+import { canSave, keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, usePicture, type Saved } from '../../keep'
 import { PickCover } from '../../screens/Crop'
 import { channelName, chooseChannel, chooseInput, device, inputs, say } from '../../device'
 import { showInputs } from '../../native'
@@ -93,7 +93,7 @@ export function Save({ close }: SlotProps) {
   const shut = () => { ui.set({ panel: null }); close() }
   if (page === 'form') return <Form start={+at0} close={shut} />
   // A project that is in the Library already gets a new version at once.
-  const again = () => { const p = project.get(); if (!p.file) return ui.set({ panel: 'form' }); shut(); if (changed()) save(p.name ?? 'Untitled'); else ui.set({ toast: 'No changes to save' }) }
+  const again = () => { const p = project.get(); if (!p.file) return ui.set({ panel: 'form' }); shut(); if (canSave()) save(p.name ?? 'Untitled'); else ui.set({ toast: 'No changes to save' }) }
   const rows: [string, IconName, () => void][] = [['Save', 'save', again], ['Record Video', 'target', () => ui.set({ slot: 'videoMix', panel: 'song' })]]
   return <Fade onClose={shut}><div className="ask" role="dialog" aria-label="Project Actions" style={{ height: 188, padding: 0, borderRadius: 8 }}>
     <T x={16} y={18} size={20} line={25} weight={450}>Project Actions</T>

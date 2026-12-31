@@ -24,7 +24,7 @@ const parse = <T,>(s: string | null): T | null => { try { return s ? JSON.parse(
 export type Saved = { id: string; name: string; date: number; made: number; revs: { id: string; date: number }[]; tracks: number; seconds: number; tempo: number; key: string; genre?: string; about?: string; forks?: boolean; explicit?: boolean; /** Date of the user's own cover picture. It has its own file. */ cover?: number; /** Date of the deletion. The files stay for 30 days. */ gone?: number }
 const KEEP = 20
 type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'> & { /** 2: written since version 0.1.9, when the reverbs became as soft as in BandLab. 3: since 0.1.16, when the mastering styles got the size of those in BandLab. 4: since 0.1.17, when three compressors got the level of those in BandLab. 5: since 0.1.18, when the other eight got it. 6: since 0.1.25, when a low Intensity of AutoPitch got slow and soft as in BandLab. */ verbs?: 2 | 3 | 4 | 5 | 6 }
-type Session = { song: Song; changed: boolean; open: boolean; position: number; zoom: number; selected: string | null }
+type Session = { song: Song; changed: boolean; older?: boolean; open: boolean; position: number; zoom: number; selected: string | null }
 type Prefs = Pick<Project, 'countInBars' | 'metronome' | 'metVol' | 'snap' | 'settings'>
 const songOf = (p: Project): Song => ({ verbs: 6, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
 const PRESSED = ['DIGI Comp', 'GTR Squeeze', 'BL 1176'], LIMITED = ['Clean Limiter', 'FBK Compressor', 'TecLab BA-2A', 'Vintage Limiter', 'Compander', 'Multi-Band Comp', 'Leveller', 'Punchy']
@@ -61,6 +61,9 @@ const asSaved = (p: Project) => ({ savedTracks: p.tracks, savedRest: restOf(p) }
 /** True when the song differs from its last save. A new project without any sound or words is not worth a question. */
 export const changed = (p = project.get()) => (p.tracks !== (p.savedTracks ?? NONE) || restOf(p) !== p.savedRest) && (!!p.file || !!p.lyrics?.trim() || p.tracks.some(t => t.regions.length > 0))
 const NONE: never[] = []
+/** The open song is an old one from the Version History. Save makes it the newest version, also when nothing in it is new. */
+let older = false
+export const canSave = () => older || changed()
 
 export async function saveProject(name: string, more: Partial<Saved> = {}) {
   const id = project.get().file ?? freshId(), rev = freshId(), date = Date.now(), old = saved.find(s => s.id === id)
@@ -70,14 +73,16 @@ export async function saveProject(name: string, more: Partial<Saved> = {}) {
   await setLibrary([{ made: date, ...old, id, name, date, revs: revs.slice(0, KEEP), tracks: p.tracks.length, seconds: songEnd(p), tempo: p.tempo, key: p.key, gone: undefined, ...more }, ...saved.filter(s => s.id !== id)])
   for (const r of revs.slice(KEEP)) write(`song-${r.id}.json`, null).catch(() => {})
   project.set(asSaved(p))
+  older = false
   flush()
   return id
 }
 export async function openProject(id: string, rev = saved.find(s => s.id === id)?.revs[0]?.id) {
-  const song = parse<Song>(await read(`song-${rev}.json`)), name = saved.find(s => s.id === id)?.name
+  const song = parse<Song>(await read(`song-${rev}.json`)), own = saved.find(s => s.id === id), name = own?.name
   if (!song) return false
   load({ ...songFrom(song), file: id, name: name ?? song.name })
   project.set(asSaved(project.get()))
+  older = !!own && rev !== own.revs[0].id
   return true
 }
 /** A saved project for a tool that plays it. The open project stays as it is. */
@@ -143,6 +148,7 @@ export function load(song: Partial<Song>) {
   if (device.get().monitor) engine.monitor(false).catch(() => {})
   project.set({ ...emptyProject, ...prefsOf(p), ...song, ...song.tracks && { tracks: song.tracks.map(settled) }, selectedTrack: song.tracks?.[0]?.id ?? null })
   clock.set(0)
+  older = false
   unmark()
 }
 const page = () => ui.get().slot === 'library' ? 'library' : null
@@ -164,7 +170,7 @@ export function flush() {
   timer = 0
   if (off) return
   const p = project.get(), u = ui.get()
-  const text = JSON.stringify({ song: songOf(p), changed: changed(p), open: u.screen !== 'create', position: clock.get(), zoom: u.zoom, selected: p.selectedTrack } satisfies Session), prefs = JSON.stringify(prefsOf(p))
+  const text = JSON.stringify({ song: songOf(p), changed: changed(p), older, open: u.screen !== 'create', position: clock.get(), zoom: u.zoom, selected: p.selectedTrack } satisfies Session), prefs = JSON.stringify(prefsOf(p))
   if (text !== wrote) { wrote = text; write('session.json', text).catch(() => { wrote = '' }) }
   if (prefs !== wrotePrefs) { wrotePrefs = prefs; write('prefs.json', prefs).catch(() => { wrotePrefs = '' }) }
 }
@@ -195,6 +201,7 @@ export async function start(): Promise<boolean> {
     load(songFrom(s.song))
     countTracks(s.song.tracks.length)
     if (!s.changed) project.set(asSaved(project.get()))
+    older = !!s.older
     if (s.selected) project.set({ selectedTrack: s.selected })
     clock.set(s.position)
     ui.set({ zoom: s.zoom || 1 })

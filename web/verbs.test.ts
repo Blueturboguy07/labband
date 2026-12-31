@@ -176,7 +176,13 @@ is.deepEqual(a.shelf.get().extra, { kits: [kit], instruments: ['808', 'Studio Gr
   await b.saveProject('words'); is.equal(b.changed(), false); is.equal(get(`song-${b.library.get()[0].revs[0].id}`).lyrics, 'one two')
   b.ui.set({ screen: 'studio' }); b.flush(); b = await app(); is.equal(b.changed(), false)
   // A new song with only words is worth a question. An empty one, or one with an empty lyrics page, is not.
-  b.newProject(); is.equal(b.changed(), false); b.project.set({ lyrics: ' ' }); is.equal(b.changed(), false); b.project.set({ lyrics: 'la' }); is.equal(b.changed(), true)
+  b.newProject(); is.equal(b.changed(), false); is.equal(b.canSave(), false); b.project.set({ lyrics: ' ' }); is.equal(b.changed(), false); b.project.set({ lyrics: 'la' }); is.equal(b.changed(), true)
+  // An old version from the Version History: Save makes it the newest one again, also without a change and after a restart. Exit asks nothing.
+  const [now, was] = b.library.get()[0].revs
+  is.ok(await b.openProject('words')); is.equal(b.canSave(), false)
+  is.ok(await b.openProject('words', was.id)); is.equal(b.changed(), false); is.equal(b.canSave(), true); b.ui.set({ screen: 'studio' }); b.flush()
+  b = await app(); is.equal(b.canSave(), true); await b.saveProject('words'); is.equal(b.canSave(), false)
+  is.deepEqual([b.library.get()[0].revs.length, get(`song-${b.library.get()[0].revs[0].id}`).lyrics, get(`song-${now.id}`).lyrics], [3, 'one', 'one two'])
 }
 // Since version 0.1.25 a low Intensity of AutoPitch is slow and soft, as in BandLab. A song from before keeps its tuning until the person takes another Intensity or style.
 const tuned = (knob: number, effect = 'Classic', on = true) => { const s = song('EQ3-M'); Object.assign(s.tracks[0], { pitch: { tab: 0, effect, on, knob, keyRoot: 'C', scale: 'Major', harmony: 1, algo: 'Original' } }); return s }
