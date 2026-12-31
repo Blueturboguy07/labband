@@ -27,6 +27,8 @@ Export as MP3 | Exportar en MP3 | Exportar em MP3
 Export as FLAC | Exportar en FLAC | Exportar em FLAC
 Export as OGG | Exportar en OGG | Exportar em OGG
 Export as MIDI | Exportar en MIDI | Exportar em MIDI
+about # MB | aprox. # MB | cerca de # MB
+about # kB | aprox. # kB | cerca de # kB
 Export failed | No se pudo exportar | Não deu para exportar
 Remove | Quitar | Remover
 Track name | Nombre de la pista | Nome da faixa
@@ -201,6 +203,11 @@ Just now | Ahora | Agora
 Today | Hoy | Hoje
 Yesterday | Ayer | Ontem
 Project Settings | Ajustes del proyecto | Ajustes do projeto
+Export Project | Exportar proyecto | Exportar projeto
+Project imported | Proyecto importado | Projeto importado
+This project file is damaged. Export it again on the other phone | Este archivo de proyecto está dañado. Expórtalo otra vez en el otro teléfono | Este arquivo de projeto está danificado. Exporte de novo no outro celular
+This project comes from a newer LabBand. Update LabBand and try again | Este proyecto viene de un LabBand más nuevo. Actualiza LabBand e inténtalo de nuevo | Este projeto vem de um LabBand mais novo. Atualize o LabBand e tente de novo
+This project is too large for one file. Delete some tracks first | Este proyecto es demasiado grande para un archivo. Elimina algunas pistas primero | Este projeto é grande demais para um arquivo. Apague algumas faixas primeiro
 Project duplicated | Proyecto duplicado | Projeto duplicado
 Projects | Proyectos | Projetos
 My Projects | Míos | Meus
@@ -615,6 +622,7 @@ Skip | Omitir | Pular
 Copying your files... | Copiando tus archivos... | Copiando seus arquivos...
 Only one track is here. Add the other tracks of this song, or send the next one from BandLab. | Solo hay una pista. Agrega las otras de esta canción o envía la siguiente desde BandLab. | Só há uma faixa. Adicione as outras desta música ou envie a próxima pelo BandLab.
 Add Files | Agregar archivos | Adicionar arquivos
+Add to Project | Agregar al proyecto | Adicionar ao projeto
 Save # Projects | Guardar # proyectos | Salvar # projetos
 Save Project | Guardar proyecto | Salvar projeto
 Stop the import? | ¿Detener la importación? | Parar a importação?

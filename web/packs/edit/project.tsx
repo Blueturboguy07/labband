@@ -4,15 +4,16 @@ import { Ask, Fade, Icon, Repeat, Sheet, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { still, useBack } from '../../feel'
 import { engine, type Clip } from '../../engine'
-import type { Format } from '../../formats'
-import { canSave, keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, usePicture, type Saved } from '../../keep'
+import { exportTypes, sizeText, type Format } from '../../formats'
+import { exportMidi, midiFile } from '../../midi'
+import { canSave, keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, sendProject, usePicture, type Saved } from '../../keep'
 import { PickCover } from '../../screens/Crop'
 import { channelName, chooseChannel, chooseInput, device, inputs, say } from '../../device'
 import { showInputs } from '../../native'
-import { edit, freshId, nextColor, project, stop, takeTempo, track, ui } from '../../store'
+import { edit, emptyProject, freshId, loopSeconds, nextColor, project, songEnd, stop, takeTempo, track, ui } from '../../store'
 import { isPhone } from '../../studio'
-import { importFile, tempoOfBeat } from '../move/bring'
-import { tx } from '../tools/parts'
+import { add, forget, importFile, tempoOfBeat } from '../move/bring'
+import { Ic, tx } from '../tools/parts'
 import { Range, T, at, pc } from './common'
 import { locale, own, t } from '../../lang'
 import { useWide } from '../../wide'
@@ -94,11 +95,12 @@ export function Save({ close }: SlotProps) {
   if (page === 'form') return <Form start={+at0} close={shut} />
   // A project that is in the Library already gets a new version at once.
   const again = () => { const p = project.get(); if (!p.file) return ui.set({ panel: 'form' }); shut(); if (canSave()) save(p.name ?? 'Untitled'); else ui.set({ toast: 'No changes to save' }) }
-  const rows: [string, IconName, () => void][] = [['Save', 'save', again], ['Record Video', 'target', () => ui.set({ slot: 'videoMix', panel: 'song' })]]
-  return <Fade onClose={shut}><div className="ask" role="dialog" aria-label="Project Actions" style={{ height: 188, padding: 0, borderRadius: 8 }}>
+  const rows: [string, ReactNode, () => void][] = [['Save', <Icon name="save" size={20} />, again], ['Record Video', <Icon name="target" size={20} />, () => ui.set({ slot: 'videoMix', panel: 'song' })],
+    ['Export Project', <Ic n="download" s={20} />, () => { shut(); void sendProject() }]]
+  return <Fade onClose={shut}><div className="ask" role="dialog" aria-label="Project Actions" style={{ height: 251, padding: 0, borderRadius: 8 }}>
     <T x={16} y={18} size={20} line={25} weight={450}>Project Actions</T>
     {rows.map(([label, icon, run], k) => <button key={label} style={at(0, 61 + k * 63.5, { right: 0, height: 63.5, borderTop: '1px solid var(--line-strong)', justifyContent: 'flex-start', paddingLeft: 48, fontSize: 16, fontWeight: 450 })} onClick={run}>
-      <span style={at(16, 21, { color: 'var(--muted)', display: 'flex' })}><Icon name={icon} size={20} /></span><span className="t">{label}</span></button>)}
+      <span style={at(16, 21, { color: 'var(--muted)', display: 'flex' })}>{icon}</span><span className="t">{label}</span></button>)}
   </div></Fade>
 }
 
@@ -141,16 +143,20 @@ export function Import({ close }: SlotProps) {
     const late = ui.get().panel === 'late'
     // A new project can also start from a ZIP or from many tracks.
     const work = (v: number) => { if (live) setPart(v) }
-    ;(isPhone && !late && !project.get().tracks.length ? importFile(work, () => live) : engine.pick(work, late ? { late } : { track: true })).then(c => {
+    let zip = false
+    ;(isPhone && !late && !project.get().tracks.length ? importFile(work, () => live) : engine.pick(work, late ? { late } : { track: true }, files => { zip = live; if (live) void add(files); else forget(files) }).then(c => zip ? 'many' : c && [c])).then(list => {
       if (!live) return
-      if (c === 'many') { leaveStudio(); ui.set({ screen: 'create', slot: 'move', panel: null }); return }
+      // The tracks of a ZIP come into the open song.
+      if (list === 'many' && project.get().tracks.length) return ui.set({ slot: 'move', panel: 'into' })
+      if (list === 'many') { leaveStudio(); ui.set({ screen: 'create', slot: 'move', panel: null }); return }
       close()
-      if (!c) return
+      if (!list) return
       if (ui.get().screen === 'create') newProject()
-      const p = project.get(), id = freshId(), region = freshId()
-      edit({ tracks: [...p.tracks, track(id, c.name.replace(/\.[^.]*$/, ''), nextColor(), [{ id: region, start: 0, dur: c.seconds, len: c.seconds, offset: 0, clip: c.clip || undefined, wave: c.clip ? 'silent' : 'beat' }])] })
-      project.set({ selectedTrack: id, selectedRegion: region })
+      const p = project.get(), made = list.map(c => track(freshId(), c.name.replace(/\.[^.]*$/, ''), nextColor(), [{ id: freshId(), start: 0, dur: c.seconds, len: c.seconds, offset: 0, clip: c.clip || undefined, wave: c.clip ? 'silent' : 'beat' }])), regions = made.map(t => t.regions[0].id)
+      edit({ tracks: [...p.tracks, ...made] })
+      project.set({ selectedTrack: made[0].id, selectedRegion: made.length > 1 ? null : regions[0] })
       ui.set({ screen: 'studio', mixer: false, trackView: null })
+      void askTempo(list, regions)
     }, e => { const toast = say(e); if (live) { close(); ui.set({ toast }) } })
     return () => { live = false }
   }, [])
@@ -161,11 +167,11 @@ export function Import({ close }: SlotProps) {
 }
 
 /** A beat starts a song: with its tempo the grid, the metronome and the drums fit to it. LabBand asks only when it is sure, when the grid does not fit already, and when no other sound is in the song.
- *  BandLab does not ask, so the import does not call this until the owner says yes: one line at the end of `Import`, `void askTempo(c, region)`. */
-export async function askTempo(c: Clip, region: string) {
-  const was = project.get().tempo, alone = () => { const p = project.get(), all = p.tracks.flatMap(t => t.regions); return all.length === 1 && all[0].id === region && p.tempo === was && p.transport === 'stopped' }
-  if (!c.clip || !alone()) return
-  const tempo = await tempoOfBeat(c).catch(() => 0), u = ui.get()
+ *  It never asks a person who has set a tempo or switched the click on. BandLab does not ask: a planned difference (the owner's yes, Dec 30 2026). */
+export async function askTempo(list: Clip[], regions: string[]) {
+  const was = emptyProject.tempo, alone = () => { const p = project.get(), all = p.tracks.flatMap(t => t.regions); return all.length === regions.length && all.every(r => regions.includes(r.id)) && p.tempo === was && !p.metronome && p.past.every(d => d.tempo === was) && p.transport === 'stopped' }
+  if (!list.every(c => c.clip) || !alone()) return
+  const tempo = await tempoOfBeat(list).catch(() => 0), u = ui.get()
   if (!tempo || [.5, 1, 2].some(k => tempo * k === was) || !alone() || u.screen !== 'studio' || u.slot || u.sheet || u.trackView || u.mixer) return
   ui.set({ slot: 'beatTempo', panel: `:${tempo}` })
 }
@@ -175,17 +181,28 @@ export function BeatTempo({ close }: SlotProps) {
     chosen={now} choose={n => { if (n !== now) takeTempo(n); close() }} note="The grid and the metronome take this tempo. The sound does not change." close={close} />
 }
 
+/** "Export" of a track: the types with the size of each file. BandLab has one row for each type in the menu: a planned difference (the owner's yes, Dec 30 2026). */
+export function ExportAs({ close }: SlotProps) {
+  const target = ui.use(u => u.target), p = project.get(), t = p.tracks.find(t => t.id === target), long = songEnd(p)
+  if (!t) return null
+  // The file is as long as the song. The regions of a track do not lie over each other.
+  const full = Math.min(1, t.regions.reduce((n, r) => n + Math.min(loopSeconds(p, r), long - r.start), 0) / (long || 1))
+  const rows = exportTypes(long, full).map(({ format, size }) => ({ key: format.toUpperCase(), size, run: () => ui.set({ slot: 'exportAudio', target, panel: format }) }))
+  if (['drums', 'instrument', 'sampler'].includes(t.kind)) rows.push({ key: 'MIDI', size: sizeText(midiFile(t).length), run: () => { close(); exportMidi(t).catch(() => ui.set({ toast: 'Export failed' })) } })
+  return <Choices title="Export" rows={rows.map(r => ({ ...r, name: r.key }))} choose={key => rows.find(r => r.key === key)!.run()} close={close} />
+}
+
 /** One choice of a list, on a sheet as high as the list. A choice with a kind is higher. */
-function Choices<K extends string | number>({ title, rows, chosen, choose, note, close }: { title: string; rows: { key: K; name: string; kind?: string }[]; chosen: K; choose: (key: K) => void; note?: string; close: () => void }) {
+function Choices<K extends string | number>({ title, rows, chosen, choose, note, close }: { title: string; rows: { key: K; name: string; kind?: string; size?: string }[]; chosen?: K; choose: (key: K) => void; note?: string; close: () => void }) {
   // Two lines of the note have room. With large text of the phone it has more, and the sheet grows.
   const high = rows.reduce((h, r) => h + (r.kind ? 62 : 48), 0), [more, setMore] = useState(0), size = (n: HTMLElement | null) => { if (n) setMore(Math.max(0, n.offsetHeight - 40)) }
   return <Sheet top={670 - Math.max(0, high - 110 + (note ? 40 + more : 0))} onClose={close}>
     <span className="sheet-title" style={{ top: 14 }}>{title}</span>
     <div className="card" style={at(16, 62, { right: 16, background: 'var(--surface-3)' })}>
-      {rows.map(({ key, name, kind }) =>
-        <button key={key} className="row" aria-pressed={chosen === key} style={{ height: kind ? 62 : 48, paddingLeft: 32 }} onClick={() => choose(key)}>
+      {rows.map(({ key, name, kind, size }) =>
+        <button key={key} className="row" aria-pressed={chosen === undefined ? undefined : chosen === key} style={{ height: kind ? 62 : 48, paddingLeft: 32 }} onClick={() => choose(key)}>
           <span style={{ textAlign: 'left' }}><span className="t" style={{ fontSize: 16, lineHeight: '22px' }}>{name}</span>{kind && <span className="t" style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)' }}>{kind}</span>}</span>
-          {chosen === key && <Icon name="check" size={16} />}</button>)}
+          {chosen === key && <Icon name="check" size={16} />}{size && <span className="t" style={{ fontSize: 14, color: 'var(--muted)' }}>{size}</span>}</button>)}
     </div>
     {note && <p ref={size} style={at(32, 62 + high + 14, { right: 32, margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--muted)' })}>{note}</p>}
   </Sheet>

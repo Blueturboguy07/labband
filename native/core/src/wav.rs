@@ -5,7 +5,7 @@ use std::path::Path;
 
 pub const HEADER: u64 = 44;
 
-fn header(tag: u16, channels: u16, bits: u16, data_bytes: u32) -> [u8; HEADER as usize] {
+pub(crate) fn header(tag: u16, channels: u16, bits: u16, data_bytes: u32) -> [u8; HEADER as usize] {
     let rate = crate::SR as u32;
     let align = channels * bits / 8;
     let mut h = [0u8; HEADER as usize];

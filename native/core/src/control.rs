@@ -8,7 +8,7 @@ use crate::song::{Auto, Master, Now, Piece, Plan, Slot, Strip, Swap, Track};
 use crate::synth::{dialed, drum, patch, Clip, Hit, Pad, Sound, Tint, DRUMS};
 use crate::split::{stems, Splitter};
 use crate::disk::Samples;
-use crate::{bring, calibrate, clip, encode, lab, loops, wav, SR};
+use crate::{bring, calibrate, clip, encode, lab, loops, pack, wav, SR};
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde_json::{json, Value};
 use std::cell::UnsafeCell;
@@ -173,6 +173,7 @@ impl Engine {
         let reply = serde_json::from_str::<Value>(text).map_err(err).and_then(|v| {
             // A song needs seconds on a slow phone. The other commands do not wait for it, when the connector gives it a thread of its own.
             if matches!(v["cmd"].as_str(), Some("clip.import" | "bring.sound")) { return self.bring(&v) }
+            if matches!(v["cmd"].as_str(), Some("project.pack" | "project.open")) { return self.project(v) }
             let mut c = hold(&self.control);
             if self.shared.panicked.load(Acquire) { self.revive(&mut c) }
             c.collect();
@@ -216,6 +217,24 @@ impl Engine {
         let n = (v["whole"] != true).then(|| { c.sketches.push(Some(made.sketch)); c.sketches.len() - 1 });
         Ok((json!({"n": n, "seconds": made.seconds, "stereo": made.stereo, "peak": made.peak, "rate": pcm.rate, "tempo": pcm.tempo,
             "parts": made.parts.iter().map(|(c, at, s)| json!({"clip": c, "at": at, "seconds": s})).collect::<Vec<_>>()}), c.state()))
+    }
+
+    /// "Export Project" and its way back (pack.rs). Large sounds need seconds, so the other commands do not wait here either.
+    fn project(&self, v: Value) -> Res<(Value, Value)> {
+        let lock = || hold(&self.control);
+        let tell = &mut |x: f32| self.shared.progress.store((x * 100.0) as u32, Relaxed);
+        tell(0.0);
+        let dir = lock().dir.clone();
+        let out = if v["cmd"] == "project.pack" {
+            let name = safe(text(&v, "name")?)?.replace('/', "-");
+            let path = pack::pack(&dir.join("clips"), &dir.join("files/export"), &name, text(&v, "text")?, &list(&v["clips"]).iter().filter_map(Value::as_str).collect::<Vec<_>>(), tell);
+            path.map(|p| json!({"path": p.to_string_lossy()}))
+        } else {
+            let path = lock().incoming(&v)?;
+            pack::open(&path, &dir.join("clips"), &mut || lock().fresh("file"), tell).map(|(text, names)| json!({"text": text, "sounds": names.into_iter().collect::<std::collections::BTreeMap<_, _>>()}))
+        };
+        self.shared.progress.store(100, Relaxed);
+        Ok((out?, lock().state()))
     }
 
     /// A fault stopped the audio part. Before, the phone stayed silent until the user closed the app. Now a new part takes the same song.

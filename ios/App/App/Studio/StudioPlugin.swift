@@ -106,10 +106,13 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
 
     /// The iPhone opens the sound of all these. WhatsApp calls an MP3 file .mpeg.
     static let sounds: [UTType] = [.audio, .mpeg4Movie, .quickTimeMovie, .mpeg]
-    @objc func pickAudio(_ call: CAPPluginCall) { openPicker(call, Self.sounds, many: false) }
+    /// A ZIP, and the project file of LabBand (Info.plist).
+    static let archives: [UTType] = [.zip, UTType(filenameExtension: "labband")].compactMap { $0 }
+    /// A track of the open song can also come from a ZIP.
+    @objc func pickAudio(_ call: CAPPluginCall) { openPicker(call, Self.sounds + (call.getBool("track") == true ? Self.archives : []), many: false) }
 
-    /// Many files at once: sound, MIDI and ZIP. They come into the folder `import` of the project.
-    @objc func pickFiles(_ call: CAPPluginCall) { openPicker(call, Self.sounds + [.midi, .zip], many: true) }
+    /// Many files at once: sound, MIDI, ZIP and projects. They come into the folder `import` of the project.
+    @objc func pickFiles(_ call: CAPPluginCall) { openPicker(call, Self.sounds + [.midi] + Self.archives, many: true) }
 
     private func openPicker(_ call: CAPPluginCall, _ types: [UTType], many: Bool) {
         DispatchQueue.main.async {
@@ -243,7 +246,8 @@ extension StudioPlugin: UIDocumentPickerDelegate, UIAdaptivePresentationControll
         guard let file = urls.first else { return cancelPick() }
         pick = nil
         emit("picked", [:])
-        if pickMany {
+        // A ZIP or a project file goes to the import page, not to the decoder.
+        if pickMany || ["zip", "labband"].contains(file.pathExtension.lowercased()) {
             DispatchQueue.global(qos: .userInitiated).async {
                 do { call.resolve(["files": try urls.map { try self.takeIn($0) }]) } catch {
                     let code = (error as? CocoaError)?.code == .fileWriteOutOfSpace ? "disk_full" : "disk_error"

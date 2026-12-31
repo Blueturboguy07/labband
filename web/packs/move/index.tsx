@@ -7,7 +7,7 @@ import { ui } from '../../store'
 import { afterVideo } from '../../late'
 import { closeReport } from '../../report'
 import type { SlotProps } from '../../routes'
-import { add, cancel, choose, dropRow, finish, lengthOf, markSeen, move, ready, room, setName, setTempo, toggleRow, working, type Row, type Song } from './bring'
+import { add, cancel, choose, dropRow, finish, lengthOf, markSeen, move, plainSong, ready, room, setName, setTempo, toggleRow, working, type Row, type Song } from './bring'
 import { pairs } from './names'
 import './move.css'
 import { own } from '../../lang'
@@ -69,7 +69,8 @@ function Line({ song, r }: { song: Song; r: Row }) {
   </div>
 }
 
-function Found({ song }: { song: Song }) {
+/** `open`: the song that the tracks go into has its own tempo. */
+function Found({ song, open }: { song: Song; open: boolean }) {
   const [edit, setEdit] = useState<'' | 'name' | 'tempo'>(''), [name, setText] = useState(song.name), done = !song.rows.some(r => r.state === 'wait' || r.state === 'work')
   const tracks = song.rows.filter(r => r.id !== song.mix && r.kind === 'sound').length || song.rows.length, mb = room(song) / 1e6
   // A MIDI track with no sound of its own plays on an instrument of LabBand, so it sounds different.
@@ -78,7 +79,7 @@ function Found({ song }: { song: Song }) {
   return <section className="mv-song">
     <button className="name" aria-label="Rename Song" onClick={() => { setText(song.name); setEdit('name') }}><b>{own(song.name || 'Imported Song')}</b><Icon name="pen" size={16} /></button>
     <small>{tracks} {tracks === 1 ? 'track' : 'tracks'}{lengthOf(song) > 0 ? ` · ${time(lengthOf(song))}` : ''}{done && mb > 1 ? ` · ${mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1000).toFixed(1)} GB`}` : ''}</small>
-    {done && song.tempo > 0 && <button className="tempo" onClick={() => setEdit('tempo')}><Icon name="metronome" size={20} /><span><b>{song.tempo} BPM</b>{FROM[song.from] && <small>{FROM[song.from]}</small>}</span><Icon name="pen" size={16} /></button>}
+    {done && song.tempo > 0 && !open && <button className="tempo" onClick={() => setEdit('tempo')}><Icon name="metronome" size={20} /><span><b>{song.tempo} BPM</b>{FROM[song.from] && <small>{FROM[song.from]}</small>}</span><Icon name="pen" size={16} /></button>}
     {song.check && <p className="mv-check" data-kind={song.check}><Icon name={song.check === 'other' ? 'info' : 'check'} size={18} /><span>{CHECK[song.check]}</span></p>}
     <div className="mv-rows">{song.rows.map(r => <Line key={r.id} song={song} r={r} />)}</div>
     {notesOnly && <p className="mv-check" data-kind="other"><Icon name="info" size={18} /><span>MIDI has the notes, not the sound. For the sound of BandLab, add the WAV of this track too.</span></p>}
@@ -88,13 +89,13 @@ function Found({ song }: { song: Song }) {
 }
 
 export function Move({ close }: SlotProps) {
-  const { songs, busy, copying } = move.use(), first = ui.use(u => u.panel === 'first'), [ask, setAsk] = useState(false), [saving, setSaving] = useState(false)
-  const some = songs.length > 0 || copying, good = ready(songs)
+  const { songs, busy, copying } = move.use(), first = ui.use(u => u.panel === 'first'), into = ui.use(u => u.panel === 'into'), [ask, setAsk] = useState(false), [saving, setSaving] = useState(false)
+  const some = songs.length > 0 || copying || busy, good = ready(songs)
   const leave = () => { markSeen(); cancel(); ui.set({ panel: null }); close() }
   const back = () => some ? setAsk(true) : leave()
   useBack(back)
   const open = () => { setSaving(true); finish().catch(() => { setSaving(false); ui.set({ toast: 'The project could not be saved' }) }) }
-  const missing = songs.some(s => s.rows.some(r => r.kind === 'sound')) && songs.length === 1 && songs[0].rows.length === 1
+  const missing = !into && songs.some(s => s.rows.some(r => r.kind === 'sound')) && songs.length === 1 && songs[0].rows.length === 1
   return <div className="page mv">
     <header>
       {some || !first ? <button aria-label="Back" onClick={back}><Icon name="back" /></button> : <span />}
@@ -103,15 +104,15 @@ export function Move({ close }: SlotProps) {
     </header>
     <main>
       {!some ? <How /> : <>
-        {copying && <p className="mv-wait"><i />Copying your files...</p>}
-        {songs.map(s => <Found key={s.id} song={s} />)}
+        {(copying || busy && !songs.length) && <p className="mv-wait"><i />Copying your files...</p>}
+        {songs.map(s => <Found key={s.id} song={s} open={into && songs.length === 1 && !plainSong()} />)}
         {!busy && missing && <p className="mv-more">Only one track is here. Add the other tracks of this song, or send the next one from BandLab.</p>}
       </>}
     </main>
     <footer>
       {some && <button className="more" disabled={copying || saving} onClick={() => { void choose() }}>Add Files</button>}
       {!some ? <button className="go" onClick={() => { void choose() }}>Choose Files</button>
-        : <button className="go" disabled={busy || copying || saving || !good.length} onClick={open}>{busy || copying ? 'Importing...' : good.length > 1 ? `Save ${good.length} Projects` : 'Open in Studio'}</button>}
+        : <button className="go" disabled={busy || copying || saving || !good.length} onClick={open}>{busy || copying ? 'Importing...' : good.length > 1 ? `Save ${good.length} Projects` : into ? 'Add to Project' : 'Open in Studio'}</button>}
     </footer>
     {ask && <Ask title="Stop the import?" text="Nothing is saved yet. Your own files stay where they are." onClose={() => setAsk(false)} buttons={[['Continue', () => setAsk(false)], ['Stop Import', leave, true]]} />}
   </div>

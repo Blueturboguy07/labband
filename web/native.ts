@@ -1,5 +1,5 @@
 // The sound of the phone: gives the song to the Rust core and brings back position, levels, takes and notices.
-import type { Format } from './formats'
+import { fileName, type Format } from './formats'
 import { engine, levels, source, type Clip, type Look, type Print, type Sound, type Take } from './engine'
 import { barSeconds, clock, endTake, lastTake, project, ui, type Project, type Track, type Transport } from './store'
 import { lineAfter } from './rules'
@@ -7,7 +7,7 @@ import { patternHits } from './midi'
 import { specOf } from './spec'
 import { flush } from './keep'
 import { device, ear, inputs, lookInputs, noMic, say } from './device'
-import { back, during, isIphone, plugin, read, run, shareOut, type Live, type State } from './studio'
+import { back, during, isIphone, plugin, read, run, shareOut, type Incoming, type Live, type State } from './studio'
 
 const swing = (text: string) => Float32Array.from(atob(text), c => (c.charCodeAt(0) - 128) / 127)
 /** The core tells the place of a pad after each block of sound, and a block has 2 to 85 ms: small differences are its jitter. Large ones are a new start or the next round. */
@@ -201,7 +201,7 @@ class Phone implements Sound {
   }
 
   // ---- files ----
-  async pick(progress: (part: number) => void, how?: { track?: true; late?: true }): Promise<Clip | null> {
+  async pick(progress: (part: number) => void, how?: { track?: true; late?: true }, archive?: (files: Incoming[]) => void): Promise<Clip | null> {
     // The iPhone tells no progress, and it is quick: the bar gets slower and slower and ends with the file. On a slow Android phone this bar stood still at its end for seconds.
     let timer = 0, part = -1, old = -1
     const heard = [await plugin.addListener('decoding', d => { if (!d.file) { part = d.part; old = levels.done } }), await plugin.addListener('picked', () => { const from = performance.now(); progress(0); timer = window.setInterval(() => {
@@ -209,7 +209,7 @@ class Phone implements Sound {
       if (old >= 0 && levels.done !== old) old = -2
       progress(part < 0 ? 1 - Math.exp((from - performance.now()) / 1500) : importBar(performance.now() - from, part, old === -2 ? levels.done / 100 : 0))
     }, 60) })]
-    try { const r = await during(plugin.pickAudio(how)); return r.cancelled || !r.reply ? null : read<Clip>(r.reply).result } finally { clearInterval(timer); heard.forEach(h => h.remove()) }
+    try { const r = await during(plugin.pickAudio(how)); if (r.files) archive?.(r.files); return r.cancelled || !r.reply ? null : read<Clip>(r.reply).result } finally { clearInterval(timer); heard.forEach(h => h.remove()) }
   }
   async peaks(clip: string) {
     const { result } = await run<{ rate: number; base64: string }>('clip.peaks', { clip, rate: 50 })
@@ -314,7 +314,7 @@ class Phone implements Sound {
       given = plugin.command({ json: `{"cmd":"session.set","song":${song}}` }).then(r => { read(r.reply); this.push() }).catch(e => { this.text = ''; this.push(); throw e })
       this.text = song; this.sent = []; this.has = []
     }
-    const [{ result }] = await Promise.all([run<{ path: string }>('export.render', { format: m4a ? 'wav' : format, title: name, name: name.replace(/[/\\:]/g, '-').replace(/^\.+/, '').trim() || 'Untitled', track }), given])
+    const [{ result }] = await Promise.all([run<{ path: string }>('export.render', { format: m4a ? 'wav' : format, title: name, name: fileName(name), track }), given])
     // A share sheet does not open while another app is on the screen.
     if (document.hidden) await new Promise<void>(r => document.addEventListener('visibilitychange', () => r(), { once: true }))
     await shareOut({ path: result.path, m4a }, message)

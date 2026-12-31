@@ -1,5 +1,4 @@
 // The studio shell: one screen at a time, with panels, sheets, menus and dialogs on top.
-import { exportMidi } from './midi'
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Capacitor, SystemBarType, SystemBars, SystemBarsStyle } from '@capacitor/core'
@@ -13,7 +12,7 @@ import { Safe } from './broken'
 import { isPhone, plugin } from './studio'
 import { lang, own, speak, t } from './lang'
 import { hasTakes, showTakes, takeRows } from './screens/Takes'
-import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, shelf, songEnd, stop, ui, type UI } from './store'
+import { dropAllTakes, duplicateTrack, editTrack, moveTrack, project, shelf, stop, ui, type UI } from './store'
 import { changed, language, leaveStudio, mayLeave, start, tidy, wipe } from './keep'
 import { useSound } from './engine'
 import { open, phone, rescue } from './native'
@@ -37,7 +36,6 @@ import { Report } from './screens/Report'
 import { FeedbackStep } from './screens/Feedback'
 import { step } from './step'
 import { closeReport, report, reportFromIcon } from './report'
-import { exportItems } from './formats'
 import { followTheme } from './look'
 import { appBox, useWide, view, watchKeys, watchTurn } from './wide'
 import { bx } from './packs/beats/state'
@@ -63,8 +61,7 @@ function TrackMenu({ id }: { id: string }) {
     { label: t.frozen ? 'Unfreeze' : 'Freeze', run: () => editTrack(id, { frozen: !t.frozen }) },
     { label: 'Rename', run: () => ui.set({ rename: id }) },
     { label: 'Change Color', run: () => ui.set({ sheet: 'color', target: id }) },
-    ...exportItems(panel => ui.set({ slot: 'exportAudio', target: id, panel }), songEnd(p)),
-    ['drums', 'instrument', 'sampler'].includes(t.kind) && { label: 'Export as MIDI', run: () => { exportMidi(t).catch(() => ui.set({ toast: 'Export failed' })) } },
+    { label: 'Export', run: () => ui.set({ slot: 'exportAs', target: id }) },
     { label: 'Remove', danger: true, run: () => removeTrack(id) },
   ].filter(x => !!x)
   return <Menu left={at?.left ?? (view.get().wide ? appBox().width - 225 : Math.min(177, window.innerWidth - 168))} top={at?.top ?? top} origin={at ? 'top left' : 'top right'} items={items} onClose={() => ui.set({ menu: null, menuAt: null })} />

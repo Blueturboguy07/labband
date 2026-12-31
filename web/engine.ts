@@ -1,5 +1,6 @@
 // The sound side of the app. The phone uses the Rust core through the Studio plugin (native.ts).
 // A browser has no sound: it only runs the clock, so every screen can be tested there.
+import type { Incoming } from './studio'
 import type { Format } from './formats'
 import type { Project, Transport } from './store'
 
@@ -30,7 +31,8 @@ export interface Sound {
   /** Records a sound for a sampler pad. The song stands still. `false` ends it and gives the sound. */
   sample(on: boolean): Promise<Take | null>
   /** Opens the system file picker. null = the user closed it. */
-  pick(progress: (part: number) => void, how?: { track?: true; late?: true }): Promise<Clip | null>
+  /** `archive`: with `track` the person can also choose a ZIP or a project file. */
+  pick(progress: (part: number) => void, how?: { track?: true; late?: true }, archive?: (files: Incoming[]) => void): Promise<Clip | null>
   /** Loudness curve of a sound file: `rate` values each second, 0..1. */
   peaks(clip: string): Promise<{ rate: number; values: Uint8Array } | null>
   /** The real top and bottom (-1..1) of `count` equal parts between two places (s) of a sound file: top, bottom, top, ... null = only `peaks` knows it. */
@@ -183,6 +185,6 @@ export const useSound = (s: Sound) => { sound = s }
 export const engine: Sound & { on: (l: Listener) => void; tell: () => Listener } = {
   on: l => { to = l }, tell: () => to,
   sync: p => sound.sync(p), play: at => sound.play(at), seek: at => sound.seek(at), retime: k => sound.retime(k), ready: () => sound.ready(), record: (t, at, lead) => sound.record(t, at, lead), stop: was => sound.stop(was),
-  sample: on => sound.sample(on), pick: (f, how) => sound.pick(f, how), peaks: c => sound.peaks(c), ends: (c, a, b, n) => sound.ends(c, a, b, n), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), merge: (l, a, b, f) => sound.merge(l, a, b, f), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t, p) => sound.share(n, m, t, p), render: (n, s, f) => sound.render(n, s, f), bring: (p, n, r) => sound.bring(p, n, r), forget: l => sound.forget(l), delay: () => sound.delay(), setDelay: ms => sound.setDelay(ms),
+  sample: on => sound.sample(on), pick: (f, how, more) => sound.pick(f, how, more), peaks: c => sound.peaks(c), ends: (c, a, b, n) => sound.ends(c, a, b, n), key: t => sound.key(t), monitor: on => sound.monitor(on), notes: t => sound.notes(t), midi: t => sound.midi(t), print: (c, h, f) => sound.print(c, h, f), split: (c, h, n, f, a) => sound.split(c, h, n, f, a), merge: (l, a, b, f) => sound.merge(l, a, b, f), measure: c => sound.measure(c), mix: ((w: true) => sound.mix(w)) as Sound['mix'], hits: (c, a, b) => sound.hits(c, a, b), share: (n, m, t, p) => sound.share(n, m, t, p), render: (n, s, f) => sound.render(n, s, f), bring: (p, n, r) => sound.bring(p, n, r), forget: l => sound.forget(l), delay: () => sound.delay(), setDelay: ms => sound.setDelay(ms),
   touch: (t, n, v) => sound.touch(t, n, v), heardAt: when => sound.heardAt(when), loop: (t, n) => sound.loop(t, n), preview: n => sound.preview(n), hand: (at, file) => sound.hand(at, file), tones: (c, at, semis) => sound.tones(c, at, semis), live: (t, e, x, y) => sound.live(t, e, x, y), scope: (t, slot) => sound.scope(t, slot), watch: (t, note) => sound.watch(t, note),
 }
