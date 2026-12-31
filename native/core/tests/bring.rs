@@ -434,6 +434,32 @@ fn a_wav_file_without_a_size_opens() {
     for (name, bytes) in [("names", &none[..]), ("nothing", &none[..44])] { let file = d.put("none.wav", bytes); assert_eq!(d.no(json!({"cmd": "bring.sound", "file": file})), "empty_file", "{name}") }
 }
 
+/// "Import File": the connector has the file of the other app open, and in the folder `import` stands only an empty file with its name. No copy, the same answer.
+#[cfg(unix)]
+#[test]
+fn a_file_of_another_app_needs_no_copy() {
+    use std::os::fd::AsRawFd;
+    let d = Desk::new();
+    let bytes = |r: &Value| r["parts"].as_array().unwrap().iter().map(|p| std::fs::read(d.dir.join(format!("clips/{}.wav", p["clip"].as_str().unwrap()))).unwrap()).collect::<Vec<_>>();
+    let x = band(44_100, 2.0).remove(1);
+    // A loop tells its tempo behind the sound.
+    let mut song = wav16(&x, 44_100);
+    song.extend(b"acid"); song.extend(24u32.to_le_bytes()); song.extend([0; 20]); song.extend(93.0f32.to_le_bytes());
+    let file = |name: &str, all: &[u8]| { let to = d.dir.join(name); std::fs::write(&to, all).unwrap(); std::fs::File::open(to).unwrap() };
+    for whole in [true, false] {
+        let want = d.cmd(json!({"cmd": "bring.sound", "file": d.put("copy.wav", &song), "whole": whole}));
+        let (open, place) = (file("other.wav", &song), d.put("place.wav", b""));
+        let got = d.cmd(json!({"cmd": "bring.sound", "file": place, "whole": whole, "fd": open.as_raw_fd()}));
+        assert_eq!((&got["seconds"], &got["tempo"], &got["peak"], &got["stereo"]), (&want["seconds"], &json!(93.0), &want["peak"], &want["stereo"]));
+        assert!(bytes(&got) == bytes(&want), "another sound");
+        assert!(!d.dir.join(&place).exists() && d.dir.join("other.wav").exists(), "only the empty file goes");
+    }
+    // What the core does not take keeps its place: the connector makes the copy now.
+    let (open, place) = (file("other.wav", &wav(&x, 48_000, 1, 8, |s| vec![(s * 128.0 + 128.0) as u8])), d.put("place.wav", b""));
+    assert_eq!(d.no(json!({"cmd": "bring.sound", "file": place, "fd": open.as_raw_fd()})), "not_wav");
+    assert!(d.dir.join(&place).exists());
+}
+
 /// Broken WAV files must not bring silence or a page that waits for ever: the first part `data` is the sound, whatever stands behind it.
 #[cfg(unix)]
 #[test]
