@@ -338,4 +338,4 @@
 .sh-more { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; text-align: left; border-top: 1px solid var(--surface-2); }
 .sh-lost { display: flex; align-items: center; gap: 12px; } .sh-lost p { margin: 0; line-height: 19px; }
 .sh-again { display: flex; align-items: center; justify-content: center; height: 44px; padding: 0 20px; margin: 24px auto 0; }
-.sh-big { position: relative; max-width: 92%; max-height: 92%; display: flex; } .sh-big img { max-width: 100%; max-height: 86vh; object-fit: contain; border-radius: 12px; }
+.sh-big { position: absolute; inset: 0; display: grid; place-items: center; } .sh-big img { max-width: 92vw; max-height: 86vh; border-radius: 12px; }

@@ -68,8 +68,7 @@ function isOn(g: Gray, x0: number, x1: number, cy: number): boolean | undefined 
 /** The chosen one of some buttons in a row has another ground. */
 function chosen(g: Gray, words: Spot[]): Spot | undefined {
   const ground = words.map(w => middle([[w.x - .012, 0], [w.right + .012, 0], [w.mid, -.024], [w.mid, .024]].map(([x, dy]) => at(g, x, w.cy + dy)))), most = Math.max(...ground), least = Math.min(...ground)
-  if (most - least < 40) return
-  return words.length === 2 ? words[ground.indexOf(most)] : undefined
+  return most - least < 40 ? undefined : words[ground.indexOf(most)]
 }
 
 // ---- one picture ----
@@ -132,7 +131,8 @@ function settings(name: string, all: Spot[], g: Gray): Part {
   for (const d of fx.drops) {
     if (d.show === 'chips') {
       const words = d.o.map(([o]) => all.find(l => l.f === fold(o))).filter(l => l !== undefined)
-      if (words.length) put(d.n, d.d, false)
+      // No picture showed how a chosen chip looks there, so this one always gets a mark.
+      if (words.length) { const pick = chosen(g, words); put(d.n, d.o.find(([o]) => fold(o) === pick?.f)?.[0] ?? d.d, false) }
       continue
     }
     const l = labels(d.n).find(l => right(l).length || d.show === 'switch')

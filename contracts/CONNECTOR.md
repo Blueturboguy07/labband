@@ -313,3 +313,20 @@ The screen stays on: `turn {free: false, awake: true}` in the camera page.
 | `saved`, `shared` | The videos that went out |
 
 With `--sound` the sound of an imported film is a tone of 440 Hz at -20 dBFS, and the core reads it.
+
+# Connector contract (Capacitor plugin `Shots`)
+
+"From Screenshots" in My Presets: a person chooses screenshots of effects, and the phone reads their text. The types are in `web/shots.ts`. The page makes the settings from the text (`web/packs/voice/fromshots.ts`).
+
+- Nothing leaves the phone. No picture goes into a file, and `read` forgets the picture. The plugin loads nothing and opens no link.
+- iPhone: `PHPickerViewController` (no permission) and Vision. Android has no reader yet, so the page does not show the button there (`canRead`).
+
+| Method | Input | Result |
+|---|---|---|
+| `pick` | `{most: number}` | Photo picker of the phone, only pictures. `{count}`, in the order in which the person chose them. 0 = the person closed it. Rejects with `busy` |
+| `read` | `{index: number}` | `{width, height, lines, picture}`. One time for each picture. Rejects with `not_found`, `unread` |
+
+- `lines`: `{t, x, y, w, h}` for each line of text. The place is a part of the width and of the height (0 to 1), from the left top corner. No language correction: numbers and names stay as they are.
+- `picture`: a JPEG as a data address, at most 720 px wide. The page looks at the switches and the sliders in it, and shows it next to the values.
+
+A browser (`web/host.ts`): `window.__shots` = a list with the answers of `read`. The page then shows the button there too.

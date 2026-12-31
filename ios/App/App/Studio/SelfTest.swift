@@ -2,6 +2,7 @@
 import AVFoundation
 import Capacitor
 import CoreMIDI
+import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -30,15 +31,16 @@ final class SelfTestController: CAPBridgeViewController {
         bridge?.registerPluginInstance(camera)
         bridge?.registerPluginInstance(PublikPlugin())
         bridge?.registerPluginInstance(midi)
+        bridge?.registerPluginInstance(shots)
     }
-    private let midi = MidiPlugin()
+    private let midi = MidiPlugin(), shots = ShotsPlugin()
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         CAPLog.enableLogging = false
         Task {
             let test = SelfTest(folder: folder, plugin: plugin, web: webView!)
-            await test.run(midi)
+            await test.run(midi, shots)
             try? FileManager.default.removeItem(at: folder)
             print("SELFTEST \(test.failed == 0 ? "PASS" : "FAIL"): \(test.passed) passed, \(test.failed) failed")
             fflush(stdout)
@@ -63,12 +65,13 @@ final class SelfTest {
         fflush(stdout)
     }
 
-    func run(_ midi: MidiPlugin) async {
+    func run(_ midi: MidiPlugin, _ shots: ShotsPlugin) async {
         do {
             let m4a = try await decoding()
             try await core(m4a)
             try await bridge(m4a)
             try await keyboard(midi)
+            try await screenshot(shots)
             try await video()
         } catch {
             check("no error", false, "\(error)")
@@ -305,6 +308,67 @@ final class SelfTest {
         try await Task.sleep(nanoseconds: 1_000_000_000)
         check("a keyboard that is gone leaves the list", !midi.keyboards.list.contains { $0.name.contains("Test Keyboard") })
         MIDIClientDispose(client)
+    }
+
+    // MARK: Effects from screenshots
+
+    private func screenshot(_ shots: ShotsPlugin) async throws {
+        _ = try await js("window.picked = ''; Capacitor.Plugins.Shots.pick({most: 12}).then(r => { window.picked = JSON.stringify(r) }); return ''")
+        guard try await sheet(PHPickerViewController.self) != nil else { return check("the photo picker opens", false) }
+        // The test cannot tap a photo in the picker of the system, so it gives its own picture.
+        shots.take([NSItemProvider(item: Self.drawing() as NSData, typeIdentifier: UTType.png.identifier)])
+        await dismiss()
+        let picked = try await js("return window.picked")
+        check("one picture is chosen", picked == #"{"count":1}"#, picked)
+        let shot = Self.object(try await js("return JSON.stringify(await Capacitor.Plugins.Shots.read({index: 0}))"))
+        let lines = (shot["lines"] as? [[String: Any]] ?? []).compactMap { l -> (text: String, x: Double, y: Double)? in
+            guard let t = l["t"] as? String, let x = l["x"] as? Double, let y = l["y"] as? Double, let w = l["w"] as? Double, let h = l["h"] as? Double else { return nil }
+            return (t, x + w / 2, y + h / 2)
+        }
+        let title = lines.first { $0.text == Self.drawn.name }
+        check("the name stands in the middle", title.map { abs($0.x - 0.5) < 0.01 && abs($0.y - 0.342) < 0.01 } == true, "\(lines)")
+        for (name, value, _) in Self.drawn.rows {
+            let row = lines.first { $0.text == name }, found = lines.filter { $0.x > 0.6 && abs($0.y - (row?.y ?? -1)) < 0.012 }.sorted { $0.x < $1.x }.map(\.text).joined().replacingOccurrences(of: " ", with: "")
+            check("the screenshot says \(name) \(value)", row != nil && found == value.replacingOccurrences(of: " ", with: ""), found)
+        }
+        let small = (shot["picture"] as? String).flatMap { Data(base64Encoded: String($0.dropFirst("data:image/jpeg;base64,".count))) }.flatMap(UIImage.init(data:))
+        check("the small copy", small?.size == CGSize(width: 720, height: 1565), "\(small?.size ?? .zero)")
+        let again = try await js("return await Capacitor.Plugins.Shots.read({index: 0}).then(() => 'still here', e => e.code)")
+        check("the picture is forgotten", again == "not_found", again)
+    }
+    /// One effect with made-up values, and the place of each slider. web/shots.test.ts reads the same page.
+    nonisolated static let drawn = (name: "BL 1176", kind: "Compressor", rows: [("Ratio", "8: 1", nil), ("Input", "17.5 dB", 0.875), ("Output", "-3.2 dB", 0.3933), ("Attack", "2.4", 0.24), ("Release", "7.1", 0.71)] as [(String, String, Double?)])
+    /// The test draws this picture: a page with the layout of our effect editor.
+    nonisolated static func drawing() -> Data {
+        let form = UIGraphicsImageRendererFormat()
+        form.scale = 3
+        return UIGraphicsImageRenderer(size: CGSize(width: 402, height: 874), format: form).pngData { _ in
+            func box(_ gray: CGFloat, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ round: CGFloat) {
+                UIColor(white: gray, alpha: 1).setFill()
+                UIBezierPath(roundedRect: CGRect(x: x, y: y - h / 2, width: w, height: h), cornerRadius: round).fill()
+            }
+            /// `part`: 0 = `x` is the left end, 0.5 = the middle, 1 = the right end.
+            func text(_ s: String, _ size: CGFloat, _ x: CGFloat, _ part: CGFloat, _ y: CGFloat) {
+                let look = NSAttributedString(string: s, attributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: UIColor.white]), room = look.size()
+                look.draw(at: CGPoint(x: x - room.width * part, y: y - room.height / 2))
+            }
+            box(0, 0, 437, 402, 874, 0)
+            box(0.09, 16, 530, 370, 516, 16)
+            box(1, 32, 299, 30, 18, 9)
+            box(0.09, 46, 299, 14, 14, 7)
+            text(drawn.name, 16, 201, 0.5, 299)
+            text(drawn.kind, 12, 201, 0.5, 322)
+            for (i, row) in drawn.rows.enumerated() {
+                let y = 372 + CGFloat(i) * 96 - (i > 0 ? 32 : 0)
+                text(row.0, 15, 40, 0, y)
+                box(0, 290, y, 72, 30, 6)
+                text(row.1, 14, 352, 1, y)
+                guard let place = row.2 else { continue }
+                box(0.35, 38, y + 37, 326, 2, 1)
+                box(1, 38, y + 37, 326 * place, 2, 1)
+                box(1, 38 + 326 * place - 5.5, y + 37, 11, 11, 5.5)
+            }
+        }
     }
 
     /// Report c74cc14d: the end of one import took the file of the next one.

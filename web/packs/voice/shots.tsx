@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { shelf, ui, type OwnPreset } from '../../store'
 import { Ask, Fade, Icon, NumberDialog, Toggle } from '../../ui'
 import { freeName } from '../../rules'
+import { t } from '../../lang'
 import { takeShots, type Taken } from '../../shots'
 import { B, Bar, Choices, Full, I } from './parts'
 import { Face } from './faces'
@@ -40,7 +41,7 @@ export function Shots() {
       const list = await takeShots(MOST, (now, count) => setBusy([now, count]))
       if (!list.length) return
       const read = list.filter((t): t is Taken => !!t), { chain, lost, blend } = chainOf(read.map(t => page(t.shot))), at = (i: number) => list.indexOf(read[i])
-      setName(freeName('My preset', shelf.get().presets.map(p => p.name)))
+      setName(freeName(t('My preset'), shelf.get().presets.map(p => p.name)))
       setAll([])
       setFound({ effects: chain.map((e, id) => ({ ...e, id, from: e.from.map(at) })), lost: [...lost.map(l => ({ ...l, at: at(l.at) })), ...list.flatMap((t, i) => t ? [] : [{ at: i, why: 'unread' as const }])].sort((a, b) => a.at - b.at), blend, pictures: list.map(t => t?.picture ?? '') })
     } catch { ui.set({ toast: 'The pictures did not open. Try again' }) } finally { setBusy(null) }
@@ -71,9 +72,10 @@ export function Shots() {
         </div> : <>
           {found.effects.length > 0 && <>
             <input className="vx-field" aria-label="Name" maxLength={50} value={name} onChange={e => setName(e.target.value)} />
-            <p className={left ? 'sh-sum warn' : 'sh-sum'} role="status">{left === 0 ? 'LabBand read all values.' : left === 1 ? '1 value needs a look' : `${left} values need a look`}</p>
+            <p className={left ? 'sh-sum warn' : 'sh-sum'} role="status">{left === 0 ? 'All values are set' : left === 1 ? '1 value needs a look' : `${left} values need a look`}</p>
             {found.blend !== undefined && found.blend < 100 && <p className="sh-sum">{`Blend was ${found.blend}% there. A preset does not keep it.`}</p>}
           </>}
+          {found.lost.map(l => <section key={l.at} className="sh-lost">{found.pictures[l.at] && <button className="sh-pic" aria-label="Show picture" style={{ backgroundImage: `url(${found.pictures[l.at]})` }} onClick={() => setBig(found.pictures[l.at])} />}<p>{WHY[l.why]}</p></section>)}
           {found.effects.map((e, i) => {
             const rows = rowsOf(e), hidden = rows.filter(r => e.doubts[r.key] === 'missing'), shown = all.includes(e.id)
             return <section key={e.id} className="sh-fx" aria-label={e.name}>
@@ -98,7 +100,6 @@ export function Shots() {
               {hidden.length > 0 && !shown && <button className="sh-more warn" onClick={() => setAll([...all, e.id])}>{hidden.length === 1 ? '1 setting is not in the pictures' : `${hidden.length} settings are not in the pictures`}<I n="down" size={18} /></button>}
             </section>
           })}
-          {found.lost.map(l => <section key={l.at} className="sh-lost">{found.pictures[l.at] && <button className="sh-pic" aria-label="Show picture" style={{ backgroundImage: `url(${found.pictures[l.at]})` }} onClick={() => setBig(found.pictures[l.at])} />}<p>{WHY[l.why]}</p></section>)}
           <button className="vx-chip2 sh-again" onClick={choose}><span className="vx-t">Choose Other Screenshots</span></button>
         </>}
     </div>
