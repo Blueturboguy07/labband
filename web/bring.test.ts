@@ -160,7 +160,7 @@ await check('a project file is the same song on another phone', async () => {
   zips['import/Año.zip'] = ['labband.json', 'sounds/take-ab-1.wav']; const many = library.get().length; await send(text, 'Año.zip'); is.equal(library.get().length, many + 1)
   const before = [plain(), clips.size, library.get().length, ui.get().slot]
   const bad = async (what: string, say: RegExp, text: string) => { ui.set({ toast: null }); await send(text); is.match(String(ui.get().toast), say, what); is.deepEqual([plain(), clips.size, library.get().length, ui.get().slot], before, what) }
-  await bad('a newer song', /newer LabBand/, text.replace('"verbs":6', '"verbs":7')); await bad('no tracks', /damaged/, text.replace('"tracks"', '"trucks"')); await bad('a place that is no number', /damaged/, text.replace('"start":0.1', '"start":"x"'))
+  await bad('a newer song', /newer LabBand/, text.replace(/"verbs":(\d+)/, (_, n) => `"verbs":${+n + 1}`)); await bad('a color that is not there', /damaged/, text.replace('"color":2', '"color":22')); await bad('no tracks', /damaged/, text.replace('"tracks"', '"trucks"')); await bad('a place that is no number', /damaged/, text.replace('"start":0.1', '"start":"x"'))
   broken = 'import/Año.labband'; await bad('half a file', /damaged/, text); broken = ''
 })
 cancel(); await wait(50); clips.clear()

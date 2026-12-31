@@ -1,7 +1,7 @@
 // Projects on the phone. The open project is written after each change, so a restart opens the Studio where you left it.
 // Text files live in the app folder (Rust core); a browser uses localStorage.
 import { useEffect } from 'react'
-import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, unmark, type Link, type Project, type Shelf, type Track } from './store'
+import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, TRACK_COLORS, ui, unmark, type Link, type Project, type Shelf, type Track } from './store'
 import { engine, source } from './engine'
 import { camera } from './camera'
 import { device, say } from './device'
@@ -26,16 +26,18 @@ const parse = <T,>(s: string | null): T | null => { try { return s ? JSON.parse(
 export type Saved = { id: string; name: string; date: number; made: number; revs: { id: string; date: number }[]; tracks: number; seconds: number; tempo: number; key: string; genre?: string; about?: string; forks?: boolean; explicit?: boolean; /** Date of the user's own cover picture. It has its own file. */ cover?: number; /** Date of the deletion. The files stay for 30 days. */ gone?: number }
 const KEEP = 20
 type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'> & { /** 2: written since version 0.1.9, when the reverbs became as soft as in BandLab. 3: since 0.1.16, when the mastering styles got the size of those in BandLab. 4: since 0.1.17, when three compressors got the level of those in BandLab. 5: since 0.1.18, when the other eight got it. 6: since 0.1.25, when a low Intensity of AutoPitch got slow and soft as in BandLab. 7: since 0.1.31, when the AutoPitch style Natural got softer than Classic. */ verbs?: 2 | 3 | 4 | 5 | 6 | 7 }
+/** The sign that this version writes. A project file with a higher one is newer than this LabBand. */
+const SIGN = 7
 type Session = { song: Song; changed: boolean; older?: boolean; open: boolean; position: number; zoom: number; selected: string | null }
 type Prefs = Pick<Project, 'countInBars' | 'metronome' | 'metVol' | 'snap' | 'settings'>
-const songOf = (p: Project): Song => ({ verbs: 7, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
+const songOf = (p: Project): Song => ({ verbs: SIGN, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
 const PRESSED = ['DIGI Comp', 'GTR Squeeze', 'BL 1176'], LIMITED = ['Clean Limiter', 'FBK Compressor', 'TecLab BA-2A', 'Vintage Limiter', 'Compander', 'Multi-Band Comp', 'Leveller', 'Punchy']
 /** Does this effect of a file with that sign keep the sound that it had? The reverbs without a sign do, three compressors up to 3, the other eight up to 4. */
 const aged = (name: string, sign = 0) => !sign && FX[name]?.cat === 'Reverb' || sign < 4 && PRESSED.includes(name) || sign < 5 && LIMITED.includes(name)
 /** The mastering of a song from before 0.1.16 keeps its sound. */
 const styled = (s: Song, now: boolean): Song => now || !s.mastering ? s : { ...s, masterMix: { eq: null, level: .5, ...s.masterMix, old: true } }
 const songFrom = (s: Song): Song => {
-  if (s.verbs === 7) return s
+  if (s.verbs === SIGN) return s
   if (s.verbs === 6) return { ...s, tracks: s.tracks?.map(t => t.pitch?.effect === 'Natural' && !t.pitch.old ? { ...t, pitch: { ...t.pitch, old: 2 } } : t) }
   // At 100 % the tuning is the same as before, but not in the style Natural.
   const tuned = (t: Track): Track => t.pitch && (t.pitch.knob < 1 || t.pitch.effect === 'Natural') ? { ...t, pitch: { ...t.pitch, old: true } } : t
@@ -126,7 +128,7 @@ const sound = (w: Whole | null): w is Whole => {
   const text = (...x: unknown[]) => x.every(v => typeof v === 'string'), number = (...x: unknown[]) => x.every(v => typeof v === 'number'), list = (x: unknown, each: (v: any) => unknown) => x === undefined || Array.isArray(x) && x.every(v => v && each(v))
   const s = w?.song, links = (x: unknown) => list(x, l => text(l.name) && typeof l.vals === 'object' && l.vals)
   return !!s && text(w.name, s.key) && [w.about, w.genre, s.lyrics, s.mastering].every(x => x === undefined || text(x)) && number(s.tempo, s.beats, s.note, s.master) && s.tempo >= 20 && s.tempo <= 400 && s.beats > 0 && s.note > 0
-    && Array.isArray(s.tracks) && list(s.tracks, t => text(t.id, t.name, t.kind) && number(t.color, t.vol, t.pan) && links(t.chain) && links(t.aside?.chain) && Array.isArray(t.regions) && list(t.regions, r => text(r.id, r.wave) && number(r.start, r.dur) && r.start >= 0 && r.dur > 0
+    && Array.isArray(s.tracks) && list(s.tracks, t => text(t.id, t.name, t.kind) && TRACK_COLORS.includes(t.color) && number(t.vol, t.pan) && links(t.chain) && links(t.aside?.chain) && Array.isArray(t.regions) && list(t.regions, r => text(r.id, r.wave) && number(r.start, r.dur) && r.start >= 0 && r.dur > 0
       && (r.clip === undefined || text(r.clip)) && list(r.takes, l => text(l.clip)) && list(r.notes, n => number(n.t, n.d, n.m, n.v))))
 }
 /** Opens a project file. It is always a new project, so no other one can get lost. After a fault nothing of it stays. `over`: the person stopped it. */
@@ -135,7 +137,7 @@ export async function importProject(file: string, over = () => false): Promise<s
   try {
     // The sounds have new names here. A sound that was not in the file must not become a sound of another song on this phone.
     const got = parse<{ project: Whole }>(text.replace(/"((?:take|file)-[0-9a-f]+-\d+(?:-\d+)?)"/g, (_, c: string) => `"${sounds[c] ?? 'file-0-0'}"`))?.project ?? null
-    if ((got?.song?.verbs ?? 0) > 6) throw new Error('project_newer')
+    if ((got?.song?.verbs ?? 0) > SIGN) throw new Error('project_newer')
     if (!sound(got)) throw new Error('project_damaged')
     if (over()) throw new Error('over')
     const { song, name, about, genre, cover } = got
