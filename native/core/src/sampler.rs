@@ -20,7 +20,7 @@ pub const REAL: [(&str, &str); 20] = [
     ("Real Trombone", "real-trombone"), ("Real Flute", "real-flute"), ("Real Saxophone", "real-sax"), ("Real Choir", "real-choir"), ("Real Drum Kit", "real-drums"),
 ];
 /// The twelve sounds of the drum machine (`synth::drum`) as keys of a real kit: General MIDI.
-pub const MACHINE: [i32; 12] = [36, 37, 38, 39, 40, 43, 42, 47, 46, 51, 49, 53];
+pub const MACHINE: [i32; 12] = [36, 37, 38, 39, 40, 43, 42, 47, 46, 54, 49, 56];
 /// An open hat stops when one of the others starts.
 pub const HATS: [i32; 3] = [42, 44, 46];
 
@@ -104,11 +104,17 @@ pub fn between(numbers: &[i16], sides: usize, x: f64) -> [f32; 2] {
     let f = k - row as f32;
     let (Some(rows), Some(w)) = (CURVE.get().and_then(|c| c.get(row..row + 2)), numbers.get(i * sides..(i + TAPS) * sides)) else { return [0.0; 2] };
     let c: [f32; TAPS] = std::array::from_fn(|t| rows[0][t] + (rows[1][t] - rows[0][t]) * f);
-    if sides == 1 { let w: &[i16; TAPS] = w.try_into().unwrap(); return [(0..TAPS).map(|t| w[t] as f32 * c[t]).sum(); 2] }
-    let w: &[i16; TAPS * 2] = w.try_into().unwrap();
-    let mut y = [0.0f32; 2];
-    for t in 0..TAPS { y[0] += w[t * 2] as f32 * c[t]; y[1] += w[t * 2 + 1] as f32 * c[t] }
-    y
+    // First all products, then sums of halves: the processor does this for many numbers at once.
+    if sides == 1 {
+        let Ok(w) = <&[i16; TAPS]>::try_from(w) else { return [0.0; 2] };
+        let p: [f32; TAPS] = std::array::from_fn(|t| w[t] as f32 * c[t]);
+        let h: [f32; 4] = std::array::from_fn(|t| p[t] + p[t + 4]);
+        return [h[0] + h[2] + (h[1] + h[3]); 2]
+    }
+    let Ok(w) = <&[i16; TAPS * 2]>::try_from(w) else { return [0.0; 2] };
+    let p: [f32; TAPS * 2] = std::array::from_fn(|t| w[t] as f32 * c[t / 2]);
+    let h: [f32; TAPS] = std::array::from_fn(|t| p[t] + p[t + TAPS]);
+    [h[0] + h[2] + (h[4] + h[6]), h[1] + h[3] + (h[5] + h[7])]
 }
 
 /// Where a pack is: a file of its own (iPhone), or a part of the app file (Android).

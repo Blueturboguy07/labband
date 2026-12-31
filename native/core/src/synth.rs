@@ -140,11 +140,14 @@ pub fn dialed(name: &str, v: &[f32]) -> Patch {
 
 /// The dials of a real instrument (0..1): Tone, Attack, Release. In the middle of Release it ends as the recording says. web/packs/beats/song.ts `REAL_DIALS` starts with the same numbers.
 pub const REAL_DIALS: [f32; 3] = [1.0, 0.0, 0.5];
-/// Here `r` is a factor for the end of each recording. The level is that of our pianos.
+/// Here `r` is a factor for the end of each recording.
 pub fn real(v: &[f32]) -> Patch {
     let v: [f32; 3] = std::array::from_fn(|i| v.get(i).copied().unwrap_or(REAL_DIALS[i]).clamp(0.0, 1.0));
-    Patch { body: Body::Real, a: 0.001 + v[1] * v[1] * 2.0, r: ((v[2] - 0.5) * 8.0).exp2(), cut: if v[0] >= 0.999 { 0.0 } else { 60.0 * (20_000.0f32 / 60.0).powf(v[0]) }, q: std::f32::consts::FRAC_1_SQRT_2, gain: 0.7, ..BASE }
+    Patch { body: Body::Real, a: 0.001 + v[1] * v[1] * 2.0, r: ((v[2] - 0.5) * 8.0).exp2(), cut: if v[0] >= 0.999 { 0.0 } else { 60.0 * (20_000.0f32 / 60.0).powf(v[0]) }, q: std::f32::consts::FRAC_1_SQRT_2, ..BASE }
 }
+/// All packs have the same level. With these, a real instrument is as loud as our own ones, and a real kit as our kits.
+const LEVEL: f32 = 0.7;
+const KIT_LEVEL: f32 = 1.6;
 
 const PARTIALS: usize = 12;
 const LINE: usize = 2048;
@@ -336,7 +339,7 @@ impl Tone {
         let (step, len, round) = ((self.hz * self.bend) as f64, z.len as f64, z.round as f64);
         let numbers = notes.numbers(z, (self.real.x + step * l.len() as f64) as usize);
         let (attack, release) = (1.0 / (p.a * FS), self.fall(p, z.release));
-        let strength = (0.25 + 0.75 * self.vel * self.vel) * p.gain * z.gain / 32_768.0;
+        let strength = (0.25 + 0.75 * self.vel * self.vel) * if self.real.whole { KIT_LEVEL } else { LEVEL } * z.gain / 32_768.0;
         let knobs = (p.cut > 0.0).then(|| Svf::knobs(p.cut, p.q));
         for (l, r) in l.iter_mut().zip(r.iter_mut()) {
             self.rest = self.rest.map(|x| if x.abs() < 1e-6 { 0.0 } else { x * 0.99 });
