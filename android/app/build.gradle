@@ -51,6 +51,8 @@ android {
         }
     }
     sourceSets.main.assets.srcDir file('../../native/sounds')
+    // The native files are small in the APK, and Android unpacks them. The reader of screenshots (ML Kit) is large, so the APK stays small with it.
+    packaging.jniLibs.useLegacyPackaging = true
     externalNativeBuild {
         cmake {
             path = file('src/main/cpp/CMakeLists.txt')
@@ -76,6 +78,18 @@ android {
     }
 }
 
+// Only a few tablets and computers have an x86 processor: LabBand does not show "From Screenshots" there. The debug APK keeps the reader for the emulator.
+androidComponents.onVariants(androidComponents.selector().withBuildType('release')) {
+    it.packaging.jniLibs.excludes.add('**/x86_64/libmlkit_google_ocr_pipeline.so')
+}
+
+// The parts of ML Kit that send reports to Google. com/google/android/datatransport/runtime/Nothing.kt takes their places.
+configurations.configureEach {
+    exclude group: 'com.google.android.datatransport', module: 'transport-runtime'
+    exclude group: 'com.google.android.datatransport', module: 'transport-backend-cct'
+    exclude group: 'com.google.android.gms', module: 'play-services-base'
+}
+
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
@@ -86,6 +100,8 @@ dependencies {
     implementation "androidx.camera:camera-camera2:1.5.3"
     implementation "androidx.camera:camera-lifecycle:1.5.3"
     implementation "com.google.oboe:oboe:1.11.2"
+    // Reads the text of screenshots on the phone, without the Google services. A new version needs a look at what it sends (Nothing.kt).
+    implementation "com.google.mlkit:text-recognition:16.0.1"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     // The real org.json for tests on the computer: android.jar has only stubs.

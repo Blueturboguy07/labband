@@ -18,6 +18,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CameraPlugin.class);
         registerPlugin(UpdatePlugin.class);
         registerPlugin(MidiPlugin.class);
+        // The page shows "From Screenshots" only when this plugin is there.
+        if (ShotReader.INSTANCE.isHere(this)) registerPlugin(ShotsPlugin.class);
         // Android makes this activity again for another text size, and when the person comes back after it closed LabBand in the background.
         // It gives the first intent each time, but the files of another app in it came in already.
         if (savedInstanceState != null) setIntent(new Intent(Intent.ACTION_MAIN));

@@ -1,5 +1,5 @@
 // Screenshots from the photos of the phone. The phone itself reads their text, and nothing leaves it. No picture is kept (contracts/CONNECTOR.md, "Screenshots").
-import { registerPlugin } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { isIphone } from './studio'
 import type { Line, Shot } from './packs/voice/fromshots'
 
@@ -12,8 +12,8 @@ export interface ShotsPlugin {
 const plugin = registerPlugin<ShotsPlugin>('Shots', { web: () => import('./host').then(m => m.shots) })
 
 declare global { interface Window { /** Tests only: the answers of `read`. */ __shots?: unknown[] } }
-/** This phone can read a picture. Android has no reader yet. */
-export const canRead = () => isIphone || !!window.__shots
+/** This phone can read a picture. An Android phone without the reader does not have the plugin. */
+export const canRead = () => isIphone || Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('Shots') || !!window.__shots
 
 let round = 0
 export type Taken = { shot: Shot; picture: string }
