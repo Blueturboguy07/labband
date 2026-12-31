@@ -308,6 +308,12 @@ await check('the note editor: Duplicate and Zoom to Selection', async () => {
   // The copy of the last note begins in the next region. Behind the end of its own region it was lost.
   project.set({ snap: true }); put(region('r', 0, 2, [0, 60], [3, 62, .5]), region('q', 2, 2)); await everyNote('Duplicate', 40, 60)
   is.deepEqual(parts(), [[2, [0, 60], [3, 62], [3.5, 60]], [2, [2.5, 62]]]); undo(); is.deepEqual(parts(), [[2, [0, 60], [3, 62]], [2]], 'also one step')
+  // The same for a finger that takes a note into the next region, and for Quantize. The finger always sees the note.
+  put(region('r', 0, 2, [0, 60], [3, 62, .5]), region('q', 2, 2)); const px = 34 + 3.2 * 128, go = (type: string, by: number) => { const e = finger(`pointer${type}`, 1, px + by, performance.now(), { clientY: 320, isPrimary: true, stopPropagation: none }); type === 'down' ? field().onPointerDown(e) : page.dispatchEvent(e) }
+  go('down', 0); go('move', 96); go('move', 192); is.equal(names('bx-note').length, 2, 'under the finger'); go('up', 192)
+  is.deepEqual([parts(), names('bx-note').length], [[[2, [0, 60]], [2, [.5, 62]]], 2]); undo(); is.deepEqual(parts(), [[2, [0, 60], [3, 62]], [2]])
+  put(region('r', 0, 2, [0, 60], [3.8, 62]), region('q', 2, 2)); await everyNote('Quantize', 34 + 3.85 * 128, 62); list().find(e => e.type === 'button' && e.props.children === '1/8').props.onClick()
+  is.deepEqual([parts(), names('bx-note sel').length], [[[2, [0, 60]], [2, [0, 62]]], 2]); undo(); is.deepEqual([parts(), names('bx-note sel').length], [[[2, [0, 60], [3.8, 62]], [2]], 2]); tool('Done')
   // Copy from two regions: the notes keep their distances. Before, each had the time inside its own region, and the last one came first.
   put(region('r', 0, 2, [1, 60], [3, 62]), region('q', 2, 2, [.5, 64])); await everyNote('Copy', 34 + 1.1 * 128, 60)
   put(region('r', 0, 8)); await hold(34 + .1 * 128, y(60)); tool('Paste'); is.deepEqual(parts(), [[8, [0, 60], [2, 62], [3.5, 64]]])

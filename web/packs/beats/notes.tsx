@@ -44,7 +44,9 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
   const root = useRef<HTMLDivElement>(null), layer = useRef<HTMLDivElement>(null), shade = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null), rows = useRef<HTMLDivElement>(null), side = useRef<HTMLDivElement>(null), ruler = useRef<HTMLDivElement>(null), ticks = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null), ring = useRef<HTMLElement>(null)
   const view = useRef({ x: 0, y: 0, wide }), fingers = useRef(new Map<number, { x: number; y: number }>()), pinch = useRef({ d: 0, wide: 0, at: 0 }), frame = useRef(0), stopFling = useRef(() => {}), letDrag = useRef(() => {}), scale = beat ? wide / beat : 1, step = noteGrid(wide)
   view.current.wide = wide
-  const notes: Hit[] = t.regions.flatMap(r => (r.notes ?? []).filter(n => n.t > -.01 && n.t * beat < r.dur).map(n => ({ r, n })))
+  /** The notes of the last change. A finger can take them over the end of their region: they stay to be seen. */
+  const moved = useRef(new Set<Note>())
+  const notes: Hit[] = t.regions.flatMap(r => (r.notes ?? []).filter(n => n.t > -.01 && (n.t * beat < r.dur || moved.current.has(n))).map(n => ({ r, n })))
   const size = () => { const b = root.current!; return { w: b.clientWidth - SIDE, h: b.clientHeight } }
   const paint = () => {
     if (!root.current) return
@@ -88,7 +90,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
 
   /** Changes notes. `next` gives the new note, or null to delete it. */
   const change = (which: Set<Note>, next: (n: Note, r: Region) => Note | null) => {
-    const fresh = new Set<Note>()
+    const fresh = moved.current = new Set<Note>()
     editTrack(t.id, { regions: mine(t).regions.map(r => !r.notes?.some(n => which.has(n)) ? r : grow({ ...r, notes: r.notes.flatMap(n => { if (!which.has(n)) return [n]; const m = next(n, r); if (!m) return []; roots.set(m, rootOf(n)); fresh.add(m); return [m] }) })) })
     return fresh
   }
@@ -106,11 +108,19 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
     const own = mine(t).regions, first = Math.min(...list.map(n => n.t)) * beat, r = own.find(r => first >= r.start - .001 && first < r.start + r.dur - .001)
     const next = Math.min(...own.filter(q => q.start > first + .001).map(q => q.start)), later = list.filter(n => n.t * beat >= next - .001)
     if (later.length) { const here = add(list.filter(n => !later.includes(n))); gesture.join(); const there = add(later); gesture.end(); return new Set([...here, ...there]) }
-    if (r) { const put = list.map(n => ({ ...n, t: n.t - r.start / beat })); editTrack(t.id, { regions: own.map(q => q === r ? grow({ ...r, notes: [...r.notes ?? [], ...put] }) : q) }); return new Set(put) }
+    const from = (start: number) => list.map(n => { const m = { ...n, t: n.t - start / beat }; roots.set(m, rootOf(n)); return m })
+    if (r) { const put = from(r.start); editTrack(t.id, { regions: own.map(q => q === r ? grow({ ...r, notes: [...r.notes ?? [], ...put] }) : q) }); return new Set(put) }
     const before = Math.max(0, ...own.filter(q => q.start < first).map(q => q.start + q.dur)), after = Math.min(...own.filter(q => q.start > first).map(q => q.start)), start = Math.max(before, Math.floor(first / bar + 1e-6) * bar)
-    const put = list.map(n => ({ ...n, t: n.t - start / beat })), region = grow({ id: freshId(), start, dur: Math.min(after, start + bar) - start, wave: 'silent', notes: put })
+    const put = from(start), region = grow({ id: freshId(), start, dur: Math.min(after, start + bar) - start, wave: 'silent', notes: put })
     editTrack(t.id, { regions: [...own, region] })
     return new Set(put)
+  }
+  /** Changed notes that now begin behind the end of their region go into the region there. */
+  const settle = (list: Set<Note>): Set<Note> => {
+    const out: Note[] = [], gone = (n: Note, r: Region) => n.t * beat >= r.dur - .001
+    if (!mine(t).regions.some(r => r.notes?.some(n => list.has(n) && gone(n, r)))) return list
+    const stay = change(list, (n, r) => { if (!gone(n, r)) return { ...n }; const m = { ...n, t: n.t + r.start / beat }; roots.set(m, rootOf(n)); out.push(m); return null })
+    return new Set([...stay, ...add(out)])
   }
   const hear = (m: number, v = .76) => { if (project.get().transport === 'recording') return; engine.touch(t.id, m, v); setTimeout(() => engine.touch(t.id, m, 0), 250) }
   const snap = (b: number) => p.snap ? Math.round(b / step) * step : b
@@ -230,7 +240,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
         if (sel.has(hit.n)) setSel(now)
         const m = Math.max(low, Math.min(high, hit.n.m + dm)); if (!size && m !== pitch) hear(pitch = m)
       },
-      end: () => { gesture.end(); if (size) kept.set({ length: [...now][0]?.d ?? .25 }) },
+      end: () => { const all = settle(now); gesture.end(); if (all !== now && sel.has(hit.n)) setSel(all); if (size) kept.set({ length: [...all][0]?.d ?? .25 }) },
     })
     // A second finger zooms. It puts the note back.
     letDrag.current = () => { off(); if (now !== from) { gesture.drop(); setSel(sel) } }
@@ -259,7 +269,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
     if (project.get().transport === 'stopped') v.x = Math.min((from + to) / 2 * v.wide - w / 2, from * v.wide - EDGE); else center()
     flushSync(() => { setBox(null); setWide(v.wide); paint() })
   }
-  const quantize = (g: number) => setSel(change(sel, (n, r) => { const o = r.start / beat; return { ...n, t: Math.max(0, Math.round((n.t + o) / g) * g - o) } }))
+  const quantize = (g: number) => { gesture.start(); setSel(settle(change(sel, (n, r) => { const o = r.start / beat; return { ...n, t: Math.max(0, Math.round((n.t + o) / g) * g - o) } }))); gesture.end() }
   const [grid, setGrid] = useState(0)
   return <>
     <div className="bx-mruler" style={{ top: 141 }} onClick={() => project.set({ cycle: !p.cycle })}><div ref={ruler}>
