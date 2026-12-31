@@ -111,12 +111,16 @@ impl Pcm {
         Ok(Self { file: BufReader::with_capacity(1 << 18, file), start: 0, frames, left: 0, channels, rate, bits, float: bits == 32, tempo: None })
     }
     /// None = not a WAV file that we read here.
-    pub fn wav(path: &Path) -> Res<Option<Self>> {
-        let mut file = File::open(path).map_err(err)?;
+    pub fn wav(path: &Path) -> Res<Option<Self>> { Self::head(File::open(path).map_err(err)?, false) }
+    /// A WAV file of another app, without a copy. None also for all that the decoder of the phone does better or says better: a cut file,
+    /// RF64, more than 2 GB or 1 hour, float 64, 8 bits, more than two channels.
+    pub fn straight(file: File) -> Res<Option<Self>> { Self::head(file, true) }
+    fn head(mut file: File, straight: bool) -> Res<Option<Self>> {
+        file.seek(SeekFrom::Start(0)).map_err(err)?;
         let len = file.metadata().map_err(err)?.len();
         let mut head = [0u8; 12];
         if file.read_exact(&mut head).is_err() || !(head.starts_with(b"RIFF") || head.starts_with(b"RF64")) || &head[8..] != b"WAVE" { return Ok(None) }
-        let (mut at, mut fmt, mut data, mut long, mut tempo) = (12u64, None, None, 0u64, None);
+        let (mut at, mut fmt, mut data, mut long, mut tempo, mut cut) = (12u64, None, None, 0u64, None, false);
         while at + 8 <= len {
             let mut h = [0u8; 8];
             file.seek(SeekFrom::Start(at)).map_err(err)?;
@@ -127,7 +131,7 @@ impl Pcm {
                 b"ds64" => long = u64_at(&body(28)?, 8),
                 b"fmt " => fmt = Some(body(40)?),
                 b"acid" => { let b = body(24)?; let t = f32::from_bits(u32_at(&b, 20)); if (30.0..400.0).contains(&t) { tempo = Some(t) } }
-                b"data" => { let size = if size == 0xffff_ffff && long > 0 { long } else { size }; data = Some((at + 8, size.min(len - at - 8))); if fmt.is_some() && size > 0 { at += 8 + size + (size & 1); continue } }
+                b"data" => { let size = if size == 0xffff_ffff && long > 0 { long } else { size }; cut = size > len - at - 8; data = Some((at + 8, size.min(len - at - 8))); if fmt.is_some() && size > 0 { at += 8 + size + (size & 1); continue } }
                 _ => {}
             }
             at += 8 + size + (size & 1);
@@ -137,6 +141,9 @@ impl Pcm {
         if tag == 0xfffe { tag = u16_at(&f, 24) }
         let ok = matches!((tag, bits), (1, 8 | 16 | 24 | 32) | (3, 32 | 64)) && (1..=8).contains(&channels) && (8_000..=192_000).contains(&rate);
         if !ok { return Ok(None) }
+        let step = (channels * bits / 8) as u64;
+        if straight && (cut || size < step || !head.starts_with(b"RIFF") || len > i32::MAX as u64 || channels > 2 || !matches!((tag, bits), (1, 16 | 24 | 32) | (3, 32))
+            || u16_at(&f, 12) as u64 != step || size / step > rate as u64 * 3_600) { return Ok(None) }
         file.seek(SeekFrom::Start(start)).map_err(err)?;
         Ok(Some(Self { file: BufReader::with_capacity(1 << 18, file), start, frames: size / (channels * bits / 8) as u64, left: 0, channels, rate, bits, float: tag == 3, tempo }))
     }
@@ -152,6 +159,8 @@ impl Pcm {
         self.left -= b.len() as u64;
         let mut have = 0;
         while have < b.len() { let n = self.file.read(&mut b[have..]).map_err(err)?; if n == 0 { break } have += n }
+        // The sizes come from the file, so all of it must be there. Another app can stop in the middle.
+        if have < b.len() { return Err("file_unread".into()) }
         let n = have / step;
         let right = if self.channels > 1 { width } else { 0 };
         let one: fn(&[u8]) -> f32 = match (self.float, self.bits) {

@@ -368,3 +368,45 @@ fn a_sound_on_the_disk_plays_like_one_in_memory() {
     assert!(!file.exists());
     let _: &Path = &file;
 }
+
+/// Report 7f5d5c42: import is slow. On Android the core reads a WAV file of another app through its open file: the same sound as from a copy, and no for all that the decoder does better.
+#[cfg(unix)]
+#[test]
+fn a_wav_file_comes_in_straight_from_the_other_app() {
+    use std::os::fd::AsRawFd;
+    let d = Desk::new();
+    let x = band(44_100, 2.0).remove(1);
+    let sound = |r: &Value| std::fs::read(d.dir.join(format!("clips/{}.wav", r["clip"].as_str().unwrap()))).unwrap();
+    let take = |name: &str, bytes: &[u8]| {
+        let file = d.put(name, bytes);
+        let open = std::fs::File::open(d.dir.join(&file)).unwrap();
+        let r = d.raw(json!({"cmd": "clip.import", "fd": open.as_raw_fd(), "name": "x"}));
+        (file, r, open)
+    };
+    let float = |s: f32| s.to_le_bytes().to_vec();
+    for (name, bytes) in [("16", wav16(&x, 44_100)), ("24", wav(&x, 22_050, 1, 24, |s| (((s * 8_388_608.0) as i32) << 8).to_le_bytes()[1..].to_vec())), ("32", wav(&x, 11_025, 1, 32, |s| ((s as f64 * 2_147_483_647.0) as i32).to_le_bytes().to_vec())), ("f32", wav(&x, 96_000, 3, 32, float))] {
+        let (file, got, open) = take(name, &bytes);
+        assert_eq!(got["ok"], true, "{name} {got}");
+        let want = d.cmd(json!({"cmd": "clip.import", "path": d.dir.join(&file), "wav": true, "name": "x"}));
+        assert_eq!(got["result"]["seconds"], want["seconds"]);
+        assert!(sound(&got["result"]) == sound(&want), "{name}: another sound");
+        // The connector's file stays open, and the song does not need it.
+        assert!(open.metadata().is_ok());
+        std::fs::remove_file(d.dir.join(file)).unwrap();
+        assert!(!sound(&got["result"]).is_empty());
+    }
+    let good = wav16(&x, 44_100);
+    let edit = |at: usize, v: &[u8]| { let mut b = good.clone(); b[at..at + v.len()].copy_from_slice(v); b };
+    let kept = std::fs::read_dir(d.dir.join("clips")).unwrap().count();
+    for (name, bytes) in [("cut", good[..good.len() / 2].to_vec()), ("adpcm", edit(20, &2u16.to_le_bytes())), ("rf64", edit(0, b"RF64")), ("three", edit(22, &3u16.to_le_bytes())), ("rate", edit(24, &1_000u32.to_le_bytes())),
+        ("streamed", edit(40, &u32::MAX.to_le_bytes())), ("no size", edit(40, &0u32.to_le_bytes())), ("f64", wav(&x, 48_000, 3, 64, |s| (s as f64).to_le_bytes().to_vec())), ("8", wav(&x, 48_000, 1, 8, |s| vec![(s * 128.0 + 128.0) as u8])), ("no wav", b"ID3 and more bytes".to_vec())] {
+        let (_, got, _open) = take(name, &bytes);
+        assert_eq!((got["ok"].as_bool(), got["error"].as_str()), (Some(false), Some("not_wav")), "{name}");
+    }
+    // Over 2 GB (a file with a hole).
+    let file = d.put("big", &edit(40, &2_200_000_000u32.to_le_bytes()));
+    let open = std::fs::OpenOptions::new().write(true).read(true).open(d.dir.join(file)).unwrap();
+    open.set_len(2_200_000_044).unwrap();
+    assert_eq!(d.no(json!({"cmd": "clip.import", "fd": open.as_raw_fd(), "name": "x"})), "not_wav");
+    assert_eq!(std::fs::read_dir(d.dir.join("clips")).unwrap().count(), kept);
+}

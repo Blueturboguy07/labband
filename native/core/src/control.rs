@@ -191,9 +191,13 @@ impl Engine {
     fn bring(&self, v: &Value) -> Res<(Value, Value)> {
         let lock = || hold(&self.control);
         let one = v["cmd"] == "clip.import";
-        let (dir, first, path) = { let mut c = lock(); (c.dir.join("clips"), c.fresh("file"), if one { PathBuf::from(text(v, "path")?) } else { c.incoming(v)? }) };
+        // `fd`: a WAV file of another app that the connector has open (Android). It stays the connector's: the core reads it through its own copy of the number.
+        let fd = v["fd"].as_i64().filter(|_| one);
+        let (dir, first, path) = { let mut c = lock(); (c.dir.join("clips"), c.fresh("file"), if fd.is_some() { PathBuf::new() } else if one { PathBuf::from(text(v, "path")?) } else { c.incoming(v)? }) };
         // A sound file as regions. WAV files are read here. The connector decodes other files first and gives `rate` and `channels`, and `bits` 16 when the file has whole numbers and not floats.
-        let mut pcm = if if one { v["wav"] != true } else { v["rate"].is_number() } {
+        let mut pcm = if let Some(fd) = fd {
+            bring::Pcm::straight(borrowed(fd)?)?.ok_or("not_wav")?
+        } else if if one { v["wav"] != true } else { v["rate"].is_number() } {
             let (rate, channels) = (num(v, "rate")? as u32, num(v, "channels")? as usize);
             if !(8_000..=192_000).contains(&rate) || !(1..=8).contains(&channels) { return Err("bad_format".into()) }
             bring::Pcm::raw(&path, rate, channels, or(v, "bits", 32.0) as usize)?
@@ -260,6 +264,16 @@ impl Drop for Engine {
     }
 }
 
+/// A second number for a file that another part of the app has open.
+#[cfg(unix)]
+fn borrowed(fd: i64) -> Res<fs::File> {
+    use std::os::fd::{BorrowedFd, RawFd};
+    let fd = RawFd::try_from(fd).ok().filter(|n| *n >= 0).ok_or("bad_file")?;
+    // SAFETY: the connector keeps the file open until the answer is there.
+    unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned().map(fs::File::from).map_err(err)
+}
+#[cfg(not(unix))]
+fn borrowed(_: i64) -> Res<fs::File> { Err("not_wav".into()) }
 fn hold(c: &Mutex<Control>) -> MutexGuard<'_, Control> { c.lock().unwrap_or_else(|p| p.into_inner()) }
 /// How much work a track is for the phone: a tuner is the most, then effects and synths. A plain sound is nothing.
 fn weigh(t: &Value) -> u32 {
