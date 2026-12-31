@@ -8,6 +8,7 @@ import { device, say } from './device'
 import { isPhone, run, shareOut } from './studio'
 import { clipsIn, specOf } from './spec'
 import { fileName, type Format } from './formats'
+import { REAL } from './packs/beats/song'
 import { FX } from './packs/voice/data'
 import { besideSong, openFolders, takeOut } from './folders'
 
@@ -25,9 +26,12 @@ const parse = <T,>(s: string | null): T | null => { try { return s ? JSON.parse(
 /** Every save is a version with its own file. */
 export type Saved = { id: string; name: string; date: number; made: number; revs: { id: string; date: number }[]; tracks: number; seconds: number; tempo: number; key: string; genre?: string; about?: string; forks?: boolean; explicit?: boolean; /** Date of the user's own cover picture. It has its own file. */ cover?: number; /** Date of the deletion. The files stay for 30 days. */ gone?: number }
 const KEEP = 20
-type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'> & { /** 2: written since version 0.1.9, when the reverbs became as soft as in BandLab. 3: since 0.1.16, when the mastering styles got the size of those in BandLab. 4: since 0.1.17, when three compressors got the level of those in BandLab. 5: since 0.1.18, when the other eight got it. 6: since 0.1.25, when a low Intensity of AutoPitch got slow and soft as in BandLab. 7: since 0.1.31, when the AutoPitch style Natural got softer than Classic. */ verbs?: 2 | 3 | 4 | 5 | 6 | 7 }
+type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'> & { /** 2: written since version 0.1.9, when the reverbs became as soft as in BandLab. 3: since 0.1.16, when the mastering styles got the size of those in BandLab. 4: since 0.1.17, when three compressors got the level of those in BandLab. 5: since 0.1.18, when the other eight got it. 6: since 0.1.25, when a low Intensity of AutoPitch got slow and soft as in BandLab. 7: since 0.1.31, when the AutoPitch style Natural got softer than Classic. */ verbs?: 2 | 3 | 4 | 5 | 6 | 7 | typeof REAL_SIGN }
 /** The sign that this version writes. A project file with a higher one is newer than this LabBand. */
 const SIGN = 7
+/** Only in a project file: 7, and a real instrument is in the song. LabBand 0.1.31 would play Electric Keys for it, so there the file must be a newer one. */
+const REAL_SIGN = 7.5
+const hasReal = (s: Song) => s.tracks.some(t => REAL.some(([n]) => n === (t.kind === 'instrument' ? t.data?.inst : t.kind === 'drums' ? t.data?.kit : '')))
 type Session = { song: Song; changed: boolean; older?: boolean; open: boolean; position: number; zoom: number; selected: string | null }
 type Prefs = Pick<Project, 'countInBars' | 'metronome' | 'metVol' | 'snap' | 'settings'>
 const songOf = (p: Project): Song => ({ verbs: SIGN, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
@@ -117,6 +121,7 @@ async function packed(id?: string, rev?: string) {
   if (!isPhone) throw new Error('only_phone')
   const song = id ? parse<Song>(await read(`song-${rev ?? old?.revs[0]?.id}.json`)) : songOf(open)
   if (!song) throw new Error('song_gone')
+  if (song.verbs === SIGN && hasReal(song)) song.verbs = REAL_SIGN
   const name = (id ? old?.name : open.name) ?? 'Untitled', whole: Whole = { name, about: old?.about, genre: old?.genre, cover: old && await loadPicture(old), song }
   const { result } = await run<{ path: string }>('project.pack', { name: fileName(name), text: JSON.stringify(whole), clips: [...new Set(clipsIn(JSON.stringify(song)))] })
   // A share sheet does not open while another app is on the screen.
@@ -145,6 +150,7 @@ export async function importProject(file: string, over = () => false): Promise<s
   try {
     // The sounds have new names here. A sound that was not in the file must not become a sound of another song on this phone.
     const got = parse<{ project: Whole }>(text.replace(/"((?:take|file)-[0-9a-f]+-\d+(?:-\d+)?)"/g, (_, c: string) => `"${sounds[c] ?? 'file-0-0'}"`))?.project ?? null
+    if (got?.song?.verbs === REAL_SIGN) got.song.verbs = SIGN
     if ((got?.song?.verbs ?? 0) > SIGN) throw new Error('project_newer')
     if (!sound(got)) throw new Error('project_damaged')
     if (over()) throw new Error('over')

@@ -167,6 +167,12 @@ await check('a project file is the same song on another phone', async () => {
   await check('a bad file in Spanish', async () => { Object.assign(globalThis.document, { documentElement: {} }); speak('es'); broken = 'import/Año.labband'; try { await bad('in Spanish', /^\u2060?Año\.labband\u2060?: Este archivo de proyecto está dañado/, text) } finally { broken = ''; speak('en') } })
   // Two files right behind each other, as from a chat app: the second one waits, and nothing of it gets lost.
   const two = async (...names: string[]) => { const n = library.get().length; for (const name of names) files.add(`import/${name}`); await Promise.all(names.map(name => add([{ file: `import/${name}`, name }]))); await wait(150); return library.get().length - n }, again = async () => { broken = ''; cancel(); await wait(50) }
+  // Up to 0.1.31 a real instrument became Electric Keys there, without a word. Now such a file is newer than that LabBand (sign 7), and here it is the same song. Other songs still open there.
+  is.equal(JSON.parse(text).song.verbs, 7)
+  for (const [kind, data] of [['instrument', { inst: 'Real Harp' }], ['drums', { kit: 'Real Drum Kit' }]] as const) await check(`a project file with ${Object.values(data)[0]}`, async () => {
+    load({ tracks: [track('a', 'Mine', 1, [], { kind, data })] }); await saveProject('Oro'); await exportProject(); const file = packed.text
+    is.ok(JSON.parse(file).song.verbs > 7); await send(file, 'Oro.labband'); is.equal(project.get().name, 'Oro'); is.deepEqual(project.get().tracks[0].data, data); await exportProject(project.get().file!); is.equal(packed.text, file, 'and it goes on from there')
+  })
   await check('two project files', async () => { is.equal(await two('a.labband', 'b.labband'), 2); is.equal(ui.get().slot, 'library'); await calm('two project files') }); await again()
   await check('a sound behind a project file', async () => { is.equal(await two('a.labband', 'song.wav'), 1); is.deepEqual(rows(), ['ok']) }); await again()
   await check('a sound behind a bad file', async () => { broken = 'import/a.labband'; ui.set({ slot: 'move' }); is.equal(await two('a.labband', 'song.wav'), 0); is.deepEqual([rows(), ui.get().slot], [['ok'], 'move']) }); await again()
