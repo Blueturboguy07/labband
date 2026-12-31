@@ -200,7 +200,7 @@ export function Ruler({ automation, touch = timeline }: { automation?: boolean; 
 }
 
 // Loudness curves of sound files, asked once from the core.
-const curves = new Map<string, { rate: number; values: Uint8Array } | null>(), asked = new Set<string>(), waiting = new Set<() => void>()
+const curves = new Map<string, Curve | null>(), asked = new Set<string>(), waiting = new Set<() => void>()
 /** A region without its file is silent. One message is enough for all of them. */
 let lost = false
 export function useCurve(clip?: string) {
@@ -218,46 +218,67 @@ export const outline = (v: number[]) => `M${v.map((a, i) => `${i} ${-a.toFixed(3
 /** The shape between a line of tops and a line of bottoms. A quiet sound still shows a thin line. */
 const shapeOf = (v: ArrayLike<number>) => { const n = v.length / 2, mid = (i: number) => (v[i * 2] + v[i * 2 + 1]) / 2; let up = '', down = ''; for (let i = 0; i < n; i++) { up += `${i ? 'L' : 'M'}${i} ${(-Math.max(v[i * 2], mid(i) + .006)).toFixed(3)}`; const k = n - 1 - i; down += `L${k} ${(-Math.min(v[k * 2 + 1], mid(k) - .006)).toFixed(3)}` } return up + down + 'Z' }
 const CHUNK = 512
-// Finer pieces of the wave for a large zoom. The core makes each piece once; the newest 600 stay.
-const fine = new Map<string, Float32Array | null>()
-function useEnds(clip: string, from: number, to: number, count: number, on: boolean) {
-  const key = `${clip} ${from.toFixed(4)} ${to.toFixed(4)} ${count}`, [, draw] = useState(0)
+// Finer pieces of the wave for a large zoom. They belong to the sound file, not to a region: piece `k` begins with part k * 512 of the file, and a second has `lod` parts.
+// So after a trim, a cut, a move, a loop, Reverse or a new tempo the same pieces show other parts of themselves: the wave stands still and keeps its detail. The core makes each piece once; the newest 600 stay.
+const fine = new Map<string, Float32Array | null>(), pieceOf = (clip: string, lod: number, k: number) => `${clip} ${lod} ${k}`
+function useEnds(clip: string, lod: number, k: number, on: boolean) {
+  const key = pieceOf(clip, lod, k), [, draw] = useState(0), kept = useRef<[string, Float32Array | null | undefined]>(['', null])
   useEffect(() => {
     if (!on || fine.has(key)) return
     let here = true
-    // A fast scroll leaves the piece before it is needed.
-    const timer = setTimeout(() => engine.ends(clip, from, to, count).then(v => { fine.set(key, v); if (fine.size > 600) fine.delete(fine.keys().next().value!); if (here) draw(n => n + 1) }, () => {}), 40)
+    // A fast scroll leaves the piece before it is needed. One part more than the width, so that two pieces meet.
+    const timer = setTimeout(() => engine.ends(clip, k * CHUNK / lod, (k * CHUNK + CHUNK + 1) / lod, CHUNK + 1).then(v => { fine.set(key, v); if (fine.size > 600) fine.delete(fine.keys().next().value!); if (here) draw(n => n + 1) }, () => {}), 40)
     return () => { here = false; clearTimeout(timer) }
   }, [key, on])
-  return on ? fine.get(key) ?? null : null
+  // A piece on the screen keeps its wave, also when it is not one of the newest 600 any more.
+  if (fine.has(key) || kept.current[0] !== key) kept.current = [key, fine.get(key)]
+  return on ? kept.current[1] ?? null : null
 }
-/** Waveform of a region. Only the pieces near the screen exist; a pinch stretches them and draws new ones at each doubling. */
-function ClipWave({ r, px }: { r: Region; px: number }) {
-  // The pieces count in the time of 120 BPM: there a region has the same place and length at every tempo, so a new tempo draws and asks for nothing.
-  const same = project.use(p => p.tempo) / 120, even = (x: number) => Math.round(x * 1e6) / 1e6, dur = even(r.dur * same), speed = even((r.speed ?? 1) / same), start = r.start * same
-  px = even(px / same)
-  const curve = useCurve(r.clip), [a, b] = useWindow(px * same)
-  const lod = PPS * 2 ** Math.round(Math.log2(px / PPS)), secs = CHUNK / lod
-  const first = Math.max(0, Math.floor((a / px - start) / secs)), last = Math.min(Math.ceil(dur / secs), Math.ceil((b / px - start) / secs))
-  return <>{curve && Array.from({ length: Math.max(0, last - first) }, (_, k) => first + k).map(k => <Chunk key={k} curve={curve} clip={r.clip!} dur={dur} speed={speed} off={r.offset ?? 0} back={!!r.reversed} k={k} lod={lod} secs={secs} px={px} />)}</>
+type Curve = { rate: number; values: Uint8Array }
+/** What a piece shows until the core has made it: the same place from the pieces of other zooms, as fine as there are. Only a place that none of them has comes from the short list of `peaks`. */
+export function standIn(clip: string, lod: number, k: number, curve: Curve, on: boolean, made: { get(key: string): Float32Array | null | undefined } = fine) {
+  const v = new Float32Array(CHUNK * 2 + 2), zooms = [2, 4]
+  for (let z = .5; lod * z >= 20; z /= 2) zooms.push(z)
+  const near = on ? zooms.map(z => ({ z, all: Array.from({ length: Math.max(1, z) }, (_, j) => made.get(pieceOf(clip, lod * z, Math.floor(k * z) + j))) })).filter(x => x.all.some(Boolean)) : []
+  for (let i = 0; i <= CHUNK; i++) {
+    let top = -2, low = 2
+    for (const { z, all } of near) {
+      const at = Math.floor((k * CHUNK + i) * z) - Math.floor(k * z) * CHUNK
+      for (let j = at; j < at + Math.max(1, z); j++) {
+        const n = Math.min(all.length - 1, Math.floor(j / CHUNK)), p = all[n], q = Math.min(CHUNK, j - n * CHUNK) * 2
+        if (!p) { top = -2; break }
+        top = Math.max(top, p[q]); low = Math.min(low, p[q + 1])
+      }
+      if (top > -2) break
+      low = 2
+    }
+    if (top < -1) {
+      const x = Math.floor((k * CHUNK + i) / lod * curve.rate), y = Math.floor((k * CHUNK + i + 1) / lod * curve.rate), lo = Math.max(0, x), hi = Math.min(curve.values.length - 1, Math.max(lo, y - 1))
+      top = 0
+      if (y > 0) for (let j = lo; j <= hi; j++) if (curve.values[j] > top * 255) top = curve.values[j] / 255
+      low = -top
+    }
+    v[i * 2] = top; v[i * 2 + 1] = low
+  }
+  return v
 }
-const Chunk = memo(function Chunk({ curve, clip, dur, speed, off, back, k, lod, secs, px }: { curve: { rate: number; values: Uint8Array }; clip: string; dur: number; speed: number; off: number; back: boolean; k: number; lod: number; secs: number; px: number }) {
-  const from = k * secs, n = Math.min(CHUNK, Math.ceil((dur - from) * lod))
-  // One part more than the width, so that two pieces meet.
-  const place = (s: number) => off + (back ? dur - s : s) * speed, a = place(from), b = place(from + (n + 1) / lod)
-  const real = useEnds(clip, Math.min(a, b), Math.max(a, b), n + 1, lod / speed >= 20) // far out, the short list of `peaks` is enough
-  const d = useMemo(() => {
-    if (real) { if (!back) return shapeOf(real); const turned = new Float32Array(real.length); for (let i = 0; i <= n; i++) { turned[i * 2] = real[(n - i) * 2]; turned[i * 2 + 1] = real[(n - i) * 2 + 1] } return shapeOf(turned) }
-    const at = (s: number) => Math.floor(place(s) * curve.rate)
-    return outline(Array.from({ length: n + 1 }, (_, i) => {
-      const x = at(from + i / lod), y = at(from + (i + 1) / lod), lo = Math.max(0, Math.min(x, y)), hi = Math.min(curve.values.length - 1, Math.max(lo, Math.max(x, y) - 1))
-      let m = 0
-      if (Math.max(x, y) > 0) for (let j = lo; j <= hi; j++) if (curve.values[j] > m) m = curve.values[j]
-      return Math.max(.006, m / 255)
-    }))
-  }, [real, curve, n, from, lod, speed, off, back, dur])
-  return <svg viewBox={`0 -1 ${n} 2`} preserveAspectRatio="none" aria-hidden="true" style={{ left: from * px, width: n / lod * px + .5 }}><path d={d} /></svg>
+/** The wave of a sound file from `from` to `to` (s), or turned around, with `wide` px for each second. Only the pieces between `a` and `b` (px from its left edge) exist; a pinch stretches them and draws new ones at each doubling. */
+export function FileWave({ clip, from, to, back, wide, a, b }: { clip: string; from: number; to: number; back: boolean; wide: number; a: number; b: number }) {
+  const curve = useCurve(clip), w = Math.round(wide * 1e6) / 1e6, lod = PPS * 2 ** Math.round(Math.log2(w / PPS)), secs = CHUNK / lod
+  a = Math.max(0, a) / w; b = Math.min(to - from, b / w)
+  const [x, y] = back ? [to - b, to - a] : [from + a, from + b], first = Math.floor(x / secs + 1e-6), last = Math.ceil(y / secs - 1e-6)
+  return <>{curve && b > a && Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i).map(k => <Chunk key={k} curve={curve} clip={clip} back={back} k={k} lod={lod} left={(back ? to - (k + 1) * secs : k * secs - from) * w} width={secs * w} />)}</>
+}
+const Chunk = memo(function Chunk({ curve, clip, back, k, lod, left, width }: { curve: Curve; clip: string; back: boolean; k: number; lod: number; left: number; width: number }) {
+  const on = lod >= 20, real = useEnds(clip, lod, k, on) // far out, the short list of `peaks` is enough
+  const d = useMemo(() => shapeOf(real ?? standIn(clip, lod, k, curve, on)), [real, curve, clip, lod, k])
+  return <svg viewBox={`0 -1 ${CHUNK} 2`} preserveAspectRatio="none" aria-hidden="true" style={{ left: back ? left - .5 : left, width: width + .5, transform: back ? 'scaleX(-1)' : undefined }}><path d={d} /></svg>
 })
+/** The wave of a region. At another tempo the same second of the file is as wide as before, so nothing is drawn or asked for again. */
+function ClipWave({ r, px }: { r: Region; px: number }) {
+  const [a, b] = useWindow(px), speed = r.speed ?? 1, from = r.offset ?? 0
+  return <FileWave clip={r.clip!} from={from} to={from + r.dur * speed} back={!!r.reversed} wide={px / speed} a={a - r.start * px} b={b - r.start * px} />
+}
 /** Demo shapes of the reference pictures. */
 function DemoWave({ wave, dur }: { wave: Region['wave']; dur: number }) {
   const shape = wave === 'beat' ? [1, .45, .7, .25, .35, .15, .2, .08, .1, .05] : wave === 'melody' ? [.55, .52, .48, .43, .38, .32, .26, .2, .14, .08] : [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]

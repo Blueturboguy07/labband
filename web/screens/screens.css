@@ -49,7 +49,9 @@
 .region.live.full { background: var(--c); }
 .region.live > i { background: color-mix(in srgb, var(--c) 60%, #fff); z-index: 1; }
 .region > i { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--c) 60%, transparent); }
-.region.sel { background: color-mix(in srgb, var(--c) 62%, #000); border: 2px solid var(--text); }
+.region.sel { background: color-mix(in srgb, var(--c) 62%, #000); }
+/* The outline lies on the region. A border of the region itself moved the wave by 2 px and made it lower. */
+.region.sel::after { content: ''; position: absolute; inset: 0; border: 2px solid var(--text); border-radius: inherit; }
 .region.sel svg { fill: color-mix(in srgb, var(--c) 82%, #000); }
 .region .wave, .tk .wave { position: absolute; inset: 0; }
 .region .wave > i, .tk .wave > i { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--c) 60%, transparent); }
@@ -57,7 +59,7 @@
 .region.ghost { opacity: .5; }
 .region.ghost .copy { position: absolute; top: 0; bottom: 0; overflow: hidden; border-left: 1px solid color-mix(in srgb, var(--c) 30%, #000); }
 /* A looped region and its copies have one outline. */
-.region.sel.loops { border-color: transparent; }
+.region.sel.loops::after { display: none; }
 .loopline { position: absolute; top: 0; border: 2px solid var(--text); border-radius: 4px; pointer-events: none; z-index: 1; }
 .fxmark { position: absolute; left: 4px; bottom: 4px; display: none; width: 20px; height: 16px; border-radius: 8px; background: color-mix(in srgb, var(--c) 50%, transparent); color: var(--ink); font: italic 500 13px/16px 'Albert Sans'; letter-spacing: 0; text-align: center; }
 .automark { position: absolute; right: 4px; bottom: 5px; display: flex; }
