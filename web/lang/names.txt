@@ -681,6 +681,7 @@ track muted
 another track solo
 track volume 0
 play line after it
+Kick 2
 Last take: *
 Low Tom 2
 Mid Tom 2

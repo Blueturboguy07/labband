@@ -1,6 +1,6 @@
 // The real instruments: the page and the core have the same names and knobs, and a load or a fault gets words.
 import { strict as is } from 'node:assert'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'vite'
 
 const none = () => {}, events = { addEventListener: none, removeEventListener: none }, wait = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -16,7 +16,7 @@ Object.assign(globalThis, { CapacitorCustomPlatform: { name: 'android', plugins:
 Object.assign(globalThis, events, { window: globalThis, location: { hash: '' }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none, removeItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
-const [{ REAL, REAL_KIT, REAL_PADS, DIALS, keysData, instData }, { GROUPS, DRUMS, exampleOf }, { real }, { specOf }, { emptyProject, project, track, ui }, { midiFile }] =
+const [{ REAL, REAL_KIT, REAL_PADS, padNote, DIALS, keysData, instData }, { GROUPS, DRUMS, exampleOf }, { real }, { specOf }, { emptyProject, project, track, ui }, { midiFile }] =
   await Promise.all(['/packs/beats/song.ts', '/packs/beats/library.ts', '/device.ts', '/spec.ts', '/store.ts', '/midi.ts'].map(f => vite.ssrLoadModule(f)))
 const core = (file: string) => readFileSync(`${import.meta.dirname}/../native/core/src/${file}.rs`, 'utf8'), names: string[] = REAL.map((r: string[]) => r[0])
 
@@ -33,6 +33,12 @@ for (const n of names.filter(n => n !== REAL_KIT)) {
 // The kit: pads with the names of its drums from the kick on, no knobs, and the keys come back after it. Its notes are those of a MIDI file.
 is.equal(exampleOf(REAL_KIT), `play:drums|${REAL_KIT}`)
 is.deepEqual([instData(REAL_KIT).mode, instData(REAL_KIT).oct, DIALS[REAL_KIT], REAL_PADS.length, REAL_PADS[38 - 36], REAL_PADS[46 - 36]], ['grid', 2, undefined, 24, 'Snare', 'Open Hat'])
+// Each pad plays a drum that the pack of the app has, and no two pads play the same one.
+const sounds = `${import.meta.dirname}/../native/sounds/real-drums.pack`
+if (existsSync(sounds)) {
+  const b = readFileSync(sounds), has = new Set([...b.toString('latin1', 12, 12 + b.readUInt32LE(8)).matchAll(/^zone (\d+) (\d+) /gm)].map(m => (is.equal(m[1], m[2]), +m[1]))), pads = REAL_PADS.map((_: string, i: number) => padNote(36 + i))
+  is.deepEqual([pads.filter((m: number) => !has.has(m)), new Set(pads).size, REAL_PADS.filter((n: string) => !n)], [[], 24, []])
+}
 is.deepEqual([instData('Real Harp', REAL_KIT).mode, instData('Real Harp', 'Saw').mode], ['keys', undefined])
 const channel = (inst: string) => { const t = track('t', 'x', 1, [{ id: 'r', start: 0, dur: 4, notes: [{ t: 0, d: 1, m: 38, v: .5 }], wave: 'silent' }], { kind: 'instrument', data: keysData(inst) }); project.set({ tracks: [t] }); return [...midiFile(t)].some((b, i, a) => b === 0x99 && a[i + 1] === 38) }
 is.deepEqual([channel(REAL_KIT), channel('Real Harp')], [true, false], 'channel 10 has the drums'); project.set({ tracks: [] })

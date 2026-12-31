@@ -138,8 +138,10 @@ const WAVE: [string, number][] = [['Cutoff', 1], ['Resonance', 0], ['Attack', 0]
 export const REAL_KIT = 'Real Drum Kit'
 /** The real instruments: recordings in the app (native/sounds; the core has the same names, native/core/src/sampler.rs). The lists show those that this app has: `real` in device.ts. */
 export const REAL: [string, string][] = [['Real Grand Piano', 'Piano'], ['Real Upright Piano', 'Piano'], ['Real Electric Piano', 'Piano'], ['Real Organ', 'Organ'], ['Real Electric Bass', 'Bass'], ['Real Nylon Guitar', 'Guitar'], ['Real Steel Guitar', 'Guitar'], ['Real Electric Guitar', 'Guitar'], ['Real Violins', 'Strings'], ['Real Cellos', 'Strings'], ['Real Solo Violin', 'Strings'], ['Real Pizzicato', 'Strings'], ['Real Harp', 'Strings'], ['Real Trumpet', 'Brass'], ['Real French Horn', 'Brass'], ['Real Trombone', 'Brass'], ['Real Flute', 'Woodwinds'], ['Real Saxophone', 'Woodwinds'], ['Real Choir', 'Choir'], [REAL_KIT, 'Drum Kit']]
-/** Its drums from note 36 on. '' = nothing there. */
-export const REAL_PADS = ['Kick', 'Rim', 'Snare', 'Clap', 'Snare 2', 'Low Tom', 'Closed Hat', 'Low Tom 2', 'Pedal Hat', 'Mid Tom', 'Open Hat', 'Mid Tom 2', 'High Tom', 'Crash', 'High Tom 2', 'Ride', 'China', 'Ride Bell', 'Tambourine', 'Splash', 'Cowbell', 'Crash 2', '', 'Ride 2']
+/** Its drums from note 36 on. */
+export const REAL_PADS = ['Kick', 'Rim', 'Snare', 'Clap', 'Snare 2', 'Low Tom', 'Closed Hat', 'Low Tom 2', 'Pedal Hat', 'Mid Tom', 'Open Hat', 'Mid Tom 2', 'High Tom', 'Crash', 'High Tom 2', 'Ride', 'China', 'Ride Bell', 'Tambourine', 'Splash', 'Cowbell', 'Crash 2', 'Kick 2', 'Ride 2']
+/** The drum of a pad. The recordings have no note 58, so its pad has the second kick, 35. */
+export const padNote = (m: number) => m === 58 ? 35 : m
 /** The knobs of the other real instruments. The core starts with the same numbers (`REAL_DIALS` in synth.rs). */
 const REAL_DIALS: [string, number][] = [['Tone', 1], ['Attack', 0], ['Release', .5]]
 /** The instruments with knobs, and where the knobs start. native/core/src/synth.rs `dialed` gives them their sound. */

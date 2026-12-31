@@ -8,7 +8,7 @@ import { real } from '../../device'
 import { Panel } from '../../screens/Panel'
 import { colorVar } from '../../screens/Timeline'
 import { useTrack } from '../../screens/tracks'
-import { DIALS, HIGH, LOW, NAMES, REAL_KIT, REAL_PADS, SCALES, instData, keys, noteName, setData, touchNote } from './song'
+import { DIALS, HIGH, LOW, NAMES, REAL_KIT, REAL_PADS, SCALES, instData, keys, noteName, padNote, setData, touchNote } from './song'
 import { Head, I, at, bx, pop } from './state'
 import { NoteEditor } from './notes'
 import { KitList } from './browse'
@@ -89,7 +89,7 @@ const steps = (t: Track, n: number, from = 0) => { const k = keys(t), s = SCALES
 function SmartGrid({ t }: { t: Track }) {
   const wide = useWide(), [rows, cols] = wide ? [2, 6] : [6, 4], all = steps(t, rows * cols), root = NAMES.indexOf(keys(t).key), dots = keys(t).scale !== 'Chromatic', kit = keys(t).inst === REAL_KIT, name = (m: number) => kit ? REAL_PADS[m - 36] ?? noteName(m) : noteName(m)
   return <Fingers t={t} className={kit ? 'bx-smart bx-kitpads' : 'bx-smart'} style={{ ...place(t, wide, 10, 151, 11), gridTemplate: `repeat(${rows}, 1fr) / repeat(${cols}, 1fr)` }}>{Array.from({ length: rows }, (_, i) => rows - 1 - i).flatMap(r => Array.from({ length: cols }, (_, c) => { const m = all[r * cols + c]
-    return <i key={m} data-m={ok(m) && name(m) ? m : undefined} aria-label={name(m)} className={['bx-gpad', dots && m % 12 === root && 'root', !dots && !kit && NAMES[m % 12].length > 1 && 'black'].filter(Boolean).join(' ')}>{name(m)}</i> }))}</Fingers>
+    return <i key={m} data-m={ok(m) ? kit ? padNote(m) : m : undefined} aria-label={name(m)} className={['bx-gpad', dots && m % 12 === root && 'root', !dots && !kit && NAMES[m % 12].length > 1 && 'black'].filter(Boolean).join(' ')}>{name(m)}</i> }))}</Fingers>
 }
 function SmartKeys({ t }: { t: Track }) {
   const n = SCALES[keys(t).scale].length, wide = useWide(), rows = wide ? [0] : [2, 1, 0]
