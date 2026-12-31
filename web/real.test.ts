@@ -16,7 +16,7 @@ Object.assign(globalThis, { CapacitorCustomPlatform: { name: 'android', plugins:
 Object.assign(globalThis, events, { window: globalThis, location: { hash: '' }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none, removeItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
-const [{ REAL, REAL_KIT, REAL_PADS, padNote, DIALS, keysData, instData }, { GROUPS, DRUMS, exampleOf }, { real }, { specOf }, { emptyProject, project, track, ui }, { midiFile }] =
+const [{ REAL, REAL_KIT, REAL_PADS, padNote, isDrum, DIALS, keysData, instData }, { GROUPS, DRUMS, exampleOf }, { real }, { specOf }, { emptyProject, project, track, ui }, { midiFile }] =
   await Promise.all(['/packs/beats/song.ts', '/packs/beats/library.ts', '/device.ts', '/spec.ts', '/store.ts', '/midi.ts'].map(f => vite.ssrLoadModule(f)))
 const core = (file: string) => readFileSync(`${import.meta.dirname}/../native/core/src/${file}.rs`, 'utf8'), names: string[] = REAL.map((r: string[]) => r[0])
 
@@ -37,9 +37,14 @@ is.deepEqual([instData(REAL_KIT).mode, instData(REAL_KIT).oct, DIALS[REAL_KIT], 
 const sounds = `${import.meta.dirname}/../native/sounds/real-drums.pack`
 if (existsSync(sounds)) {
   const b = readFileSync(sounds), has = new Set([...b.toString('latin1', 12, 12 + b.readUInt32LE(8)).matchAll(/^zone (\d+) (\d+) /gm)].map(m => (is.equal(m[1], m[2]), +m[1]))), pads = REAL_PADS.map((_: string, i: number) => padNote(36 + i))
-  is.deepEqual([pads.filter((m: number) => !has.has(m)), new Set(pads).size, REAL_PADS.filter((n: string) => !n)], [[], 24, []])
+  is.deepEqual([[...Array(128).keys()].filter(m => isDrum(m) !== has.has(m)), new Set(pads).size, REAL_PADS.filter((n: string) => !n)], [[], 24, []])
 }
-is.deepEqual([instData('Real Harp', REAL_KIT).mode, instData('Real Harp', 'Saw').mode], ['keys', undefined])
+is.deepEqual([instData('Real Harp', { inst: REAL_KIT }).mode, instData('Real Harp', { inst: 'Saw' }).mode], ['keys', undefined])
+// The key and the scale of the track come back after the kit, also when the person chose the kit two times or turned its pads.
+{ let k = { ...keysData('Saw'), key: 'F♯', scale: 'Minor' }; for (const [inst, turn] of [[REAL_KIT, { key: 'D' }], [REAL_KIT, {}], ['Real Harp', {}]] as const) k = { ...k, ...instData(inst, k), ...turn }
+  is.deepEqual([k.inst, k.mode, k.key, k.scale, k.kept], ['Real Harp', 'keys', 'F♯', 'Minor', undefined]); is.deepEqual([keysData(REAL_KIT).key, instData(REAL_KIT, k).key, instData('Saw', k).key], ['C', 'C', undefined]) }
+// No pad and no key of the kit plays another drum than its own.
+for (let m = 0; m < 128; m++) is.equal(isDrum(m), m >= 35 && m < 60 && m !== 58, `note ${m}`)
 const channel = (inst: string) => { const t = track('t', 'x', 1, [{ id: 'r', start: 0, dur: 4, notes: [{ t: 0, d: 1, m: 38, v: .5 }], wave: 'silent' }], { kind: 'instrument', data: keysData(inst) }); project.set({ tracks: [t] }); return [...midiFile(t)].some((b, i, a) => b === 0x99 && a[i + 1] === 38) }
 is.deepEqual([channel(REAL_KIT), channel('Real Harp')], [true, false], 'channel 10 has the drums'); project.set({ tracks: [] })
 

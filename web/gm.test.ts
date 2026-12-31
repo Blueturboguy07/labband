@@ -37,7 +37,7 @@ is.equal(want.length, 128)
 is.deepEqual(await bring(...all), want.map((n, p) => n === _ ? was(p) : `Real ${n}`))
 // Each file that goes out has the program that came in, until the person takes another instrument.
 is.deepEqual(project.get().tracks.map((t: unknown) => programs(t)), all.map((_, p) => [[0, p]]))
-const first = project.get().tracks[26]; setData(first.id, instData('Real Harp', 'Real Electric Guitar')); is.deepEqual(programs(project.get().tracks[26]), [[0, 46]])
+const first = project.get().tracks[26]; setData(first.id, instData('Real Harp', { inst: 'Real Electric Guitar' })); is.deepEqual(programs(project.get().tracks[26]), [[0, 46]])
 is.deepEqual(programs(track('n', 'x', 1, [], { kind: 'instrument', data: instData('Saw') })), [], 'a sound that no program names')
 // Low strings and low brass. A file without programs: the names of its tracks. One name for all is the name of the song.
 is.deepEqual(await bring(line(48, [43, 50]), line(61, [41, 48]), line(48, [48, 67])), ['Real Cellos', 'Real Trombone', 'Real Violins'])

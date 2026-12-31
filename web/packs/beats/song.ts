@@ -125,7 +125,7 @@ export function touchWheel(t: Track, k: 0 | 1, v: number, when = performance.now
 }
 
 // Virtual instrument
-export type Keys = { inst: string; key: string; scale: string; oct: number; mode: 'keys' | 'grid' | 'smart'; /** The knobs of the instrument (DIALS). */ dials?: number[]; /** The General MIDI program that an imported track came with, until the person takes another instrument. */ gm?: number }
+export type Keys = { inst: string; key: string; scale: string; oct: number; mode: 'keys' | 'grid' | 'smart'; /** The knobs of the instrument (DIALS). */ dials?: number[]; /** The General MIDI program that an imported track came with, until the person takes another instrument. */ gm?: number; /** The key and the scale from before the real kit. */ kept?: [key: string, scale: string] }
 const KEYS: Keys = { inst: 'Studio Grand', key: 'C', scale: 'Chromatic', oct: 3, mode: 'keys' }
 export const keys = (t: Track): Keys => data(t, KEYS)
 export const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
@@ -142,6 +142,8 @@ export const REAL: [string, string][] = [['Real Grand Piano', 'Piano'], ['Real U
 export const REAL_PADS = ['Kick', 'Rim', 'Snare', 'Clap', 'Snare 2', 'Low Tom', 'Closed Hat', 'Low Tom 2', 'Pedal Hat', 'Mid Tom', 'Open Hat', 'Mid Tom 2', 'High Tom', 'Crash', 'High Tom 2', 'Ride', 'China', 'Ride Bell', 'Tambourine', 'Splash', 'Cowbell', 'Crash 2', 'Kick 2', 'Ride 2']
 /** The drum of a pad. The recordings have no note 58, so its pad has the second kick, 35. */
 export const padNote = (m: number) => m === 58 ? 35 : m
+/** The kit has a drum for this note. For another one it would play the next drum, so no pad and no key has it. */
+export const isDrum = (m: number) => m >= 35 && m <= 59 && m !== 58
 /** The knobs of the other real instruments. The core starts with the same numbers (`REAL_DIALS` in synth.rs). */
 const REAL_DIALS: [string, number][] = [['Tone', 1], ['Attack', 0], ['Release', .5]]
 /** The instruments with knobs, and where the knobs start. native/core/src/synth.rs `dialed` gives them their sound. */
@@ -152,8 +154,8 @@ export const DIALS: Record<string, [string, number][]> = {
   ...Object.fromEntries(REAL.filter(r => r[0] !== REAL_KIT).map(r => [r[0], REAL_DIALS])),
 }
 const OCTAVES: [RegExp, number][] = [[/808|Rewind|Sub Drop/, 1], [/Bass|Cello|Real (Trombone|Drum)/, 2], [/Code|5th|Lead|Saw|Square|Sine|Triangle|Violin|Real (Trumpet|Flute)/, 4]]
-/** A new instrument brings its knobs, and the keyboard goes to its octave. The real kit has pads with the names of its drums; after it (`was`) the keys come back. */
-export const instData = (inst: string, was = ''): Partial<Keys> & { inst: string } => ({ inst, gm: undefined, dials: DIALS[inst]?.map(d => d[1]), oct: OCTAVES.find(([x]) => x.test(inst))?.[1] ?? 3, ...inst === REAL_KIT ? { mode: 'grid', key: 'C', scale: 'Chromatic' } : was === REAL_KIT ? { mode: 'keys' } : {} })
+/** A new instrument brings its knobs, and the keyboard goes to its octave. The real kit has pads with the names of its drums; after it the keys come back, with the key and the scale from before. `was`: what the track had. */
+export const instData = (inst: string, was: Partial<Keys> = {}): Partial<Keys> & { inst: string } => ({ inst, gm: undefined, dials: DIALS[inst]?.map(d => d[1]), oct: OCTAVES.find(([x]) => x.test(inst))?.[1] ?? 3, ...inst === REAL_KIT ? { mode: 'grid', key: 'C', scale: 'Chromatic', kept: was.inst === REAL_KIT ? was.kept : was.key && was.scale ? [was.key, was.scale] : undefined } : was.inst === REAL_KIT ? { mode: 'keys', kept: undefined, ...was.kept && { key: was.kept[0], scale: was.kept[1] } } : {} })
 export const keysData = (inst: string): Keys => ({ ...KEYS, ...instData(inst) })
 export const newKeys = (inst: string) => { addTrack('Instrument', 'instrument', { data: keysData(inst) }); ui.set({ screen: 'studio', slot: 'virtualInstruments', trackView: null, mixer: false }) }
 
