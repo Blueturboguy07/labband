@@ -1,10 +1,24 @@
 //! The finished sounds of a song have a limit on the disk, and a sound that the phone cannot read is not made again and again.
+//! A song with a new tempo needs almost no memory.
 use serde_json::{json, Value};
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use studio_core::Engine;
+
+/// The memory that the program has now, and the most since `TOP` was set.
+struct Count;
+static NOW: AtomicUsize = AtomicUsize::new(0);
+static TOP: AtomicUsize = AtomicUsize::new(0);
+unsafe impl GlobalAlloc for Count {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 { TOP.fetch_max(NOW.fetch_add(l.size(), Relaxed) + l.size(), Relaxed); System.alloc(l) }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) { NOW.fetch_sub(l.size(), Relaxed); System.dealloc(p, l) }
+}
+#[global_allocator]
+static A: Count = Count;
 
 /// `umask` below is for the whole program, so these tests run one after the other.
 static ONE: Mutex<()> = Mutex::new(());
@@ -92,4 +106,26 @@ fn a_sound_that_cannot_be_loaded_is_not_made_again_and_again() {
     unsafe { umask(old); }
     assert_eq!(end.unwrap(), (0, 1));
     assert!(p.files().is_empty());
+}
+
+#[test]
+fn a_new_tempo_needs_little_memory() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let p = Phone::new("tempo");
+    let path = p.dir.join("in.f32");
+    // 40 s in stereo: 15 MB.
+    std::fs::write(&path, (0..48_000 * 80).flat_map(|i| ((i as f32 * 0.03).sin() * 0.2).to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+    let clip = p.cmd(json!({"cmd": "clip.import", "path": path, "rate": 48_000, "channels": 2, "name": "Tone"}))["clip"].clone();
+    for semis in [0.0, 3.0] {
+        let before = NOW.load(Relaxed);
+        TOP.store(before, Relaxed);
+        for tempo in [121.0, 122.0, 90.0] {
+            // Each track has its own speed, so none of them can share a sound.
+            let tracks: Vec<Value> = (0..6).map(|i| { let speed = tempo / 120.0 + i as f64 * 0.01; json!({"id": format!("t{i}"), "vol": 0.2, "audio": [{"clip": clip, "at": 0, "dur": 40.0 / speed, "speed": speed, "semis": semis}]}) }).collect();
+            p.cmd(json!({"cmd": "session.set", "song": {"beat": 0.5, "beats": 4, "master": 0.6, "end": 40.0, "tracks": tracks}}));
+        }
+        let most = (TOP.load(Relaxed) - before) >> 20;
+        println!("{semis} notes: at most {most} MB");
+        assert!(most < 12, "six sounds of 15 MB need {most} MB of memory at a new tempo");
+    }
 }

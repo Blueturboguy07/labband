@@ -950,6 +950,35 @@ fn stretch_gives_the_sound_of_the_plain_way() {
     } }
 }
 
+/// A song mixes the pieces of a stretched sound when it plays. A long sound with another pitch is on the disk, without a name.
+#[test]
+fn a_stretched_sound_that_is_not_written_is_the_same() {
+    let dir = std::env::temp_dir().join(format!("studio-moved-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut seed = 7u32;
+    // 11 s in stereo are more than 4 MB.
+    let two: Vec<f32> = (0..48_000 * 11).flat_map(|i| {
+        let t = i as f32 / 48_000.0; seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let x = 0.2 * (t * 1382.3).sin() + (seed as f32 / u32::MAX as f32 - 0.5) * (-(t % 0.25) * 30.0).exp();
+        [x, x * 0.7 + 0.1 * (t * 511.0).sin()]
+    }).collect();
+    for (audio, stereo) in [(two[..192_000].to_vec(), true), (two[..96_000].to_vec(), false), (two, true)] {
+        let c = std::sync::Arc::new(synth::Clip { audio: audio.into(), stereo });
+        for (speed, semis) in [(1.0, 0.0), (0.3, 0.0), (120.0 / 121.0, 0.0), (4.0, 0.0), (1.0, 0.03), (0.8, 5.0), (1.5, -7.0), (1.0, 24.0), (2.0, -24.0), (2.0, 12.0)] {
+            let (full, short) = (clip::stretch(&c, speed, semis), clip::moved(&c, speed, semis, None, &dir));
+            assert_eq!(full.frames(), short.frames());
+            let bad = (-3..full.frames() as i64 + 3).rev().find(|i| full.at(*i) != short.at(*i));
+            assert_eq!(bad, None, "speed {speed}, {semis} notes, stereo {stereo}");
+            // The next speed takes the sound with this pitch again.
+            let same = short.audio.as_moved().and_then(|m| m.pitched());
+            assert_eq!(same.is_some(), semis != 0.0 && speed != 2.0 || semis == -24.0, "speed {speed}, {semis} notes");
+            assert!(same.is_none_or(|s| s.audio.on_disk() == (s.audio.len() * 4 > 4 << 20)));
+        }
+    }
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "a file is left");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn stretch_keeps_the_pitch_and_shift_keeps_the_time() {
     let c = synth::Clip { audio: ((0..96_000).map(sine(330.0)).collect::<Vec<f32>>()).into(), stereo: false };
