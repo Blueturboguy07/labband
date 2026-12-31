@@ -25,6 +25,9 @@ assert.doesNotMatch(read('screens/screens.css'), /\.song:has\(/, 'a new region w
 // A tab with a fixed place lies over its neighbour when the words are long and the text of the phone is large ("Explorar" over "Packs").
 assert.doesNotMatch(read('packs/beats/browse.tsx'), /`bx-tab [^>]*style=\{/, 'tabs stand in a row')
 
+// On a screen of 360 x 640 the knob of AutoPitch lay over the button for key and scale, and a tap on it did nothing.
+assert.match(read('packs/voice/voice.css'), /\.vx-key, \.vx-key \+ \.vx-round \{ z-index: 1; \}/, 'the button for key and scale lies over the knob')
+
 // Report 4daf7a85: more colors for tracks. The seven of BandLab stay as they are. On each of ours white text is easy to read, its wave shows on its region as well as with those seven, and no two of all look the same.
 const colorsOf = (kind: string) => [...theme.matchAll(new RegExp(`--${kind}-(\\d+): #([0-9a-f]{6});`, 'g'))].map(m => [+m[1], m[2].match(/../g)!.map(x => parseInt(x, 16) / 255)] as const), tracks = colorsOf('track')
 const line = (v: number) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, shine = (c: number[]) => .05 + .2126 * line(c[0]) + .7152 * line(c[1]) + .0722 * line(c[2])
