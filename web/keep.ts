@@ -103,9 +103,15 @@ export async function exportSaved(id: string, rev: string | undefined, format: F
 }
 /** What stands in a project file beside its sounds. */
 type Whole = Pick<Saved, 'name' | 'about' | 'genre'> & { cover?: string; song: Song }
-let packing: Promise<void> | null = null
-/** "Export Project": the song with all its sounds in one file (native/core/src/pack.rs). Another phone opens it as the same song. Without `id` the open song. */
-export const exportProject = (id?: string, rev?: string) => packing ??= (async () => {
+let packing: { of: string; done: Promise<void> } | null = null
+/** "Export Project": the song with all its sounds in one file (native/core/src/pack.rs). Another phone opens it as the same song. Without `id` the open song. A second tap waits for the same file, another song comes after it. */
+export const exportProject = (id?: string, rev?: string) => {
+  const of = `${id} ${rev}`, before = packing
+  if (before?.of === of) return before.done
+  const now = packing = { of, done: (before?.done.catch(() => {}) ?? Promise.resolve()).then(() => packed(id, rev)).finally(() => { if (packing === now) packing = null }) }
+  return now.done
+}
+async function packed(id?: string, rev?: string) {
   const open = project.get(), old = saved.find(s => s.id === (id ?? open.file))
   if (/recording|countin/.test(open.transport)) throw new Error('recording')
   if (!isPhone) throw new Error('only_phone')
@@ -116,7 +122,7 @@ export const exportProject = (id?: string, rev?: string) => packing ??= (async (
   // A share sheet does not open while another app is on the screen.
   if (document.hidden) await new Promise<void>(r => document.addEventListener('visibilitychange', () => r(), { once: true }))
   await shareOut({ path: result.path })
-})().finally(() => { packing = null })
+}
 /** The same with the words on the screen. */
 export async function sendProject(id?: string, rev?: string) {
   ui.set({ toast: 'Exporting...' })

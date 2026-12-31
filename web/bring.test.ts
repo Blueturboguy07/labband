@@ -170,6 +170,13 @@ await check('a project file is the same song on another phone', async () => {
   await check('two project files', async () => { is.equal(await two('a.labband', 'b.labband'), 2); is.equal(ui.get().slot, 'library'); await calm('two project files') }); await again()
   await check('a sound behind a project file', async () => { is.equal(await two('a.labband', 'song.wav'), 1); is.deepEqual(rows(), ['ok']) }); await again()
   await check('a sound behind a bad file', async () => { broken = 'import/a.labband'; ui.set({ slot: 'move' }); is.equal(await two('a.labband', 'song.wav'), 0); is.deepEqual([rows(), ui.get().slot], [['ok'], 'move']) }); await again()
+  // Another song waits for the end of the first export. Before, the person got the first song two times and the second one never.
+  await check('two exports', async () => {
+    const other = await saveProject('Otra'), mine = library.get()[0].id === other ? other : '', got: string[] = [], pack = core['project.pack']
+    core['project.pack'] = async v => { got.push(v.name); await wait(20); return pack(v) }
+    try { await Promise.all([exportProject(id), exportProject(id), exportProject(mine)]) } finally { core['project.pack'] = pack }
+    is.deepEqual(got, ['Año', 'Otra'])
+  })
   // Words without a track are a song too. A ZIP or a project file from the Studio puts them into the Library.
   await check('words without a track', async () => {
     load({ lyrics: 'my only words' }); ui.set({ screen: 'studio', slot: 'import' }); importPage(); is.equal(ui.get().slot, 'move'); await send(text)
