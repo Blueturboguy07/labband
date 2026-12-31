@@ -40,8 +40,11 @@ const all = { Ratio: '8: 1', Input: 17.5, Output: -3.2, Attack: 2.4, Release: 7.
 is.deepEqual(first('BL 1176', 'Compressor', bl()), { name: 'BL 1176', on: true, vals: all, doubts: {}, from: [0], notes: [] })
 is.equal(first('BL 1176', 'Compressor', bl(), { on: false }).on, false, 'an effect that is off stays off')
 // The name of an effect that is off is dim. The reader took a part of the ground at its left too (seen with "Delta Driver").
-const dim = shot('BL 1176', 'Compressor', bl(), { on: false }), dimName = dim.lines[0] as { x: number; w: number }; dimName.x -= .08; dimName.w += .08
-is.deepEqual(chainOf([page(dim)]).chain.map((e: { on: boolean; vals: object }) => [e.on, e.vals]), [[false, all]], 'a wide box around the name is no cut side')
+// On a narrow phone it took the info button into the name ("Chorus Ensemble", "Multi Amp Pro").
+for (const more of [.08, .13]) {
+  const dim = shot('BL 1176', 'Compressor', bl(), { on: false }), dimName = dim.lines[0] as { x: number; w: number }; dimName.x -= more; dimName.w += more
+  is.deepEqual(chainOf([page(dim)]).chain.map((e: { on: boolean; vals: object }) => [e.on, e.vals]), [[false, all]], 'a wide box around the name is no cut side')
+}
 // A wide phone (430 points): the round info button stands nearer to the switch, as a part of the width.
 for (const on of [true, false]) {
   const wide = shot('BL 1176', 'Compressor', bl(), { on }), { width, data } = wide.gray, k = width / 402
