@@ -91,9 +91,14 @@ shelf.set({ presets: [{ name: 'Shots', tab: 'My Presets', text: '', chain: chain
 is.deepEqual(s.chainFor('my/Shots').map((l: { name: string; on: boolean }) => [l.name, l.on]), [['BL 1176', true], ['EZ EQ', false]])
 is.deepEqual(s.chainFor('my/Shots')[0].vals, all)
 // The person goes back while LabBand reads, and chooses other pictures: the first round stops. On an iPhone each picture opens one time, so it would take pictures of the second round.
-const { takeShots } = await vite.ssrLoadModule('/shots.ts'), rounds: string[] = []
+const { takeShots, canRead } = await vite.ssrLoadModule('/shots.ts'), rounds: string[] = []
 Object.assign(globalThis, { __shots: [{}, {}, {}] })
 await Promise.all([takeShots(12, (n: number) => rounds.push(`first ${n}`)), takeShots(12, (n: number) => rounds.push(`second ${n}`))])
 is.deepEqual([rounds.filter(r => r > 'first 1' && r < 'second'), rounds.filter(r => r > 'second')], [[], ['second 1', 'second 2', 'second 3']])
+// Android: the button shows only on a phone that has the reader (the plugin).
+Object.assign(globalThis, { __shots: undefined, androidBridge: {} })
+is.equal(canRead(), false, 'an Android phone without the reader')
+Object.assign((globalThis as unknown as { Capacitor: object }).Capacitor, { PluginHeaders: [{ name: 'Shots', methods: [] }] })
+is.equal(canRead(), true, 'an Android phone with the reader')
 console.log('shots: ok')
 await vite.close()
