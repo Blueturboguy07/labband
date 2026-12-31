@@ -15,11 +15,13 @@ declare global { interface Window { /** Tests only: the answers of `read`. */ __
 /** This phone can read a picture. Android has no reader yet. */
 export const canRead = () => isIphone || !!window.__shots
 
+let round = 0
 export type Taken = { shot: Shot; picture: string }
 /** Null: this picture did not open. `tell` comes before each picture. An empty list: the person chose nothing. */
 export async function takeShots(most: number, tell: (now: number, all: number) => void): Promise<(Taken | null)[]> {
-  const { count } = await plugin.pick({ most }), list: (Taken | null)[] = []
-  for (let index = 0; index < count; index++) {
+  const me = ++round, { count } = await plugin.pick({ most }), list: (Taken | null)[] = []
+  // A new choice ends the one before: the phone has only the new pictures, and gives each one time.
+  for (let index = 0; index < count && me === round; index++) {
     tell(index + 1, count)
     list.push(await plugin.read({ index }).then(async ({ lines, picture }) => ({ picture, shot: { lines, gray: await gray(picture) } })).catch(() => null))
   }

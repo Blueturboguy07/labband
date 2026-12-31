@@ -90,5 +90,10 @@ const { chain } = chainOf([same, page(shot('EZ EQ', 'Equalizer', ez([['High Pass
 shelf.set({ presets: [{ name: 'Shots', tab: 'My Presets', text: '', chain: chain.map((e: { name: string; vals: object; on: boolean }) => e.on ? [e.name, e.vals] : [e.name, e.vals, false]), mine: true, tile: 1 }] })
 is.deepEqual(s.chainFor('my/Shots').map((l: { name: string; on: boolean }) => [l.name, l.on]), [['BL 1176', true], ['EZ EQ', false]])
 is.deepEqual(s.chainFor('my/Shots')[0].vals, all)
+// The person goes back while LabBand reads, and chooses other pictures: the first round stops. On an iPhone each picture opens one time, so it would take pictures of the second round.
+const { takeShots } = await vite.ssrLoadModule('/shots.ts'), rounds: string[] = []
+Object.assign(globalThis, { __shots: [{}, {}, {}] })
+await Promise.all([takeShots(12, (n: number) => rounds.push(`first ${n}`)), takeShots(12, (n: number) => rounds.push(`second ${n}`))])
+is.deepEqual([rounds.filter(r => r > 'first 1' && r < 'second'), rounds.filter(r => r > 'second')], [[], ['second 1', 'second 2', 'second 3']])
 console.log('shots: ok')
 await vite.close()
