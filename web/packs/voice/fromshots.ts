@@ -167,7 +167,7 @@ export const keysOf = (name: string): string[] => ONE_KNOB.has(name) ? ['amount'
 export function page(shot: Shot): Page {
   const all = spots(shot), g = shot.gray, as = (name: string) => settings(name, all, g), nothing = (why: Why): Page => ({ part: null, rows: new Set(), why, as })
   // The name stands in the middle, and its group below it.
-  const below = (l: Spot) => all.find(o => CATS.has(o.f) && o.cy - l.cy > .025 && o.cy - l.cy < .1 && Math.abs(o.mid - l.mid) < .05)
+  const below = (l: Spot) => all.find(o => CATS.has(o.f) && o.cy - l.cy > .025 && o.cy - l.cy < .1 && Math.abs(o.mid - l.mid) < .08)
   const plain = (s: string) => fold(s).replace(/\+/g, ''), central = all.filter(l => Math.abs(l.mid - .5) < .12), titles = central.filter(l => NAMES.some(n => plain(n) === plain(l.t)))
   const rowsOf = (part: Part) => new Set(Object.keys(part.vals))
   const get = all.map(l => /^Get access to (.+?) and other/i.exec(l.t)?.[1]).find(n => n && NAMES.some(x => fold(x) === fold(n))), locked = !!get || all.some(l => /^getmembersh/i.test(l.t.replace(/\s/g, '')))

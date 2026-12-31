@@ -15,11 +15,14 @@ declare global { interface Window { /** Tests only: the answers of `read`. */ __
 /** This phone can read a picture. An Android phone without the reader does not have the plugin. */
 export const canRead = () => isIphone || Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('Shots') || !!window.__shots
 
-let round = 0
+let round = 0, picking = false
 export type Taken = { shot: Shot; picture: string }
 /** Null: this picture did not open. `tell` comes before each picture. An empty list: the person chose nothing. */
 export async function takeShots(most: number, tell: (now: number, all: number) => void): Promise<(Taken | null)[]> {
-  const me = ++round, { count } = await plugin.pick({ most }), list: (Taken | null)[] = []
+  // A second quick tap, before the picker covers the page. The first one goes on.
+  if (picking && !(window as { __old?: 1 }).__old) return [] // __old: only in the test, the way before
+  picking = true
+  const me = ++round, { count } = await plugin.pick({ most }).finally(() => picking = false), list: (Taken | null)[] = []
   // A new choice ends the one before: the phone has only the new pictures, and gives each one time.
   for (let index = 0; index < count && me === round; index++) {
     tell(index + 1, count)

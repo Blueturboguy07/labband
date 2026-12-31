@@ -67,6 +67,19 @@ jobs:
         run: |
           cat $(find android/app/build/intermediates/merged_manifest*/release -name AndroidManifest.xml | head -1)
           cd android && ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath | grep -E "gms|mlkit|firebase|datatransport|odml" | sort -u
+      - if: always()
+        run: |
+          mkdir audit dex; unzip -q android/app/build/outputs/apk/release/app-release*.apk 'classes*.dex' 'lib/arm64-v8a/*' -d dex
+          D=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          for d in dex/classes*.dex; do $D/dexdump -d $d; done | python3 scripts/netaudit.py > audit/net.txt
+          readelf -W --dyn-syms dex/lib/arm64-v8a/libmlkit_google_ocr_pipeline.so | grep UND > audit/so.txt
+          wc -l audit/*
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: audit
+          path: audit
+          retention-days: 3
       - uses: actions/upload-artifact@v7
         with:
           name: sound-test-android-debug
@@ -95,9 +108,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: x86, api: 34, target: default, abi: '' }
-          - { name: arm64-34, api: 34, target: google_apis, abi: arm64-v8a }
-          - { name: arm64-36, api: 36, target: google_apis, abi: arm64-v8a }
+          - { name: walk-34, api: 34, target: default, arm: '' }
+          - { name: walk-36, api: 36, target: google_apis, arm: '' }
+          - { name: walk-36-16k, api: 36, target: google_apis_ps16k, arm: arm64-v8a }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -121,7 +134,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
           script: scripts/eval.sh apk/app-debug.apk apk/app-debug-androidTest.apk eval
         env:
-          ABI: ${{ matrix.abi }}
+          ARM: ${{ matrix.arm }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
