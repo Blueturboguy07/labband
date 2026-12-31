@@ -274,7 +274,7 @@ await check('the note editor: box, velocity, zoom and Snap', async () => {
 
 // Report bf332a5d: the zoom of the note editor jumped. The notes got their new place one picture before their new width, and at the end the first finger put them back to the place from before the zoom.
 await check('two fingers zoom: what is between them stays there, and nothing jumps at the end', async () => {
-  const [{ NoteEditor }, { timeline }] = await Promise.all(['/packs/beats/notes.tsx', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), wait = (ms: number) => new Promise(r => setTimeout(r, ms)), { clock } = store
+  const [{ NoteEditor }, { timeline, useWindow }] = await Promise.all(['/packs/beats/notes.tsx', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), wait = (ms: number) => new Promise(r => setTimeout(r, ms)), { clock } = store
   start(); song.newKeys('Saw'); project.set({ snap: false }); clock.set(4) // beat 8 is in the middle, at 234 px
   const at = track(), fresh = () => store.editTrack(at.id, { regions: [{ id: 'r', start: 0, dur: 16, wave: 'silent', notes: [{ t: 8, d: 1, m: 60, v: .8 }] }] })
   fresh(); project.set({ past: [] })
@@ -296,8 +296,11 @@ await check('two fingers zoom: what is between them stays there, and nothing jum
   // The song: the play line is the fixed place. The zoom begins without a jump, and the song does not slide on.
   clock.set(20); ui.set({ zoom: 1 })
   const touch = (id: number, px: number) => timeline.onPointerDown(finger('pointerdown', id, px, performance.now(), { target: { closest: () => null } }))
-  touch(1, 100); touch(2, 200); send('move', 2, 211); await wait(40); is.ok(ui.get().zoom > 1 && ui.get().zoom < 1.02, `the first step: ${ui.get().zoom}`)
-  send('move', 2, 320); await wait(40); is.equal(ui.get().zoom, 2); send('up', 2, 320)
+  /** The part of the song that is drawn: from and to, in widths of the screen around the play line. */
+  const drawn = () => { const px = 40 * ui.get().zoom, w = 411, [a, b] = open(() => useWindow(px)).draw(); return [a, b].map(x => (x - clock.get() * px) / w) }
+  is.equal(drawn()[1] - drawn()[0], 3)
+  touch(1, 100); touch(2, 200); send('move', 2, 211); await wait(40); { const [a, b] = drawn(); is.ok(a <= -.5 && b >= .5 && b - a < 1.3, `a zoom draws only the screen: ${a} to ${b}`) } is.ok(ui.get().zoom > 1 && ui.get().zoom < 1.02, `the first step: ${ui.get().zoom}`)
+  send('move', 2, 320); await wait(40); is.equal(ui.get().zoom, 2); send('up', 2, 320); is.equal(+(drawn()[1] - drawn()[0]).toFixed(3), 3, 'then all of it again')
   for (const px of [96, 92, 88]) { await wait(8); send('move', 1, px) } send('up', 1, 88); const there = clock.get(); await wait(60); is.equal(clock.get(), there, 'the song stands still')
 })
 
@@ -309,7 +312,7 @@ await check('a double tap on a region, and Save without a change', async () => {
   const opened = (id: string, pause: number) => {
     ui.set({ slot: null, panel: null, trackView: null, also: [] }); project.set({ selectedRegion: null, selectedTrack: pad }); bx.reset()
     const t = project.get().tracks.find((t: any) => t.id === id), c = open(() => (RegionBox as any).type({ r: t.regions[0], t, px: 40, sel: project.get().selectedRegion === t.regions[0].id, more: false, shown: false }))
-    for (const time of [1000, 1100 + pause]) { const b = all(c.draw()).find(e => e.type === 'button')!, e = { stopPropagation: none, preventDefault: none }; b.props.onPointerDown(finger('pointerdown', 1, 50, time, e)); page.dispatchEvent(finger('pointerup', 1, 50, time + 50)); b.props.onClick(finger('click', 1, 50, time + 50, e)) }
+    for (const time of [1000, 1100 + pause]) { const b = all(c.draw()).find(e => e.type === 'button')!, e = { stopPropagation: none, preventDefault: none, target: { closest: () => null } }; b.props.onPointerDown(finger('pointerdown', 1, 50, time, e)); page.dispatchEvent(finger('pointerup', 1, 50, time + 50)); b.props.onClick(finger('click', 1, 50, time + 50, e)) }
     return [ui.get().slot, ui.get().trackView, bx.get().mode, project.get().selectedRegion]
   }
   is.deepEqual(opened(keys.id, 100), ['virtualInstruments', null, 'midi', 'k'], 'notes'); is.deepEqual(opened(voice.id, 100), [null, voice.id, 'keys', 'v'], 'a sound')

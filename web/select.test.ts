@@ -23,14 +23,14 @@ const events = { addEventListener: (n: string, f: () => void) => { if (!hear.has
 Object.assign(globalThis, events, { window: globalThis, innerWidth: 402, innerHeight: 874, location: { hash: '' }, DOMRect: class { left = 0; right = 402; width = 402 }, requestAnimationFrame: () => 0, cancelAnimationFrame: none, document: { addEventListener: none, removeEventListener: none, hidden: false, querySelector: () => null, documentElement: { style: {}, classList: { toggle: none } } }, matchMedia: () => ({ matches: false, addEventListener: none }), localStorage: { getItem: () => null, setItem: none, removeItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
-const [store, { dragRegion, fits, toggle, picked, PPS }] = await Promise.all(['/store.ts', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), { project, ui, undo, pick } = store
+const [store, { dragRegion, fits, toggle, picked, timeline, PPS }] = await Promise.all(['/store.ts', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), { project, ui, undo, pick } = store
 const cut = (id: string, start: number, dur: number, more = {}) => ({ id, start, dur, wave: 'loud', clip: 'x', offset: 1, len: 60, ...more })
 const track = (id: string, kind: string, regions: object[]) => ({ id, name: id, kind, color: 1, muted: false, solo: false, vol: .7, pan: .5, regions })
 const open = () => { project.set({ tracks: [track('v', 'voice', [cut('a', 0, 8), cut('b', 8, 8), cut('c', 20, 4)]), track('d', 'drums', [{ id: 'p', start: 4, dur: 8, wave: 'beat', pattern: 0 }])], past: [], future: [], selectedRegion: null }); ui.set({ zoom: 1 }) }
 const list = (i = 0) => project.get().tracks[i].regions.map((r: { id: string; start: number; dur: number }) => [r.id, r.start, r.dur])
 /** A finger that goes `s` seconds to the side. */
 const drag = (id: string, edge: string, s: number) => {
-  const at = (x: number, type = 'pointermove') => ({ pointerId: 1, clientX: x, clientY: 100, timeStamp: x, type, stopPropagation: none }), say = (n: string, x: number) => [...hear.get(n) ?? []].forEach(f => f(at(x, n)))
+  const at = (x: number, type = 'pointermove') => ({ pointerId: 1, clientX: x, clientY: 100, timeStamp: x, type, target: { closest: () => null }, stopPropagation: none }), say = (n: string, x: number) => [...hear.get(n) ?? []].forEach(f => f(at(x, n)))
   dragRegion(at(200), id, edge)
   say('pointermove', 200 + s * PPS); say('pointerup', 200 + s * PPS)
 }
@@ -45,6 +45,19 @@ is.deepEqual(list().slice(1), [['a', 0, 8], ['b', 8, 10]], 'a region stops at th
 open(); pick(['b', 'p'])
 drag('p', 'loop', 8); is.deepEqual([list(1), project.get().past.length], [[['p', 4, 8]], 0], 'a loop handle does nothing with sound in the choice')
 drag('b', 'move', 2); is.deepEqual([list().at(-1), list(1)], [['b', 10, 8], [['p', 6, 8]]])
+// Two fingers on a chosen region zoom. Before, each finger moved the region, and nothing zoomed.
+open(); pick(['b'])
+{
+  const at = (pointerId: number, x: number, type = '') => ({ pointerId, clientX: x, clientY: 100, timeStamp: x, type, target: { closest: () => null }, stopPropagation: () => { up = false } }), say = (n: string, id: number, x: number) => [...hear.get(n) ?? []].forEach(f => f(at(id, x, n)))
+  /** The region gets the finger first, then the timeline, as on the page. */
+  let up = true; const down = (id: number, x: number) => { up = true; dragRegion(at(id, x), 'b', 'move'); if (up) timeline.onPointerDown(at(id, x)) }, raf = globalThis.requestAnimationFrame
+  down(1, 100); say('pointermove', 1, 100 + 2 * PPS); is.equal(list().at(-1)[1], 10, 'one finger moves it')
+  down(2, 380); is.deepEqual([list(), project.get().past.length], [[['a', 0, 8], ['b', 8, 8], ['c', 20, 4]], 0], 'the second finger puts it back')
+  globalThis.requestAnimationFrame = (f: any) => { f(0); return 1 }
+  say('pointermove', 1, 80); say('pointermove', 2, 390); say('pointerup', 2, 390); say('pointerup', 1, 80); globalThis.requestAnimationFrame = raf
+  is.equal(+ui.get().zoom.toFixed(3), +(310 / 210).toFixed(3)); is.deepEqual([list(), picked()], [[['a', 0, 8], ['b', 8, 8], ['c', 20, 4]], ['b']])
+  drag('b', 'move', 2 * 310 / 210); is.equal(list().at(-1)[1], 10, 'and the next finger moves it again'); ui.set({ zoom: 1 })
+}
 // A hold adds and takes away. The last one closes the bar.
 open(); pick(['a']); toggle('p'); is.deepEqual([picked(), ui.get().slot], [['a', 'p'], 'regionToolbar'])
 toggle('a'); is.deepEqual(picked(), ['p']); toggle('p'); is.deepEqual([picked(), ui.get().slot], [[], null])

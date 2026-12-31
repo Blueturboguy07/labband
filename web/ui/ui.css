@@ -120,7 +120,7 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 .row .sub { color: var(--muted); line-height: 19.5px; width: fit-content; }
 .row .value { color: var(--muted); font-size: 16px; line-height: 22px; }
 .row.disabled .title, .row.disabled .sub { color: var(--faint); }
-[style*="--surface-3"].card > * + * { box-shadow: 0 -1px 0 var(--line-strong); }
+.card.high > * + * { box-shadow: 0 -1px 0 var(--line-strong); }
 .card { background: var(--surface-1); border-radius: 12px; overflow: hidden; }
 .card > * + * { margin-top: 1px; box-shadow: 0 -1px 0 var(--line); }
 

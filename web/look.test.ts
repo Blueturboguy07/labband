@@ -18,6 +18,10 @@ const moves = globSync('**/*.css', { cwd: import.meta.dirname }).flatMap(f => [.
 assert.ok(moves.length > 5)
 assert.deepEqual(moves.filter((n, i) => moves.indexOf(n) < i), [], 'each animation has its own name')
 
+// Such a rule makes each element that gets a new place compute the style of its whole inside again: half of the style time in a zoom of the song.
+for (const f of globSync('**/*.css', { cwd: import.meta.dirname })) assert.doesNotMatch(read(f), /\[style/, `${f}: use a class`)
+assert.doesNotMatch(read('screens/screens.css'), /\.song:has\(/, 'a new region would do the same for the whole song')
+
 // A tab with a fixed place lies over its neighbour when the words are long and the text of the phone is large ("Explorar" over "Packs").
 assert.doesNotMatch(read('packs/beats/browse.tsx'), /`bx-tab [^>]*style=\{/, 'tabs stand in a row')
 
