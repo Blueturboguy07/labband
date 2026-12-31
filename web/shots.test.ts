@@ -41,6 +41,12 @@ is.equal(first('BL 1176', 'Compressor', bl(), { on: false }).on, false, 'an effe
 // The name of an effect that is off is dim. The reader took a part of the ground at its left too (seen with "Delta Driver").
 const dim = shot('BL 1176', 'Compressor', bl(), { on: false }), dimName = dim.lines[0] as { x: number; w: number }; dimName.x -= .08; dimName.w += .08
 is.deepEqual(chainOf([page(dim)]).chain.map((e: { on: boolean; vals: object }) => [e.on, e.vals]), [[false, all]], 'a wide box around the name is no cut side')
+// A wide phone (430 points): the round info button stands nearer to the switch, as a part of the width.
+for (const on of [true, false]) {
+  const wide = shot('BL 1176', 'Compressor', bl(), { on }), { width, data } = wide.gray, k = width / 402
+  for (let y = Math.round(290 * k); y < 308 * k; y++) for (let x = Math.round(74 * k); x < 92 * k; x++) if (Math.hypot(x / k - 83, y / k - 299) < 9) data[y * width + x] = 255
+  is.deepEqual(chainOf([page(wide)]).chain.map((e: { on: boolean; notes: string[] }) => [e.on, e.notes]), [[on, []]], 'the button beside the switch is no part of it')
+}
 is.deepEqual(first('ВL 1176', 'Compressor', bl()).vals, all, 'a letter of another alphabet that looks the same')
 
 // The slips of a text reader. The slider says if the number is right.

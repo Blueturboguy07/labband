@@ -58,8 +58,8 @@ function handle(g: Gray, row: number, left: number): number | undefined {
 function isOn(g: Gray, x0: number, x1: number, cy: number): boolean | undefined {
   const ground = middle([-.036, -.032, .032, .036].flatMap(dy => [x0, (x0 + x1) / 2, x1].map(x => at(g, x, cy + dy)))), W = g.width
   let a = -1, b = -1
-  // The upper edge of the switch has no knob in it, so the whole length shows there.
-  for (let x = Math.round(x0 * W); x <= x1 * W; x++) if (Math.abs(at(g, x / W, cy - .0225) - ground) > 30 || Math.abs(at(g, x / W, cy) - ground) > 30) { if (a < 0) a = x; b = x }
+  // The upper edge of the switch has no knob in it, so the whole length shows there. After a gap comes the info button.
+  for (let x = Math.round(x0 * W); x <= x1 * W; x++) if (Math.abs(at(g, x / W, cy - .0225) - ground) > 30 || Math.abs(at(g, x / W, cy) - ground) > 30) { if (a < 0) a = x; else if (x - b > .02 * W) break; b = x }
   const long = (b - a) / W
   if (a < 0 || long < .055 || long > .11) return
   const side = (x: number) => middle([-.008, -.004, 0, .004, .008].map(dy => Math.abs(at(g, x, cy + dy) - ground))), left = side(a / W + .026), right = side(b / W - .026)
