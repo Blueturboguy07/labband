@@ -192,6 +192,7 @@ await check('a saved kit goes only after the question', async () => {
   del(); is.deepEqual([part('Ask').props.title, kits()], ['Delete “Night”?', ['Night', 'Day']]); answer('Cancel'); is.deepEqual([part('Ask'), part('Menu'), kits()], [undefined, undefined, ['Night', 'Day']])
   dots(); del(); answer('Delete'); is.deepEqual([part('Ask'), kits(), loaded], [undefined, ['Day'], []])
   is.ok(find(e => e.props.children === '1 pad'), 'not "1 pads"')
+  is.equal(find(e => e.type?.name === 'T' && /Day/.test(String(e.props.children))).props.style.textOverflow, 'ellipsis', 'a long name ends before the dots')
 })
 
 // The second of two quick taps on Delete took the kit under the question into the open sampler.

@@ -67,6 +67,8 @@ export function KitList({ drum, close, pick }: { drum?: boolean; close: () => vo
 const COLLECT = [['Hot Trap', 'Trap'], ['Deep Hip Hop', 'R&B'], ['Night Drive', 'House']]
 type Filter = { kind: '' | 'recent' | 'star'; Genre: string; Character: string; Key: string; BPM: string }
 const NONE: Filter = { kind: '', Genre: '', Character: '', Key: '', BPM: '' }
+/** A name of the user ends before the button at the right of its row. */
+const short = (right: number) => ({ right, width: 'auto', overflow: 'hidden', textOverflow: 'ellipsis' }) as const
 const BPMS: Record<string, [number, number]> = { 'Under 90': [0, 89], '90 - 119': [90, 119], '120 - 139': [120, 139], '140 and more': [140, 999] }
 
 /** Sampler kits and looper packs. */
@@ -88,7 +90,7 @@ export function KitPage({ looper, back, pick }: { looper?: boolean; back: () => 
     {!mine && <div className="bx-hscroll" style={{ position: 'absolute', left: 0, right: 0, top: 60, height: 38 }}><div className="bx-fchips" style={{ padding: '0 16px' }}>
       {([['recent', 'history', 'Recently used'], ['star', 'star', 'Favorites']] as const).map(([k, ic, label]) => <button key={k} style={{ width: 38 }} aria-label={label} aria-pressed={f.kind === k} className={f.kind === k ? 'on' : ''} onClick={() => setF({ ...f, kind: f.kind === k ? '' : k })}><I n={ic} s={20} fill={k === 'star'} /></button>)}
       {(['Genre', 'Character', 'Key', 'BPM'] as const).map(l => <button key={l} style={{ padding: '0 14px' }} aria-label={l} aria-pressed={!!f[l]} className={f[l] ? 'on' : ''} onClick={() => setOpen(l)}>{f[l] || l}</button>)}</div></div>}
-    {mine ? kits.length ? <div className="bx-scroll bx-mid" style={{ position: 'absolute', left: 0, right: 0, top: 60, bottom: 0 }}>{kits.map(k => <div key={k.name} className="bx-kit violet tall" role="button" aria-label={own(k.name)} onClick={() => pick(k.name, k.pads)}><T x={16} y={20} h={22} s={16}>{own(k.name)}</T><T x={16} y={45} h={15} s={11}>{(n => `${n} pad${n === 1 ? '' : 's'}`)(k.pads.filter(Boolean).length)}</T>
+    {mine ? kits.length ? <div className="bx-scroll bx-mid" style={{ position: 'absolute', left: 0, right: 0, top: 60, bottom: 0 }}>{kits.map(k => <div key={k.name} className="bx-kit violet tall" role="button" aria-label={own(k.name)} onClick={() => pick(k.name, k.pads)}><T x={16} y={20} h={22} s={16} style={short(58)}>{own(k.name)}</T><T x={16} y={45} h={15} s={11}>{(n => `${n} pad${n === 1 ? '' : 's'}`)(k.pads.filter(Boolean).length)}</T>
       <button aria-label={`View More, ${own(k.name)}`} style={{ position: 'absolute', right: 6, top: 16, width: 48, height: 48 }} onClick={e => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); setDots({ kit: k, left: b.right - 186, top: b.top + 32 }) }}><I n="dots" s={20} /></button></div>)}</div> : <Nothing text="No saved kits yet" />
       : <div className="bx-scroll bx-mid" style={{ position: 'absolute', left: 0, right: 0, top: 106, bottom: 0 }}>
         {flat ? list.length ? list.map(Row) : <Nothing text="No packs found" /> : <>
@@ -288,7 +290,7 @@ export function MySounds({ pick, close }: { pick?: (n: string, clip: string) => 
       {(list ? groups.length : names.length) > 0 ? <div className="bx-block" style={{ position: 'relative', height: 64 + (list ? groups.length : names.length) * 64 }}>
         <T x={16} y={15} h={19} style={{ fontWeight: 600 }}>{packs.length ? 'Favorite Samples' : list ? `${groups.length} collection${groups.length > 1 ? 's' : ''}` : `${names.length} sample${names.length > 1 ? 's' : ''}`}</T>
         {tab === 'Uploads' && <button style={{ ...right(296, 11, 90, 28), justifyContent: 'flex-end', gap: 6, fontWeight: 600 }} disabled={busy} onClick={load}><I n="plus" s={18} />Upload</button>}
-        {list ? groups.map((g, i) => <div key={g.name} role="button" aria-label={own(g.name)} style={wide(0, 48 + i * 64, 64)} onClick={() => setOpen(g.name)}><span style={{ ...at(16, 8, 48, 48), background: art(g.name.length + 2), borderRadius: 4 }} /><T x={76} y={13} h={19} s={15}>{own(g.name)}</T><T x={76} y={34} h={16} s={12} c="var(--muted)">{`${g.items.length} sound${g.items.length === 1 ? '' : 's'}`}</T>
+        {list ? groups.map((g, i) => <div key={g.name} role="button" aria-label={own(g.name)} style={wide(0, 48 + i * 64, 64)} onClick={() => setOpen(g.name)}><span style={{ ...at(16, 8, 48, 48), background: art(g.name.length + 2), borderRadius: 4 }} /><T x={76} y={13} h={19} s={15} style={short(64)}>{own(g.name)}</T><T x={76} y={34} h={16} s={12} c="var(--muted)">{`${g.items.length} sound${g.items.length === 1 ? '' : 's'}`}</T>
           <button style={right(346, 8, 48, 48)} aria-label={`Delete ${own(g.name)}`} onClick={e => { e.stopPropagation(); setGone({ name: g.name, run: () => keep('collections', groups.filter(x => x !== g)) }) }}><I n="trash" s={20} /></button></div>)
           : names.map((n, i) => <SoundRow key={n} n={n} i={i} y={48 + i * 64} own={uploads.find(u => u.n === n)} add={() => add(n)} drop={drop(n)} />)}
       </div> : packs.length ? null : q ? <Nothing text="No sounds found" /> : <div style={{ position: 'relative', height: 580 }}>
