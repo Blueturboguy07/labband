@@ -8,6 +8,7 @@
 - Rust crate for the build only: `cc` (MIT OR Apache-2.0).
 - BandLab is a trademark of its owner. LabBand is not made by BandLab and has no connection to it.
 - Android: Oboe 1.11.2, https://github.com/google/oboe, Apache-2.0.
+- Android: ML Kit text recognition 16.0.1 by Google reads screenshots, https://developers.google.com/ml-kit. It is not open source: the ML Kit Terms of Service apply to it (https://developers.google.com/ml-kit/terms). Its modules that send reports to Google are left out.
 - App shell: Capacitor (MIT), React (MIT).
 
 ## Real instruments
