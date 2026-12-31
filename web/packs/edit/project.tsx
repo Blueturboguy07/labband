@@ -141,15 +141,15 @@ export function Import({ close }: SlotProps) {
     const late = ui.get().panel === 'late'
     // A new project can also start from a ZIP or from many tracks.
     const work = (v: number) => { if (live) setPart(v) }
-    ;(isPhone && !late && !project.get().tracks.length ? importFile(work, () => live) : engine.pick(work, late ? { late } : { track: true })).then(c => {
+    ;(isPhone && !late && !project.get().tracks.length ? importFile(work, () => live) : engine.pick(work, late ? { late } : { track: true }).then(c => c && [c])).then(list => {
       if (!live) return
-      if (c === 'many') { leaveStudio(); ui.set({ screen: 'create', slot: 'move', panel: null }); return }
+      if (list === 'many') { leaveStudio(); ui.set({ screen: 'create', slot: 'move', panel: null }); return }
       close()
-      if (!c) return
+      if (!list) return
       if (ui.get().screen === 'create') newProject()
-      const p = project.get(), id = freshId(), region = freshId()
-      edit({ tracks: [...p.tracks, track(id, c.name.replace(/\.[^.]*$/, ''), nextColor(), [{ id: region, start: 0, dur: c.seconds, len: c.seconds, offset: 0, clip: c.clip || undefined, wave: c.clip ? 'silent' : 'beat' }])] })
-      project.set({ selectedTrack: id, selectedRegion: region })
+      const p = project.get(), made = list.map(c => track(freshId(), c.name.replace(/\.[^.]*$/, ''), nextColor(), [{ id: freshId(), start: 0, dur: c.seconds, len: c.seconds, offset: 0, clip: c.clip || undefined, wave: c.clip ? 'silent' : 'beat' }])), regions = made.map(t => t.regions[0].id)
+      edit({ tracks: [...p.tracks, ...made] })
+      project.set({ selectedTrack: made[0].id, selectedRegion: made.length > 1 ? null : regions[0] })
       ui.set({ screen: 'studio', mixer: false, trackView: null })
     }, e => { const toast = say(e); if (live) { close(); ui.set({ toast }) } })
     return () => { live = false }
@@ -162,10 +162,10 @@ export function Import({ close }: SlotProps) {
 
 /** A beat starts a song: with its tempo the grid, the metronome and the drums fit to it. LabBand asks only when it is sure, when the grid does not fit already, and when no other sound is in the song.
  *  BandLab does not ask, so the import does not call this until the owner says yes: one line at the end of `Import`, `void askTempo(c, region)`. */
-export async function askTempo(c: Clip, region: string) {
-  const was = project.get().tempo, alone = () => { const p = project.get(), all = p.tracks.flatMap(t => t.regions); return all.length === 1 && all[0].id === region && p.tempo === was && p.transport === 'stopped' }
-  if (!c.clip || !alone()) return
-  const tempo = await tempoOfBeat(c).catch(() => 0), u = ui.get()
+export async function askTempo(list: Clip[], regions: string[]) {
+  const was = project.get().tempo, alone = () => { const p = project.get(), all = p.tracks.flatMap(t => t.regions); return all.length === regions.length && all.every(r => regions.includes(r.id)) && p.tempo === was && p.transport === 'stopped' }
+  if (!list.every(c => c.clip) || !alone()) return
+  const tempo = await tempoOfBeat(list).catch(() => 0), u = ui.get()
   if (!tempo || [.5, 1, 2].some(k => tempo * k === was) || !alone() || u.screen !== 'studio' || u.slot || u.sheet || u.trackView || u.mixer) return
   ui.set({ slot: 'beatTempo', panel: `:${tempo}` })
 }

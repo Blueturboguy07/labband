@@ -23,7 +23,7 @@ const region = (id: string) => ({ id, start: 0, dur: 30, len: 30, offset: 0, cli
 const ask = async (bpm: number, name = 'beat.mp3', more: unknown[] = []) => {
   if (bpm) hits = beat(bpm)
   ui.set({ slot: null, panel: null, screen: 'studio' }); project.set({ tempo: 120, tracks: [track('t', 'beat', 1, [region('r')]), ...more], past: [], future: [], transport: 'stopped' })
-  await askTempo({ clip: 'file-1', name, seconds: 30 }, 'r'); return ui.get().slot && Number(ui.get().panel.slice(1))
+  await askTempo([{ clip: 'file-1', name, seconds: 30 }], ['r']); return ui.get().slot && Number(ui.get().panel.slice(1))
 }
 is.deepEqual([await ask(140), await ask(95)], [140, 95])
 is.deepEqual([await ask(120), await ask(0, 'Dark 60 bpm.wav')], [null, null], 'the grid fits already')

@@ -7,7 +7,7 @@ const none = () => {}, events = { addEventListener: none, removeEventListener: n
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), GONE = 'No such file or directory (os error 2)'
 const files = new Set<string>(), clips = new Set<string>(), ends: number[][] = [], took = { copy: 5, decode: 40, sound: 20 }
 /** The number of the core stays at 100 until its next work. */
-let done = 0, made = 0, picked = 'song.mp3', now = '', last: Promise<unknown> = Promise.resolve()
+let done = 0, made = 0, broken = '', picked = 'song.mp3', now = '', last: Promise<unknown> = Promise.resolve()
 const zips: Record<string, string[]> = {}
 const there = (file: string) => { if (!files.has(file)) throw GONE }
 const core: Record<string, (v: any) => unknown> = {
@@ -15,6 +15,7 @@ const core: Record<string, (v: any) => unknown> = {
   'bring.take': ({ file, i }) => { there(file); const one = `import/one-${++made}-${i}.wav`; files.add(one); return { file: one } },
   'bring.sound': async ({ file, rate, whole }) => {
     there(file)
+    if (broken && file.endsWith(broken)) throw 'empty_file'
     if (!rate && !file.endsWith('.wav')) throw 'not_wav'
     done = 0; await wait(took.sound / 2); done = 50; await wait(took.sound / 2); done = 100
     files.delete(file); clips.add(`file-${++made}`)
@@ -29,7 +30,7 @@ const calls: Record<string, (o: any) => Promise<unknown>> = {
     now = v.cmd + (v.rate ? ' raw' : '')
     try { return { reply: JSON.stringify({ ok: true, result: await core[v.cmd]?.(v) ?? null, state }) } } catch (e) { return { reply: JSON.stringify({ ok: false, error: e }) } } finally { now = '' }
   }),
-  pickFiles: async () => { hears.picked?.({}); const file = `import/${++made}-${picked}`; files.add(file); await wait(took.copy); return { files: [{ file, name: picked }] } },
+  pickFiles: async () => { hears.picked?.({}); const list = picked.split('|').map(name => ({ file: `import/${++made}-${name}`, name })); list.forEach(f => files.add(f.file)); await wait(took.copy); return { files: list } },
   decode: async ({ file }) => {
     if (!files.has(file)) throw Object.assign(new Error('The file is not here'), { code: 'not_found' })
     const raw = file.replace(/\w+$/, 'f32')
@@ -54,7 +55,7 @@ const stopped = async () => { let open = true; const p = importFile(none, () => 
 await check('the same file again after the X', async () => {
   void stopped(); await until('the decoder', () => now === 'decode'); await wait(15)
   const c = await importFile(none, () => true).catch((e: unknown) => { throw new Error(`${say(e)} [${faults.at(-1)}]`) })
-  await calm('again'); is.deepEqual([...clips], [c.clip], 'only the sound of the second import stays')
+  await calm('again'); is.deepEqual([...clips], [c[0].clip], 'only the sound of the second import stays')
 })
 clips.clear()
 await check('the import page while the stopped file ends', async () => {
@@ -100,6 +101,27 @@ await check('the bar goes on and shows no end before the end', async () => {
   is.ok(c && seen.every(([, p], i) => !i || p >= seen[i - 1][1]), text)
   is.ok(of('decode').length > 3 && of('decode')[1] > 0 && Math.max(...of('decode')) < .7 && Math.max(...of('bring.sound raw')) > .7, text)
 })
+cancel(); await wait(50); clips.clear()
+// Several sounds chosen on the Create page are one new song: a track for each sound, all from the start, with the names of the files.
+await check('three sounds at one time', async () => {
+  took.decode = took.sound = 20; picked = 'My Song - Kick.wav|Final mix.mp3|Voice 01.wav'
+  const seen: number[] = [], list = await importFile((p: number) => seen.push(p), () => true)
+  await calm('three sounds'); is.deepEqual(list.map((c: { name: string }) => c.name), ['My Song - Kick.wav', 'Final mix.mp3', 'Voice 01.wav'])
+  is.deepEqual([...clips], list.map((c: { clip: string }) => c.clip)); is.deepEqual(move.get().songs, [], 'no import page')
+  is.ok(seen.every((p, i) => !i || p >= seen[i - 1]) && seen.at(-1)! <= 1, `${seen}`)
+})
+clips.clear()
+await check('one of them does not open', async () => {
+  broken = 'b.wav'; picked = 'a.wav|b.wav|c.wav'; const list = await importFile(none, () => true)
+  broken = ''; await calm('a bad one'); is.deepEqual(list.map((c: { name: string }) => c.name), ['a.wav', 'c.wav']); is.match(String(ui.get().toast), /^b\.wav: /)
+})
+clips.clear()
+await check('the X in the middle of three sounds', async () => {
+  let open = true; const p = importFile(none, () => open); await until('the second file', () => clips.size === 1); open = false
+  is.equal(await p, null); await calm('X of three'); is.equal(clips.size, 0, 'a sound that nobody has')
+})
+await check('the tracks of the BandLab app go to the import page', async () => { picked = '1-Voice 2026-12-25 05_55.m4a|2-Bass 2026-12-25 05_55.m4a'; is.equal(await importFile(none, () => true), 'many'); await until('the end', () => !move.get().busy); is.equal(move.get().songs[0].rows.length, 2) })
+picked = 'song.mp3'
 // Report 46a9297e: "it would not have transferred everything into one project".
 const songs = async (what: string, zip: Record<string, string[]>, want: string[]) => check(what, async () => {
   cancel(); await wait(50); took.sound = took.decode = 4

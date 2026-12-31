@@ -2,7 +2,7 @@
 // The heavy work is in native/core/src/bring.rs. This file reads the names, puts each track in its place and checks the levels.
 import { beatSeconds, freshId, makeStore, project, shelf, stop, track, ui, VOL0, type Note, type Region, type Track } from '../../store'
 import { changed, load, saveProject } from '../../keep'
-import { engine, levels } from '../../engine'
+import { engine, levels, type Clip } from '../../engine'
 import { plugin, run, type Incoming } from '../../studio'
 import { say } from '../../device'
 import { keysData, kitPads } from '../beats/song'
@@ -200,8 +200,11 @@ async function measure(part: { clip: string; seconds: number }) {
   const on = (m: number) => Math.hypot(...[Math.cos, Math.sin].map(f => hits.reduce((n, [t, v]) => n + Math.min(1, v) * f(Math.PI * t * bpm * m / 30), 0))) / all
   return hits.length > 15 && Math.max(on(1), on(2), on(4)) > .4 ? bpm : 0
 }
-/** The tempo of a beat that came in as one file: its name can tell it. 0 = not sure. */
-export const tempoOfBeat = async (c: { clip: string; name: string; seconds: number }) => tempoIn(c.name) || measure(c)
+/** The tempo of the sounds that came in together: a name can tell it, else the drums or the longest one. A single hit has no tempo. 0 = not sure. */
+export async function tempoOfBeat(list: Clip[]) {
+  const long = list.filter(c => c.seconds >= 4).sort((a, b) => b.seconds - a.seconds), of = long.find(c => DRUMS.test(c.name)) ?? long[0]
+  return long.map(c => tempoIn(c.name)).find(Boolean) || (of ? measure(of) : 0)
+}
 const sum = (r: Row) => r.parts.reduce((n, p) => n + p.seconds, 0)
 
 export const setTempo = (id: string, tempo: number) => patch(id, s => ({ ...s, tempo: Math.round(tempo * 100) / 100, from: 'hand' }))
@@ -279,19 +282,28 @@ export async function choose(): Promise<boolean> {
   } catch (e) { if (!o.over()) ui.set({ toast: say(e) }); return false } finally { heard.remove(); if (!o.over()) move.set({ copying: false }) }
 }
 
-/** Import File of the Create page. One sound is a new project at once. A ZIP or many files go to the import page. `open` says no when the person closed the import. */
-export async function importFile(progress: (part: number) => void, open: () => boolean): Promise<{ clip: string; name: string; seconds: number } | 'many' | null> {
-  let timer = 0
-  const o = own(() => !open()), heard = await plugin.addListener('picked', () => { o.from = performance.now(); progress(0); timer = window.setInterval(() => progress(bar(o)), 60) })
+/** Tracks of the BandLab app have the number of the track or of the finished song in the name. */
+const ofBandLab = (names: string[]) => names.length > 1 && (!!numbers(names.map(bare)) || names.some(doneSong))
+/** Import File of the Create page. Sounds are a new project at once: each one is a track from the start of the song. A ZIP, notes or the tracks of BandLab go to the import page. `open` says no when the person closed the import. */
+export async function importFile(progress: (part: number) => void, open: () => boolean): Promise<Clip[] | 'many' | null> {
+  let timer = 0, at = 0, count = 1, fault: unknown
+  const list: Clip[] = []
+  const o = own(() => !open()), heard = await plugin.addListener('picked', () => { o.from = performance.now(); progress(0); timer = window.setInterval(() => progress((at + bar(o)) / count), 60) })
   try {
     const r = await plugin.pickFiles()
     if (r.cancelled || !r.files?.length) return null
-    if (open() && (r.files.length > 1 || !SOUND.test(r.files[0].name))) { void add(r.files); return 'many' }
+    if (open() && (r.files.some(f => !SOUND.test(f.name)) || ofBandLab(r.files.map(f => f.name)))) { void add(r.files); return 'many' }
     o.files.push(...r.files.map(f => f.file))
+    count = r.files.length
+    for (const f of r.files) {
+      if (!open()) return null
+      // One file that does not open does not stop the others.
+      try { const { clip, seconds } = (await sound(f.file, o, true)).parts![0]; list.push({ clip, name: last(f.name), seconds }) } catch (e) { fault = e; if (open() && count > 1) ui.set({ toast: `${last(f.name)}: ${say(e)}` }) }
+      at++; o.from = performance.now(); o.part = () => 0
+    }
     if (!open()) return null
-    const made = await sound(r.files[0].file, o, true), part = made.parts![0]
-    if (!open()) return null
-    o.clips = [] // the song has it now
-    return { clip: part.clip, name: last(r.files[0].name), seconds: part.seconds }
+    if (!list.length) throw fault
+    o.clips = [] // the song has them now
+    return list
   } catch (e) { if (!open()) return null; throw e } finally { clearInterval(timer); heard.remove(); void clear(o) }
 }
