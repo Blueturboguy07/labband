@@ -75,6 +75,61 @@ class ImportTest {
         opens("offset", "ok.m4a", 1.5)
     }
 
+    /** Report 7f5d5c42: the core reads a WAV file straight from the other app. A stream, a part of a file and all that the core does not take go the old way, without a message. */
+    @Test fun aWavGoesStraightOrTheOldWay() {
+        fun uri(way: String, name: String) = Uri.parse("content://com.publikhq.soundtest.testfiles/$way/$name")
+        assertTrue(JSONObject(studio.straight(uri("file", "pcm16.wav"), "x")!!).getBoolean("ok"))
+        for ((way, name) in listOf("pipe" to "pcm16.wav", "offset" to "pcm16.wav", "gone" to "pcm16.wav", "locked" to "pcm16.wav", "file" to "ok.mp3", "file" to "alaw.wav", "file" to "wav64f.wav", "file" to "stream-header.wav"))
+            assertEquals("$way $name", null, studio.straight(uri(way, name), "x"))
+        for (way in listOf("file", "pipe", "offset")) opens(way, "pcm16.wav", 1.5)
+    }
+
+    /** The same sound as through the decoder of the phone, which gives 16 bits: no difference for a file of 16 bits, and less than its last steps for the others. */
+    @Test fun aStraightWavSoundsTheSame() {
+        val folder = File(context.cacheDir, "wavs").apply { deleteRecursively(); mkdirs() }
+        fun chunk(id: String, body: ByteArray) = ByteBuffer.allocate(8 + body.size + body.size % 2).order(ByteOrder.LITTLE_ENDIAN).put(id.toByteArray()).putInt(body.size).put(body).array()
+        fun wav(rate: Int, channels: Int, bits: Int, float: Boolean = false, picture: Int = 0, odd: Int = 0): ByteArray {
+            val data = ByteBuffer.allocate(rate * 2 * channels * bits / 8 + odd).order(ByteOrder.LITTLE_ENDIAN)
+            val noise = Random(5)
+            for (i in 0 until rate * 2) for (c in 0 until channels) {
+                val v = sin(2 * PI * (220 + 110 * c) * i / rate) * .5 + noise.nextGaussian() * .05
+                when {
+                    float -> data.putFloat(v.toFloat())
+                    bits == 16 -> data.putShort((v * 32767).toInt().toShort())
+                    bits == 24 -> (v * 8_388_607).toInt().let { data.put(it.toByte()).put((it shr 8).toByte()).put((it shr 16).toByte()) }
+                    else -> data.putInt((v * 2147483647).toInt())
+                }
+            }
+            val head = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).putShort(if (float) 3 else 1).putShort(channels.toShort()).putInt(rate).putInt(rate * channels * bits / 8).putShort((channels * bits / 8).toShort()).putShort(bits.toShort()).array()
+            val art = if (picture > 0) chunk("PIC ", ByteArray(picture) { 90 }) else ByteArray(0)
+            val body = "WAVE".toByteArray() + chunk("fmt ", head) + art + chunk("data", data.array()) + art
+            return chunk("RIFF", body)
+        }
+        fun floats(reply: JSONObject) = File(studio.projectDir, "clips/${reply.getJSONObject("result").getString("clip")}.wav").readBytes().let { ByteBuffer.wrap(it, 44, it.size - 44).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer() }
+        val wrong = mutableListOf<String>()
+        try {
+            val all = listOf(48_000, 44_100, 96_000, 22_050, 11_025).flatMap { rate -> listOf(1, 2).flatMap { channels -> listOf(16, 24, 32, -32).map { bits -> "$rate-$channels-$bits" to wav(rate, channels, abs(bits), float = bits < 0) } } } +
+                listOf("picture-16" to wav(44_100, 2, 16, picture = 60_001), "odd-16" to wav(44_100, 1, 16, odd = 1), "odd-24" to wav(48_000, 1, 24, odd = 1))
+            for ((name, bytes) in all) {
+                val file = File(folder, "$name.wav").apply { writeBytes(bytes) }
+                val raw = File(folder, "old.raw")
+                val made = BeatDecoder.decode(context, Uri.fromFile(file), raw, small = true)
+                val old = JSONObject(studio.bring(JSONObject().put("cmd", "clip.import").put("path", raw.path).put("rate", made.rate).put("channels", made.channels).put("bits", made.bits).put("name", "x").toString()))
+                val new = JSONObject(studio.straight(Uri.fromFile(file), "x") ?: throw AssertionError("$name: not straight"))
+                assertTrue("$name $old $new", old.getBoolean("ok") && new.getBoolean("ok"))
+                file.delete()
+                val a = floats(old)
+                val b = floats(new)
+                var off = 0f
+                for (i in 0 until minOf(a.limit(), b.limit())) off = maxOf(off, abs(a[i] - b[i]))
+                val line = "WAVSAME $name decoder ${made.bits} bits, numbers ${a.limit()} ${b.limit()}, largest difference ${off * 32768} steps of 16 bits"
+                android.util.Log.i("StudioTest", line)
+                if (a.limit() != b.limit() || off > (if (name.contains("16")) 0f else 3f / 32768)) wrong += line
+            }
+            assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+        } finally { folder.deleteRecursively() }
+    }
+
     @Test fun aStoppedAppLeavesNoFiles() = assertTrue(there && !left.exists())
 
     /** Report c74cc14d: another import ends between the decoder and the core. It took the file that waited there. */

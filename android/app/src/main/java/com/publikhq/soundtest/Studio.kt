@@ -272,6 +272,7 @@ internal class Studio private constructor(private val context: Context) {
 
     /** Decodes on the thread of the caller. Returns the reply of `clip.import`. */
     fun importAudio(uri: Uri, tell: (Double) -> Unit = {}, done: (Result<String>) -> Unit) {
+        straight(uri, displayName(uri))?.let { return done(Result.success(it)) }
         // Not in the cache: a phone with little space empties it, also while the app is open.
         val folder = File(projectDir, "import").apply { mkdirs() }
         val raw = File(folder, "beat-${UUID.randomUUID()}.f32")
@@ -299,6 +300,19 @@ internal class Studio private constructor(private val context: Context) {
         raw.delete()
         done(result)
     }
+
+    /** The core reads a WAV file straight from the other app: no copy and no decoder. null = the old way, without a message: no WAV file, a stream, a part of a bigger file, or the core does not take it or cannot read all of it. */
+    internal fun straight(uri: Uri, name: String): String? = try {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { f ->
+            val head = ByteArray(12)
+            val file = f.parcelFileDescriptor
+            // A stream says no to `pread`.
+            if (f.startOffset != 0L || f.declaredLength >= 0 && f.declaredLength != file.statSize || Os.pread(f.fileDescriptor, head, 0, 12, 0) < 12 || String(head, 8, 4, Charsets.ISO_8859_1) != "WAVE") return@use null
+            val answer = bring(JSONObject().put("cmd", "clip.import").put("fd", file.fd).put("name", name).toString())
+            // A full phone stays a full phone: the old way needs even more room.
+            answer.takeIf { JSONObject(it).optBoolean("ok") || "os error 28" in it }
+        }
+    } catch (e: Exception) { null }
 
     /** True when nobody can jump in the data. Android 9 opens such a file and then loses its end without an error. */
     private fun stream(uri: Uri) = try {
