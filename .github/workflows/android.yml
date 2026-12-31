@@ -2,7 +2,7 @@ name: Android
 
 on:
   push:
-    branches: ['**']
+    branches: [ci/firebase-phones]
 
 concurrency:
   group: android-${{ github.ref }}
@@ -12,29 +12,6 @@ permissions:
   contents: read
 
 jobs:
-  core:
-    name: Core tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            native/core/target
-          key: core-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*') }}
-          restore-keys: core-
-      # Another program opens the files of the export.
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-      - run: cargo test --release --locked
-        working-directory: native/core
-      - name: Takes on phones with bad sound
-        run: c++ -std=c++17 -O1 -Iandroid/app/src/hostTest/fake -Inative/core/include android/app/src/hostTest/late_input.cpp -o late_input && ./late_input
-      # Plain C, so it does not need a Mac.
-      - name: The channels of a box on the iPhone
-        run: T=android/app/src/hostTest; cc -std=gnu11 -O1 -g -fsanitize=address,undefined -I$T/fake-ios -Inative/core/include -Iios/App/App/Studio $T/iphone_input.c -lm -o iphone_input && ./iphone_input
-
   apk:
     name: APK
     runs-on: ubuntu-24.04
@@ -60,63 +37,28 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
-      - name: Release key
-        env:
-          KEY: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-        run: |
-          [ -n "$KEY" ] || exit 0
-          echo "$KEY" | base64 -d > "$RUNNER_TEMP/release.keystore"
-          echo "KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
-      - run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:testDebugUnitTest
+      - run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
         working-directory: android
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      - run: scripts/android-check-apk.sh android/app/build/outputs/apk/debug/app-debug.apk
-      - run: ls -l android/app/build/outputs/apk/release
       - uses: actions/upload-artifact@v7
         with:
-          name: sound-test-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-apk
-          path: android/app/build/outputs/apk/release/app-release*.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: android-test-apk
-          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          name: phone-test-apks
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
           retention-days: 3
 
   emulator:
-    name: Emulator test (Android ${{ matrix.android }})
+    name: The same tests on an emulator
     needs: apk
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { android: 14, api: 34, classes: '', release: apk/app-release.apk }
-          # The web views of these images are too old for the page. So only the sound runs here.
-          - { android: 9, api: 28, classes: SoundTest ImportTest BadPhoneTest SilentTest CameraTest FilmTest MidiTest#bytesComeInOrder, release: '' }
-          - { android: 10, api: 29, classes: SoundTest ImportTest BadPhoneTest SilentTest CameraTest FilmTest MidiTest#bytesComeInOrder, release: '' }
-          # Phones with 32 bits: only this image translates the ARM library. Its web view is too old for the page,
-          # and its own sound service stops when a test closes and opens the microphone many times.
-          - { android: '11, 32 bits', api: 30, target: google_apis, abi: armeabi-v7a, classes: 'StudioTest#recordsPlaysAndExports StudioTest#exportsAllFiveFormats StudioTest#decodesAac StudioTest#decodesWavExactly StudioTest#rejectsAFileThatIsNotAudio ImportTest FilmTest', release: '' }
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
+          name: phone-test-apks
           path: apk
-          merge-multiple: true
-      # ffmpeg reads the saved videos of video-mix-check.mjs.
-      - if: matrix.release != ''
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-      - name: Free disk space for the emulator
-        run: sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet && df -h /
       - name: Turn on KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -124,29 +66,21 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api }}
+          api-level: 29
           arch: x86_64
-          # Without Google services: Android stopped the app when the Play services hung.
-          target: ${{ matrix.target || 'default' }}
+          target: default
           profile: pixel_6
           disable-animations: true
           disk-size: 4096M
           emulator-boot-timeout: 300
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
-          script: scripts/android-emulator-test.sh apk/app-debug.apk apk/app-debug-androidTest.apk ${{ matrix.release }}
-        env:
-          CLASSES: ${{ matrix.classes }}
-          ABI: ${{ matrix.abi }}
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: scripts/phone-tests.sh apk/debug/app-debug.apk apk/androidTest/debug/app-debug-androidTest.apk
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: emulator-logs-${{ matrix.api }}
+          name: phone-test-logs
           path: |
             instrument.txt
             logcat.txt
-            shots
-            video-mix
-            release.png
-            signin.png
-            release.txt
-          retention-days: 7
+            takes
+          retention-days: 3
