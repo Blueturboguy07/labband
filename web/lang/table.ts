@@ -1337,6 +1337,7 @@ The pictures show a setting that LabBand does not have. | Las imágenes muestran
 All values are set | Todos los valores están listos | Todos os valores estão prontos
 1 value needs a look | Revisa 1 valor | Confira 1 valor
 # values need a look | Revisa # valores | Confira # valores
+LabBand is not sure about it. You can also change it later. | LabBand no está seguro de este valor. También puedes cambiarlo después. | O LabBand não tem certeza deste valor. Você também pode mudar depois.
 LabBand is not sure about them. You can also change them later. | LabBand no está seguro de ellos. También puedes cambiarlos después. | O LabBand não tem certeza deles. Você também pode mudar depois.
 Blend was #% there. A preset does not keep it. | La mezcla estaba en #% ahí. Un preset no la guarda. | A mistura estava em #% lá. Um preset não guarda isso.
 Check this value | Revisa este valor | Confira este valor
@@ -1762,9 +1763,11 @@ Arrow | Flecha | Seta
 # Packs | # packs | # packs
 Real Instruments | Instrumentos reales | Instrumentos reais
 Loading real instruments | Cargando instrumentos reales | Carregando instrumentos reais
+The phone is nearly full, so some tracks have a simpler sound. Free some space and import again | El teléfono está casi lleno, así que algunas pistas tienen un sonido más simple. Libera espacio e importa de nuevo | O celular está quase cheio, então algumas faixas têm um som mais simples. Libere espaço e importe de novo
 A real instrument did not load, so it is silent. Try again, or update LabBand | Un instrumento real no cargó y no suena. Inténtalo de nuevo o actualiza LabBand | Um instrumento real não carregou e está sem som. Tente de novo ou atualize o LabBand
 The phone is too full to load a real instrument. Free some space and try again | El teléfono está demasiado lleno para cargar un instrumento real. Libera espacio e inténtalo de nuevo | O celular está cheio demais para carregar um instrumento real. Libere espaço e tente de novo
-These people recorded the real instruments. | Estas personas grabaron los instrumentos reales. | Estas pessoas gravaram os instrumentos reais.
+The licenses of these recordings ask for the names of their makers. | Las licencias de estas grabaciones piden los nombres de sus autores. | As licenças destas gravações pedem os nomes dos autores.
+All other recordings are from Versilian Studios and the FreePats project (CC0). | Todas las demás grabaciones son de Versilian Studios y del proyecto FreePats (CC0). | Todas as outras gravações são da Versilian Studios e do projeto FreePats (CC0).
 Licenses | Licencias | Licenças
 Woodwinds | Viento madera | Madeiras
 Organ | Órgano | Órgão

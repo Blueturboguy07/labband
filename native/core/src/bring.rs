@@ -312,9 +312,9 @@ fn solve(a: &[Vec<f64>], b: &[f64]) -> Vec<f64> {
 // ---- MIDI ----
 #[derive(Default, Debug)]
 pub struct Midi { pub tempo: f64, pub beats: u8, pub note: u8, pub tracks: Vec<Line> }
-/// One line of notes. Places and lengths are in quarter notes.
+/// One line of notes. Places and lengths are in quarter notes. `sound`: the name of the instrument in the file. `turned`: volume, expression and pan (0..127) at the first note, None = the file does not say it.
 #[derive(Default, Debug)]
-pub struct Line { pub name: String, pub channel: u8, pub program: u8, pub notes: Vec<(f64, f64, u8, u8)> }
+pub struct Line { pub name: String, pub sound: String, pub channel: u8, pub program: u8, pub turned: [Option<u8>; 3], pub notes: Vec<(f64, f64, u8, u8)> }
 /// A length from a file. With 32 bits a wrong one could turn the place in the file back to an earlier one, and then the reading has no end.
 fn length(n: usize) -> usize { if cfg!(target_pointer_width = "32") { n.min(1 << 30) } else { n } }
 pub fn midi(b: &[u8]) -> Res<Midi> {
@@ -325,11 +325,14 @@ pub fn midi(b: &[u8]) -> Res<Midi> {
     let quarter = if split & 0x8000 != 0 { ((256 - (split >> 8)) * (split & 255)) as f64 / 2.0 } else { split as f64 }.max(1.0);
     let mut out = Midi { tempo: 0.0, beats: 4, note: 4, tracks: vec![] };
     let (mut at, mut signed) = (8 + be(4, 4), false);
+    // All turns of a volume, an expression and a pan: track of the file, place, channel, which one, value. And the track of the file of each line.
+    let (mut turns, mut from): (Vec<(usize, u64, u8, usize, u8)>, Vec<usize>) = (vec![], vec![]);
     while at + 8 <= b.len() {
         let (size, body) = (be(at + 4, 4), at + 8);
         let end = (body + size).min(b.len());
         if &b[at..at + 4] == b"MTrk" {
-            let (mut i, mut tick, mut status, mut name) = (body, 0u64, 0u8, String::new());
+            let (mut i, mut tick, mut status, mut name, mut sound) = (body, 0u64, 0u8, String::new(), String::new());
+            let words = |data: &[u8]| String::from_utf8_lossy(data).trim_matches(['\0', ' ']).to_string();
             let mut lines: Vec<Line> = (0..16).map(|c| Line { channel: c, ..Line::default() }).collect();
             let mut open: Vec<Vec<(u64, u8)>> = vec![vec![]; 16 * 128];
             let number = |i: &mut usize| { let mut n = 0u64; while *i < end { let v = b[*i]; *i += 1; n = n << 7 | (v & 127) as u64; if v < 128 { break } } n };
@@ -347,7 +350,8 @@ pub fn midi(b: &[u8]) -> Res<Midi> {
                         if !held.is_empty() && (status & 0xf0 == 0x80 || v == 0 || held[0].0 < tick) { let (from, vel) = held.remove(0); lines[c].notes.push((from as f64 / quarter, (tick - from).max(1) as f64 / quarter, n, vel)) }
                         if status & 0xf0 == 0x90 && v > 0 { held.push((tick, v)) }
                     }
-                    0xa0 | 0xb0 | 0xe0 => i += 2,
+                    0xb0 => { if let Some(k) = [7, 11, 10].iter().position(|n| *n == get(i)) { turns.push((at, tick, c as u8, k, get(i + 1))) } i += 2 }
+                    0xa0 | 0xe0 => i += 2,
                     0xc0 => { if lines[c].notes.is_empty() { lines[c].program = get(i) } i += 1 }
                     0xd0 => i += 1,
                     _ if status == 0xff => {
@@ -355,7 +359,8 @@ pub fn midi(b: &[u8]) -> Res<Midi> {
                         let n = length(number(&mut i) as usize);
                         let data = b.get(i..(i + n).min(end)).unwrap_or(&[]);
                         match kind {
-                            3 if name.is_empty() => name = String::from_utf8_lossy(data).trim_matches(['\0', ' ']).to_string(),
+                            3 if name.is_empty() => name = words(data),
+                            4 if sound.is_empty() => sound = words(data),
                             0x51 if data.len() == 3 && out.tempo == 0.0 => out.tempo = 6e7 / (((data[0] as u32) << 16 | (data[1] as u32) << 8 | data[2] as u32).max(1) as f64),
                             0x58 if data.len() >= 2 && !signed => { out.beats = data[0].max(1); out.note = 1u8.checked_shl(data[1] as u32).unwrap_or(4); signed = true }
                             0x2f => break,
@@ -368,9 +373,19 @@ pub fn midi(b: &[u8]) -> Res<Midi> {
                 }
             }
             for (k, held) in open.iter().enumerate() { for (from, vel) in held { lines[k / 128].notes.push((*from as f64 / quarter, (tick - from).max(1) as f64 / quarter, (k % 128) as u8, *vel)) } }
-            for mut l in lines.into_iter().filter(|l| !l.notes.is_empty()) { l.notes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2))); l.name = name.clone(); out.tracks.push(l) }
+            for mut l in lines.into_iter().filter(|l| !l.notes.is_empty()) { l.notes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2))); l.name = name.clone(); l.sound = sound.clone(); from.push(at); out.tracks.push(l) }
         }
         at = body + size;
+    }
+    for (l, from) in out.tracks.iter_mut().zip(from) {
+        let first = (l.notes[0].0 * quarter).round() as u64;
+        l.turned = std::array::from_fn(|k| {
+            let all = || turns.iter().filter(|t| (t.2, t.3) == (l.channel, k));
+            // The own track of the line counts first: many lines can have the same channel.
+            let (home, _, _, _, v) = *all().filter(|t| t.1 <= first).max_by_key(|t| (t.0 == from, t.1))?;
+            // A part that comes in from silence would have no sound at all.
+            if v == 0 && k < 2 { all().filter(|t| t.0 == home).map(|t| t.4).max() } else { Some(v) }
+        });
     }
     Ok(out)
 }

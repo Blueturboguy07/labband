@@ -188,6 +188,21 @@ await check('the list of the real instruments', async () => {
   is.deepEqual(look(true)[0], [REAL_KIT, ...kits]); real.set({ list: [{ name: 'Real Harp', credit: '' }] }); is.deepEqual([look()[0].length, look(true)[0]], [was.length + 1, kits]); real.set({ list: [] })
 })
 
+// Over note 59 all pads and keys of the real kit played the ride.
+await check('the real kit has only pads and keys with a drum', async () => {
+  const { Instruments } = await vite.ssrLoadModule('/packs/beats/play.tsx'), { REAL_KIT, setData } = song
+  /** The notes of the page, and its two buttons for the octave: may they go on? */
+  const notes = (inst: string, mode: string, oct: number) => {
+    song.newKeys(inst); setData(track().id, { mode, oct }, true); const page = all(open(Instruments).draw()), play = page.find(e => /^(Keyboard|Smart(Grid|Keys))$/.test(e.type?.name))
+    return { on: [...new Set(all(open(() => play.type(play.props)).draw()).flatMap(e => e.props['data-m'] ?? []))].sort((a: any, b: any) => a - b), next: !page.find(e => e.props['aria-label'] === 'Next Octave').props.disabled }
+  }
+  const drums = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i).filter(m => m !== 58)
+  // The pad of note 58 has the second kick, 35.
+  for (const [mode, kick] of [['keys', []], ['grid', [35]], ['smart', []]] as const) is.deepEqual(notes(REAL_KIT, mode, 3), { on: [...kick, ...drums(48, 59)], next: false }, mode)
+  is.deepEqual(notes(REAL_KIT, 'grid', 2), { on: [35, ...drums(36, 59)], next: true }); is.deepEqual(notes(REAL_KIT, 'grid', 1).on, drums(35, 47)); is.deepEqual(notes(REAL_KIT, 'keys', 5).on, [])
+  is.deepEqual(notes('Real Harp', 'keys', 5), { on: Array.from({ length: 24 }, (_, i) => 72 + i), next: true })
+})
+
 // The computed drum kits play only in the drum machine. An instrument track played Electric Keys for them.
 await check('an instrument track gets no kit that it cannot play', async () => {
   const { KitList } = await vite.ssrLoadModule('/packs/beats/browse.tsx'), { DRUMS } = await vite.ssrLoadModule('/packs/beats/library.ts'), { real } = await vite.ssrLoadModule('/device.ts'), { REAL_KIT } = song
@@ -384,6 +399,49 @@ await check('two fingers zoom: what is between them stays there, and nothing jum
   touch(1, 100); touch(2, 200); send('move', 2, 211); await wait(40); { const [a, b] = drawn(); is.ok(a <= -.5 && b >= .5 && b - a < 1.3, `a zoom draws only the screen: ${a} to ${b}`) } is.ok(ui.get().zoom > 1 && ui.get().zoom < 1.02, `the first step: ${ui.get().zoom}`)
   send('move', 2, 320); await wait(40); is.equal(ui.get().zoom, 2); send('up', 2, 320); is.equal(+(drawn()[1] - drawn()[0]).toFixed(3), 3, 'then all of it again')
   for (const px of [96, 92, 88]) { await wait(8); send('move', 1, px) } send('up', 1, 88); const there = clock.get(); await wait(60); is.equal(clock.get(), there, 'the song stands still')
+})
+
+// Report c06d5436: the project did not move any more, it only zoomed. A region that goes to another track is a new element. The list took the finger at that moment, and the browser says so only to the old element.
+await check('the list takes a finger from an element that is gone: the next finger is alone', async () => {
+  const [{ NoteEditor }, { dragRegion, moving, timeline }] = await Promise.all(['/packs/beats/notes.tsx', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), wait = (ms: number) => new Promise(r => setTimeout(r, ms)), { clock } = store
+  start(); store.addTrack('One', 'voice'); store.addTrack('Two', 'voice'); const [one, two] = project.get().tracks.slice(-2), region = { id: 'r', start: 0, dur: 8, wave: 'loud' }
+  store.editTrack(one.id, { regions: [region] }); project.set({ selectedRegion: 'r', past: [], snap: false }); clock.set(4); ui.set({ zoom: 1 })
+  /** A finger on an element of the page: first the page hears it, then the element. */
+  const touch = (id: number, px: number, py: number, go: (e: any) => void) => { const at = Object.assign(new EventTarget(), { isConnected: true, closest: () => null }), e = finger('pointerdown', id, px, performance.now(), { clientY: py, isPrimary: true, target: at, stopPropagation: none }); page.dispatchEvent(e); go(e); return at }
+  const move = (id: number, px: number, py: number) => page.dispatchEvent(finger('pointermove', id, px, performance.now(), { clientY: py })), gone = (at: any, id: number) => { at.isConnected = false; at.dispatchEvent(finger('pointercancel', id, 0, performance.now())) }
+  const a = touch(1, 300, 200, e => dragRegion(e, 'r', 'move', (y: number) => y < 150 ? two.id : one.id)); move(1, 300, 100)
+  is.equal(project.get().tracks.at(-1).regions[0].id, 'r', 'the region is on the other track'); gone(a, 1); is.equal(moving.get().id, null, 'no finger holds the region')
+  touch(2, 300, 700, timeline.onPointerDown); move(2, 280, 700); move(2, 200, 700); await wait(40)
+  is.deepEqual([+clock.get().toFixed(2), ui.get().zoom], [6, 1], 'one finger moves the song'); await wait(100); page.dispatchEvent(finger('pointerup', 2, 200, performance.now()))
+  // The same in the note editor.
+  song.newKeys('Saw'); const keys = track(), node = { clientWidth: 434, clientHeight: 640, style: {}, className: '', getBoundingClientRect: () => ({ left: 0, top: 0, width: 434 }) }, c = open(() => NoteEditor({ t: track(), low: 0, high: 127 }), node), field = () => all(c.draw()).find(e => e.props.className === 'bx-midi').props
+  const beatAt = (px: number) => { store.editTrack(keys.id, { regions: [{ id: 'k', start: 0, dur: 16, wave: 'silent', notes: [] }] }); field().onClick({ clientX: px, clientY: 100 }); return track().regions[0].notes.at(-1).t }
+  store.editTrack(keys.id, { regions: [{ id: 'k', start: 0, dur: 16, wave: 'silent', notes: [] }] }); const wide = beatAt(234) - beatAt(134), first = beatAt(134)
+  store.editTrack(keys.id, { regions: [{ id: 'k', start: 0, dur: 16, wave: 'silent', notes: [] }] }); gone(touch(3, 300, 300, field().onPointerDown), 3); touch(4, 300, 300, field().onPointerDown); move(4, 200, 300); await wait(140)
+  is.deepEqual([beatAt(234) - beatAt(134), +(beatAt(134) - first).toFixed(3)], [wide, +(100 / 128).toFixed(3)], 'one finger moves the notes')
+  page.dispatchEvent(finger('pointerup', 4, 200, performance.now())); c.close()
+})
+
+// A chosen region that went straight up stayed on its track, or stopped one track away: the list took the finger to scroll.
+await check('a chosen region goes straight up to another track, and the list stays', async () => {
+  const { RegionBox } = await vite.ssrLoadModule('/screens/Arrange.tsx')
+  start(); store.addTrack('One', 'voice'); store.addTrack('Two', 'voice'); const [one, two] = project.get().tracks.slice(-2), region = { id: 'r', start: 0, dur: 8, wave: 'loud' }, other = { id: 'q', start: 9, dur: 2, wave: 'loud' }
+  store.editTrack(one.id, { regions: [region, other] })
+  /** A finger goes straight up on region r. Does the browser scroll the list with it? */
+  const up = (sel: boolean, also: string[] = []) => {
+    project.set({ selectedRegion: sel ? 'r' : 'q', transport: 'stopped' }); ui.set({ also, slot: null })
+    const at = Object.assign(new EventTarget(), { isConnected: true, closest: () => null }), body = all(open(() => (RegionBox as any).type({ r: region, t: one, px: 40, sel, more: false, shown: false, rowAt: (y: number) => y < 150 ? two.id : one.id })).draw()).find(e => e.props['data-id'] === 'r')
+    const e = finger('pointerdown', 1, 300, performance.now(), { clientY: 200, isPrimary: true, target: at, currentTarget: at, stopPropagation: none }); page.dispatchEvent(e); body.props.onPointerDown(e)
+    const moves = () => { const m = new Event('touchmove', { cancelable: true }); at.dispatchEvent(m); return !m.defaultPrevented }, before = moves()
+    page.dispatchEvent(finger('pointermove', 1, 300, performance.now(), { clientY: 100 })); at.isConnected = false; const after = moves()
+    page.dispatchEvent(finger('pointerup', 1, 300, performance.now(), { clientY: 100 })); at.dispatchEvent(new Event('touchend'))
+    const where = project.get().tracks.findIndex((t: any) => t.regions.some((q: any) => q.id === 'r')); if (where === project.get().tracks.length - 1) undo()
+    return [before, after, moves(), where - project.get().tracks.length + 2]
+  }
+  is.deepEqual(up(true), [false, false, true, 1], 'it goes to the other track, and the list is free again')
+  is.deepEqual(up(false), [true, true, true, 0], 'a region that is not chosen: the list scrolls')
+  is.deepEqual(up(true, ['q']), [true, true, true, 0], 'many regions move only in time: the list scrolls')
+  ui.set({ also: [] })
 })
 
 // Report 4f533c6d: a double tap on a region opens its big page. Report 1881c4bc: Save without a change.

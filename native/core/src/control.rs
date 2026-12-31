@@ -109,6 +109,8 @@ struct Control {
     cache: PathBuf,
     insts: HashMap<&'static str, Arc<Inst>>,
     turn: u64,
+    /// The turn of the newest song.
+    song_turn: u64,
     writer: Option<Writer>,
     monitor: bool,
     headphones: bool, bluetooth: bool, route: String,
@@ -150,7 +152,7 @@ impl Engine {
         let (trash, returns) = RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
         let mut control = Control {
-            dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), todo: None, sounds: HashMap::new(), packs: HashMap::new(), cache: dir.join("sounds"), insts: HashMap::new(), turn: 0, writer: None,
+            dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), todo: None, sounds: HashMap::new(), packs: HashMap::new(), cache: dir.join("sounds"), insts: HashMap::new(), turn: 0, song_turn: 0, writer: None,
             monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, out_ms: None, measured_ms: None, measured_at: None, own_ms: None, own_at: None, delays: Default::default(), path: String::new(), fits: true, asked: vec![], round: true, measured_key: String::new(), offset_ms: 0.0, notice: None, serial: 0, prints: Prints::default(), me: Weak::new(),
         };
         control.load();
@@ -561,7 +563,9 @@ impl Control {
         idle.sort();
         for (_, k, n) in idle { if total <= KEEP { break } self.clips.remove(&k); total -= n }
         let turn = self.turn;
-        self.sounds.retain(|_, (_, used)| *used + 40 > turn);
+        // A real instrument keeps much room on the phone, so it goes with its last track.
+        let song = self.song_turn;
+        self.sounds.retain(|_, (s, used)| *used + 40 > turn && (*used >= song || !matches!(**s, Sound::Real { .. })));
         // One of them is this map.
         self.insts.retain(|_, i| Arc::strong_count(i) > 1 || matches!(i.state(), State::Failed(..)));
     }
@@ -615,16 +619,17 @@ impl Control {
             self.warm.start(&self.shared);
             i
         } };
-        i.load(self.packs.get(id), &self.cache, &self.shared, again);
+        let me = self.me.clone();
+        i.load(self.packs.get(id), &self.cache, &self.shared, again, move || if let Some(c) = me.upgrade() { if let Ok(mut c) = c.try_lock() { c.collect(); c.tidy_after_preview() } });
         Some(i)
     }
-    /// The real instruments of the tracks that somebody hears, or only of this track. After a fault each of them tries to load again.
-    fn needed(&mut self, only: Option<&str>) -> Vec<Arc<Inst>> {
+    /// The real instruments of the tracks that somebody hears, or only of this track. `again`: after a fault each of them tries to load again.
+    fn needed(&mut self, only: Option<&str>, again: bool) -> Vec<Arc<Inst>> {
         let names: Vec<String> = list(&self.song["tracks"]).iter().filter(|t| only.map_or(t["silent"] != true, |id| t["id"] == id) && !list(&t["hits"]).is_empty()).filter_map(|t| wanted(&t["sound"])).map(Into::into).collect();
-        names.iter().filter_map(|n| self.inst(n, true)).collect()
+        names.iter().filter_map(|n| self.inst(n, again)).collect()
     }
     /// A file must have all its instruments: it waits for them, or it is not made.
-    fn whole(&mut self, only: Option<&str>) -> Res<()> { self.needed(only).iter().try_for_each(|i| i.wait()) }
+    fn whole(&mut self, only: Option<&str>) -> Res<()> { self.needed(only, true).iter().try_for_each(|i| i.wait()) }
 
     // ---- finished sounds of tracks ----
     /// The name of the finished sound of this track, and the sound when the song may use it now.
@@ -769,6 +774,8 @@ impl Control {
     /// `scale`: the song is faster or slower now, and the place in it goes on at the same sound.
     fn set_song(&mut self, v: Value, scale: f64) -> Res<()> {
         self.turn += 1;
+        self.song_turn = self.turn;
+        *self.shared.kept.lock().unwrap_or_else(|p| p.into_inner()) = REAL.iter().filter(|r| list(&v["tracks"]).iter().any(|t| wanted(&t["sound"]) == Some(r.0))).map(|r| r.1).collect();
         let before = std::mem::take(&mut self.prints.wants);
         let other = |c: &Self| !c.shapes.is_empty() && !list(&v["tracks"]).iter().any(|t| c.shapes.contains_key(&hash(t["id"].as_str().unwrap_or(""))));
         // Another song: it has to show first that it is too much for this phone.
@@ -824,7 +831,7 @@ impl Control {
             "state.get" => {}
             "session.set" => { let scale = or(&v, "scale", 1.0).clamp(0.01, 100.0); self.set_song(v["song"].take(), scale)? }
             // The app says it when an instrument has no sound, each time (`Shared::missing`).
-            "transport.play" => { self.needed(None); let pos = samples(num(&v, "at")?); self.warm.reach(pos, SR); self.send(Msg::Play { pos }) }
+            "transport.play" => { self.needed(None, true); let pos = samples(num(&v, "at")?); self.warm.reach(pos, SR); self.send(Msg::Play { pos }) }
             "transport.seek" => { let pos = samples(num(&v, "at")?); if shared.playing.load(Relaxed) { self.warm.reach(pos, SR / 2) } self.send(Msg::Seek { pos }) }
             // Connectors send record.stop at an interruption, so it stops plain playback too.
             "transport.stop" | "record.stop" => return if busy { self.finish_recording() } else { self.send(Msg::Stop); Ok(Value::Null) },
@@ -868,7 +875,7 @@ impl Control {
                 let path = self.incoming(&v)?;
                 let m = bring::midi(&fs::read(&path).map_err(err)?)?;
                 let _ = fs::remove_file(path);
-                return Ok(json!({"tempo": m.tempo, "beats": m.beats, "note": m.note, "tracks": m.tracks.iter().map(|t| json!({"name": t.name, "channel": t.channel, "program": t.program, "notes": t.notes})).collect::<Vec<_>>()}));
+                return Ok(json!({"tempo": m.tempo, "beats": m.beats, "note": m.note, "tracks": m.tracks.iter().map(|t| json!({"name": t.name, "channel": t.channel, "program": t.program, "sound": t.sound, "volume": t.turned[0], "expression": t.turned[1], "pan": t.turned[2], "notes": t.notes})).collect::<Vec<_>>()}));
             }
             // Which of the files is the finished mix, and how loud the others are in it.
             "bring.match" => {
@@ -1132,6 +1139,14 @@ impl Control {
             "sounds.list" => return Ok(REAL.iter().filter_map(|(name, id)| Some(json!({"name": name, "credit": sampler::credit(self.packs.get(*id)?)?}))).collect()),
             // Loads an instrument, before somebody hears it. The page asks again until it is ready.
             "sounds.load" => return Ok(self.inst(text(&v, "name")?, v["again"] == true).map_or(json!({"ready": true}), |i| match i.state() { State::Ready => json!({"ready": true}), State::Failed(why, _) => json!({"ready": false, "fault": why}), _ => json!({"ready": false}) })),
+            // No instrument of the song loads now. The page asks before Play, until it is so: a long note that begins before its instrument is silent up to its end. `again`: those with a fault try one more time.
+            "sounds.ready" => return Ok(json!(!self.needed(None, v["again"] == true).iter().any(|i| i.state() == State::Loading))),
+            // Which of these instruments a song can have at the same time: the first ones that have room on the phone. `room` = another limit in bytes, for a test.
+            "sounds.fit" => {
+                let names: Vec<(&str, &Source)> = list(&v["names"]).iter().filter_map(|n| REAL.iter().find(|r| Some(r.0) == n.as_str())).filter_map(|r| Some((r.0, self.packs.get(r.1)?))).collect();
+                let played: Vec<&str> = self.insts.values().filter(|i| i.notes().is_some()).map(|i| i.id).collect();
+                return Ok(json!(sampler::fit(&names, &self.cache, &played, v["room"].as_u64().unwrap_or(u64::MAX))))
+            }
             // The finished sounds of tracks: how many play now, how many the song waits for, and how much of its time the sound needs. `now` = do not wait until the phone is too slow. `room` = another limit in bytes, for a test.
             "print.state" => {
                 if let Some(room) = v["room"].as_u64() { self.prints.room = Some(room) }

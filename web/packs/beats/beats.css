@@ -40,7 +40,7 @@
 .bx-name { position: absolute; left: 40px; line-height: 19px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; width: auto !important; }
 .bx-sound { position: absolute; left: 32px; height: 32px; padding: 0 8px; gap: 5px; justify-content: flex-start; font-size: 12px; font-weight: 620; color: var(--muted); max-width: 190px; } .bx-sound .t { overflow: hidden; text-overflow: ellipsis; } .bx-sound:disabled { opacity: 1; }
 /* The buttons for octave and key begin 190 px from the right. */
-.bx-inst > .bx-top > .bx-sound { max-width: min(190px, calc(100% - 222px)); }
+.bx-inst > .bx-top > .bx-sound { max-width: min(190px, calc(100% - 32px - var(--taken, 190px))); }
 .bx-title { position: absolute; left: 0; right: 0; width: auto !important; text-align: center; font-size: 16px; line-height: 24px; font-weight: 600; }
 .bx-pop { position: absolute; z-index: 21; border-radius: 12px; background: var(--surface-1); border: 1px solid var(--line-strong); }
 .bx-pop .bx-sel { background: var(--surface-2); border-radius: 6px; }
@@ -76,6 +76,7 @@
 .bx-dial > span { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; }
 .bx-dial b { position: absolute; z-index: 6; top: -38px; left: calc(50% - 30px); width: 60px; height: 30px; border-radius: 3px; background: var(--text); color: var(--ink); font-size: 13px; line-height: 30px; font-weight: 600; text-align: center; pointer-events: none; } .bx-dial b::after { content: ''; position: absolute; left: 26px; top: 30px; border: 4px solid transparent; border-top-color: var(--text); border-bottom: 0; }
 .bx-headpills { position: absolute; right: 47px; top: 101px; display: flex; gap: 8px; } .bx-headpills .bx-pill { height: 31px; font-weight: 620; } .bx-headpills .bx-oct { font-weight: 450; }
+@media (max-width: 359px) { .bx-headpills { gap: 4px; } .bx-headpills .bx-oct button { width: 24px; } .bx-headpills .bx-pill:not(.bx-oct) { padding: 0 8px 0 10px !important; gap: 3px; } }
 .bx-oct { gap: 0; } .bx-oct button { width: 28px; height: 31px; } .bx-oct button:disabled { opacity: .3; } .bx-oct .t { min-width: 34px; text-align: center; }
 .bx-octave { position: absolute; left: 0; right: 0; height: calc(50% - 16px); } .bx-octave i { position: absolute; top: 0; }
 .bx-white { bottom: 0; background: var(--text); border-radius: 0 0 6px 6px; color: var(--muted); font-style: normal; transition: background .25s; } .bx-white small { position: absolute; left: 0; right: 0; bottom: 25px; text-align: center; font-size: 12px; } .bx-white u, .bx-black u { position: absolute; left: calc(50% - 2px); bottom: 10px; width: 4px; height: 4px; border-radius: 2px; background: var(--muted); }

@@ -3,7 +3,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointer, type RefObject } from 'react'
 import { Icon } from '../ui'
 import { LETTERS, drums, patternSeconds } from '../packs/beats/song'
-import { drag, fling, muteClick, SLOP, still } from '../feel'
+import { drag, fling, holdList, muteClick, SLOP, still } from '../feel'
 import { engine, levels } from '../engine'
 import { say } from '../device'
 import { grid, LINE } from '../grid'
@@ -313,6 +313,8 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
   const many = picked().includes(id) ? before.flatMap(t => t.regions).filter(q => q.id !== id && picked().includes(q.id)) : [], also = edge === 'loop' || edge === 'stretch' ? [] : many, first = Math.min(r.start, ...also.map(q => q.start))
   // Like in the reference: a loop handle does nothing while regions without a loop are chosen too.
   if (edge === 'loop' && many.some(q => q.pattern === undefined && !q.loop)) return
+  // Up and down, one region goes to another track. Many regions stay on their tracks, so there the list still scrolls.
+  if (rowAt && !also.length) holdList(e.target)
   const whole = loopSeconds(p, r), last = (q: Region) => q.start + loopSeconds(p, q)
   const looped = (q: Region, t: Track, long: number): Partial<Region> => { const inside = q.pattern !== undefined ? patternSeconds(p, drums(t).patterns[q.pattern]) : q.dur; return long > inside + .001 ? { dur: inside, loop: long / barSeconds(p) } : { dur: long, loop: undefined } }
   /** One of many regions gets the change `by` at the same end. It stops at the next chosen region of its track. */

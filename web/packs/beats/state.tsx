@@ -78,7 +78,7 @@ export function Head({ t, sub, onSub, y = 106, accent, children }: { t: Track; s
     <span className="bx-grab" />
     <div className={y === 106 ? 'bx-head' : 'bx-top'}>
     <span style={{ ...at(6, y + 3), color: 'var(--c)', display: 'flex' }}><Icon name={kindIcon(t.kind)} size={28} /></span>
-    <span className="t bx-name" style={{ top: y, right: children ? 190 : 60 }}>{own(t.name)}</span>
+    <span className="t bx-name" style={{ top: y, right: children ? 'var(--taken, 190px)' : 60 }}>{own(t.name)}</span>
     {sub && <button className="bx-sound" style={{ top: y + 11, color: accent ? 'var(--c)' : undefined }} aria-label={sub} disabled={!onSub} onClick={onSub}><span className="t">{sub}</span>{onSub && <Icon name="chevron" size={13} />}</button>}
     {children}
     <button style={{ position: 'absolute', right: 0, top: y - 7, width: 48, height: 48 }} aria-label="Close" onClick={closePanel}><Icon name="close" size={24} /></button>

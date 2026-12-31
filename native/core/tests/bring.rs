@@ -332,10 +332,23 @@ fn reads_midi_files() {
     assert_eq!((t[0]["name"].as_str(), t[0]["channel"].as_u64(), t[0]["program"].as_u64()), (Some("Lead"), Some(2), Some(81)));
     assert_eq!(t[0]["notes"], json!([[0.0, 1.0, 60, 100], [1.0, 2.0, 64, 80]]));
     assert_eq!((t[1]["channel"].as_u64(), &t[1]["notes"]), (Some(9), &json!([[2.0, 0.5, 36, 127]])));
+    // The volume, the expression and the pan of a channel at its first note. They can stand in another track of the file. A part that comes in from silence has its loudest place.
+    let first = b;
+    let mut b = b"MThd\0\0\0\x06\0\x01\0\x04\x01\xe0".to_vec();
+    let mut add = |x: &[u8]| { b.extend(b"MTrk"); b.extend((x.len() as u32).to_be_bytes()); b.extend(x) };
+    add(b"\0\xb0\x07\x50\0\x0a\x20\0\xb1\x07\x40\0\xff\x2f\0");
+    add(b"\0\xff\x04\x07Lowstep\0\x90\x3c\x64\x83\x60\x3c\0\0\xb0\x07\x10\0\x0b\x20\0\xff\x2f\0");
+    add(b"\0\xb1\x07\x30\0\x0b\0\0\x91\x3c\x64\x60\xb1\x0b\x40\x60\x0b\x70\x60\x0b\x50\x60\x81\x3c\0\0\xff\x2f\0");
+    // Many apps write all tracks on one channel: each track has its own volume.
+    add(b"\0\xb1\x07\x20\0\x91\x40\x64\x60\x81\x40\0\0\xff\x2f\0");
+    let f = d.put("loud.mid", &b);
+    let m = d.cmd(json!({"cmd": "bring.notes", "file": f}));
+    let of = |t: &Value| ["sound", "volume", "expression", "pan"].map(|k| t[k].clone());
+    assert_eq!([of(&t[0]), of(&m["tracks"][0]), of(&m["tracks"][1]), of(&m["tracks"][2])], [[json!(""), json!(null), json!(null), json!(null)], [json!("Lowstep"), json!(80), json!(null), json!(32)], [json!(""), json!(48), json!(112), json!(null)], [json!(""), json!(32), json!(112), json!(null)]]);
     d.put("no.mid", b"hello");
     assert_eq!(d.no(json!({"cmd": "bring.notes", "file": "import/no.mid"})), "not_midi");
     let mut dice = Dice(5);
-    for k in 0..2000 { let mut x = b.clone(); if k % 2 == 0 { x.truncate(b.len() * k / 2000) } for _ in 0..5 { if x.len() > 16 { let i = 14 + ((dice.next() + 1.0) * 0.5 * (x.len() - 15) as f32) as usize; x[i] = (dice.next() * 127.0) as i8 as u8 } } let _ = bring::midi(&x); }
+    for k in 0..4000 { let mut x = if k < 2000 { first.clone() } else { b.clone() }; if k % 2 == 0 { x.truncate(x.len() * (k % 2000) / 2000) } for _ in 0..5 { if x.len() > 16 { let i = 14 + ((dice.next() + 1.0) * 0.5 * (x.len() - 15) as f32) as usize; x[i] = (dice.next() * 127.0) as i8 as u8 } } let _ = bring::midi(&x); }
 }
 
 #[test]
