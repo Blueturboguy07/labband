@@ -1,5 +1,6 @@
 package com.publikhq.soundtest;
 
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.webkit.WebView;
@@ -17,6 +18,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CameraPlugin.class);
         registerPlugin(UpdatePlugin.class);
         registerPlugin(MidiPlugin.class);
+        // Android makes this activity again for another text size, and when the person comes back after it closed LabBand in the background.
+        // It gives the first intent each time, but the files of another app in it came in already.
+        if (savedInstanceState != null) setIntent(new Intent(Intent.ACTION_MAIN));
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // From version 150 on, the WebView vibrates at every hold, also on a place that does nothing. Only a hold in a text field keeps this vibration.

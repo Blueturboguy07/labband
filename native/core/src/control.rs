@@ -192,9 +192,9 @@ impl Engine {
     fn bring(&self, v: &Value) -> Res<(Value, Value)> {
         let lock = || hold(&self.control);
         let one = v["cmd"] == "clip.import";
-        // `fd`: a WAV file of another app that the connector has open (Android). It stays the connector's: the core reads it through its own copy of the number.
-        let fd = v["fd"].as_i64().filter(|_| one);
-        let (dir, first, path) = { let mut c = lock(); (c.dir.join("clips"), c.fresh("file"), if fd.is_some() { PathBuf::new() } else if one { PathBuf::from(text(v, "path")?) } else { c.incoming(v)? }) };
+        // `fd`: a WAV file of another app that the connector has open. It stays the connector's: the core reads it through its own copy of the number.
+        let fd = v["fd"].as_i64();
+        let (dir, first, path) = { let mut c = lock(); (c.dir.join("clips"), c.fresh("file"), if one && fd.is_some() { PathBuf::new() } else if one { PathBuf::from(text(v, "path")?) } else { c.incoming(v)? }) };
         // A sound file as regions. WAV files are read here. The connector decodes other files first and gives `rate` and `channels`, and `bits` 16 when the file has whole numbers and not floats.
         let mut pcm = if let Some(fd) = fd {
             bring::Pcm::straight(borrowed(fd)?)?.ok_or("not_wav")?

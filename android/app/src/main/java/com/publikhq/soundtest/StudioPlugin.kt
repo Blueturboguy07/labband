@@ -82,11 +82,11 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         }
     }
 
-    /** Copies a file into the folder `import`. Returns what the web side needs to know about it. */
+    /** Brings a file into the folder `import`. Returns what the web side needs to know about it. */
     private fun takeIn(uri: Uri): JSObject {
         val name = studio.fileName(uri)
         val target = File(File(studio.projectDir, "import").apply { mkdirs() }, "${UUID.randomUUID()}.${studio.ending(name)}")
-        studio.copyIn(uri, target)
+        studio.takeIn(uri, target)
         return JSObject().put("file", "import/${target.name}").put("name", name)
     }
 

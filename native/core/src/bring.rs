@@ -133,7 +133,11 @@ impl Pcm {
                 b"fmt " => fmt = Some(body(40)?),
                 b"acid" => { let b = body(24)?; let t = f32::from_bits(u32_at(&b, 20)); if (30.0..400.0).contains(&t) { tempo = Some(t) } }
                 // The first one is the sound, as for every player. What stands behind it can be anything, also 100 MB of zeros that look like empty parts.
-                b"data" if data.is_none() => { let size = if size == 0xffff_ffff && long > 0 { long } else { size }; cut = size > len - at - 8; data = Some((at + 8, size.min(len - at - 8))); if straight && fmt.is_some() { break } if fmt.is_some() && size > 0 { at = at.saturating_add(size).saturating_add(8 + (size & 1)); continue } }
+                b"data" if data.is_none() => { let room = len - at - 8;
+                    // Some recorders, and programs that write into a stream, never write the size: the sound goes to the end of the file. An empty sound has other parts behind it.
+                    let size = match size { 0xffff_ffff if long > 0 => long, 0xffff_ffff => room, 0 if room > 8 => { file.read_exact(&mut h).map_err(err)?; if h[..4].iter().all(|c| matches!(c, b' '..=b'~')) && u32_at(&h, 4) as u64 <= room - 8 { 0 } else { room } } _ => size };
+                    cut = size > room; data = Some((at + 8, size.min(room))); if fmt.is_some() && size > 0 { at = at.saturating_add(size).saturating_add(8 + (size & 1)); continue } }
+                [0, 0, 0, 0] if data.is_some() && fmt.is_some() => break,
                 _ => {}
             }
             at += 8 + size + (size & 1);

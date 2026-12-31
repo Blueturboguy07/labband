@@ -2,12 +2,14 @@ package com.publikhq.soundtest
 
 import android.Manifest
 import android.content.ContentUris
+import android.content.Intent
 import android.media.AudioFormat
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -75,13 +77,55 @@ class ImportTest {
         opens("offset", "ok.m4a", 1.5)
     }
 
+    private fun uri(way: String, name: String) = Uri.parse("content://com.publikhq.soundtest.testfiles/$way/$name")
     /** Report 7f5d5c42: the core reads a WAV file straight from the other app. A stream, a part of a file and all that the core does not take go the old way, without a message. */
     @Test fun aWavGoesStraightOrTheOldWay() {
-        fun uri(way: String, name: String) = Uri.parse("content://com.publikhq.soundtest.testfiles/$way/$name")
-        assertTrue(JSONObject(studio.straight(uri("file", "pcm16.wav"), "x")!!).getBoolean("ok"))
-        for ((way, name) in listOf("pipe" to "pcm16.wav", "offset" to "pcm16.wav", "gone" to "pcm16.wav", "locked" to "pcm16.wav", "file" to "ok.mp3", "file" to "alaw.wav", "file" to "wav64f.wav", "file" to "stream-header.wav"))
+        for (name in listOf("pcm16.wav", "stream-header.wav", "no-size.wav")) assertTrue(name, JSONObject(studio.straight(uri("file", name), "x")!!).getBoolean("ok"))
+        for ((way, name) in listOf("pipe" to "pcm16.wav", "offset" to "pcm16.wav", "gone" to "pcm16.wav", "locked" to "pcm16.wav", "file" to "ok.mp3", "file" to "alaw.wav", "file" to "wav64f.wav", "lost" to "pcm16.wav"))
             assertEquals("$way $name", null, studio.straight(uri(way, name), "x"))
         for (way in listOf("file", "pipe", "offset")) opens(way, "pcm16.wav", 1.5)
+    }
+
+    /** "Import File" and a file that another app sends: a WAV file stays in the other app until the core reads it, and only an empty file stands for it in the folder `import`. */
+    @Test fun aWavNeedsItsRoomOneTime() {
+        val folder = File(studio.projectDir, "import").apply { mkdirs() }
+        fun take(way: String, name: String) = File(folder, "test-${UUID.randomUUID()}.wav").also { studio.takeIn(uri(way, name), it) }
+        fun sound(place: File) = JSONObject(studio.bring("""{"cmd":"bring.sound","file":"import/${place.name}","whole":true}"""))
+        // The core does not take float 64 like this, so there the copy comes after all.
+        for ((way, name, size) in listOf(Triple("file", "pcm16.wav", 0L), Triple("file", "no-size.wav", 0L), Triple("file", "wav64f.wav", 0L), Triple("pipe", "pcm16.wav", 24_044L), Triple("offset", "pcm16.wav", 24_044L))) {
+            val place = take(way, name)
+            assertEquals("$way $name", size, place.length())
+            val r = sound(place)
+            assertTrue("$way $name $r", r.getBoolean("ok"))
+            assertEquals("$way $name", if (name == "pcm16.wav") 1.5 else .5, r.getJSONObject("result").getDouble("seconds"), .01)
+            assertFalse("$way $name stays on the phone", place.exists())
+        }
+        // The file goes away in the middle: one answer, and the page has a sentence for it.
+        val lost = take("lost", "pcm16.wav")
+        assertEquals(0L, lost.length())
+        assertEquals("file_unread", sound(lost).getString("error"))
+        assertFalse(lost.exists())
+        // The person stops the import.
+        val stopped = take("file", "pcm16.wav")
+        studio.command("""{"cmd":"bring.end","files":["import/${stopped.name}"]}""")
+        assertFalse(sound(stopped).getBoolean("ok"))
+        assertFalse(stopped.exists())
+    }
+
+    /** Android makes the app's window again, for example for another text size, and gives it the first intent one more time. */
+    @Test fun aFileFromAnotherAppComesInOneTime() {
+        val folder = File(studio.projectDir, "import").apply { mkdirs() }
+        fun files() = folder.list().orEmpty().filter { it.endsWith(".mp3") }.size
+        val send = Intent(Intent.ACTION_SEND).setClass(context, MainActivity::class.java).setType("audio/mpeg").putExtra(Intent.EXTRA_STREAM, uri("file", "ok.mp3"))
+        try {
+            ActivityScenario.launch<MainActivity>(send).use {
+                for (i in 0 until 100) { if (files() > 0) break; Thread.sleep(100) }
+                assertEquals("the file comes in", 1, files())
+                it.recreate()
+                Thread.sleep(3_000)
+                assertEquals("the file comes in again", 1, files())
+            }
+        } finally { folder.listFiles()?.forEach { it.delete() } }
     }
 
     /** The same sound as through the decoder of the phone, which gives 16 bits: no difference for a file of 16 bits, and less than its last steps for the others. */
@@ -143,8 +187,8 @@ class ImportTest {
 
     @Test fun theSecondSoundTrackOpens() = opens("file", "ac3-first.mp4", .5)
     @Test fun aLawOpens() = opens("file", "alaw.wav", 1.5)
-    /** Android does not know them, the core does. */
-    @Test fun strangeWavOpens() = listOf("wav64f.wav", "stream-header.wav").forEach { opens("file", it, .5) }
+    /** Android does not know them, the core does. `no-size`: a recorder left the size at 0. */
+    @Test fun strangeWavOpens() = listOf("wav64f.wav", "stream-header.wav", "no-size.wav").forEach { opens("file", it, .5); opens("pipe", it, .5) }
 
     @Test fun theReasonIsClear() {
         fails("file", "ok.wma", "no_decoder", "WMA, 3026b275")

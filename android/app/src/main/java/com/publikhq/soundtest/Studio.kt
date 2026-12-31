@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.AssetFileDescriptor
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -14,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.provider.OpenableColumns
 import android.system.ErrnoException
@@ -21,8 +23,11 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -180,6 +185,8 @@ internal class Studio private constructor(private val context: Context) {
         if (starts) Native.taking(recording)
         // Read it now: when the headphones came out, a new stream opens before the next work of the queue, and it heard nothing yet.
         if (took && !recording && running && mic) { if (JSONObject(describe()).optBoolean("heard")) heard() else post { silent() } }
+        // The person stopped an import.
+        if (json.startsWith("""{"cmd":"bring.end"""")) for (name in away.keys) if (!File(projectDir, "import/$name").exists()) away.remove(name)?.close()
         return reply
     }
     /** A command that must be heard. The end of a sound is not one. */
@@ -221,6 +228,7 @@ internal class Studio private constructor(private val context: Context) {
      * The core uses many threads for it, and they get the priority of the caller: the page comes first.
      */
     fun bring(json: String): String {
+        if (json.startsWith("""{"cmd":"bring.sound"""")) stays(json)?.let { return it }
         if (core == 0L) try { queue.submit { open() }.get() } catch (e: Exception) { return """{"ok":false,"error":"no_engine"}""" }
         Process.setThreadPriority(5)
         return String(Native.command(core, json.toByteArray()))
@@ -284,6 +292,8 @@ internal class Studio private constructor(private val context: Context) {
                 BeatDecoder.decode(context, uri, raw, small = true, tell = tell)
             } catch (e: BeatDecoder.Unknown) {
                 copyIn(uri, copy)
+                // A stream with a WAV file is a file now.
+                straight(Uri.fromFile(copy), displayName(uri))?.let { copy.delete(); return done(Result.success(it)) }
                 BeatDecoder.decode(context, Uri.fromFile(copy), raw, small = true, tell = tell)
             }
         } catch (e: Exception) {
@@ -303,16 +313,45 @@ internal class Studio private constructor(private val context: Context) {
 
     /** The core reads a WAV file straight from the other app: no copy and no decoder. null = the old way, without a message: no WAV file, a stream, a part of a bigger file, or the core does not take it or cannot read all of it. */
     internal fun straight(uri: Uri, name: String): String? = try {
-        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { f ->
-            val head = ByteArray(12)
-            val file = f.parcelFileDescriptor
-            // A stream says no to `pread`.
-            if (f.startOffset != 0L || f.declaredLength >= 0 && f.declaredLength != file.statSize || Os.pread(f.fileDescriptor, head, 0, 12, 0) < 12 || String(head, 8, 4, Charsets.ISO_8859_1) != "WAVE") return@use null
-            val answer = bring(JSONObject().put("cmd", "clip.import").put("fd", file.fd).put("name", name).toString())
-            // A full phone stays a full phone: the old way needs even more room.
-            answer.takeIf { JSONObject(it).optBoolean("ok") || "os error 28" in it }
-        }
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { if (readable(it)) inPlace(it.parcelFileDescriptor, JSONObject().put("cmd", "clip.import").put("name", name)) else null }
     } catch (e: Exception) { null }
+
+    private fun readable(f: AssetFileDescriptor): Boolean {
+        val head = ByteArray(12)
+        // A stream says no to `pread`.
+        return f.startOffset == 0L && (f.declaredLength < 0 || f.declaredLength == f.parcelFileDescriptor.statSize) &&
+            try { Os.pread(f.fileDescriptor, head, 0, 12, 0) == 12 && String(head, 8, 4, Charsets.ISO_8859_1) == "WAVE" } catch (e: ErrnoException) { false }
+    }
+    private fun inPlace(file: ParcelFileDescriptor, command: JSONObject): String? {
+        val answer = bring(command.put("fd", file.fd).toString())
+        // A full phone stays a full phone: the old way needs even more room.
+        return answer.takeIf { JSONObject(it).optBoolean("ok") || "os error 28" in it }
+    }
+
+    /** WAV files that the core will read at their place in the other app. They are open. The key is the name of the empty file that stands for each one in the folder `import`. */
+    private val away: MutableMap<String, ParcelFileDescriptor> = ConcurrentHashMap()
+
+    /** Brings a file of another app into the folder `import`. A WAV file stays where it is until [bring] reads it: a long one needed its room on the phone two times. */
+    fun takeIn(uri: Uri, target: File) = into(target) {
+        val f = context.contentResolver.openAssetFileDescriptor(uri, "r") ?: throw IOException("no file")
+        // Old phones let an app have 1,024 open files.
+        if (away.size < 64 && readable(f)) { target.createNewFile(); away.put(target.name, f.parcelFileDescriptor) } else copy(f.createInputStream(), target)
+    }
+
+    /** `bring.sound` for one of these files, or null when it is none. */
+    private fun stays(json: String): String? {
+        val command = JSONObject(json)
+        val place = File(projectDir, command.optString("file"))
+        val file = away.remove(place.name) ?: return null
+        return file.use {
+            inPlace(file, command) ?: try {
+                // The person stopped the import: nothing may stay in the folder.
+                if (!place.exists()) throw ImportFault("not_found", "")
+                into(place) { Os.lseek(file.fileDescriptor, 0, OsConstants.SEEK_SET); copy(FileInputStream(file.fileDescriptor), place) }
+                bring(json)
+            } catch (e: ImportFault) { JSONObject().put("ok", false).put("error", e.code).toString() }
+        }
+    }
 
     /** True when nobody can jump in the data. Android 9 opens such a file and then loses its end without an error. */
     private fun stream(uri: Uri) = try {
@@ -321,9 +360,9 @@ internal class Studio private constructor(private val context: Context) {
     } catch (e: ErrnoException) { true } catch (e: Exception) { false }
 
     /** Copies a file of another app. */
-    fun copyIn(uri: Uri, target: File) = try {
-        (context.contentResolver.openInputStream(uri) ?: throw IOException("no file")).use { from -> target.outputStream().use { from.copyTo(it, 1 shl 17) } }
-    } catch (e: Exception) {
+    private fun copyIn(uri: Uri, target: File) = into(target) { copy(context.contentResolver.openInputStream(uri) ?: throw IOException("no file"), target) }
+    private fun copy(source: InputStream, target: File) { source.use { from -> target.outputStream().use { from.copyTo(it, 1 shl 17) } } }
+    private fun into(target: File, work: () -> Unit) = try { work() } catch (e: Exception) {
         target.delete()
         throw ImportFault.unread(e, target.extension)
     }

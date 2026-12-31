@@ -36,6 +36,8 @@ The C interface of the core is `native/core/include/studio_core.h`. The commands
 | `late` | `{}` | Android closed the app while the window of `pickAudio({track})` was open, and the person chose a file. The event waits until the web side listens. Then the web side calls `pickAudio({late})` |
 | `report` | `{}` | The person chose "Report a Bug" in the menu of the app's icon. The event waits until the web side listens |
 
+On Android a WAV file of `pickFiles` or `incoming` stays in the other app. The connector keeps it open and puts an empty file into the folder. It adds `fd` to `bring.sound` for this file. It copies the file only when the core does not take it like this. A file of `incoming` comes one time, also when Android makes the window of the app again. An iPhone gives the WAV file of `pickAudio` to the core like Android, with `fd`.
+
 On Android the back button runs `window.studioBack()`. When it returns false, the app goes to the back.
 
 On Android, `window.studioFingers.touch(track, note, vel)` brings a finger on a pad to the core (`sc_touch`) without the queue. False = not taken, then the page sends `live.touch`.
