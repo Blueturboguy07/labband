@@ -27,6 +27,7 @@ class StudioViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(CameraPlugin(project: studio.audio.projectURL))
         bridge?.registerPluginInstance(PublikPlugin())
         bridge?.registerPluginInstance(MidiPlugin())
+        bridge?.registerPluginInstance(ShotsPlugin())
         watchKeyboard()
     }
 

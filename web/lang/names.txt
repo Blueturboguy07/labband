@@ -689,5 +689,6 @@ Pedal Hat
 Ride
 Ride 2
 Ride Bell
+Shots
 Splash
 Tambourine
