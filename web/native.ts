@@ -27,6 +27,10 @@ const REST = 300
 const tell = (e: unknown) => ui.set({ toast: say(e) })
 const NOTES = new Set(['instrument', 'sampler', 'looper', 'drums'])
 
+const isReal = (t?: Track) => /^Real /.test(String(t?.data?.inst ?? t?.data?.kit))
+/** The page of a real instrument says it below its name. A message would lie on its keys. */
+const sayLoading = () => { const p = source(); if (!(/^(virtualInstruments|drumMachine)$/.test(ui.get().slot ?? '') && isReal(p.tracks.find(t => t.id === p.selectedTrack)))) ui.set({ toast: 'Loading real instruments' }) }
+
 let hushed = isIphone
 /** Once for each start of the app: the user plays, and the phone is silent. VoiceTrainer says it on its own page. */
 const hush = async () => {
@@ -110,6 +114,15 @@ class Phone implements Sound {
     const p = source(), bar = barSeconds(p), t = this.place(when - device.get().latency.outMs)
     return levels.round && p.cycle && t < p.cycleFrom * bar ? t + (p.cycleTo - p.cycleFrom) * bar : t
   }
+  /** Play and Record begin when the real instruments of the song are there: a long note that began before its instrument was silent up to its end. The word "Loading" shows until then. */
+  private async loaded(wanted: () => boolean) {
+    for (let n = 0; wanted() && source().tracks.some(isReal); n++) {
+      if ((await run<boolean>('sounds.ready', { again: !n })).result !== false || !wanted()) return
+      if (n % 40 === 0 && real.get().loading) sayLoading()
+      await new Promise(r => setTimeout(r, 60))
+      if (this.changed()) await this.push()
+    }
+  }
   play(at: number) {
     this.halt()
     this.jam = null
@@ -118,6 +131,7 @@ class Phone implements Sound {
       await this.push()
       // The song can change while it waits.
       if (this.changed()) await this.push()
+      await this.loaded(wanted)
       if (!wanted()) return
       await run('transport.play', { at: due.at })
       if (!wanted()) return
@@ -170,6 +184,7 @@ class Phone implements Sound {
     try {
       if (!notes && !await askMic()) throw noMic()
       await this.push()
+      await this.loaded(wanted)
       if (!wanted()) return
       // The picture waits for the sound: the recording starts a few hundredths after the tap.
       await run('record.start', { track, at, lead, notes })
@@ -382,9 +397,7 @@ class Phone implements Sound {
     const long = !!loading && now - this.loads > 300
     if (long !== real.get().loading) {
       real.set({ loading: long })
-      // The page of a real instrument says it below its name. A message would lie on its keys.
-      const p = source(), d = p.tracks.find(t => t.id === p.selectedTrack)?.data
-      if (long && !(/^(virtualInstruments|drumMachine)$/.test(ui.get().slot ?? '') && /^Real /.test(String(d?.inst ?? d?.kit)))) ui.set({ toast: 'Loading real instruments' })
+      if (long) sayLoading()
     }
     if (missing !== this.missing) { if (this.missing >= 0) tell(l.full ? 'sound_full' : 'sound_broken'); this.missing = missing }
     if ((l.refused ?? 0) !== this.refused) { this.refused = l.refused ?? 0; if (this.froze) { this.froze = false; tell(l.tight ? 'disk_full' : 'freeze_full') } }

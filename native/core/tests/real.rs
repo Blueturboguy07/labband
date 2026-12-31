@@ -275,6 +275,37 @@ fn a_song_waits_for_nothing_and_a_file_waits_for_its_instruments() {
     assert_eq!(BAD_ALLOCS.load(Relaxed), 0, "the audio thread asked for memory");
 }
 
+/// A long note that begins before its instrument is there has no sound up to its end. So the page asks before Play.
+#[test]
+fn play_can_wait_for_the_instruments() {
+    let p = Phone::new("wait");
+    for id in ["real-grand", "real-choir", "real-harp"] { pack(&p.dir.join("packs"), id, "", &tones(21, 108)); }
+    p.sounds();
+    let ready = |p: &Phone, again: bool| p.cmd(json!({"cmd": "sounds.ready", "again": again}));
+    // Nothing is here yet. All three have room, or only two of them, and one that is here needs none.
+    let fit = |p: &Phone, room: u64| p.cmd(json!({"cmd": "sounds.fit", "names": ["Real Grand Piano", "Real Choir", "Real Harp"], "room": room}));
+    assert_eq!(fit(&p, u64::MAX), json!(["Real Grand Piano", "Real Choir", "Real Harp"]));
+    assert_eq!(ready(&p, true), true, "a song without them");
+    let long = |name: &str| track(name, json!({"k": "keys", "inst": name}), json!([[0.0, 4.0, 60, 0.8]]));
+    p.set(&song(vec![long("Real Grand Piano"), long("Real Harp"), long("Real Choir")], 4.0));
+    assert_eq!(ready(&p, true), false, "they load now");
+    let limit = Instant::now() + Duration::from_secs(60);
+    while ready(&p, false) == false { assert!(Instant::now() < limit); std::thread::sleep(Duration::from_millis(2)) }
+    p.cmd(json!({"cmd": "transport.play", "at": 0.0}));
+    p.hear(1.0);
+    assert!(tone(&left(&p.hear(1.0)), hz(60.0)).0 > 0.15, "all three sound");
+    while p.files().iter().any(|f| f.ends_with(".half")) { assert!(Instant::now() < limit); std::thread::sleep(Duration::from_millis(5)) }
+    assert_eq!(fit(&p, 1000), json!(["Real Grand Piano", "Real Choir", "Real Harp"]), "their files are here");
+    let size = std::fs::metadata(p.dir.join("cache").join(&p.files()[0])).unwrap().len();
+    for f in p.files() { std::fs::remove_file(p.dir.join("cache").join(f)).unwrap() }
+    assert_eq!((fit(&p, size * 2), fit(&p, size - 1)), (json!(["Real Grand Piano", "Real Choir"]), json!([])));
+    // One with a fault does not hold Play for ever.
+    std::fs::write(p.dir.join("packs/real-flute.pack"), b"LBPACK01").unwrap();
+    p.sounds();
+    p.set(&song(vec![long("Real Flute")], 4.0));
+    while ready(&p, false) == false { assert!(Instant::now() < limit); std::thread::sleep(Duration::from_millis(2)) }
+}
+
 #[test]
 fn a_lost_instrument_is_never_silent_without_a_word() {
     let p = Phone::new("lost");

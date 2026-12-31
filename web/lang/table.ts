@@ -1762,6 +1762,7 @@ Arrow | Flecha | Seta
 # Packs | # packs | # packs
 Real Instruments | Instrumentos reales | Instrumentos reais
 Loading real instruments | Cargando instrumentos reales | Carregando instrumentos reais
+The phone is nearly full, so some tracks have a simpler sound. Free some space and import again | El teléfono está casi lleno, así que algunas pistas tienen un sonido más simple. Libera espacio e importa de nuevo | O celular está quase cheio, então algumas faixas têm um som mais simples. Libere espaço e importe de novo
 A real instrument did not load, so it is silent. Try again, or update LabBand | Un instrumento real no cargó y no suena. Inténtalo de nuevo o actualiza LabBand | Um instrumento real não carregou e está sem som. Tente de novo ou atualize o LabBand
 The phone is too full to load a real instrument. Free some space and try again | El teléfono está demasiado lleno para cargar un instrumento real. Libera espacio e inténtalo de nuevo | O celular está cheio demais para carregar um instrumento real. Libere espaço e tente de novo
 These people recorded the real instruments. | Estas personas grabaron los instrumentos reales. | Estas pessoas gravaram os instrumentos reais.

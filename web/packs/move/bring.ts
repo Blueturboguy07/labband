@@ -4,9 +4,10 @@ import { beatSeconds, edit, emptyProject, freshId, makeStore, nextColor, project
 import { changed, deleteForever, importProject, load, openSaved, saveProject } from '../../keep'
 import { engine, levels, type Clip } from '../../engine'
 import { plugin, run, type Incoming } from '../../studio'
-import { say } from '../../device'
+import { real, say } from '../../device'
 import { own as asIs, t as inWords } from '../../lang'
-import { keysData, kitPads } from '../beats/song'
+import { REAL_KIT, keysData, kitPads } from '../beats/song'
+import { kitFits, realOf } from '../beats/gm'
 import { tempoOf } from '../tools/split'
 import { bare, doneSong, DRUMS, last, level, numbers, pairs, plain, shortNames, songFolders, songName, tempoIn, unnumbered } from './names'
 
@@ -246,20 +247,38 @@ export const lengthOf = (s: Song) => Math.max(0, ...s.rows.map(r => r.seconds))
 
 /** General MIDI drums on the pads of our kits. */
 const PAD: Record<number, number> = { 35: 0, 36: 0, 37: 1, 38: 2, 40: 2, 39: 3, 42: 8, 44: 8, 46: 9, 49: 10, 51: 10, 52: 10, 55: 10, 57: 10, 59: 10 }
-/** Our instrument that comes closest, by the name of the track or by the General MIDI number. */
+/** Our computed instrument that comes closest, by the name of the track or by the General MIDI number. */
 const INST: [RegExp, number, number, string][] = [[/bass|808/i, 32, 39, 'Round Bass'], [/violin/i, 40, 41, 'Solo Violin'], [/cello/i, 42, 43, 'Cello Bed'], [/pizz/i, 45, 46, 'Pizzicato'], [/string|pad|choir/i, 44, 55, 'Warm Section'], [/trumpet/i, 56, 56, 'Muted Trumpet'], [/sax/i, 64, 71, 'Sax Lead'], [/brass|horn/i, 57, 63, 'Horn Stack'], [/lead|synth/i, 80, 87, 'Neon Saw']]
+const known = (title: string, program: number) => (INST.find(([x]) => x.test(title)) ?? INST.find(([, a, b]) => program >= a && program <= b))?.[3] ?? 'Studio Grand'
+const isDrums = (r: Row, l: Line) => l.channel === 9 || DRUMS.test(r.title) && l.notes.every(n => n[2] >= 27 && n[2] <= 87)
+const titleOf = (r: Row, l: Line) => r.lines.length > 1 && l.name ? l.name : r.title.slice(0, 60)
+/** The sound of a line of notes. `have`: the real instruments that this phone can play. `inst` null = drums on the pads of our kit. */
+function soundOf(r: Row, l: Line, have: Set<string>): { inst: string | null; gm?: number } {
+  const keys = l.notes.map(n => n[2]), title = titleOf(r, l)
+  if (isDrums(r, l)) return have.has(REAL_KIT) && kitFits(l.program, keys) ? { inst: REAL_KIT, gm: l.program } : { inst: null }
+  // A name that all lines share, or the name of the file, is the name of the song and not of an instrument.
+  const { inst, gm } = realOf(r.lines.length < 2 || l.name && r.lines.some(x => x.name !== l.name) ? title : '', l.program, keys)
+  return { inst: inst && have.has(inst) ? inst : known(title, l.program), gm }
+}
+/** The real instruments that this song can have here. They need room on the phone the first time (`sounds.fit` in the core). `less`: some have no room. */
+async function realFor(s: Song): Promise<{ have: Set<string>; less: boolean }> {
+  const app = new Set(real.get().list.map(x => x.name)), names = [...new Set(s.rows.filter(r => r.state === 'ok').flatMap(r => r.lines.map(l => soundOf(r, l, app).inst)))].filter(n => n && app.has(n)) as string[]
+  if (!names.length) return { have: new Set(), less: false }
+  const fit = await run<string[]>('sounds.fit', { names }).then(r => r.result, () => names)
+  return { have: new Set(fit), less: fit.length < names.length }
+}
 /** `into`: the open song. The notes get its beats, and they keep their place in seconds, so they stay with the sounds. */
-function tracksOf(s: Song, into?: Pick<Song, 'tempo' | 'beats' | 'note'>): Track[] {
+function tracksOf(s: Song, have: Set<string>, into?: Pick<Song, 'tempo' | 'beats' | 'note'>): Track[] {
   const time = into ?? { tempo: s.tempo || 120, beats: s.beats, note: s.note }, beat = beatSeconds(time), quarter = 60 / (s.tempo || 120), bar = beat * time.beats, out: Track[] = []
   let colors = 0
   const name = (r: Row) => r.title.slice(0, 60)
   const make = (r: Row, title: string, regions: Region[], extra: Partial<Track> = {}, color = into ? nextColor() : colors++ % 7 + 1) => track(freshId(), title, color, regions, { muted: r.muted, vol: r.vol, pan: r.pan, ...extra })
   const lines = (r: Row, near?: Track) => r.lines.map(l => {
-    const drums = l.channel === 9 || DRUMS.test(name(r)) && l.notes.every(n => n[2] >= 27 && n[2] <= 87), title = r.lines.length > 1 && l.name ? l.name : name(r)
+    const { inst, gm } = soundOf(r, l, have), title = titleOf(r, l)
     const start = Math.floor(l.notes[0][0] * quarter / bar + 1e-6) * bar, end = Math.max(...l.notes.map(n => n[0] + n[1])) * quarter
-    const list: Note[] = l.notes.map(([at, len, m, v]) => ({ t: (at * quarter - start) / beat, d: len * quarter / beat, m: drums ? 36 + (PAD[m] ?? 11) : m, v: v / 127 }))
+    const list: Note[] = l.notes.map(([at, len, m, v]) => ({ t: (at * quarter - start) / beat, d: len * quarter / beat, m: inst ? m : 36 + (PAD[m] ?? 11), v: v / 127 }))
     const region: Region = { id: freshId(), start, dur: Math.max(bar, Math.ceil((end - start) / bar - 1e-6) * bar), wave: 'silent', notes: list }
-    return make(r, near ? `MIDI ${title}` : title, [region], drums ? { kind: 'sampler', data: { kit: 'Boom Bap Pocket', pads: kitPads() } } : { kind: 'instrument', data: keysData(known(title, l.program)) }, near?.color)
+    return make(r, near ? `MIDI ${title}` : title, [region], inst ? { kind: 'instrument', data: { ...keysData(inst), gm } } : { kind: 'sampler', data: { kit: 'Boom Bap Pocket', pads: kitPads() } }, near?.color)
   })
   const good = s.rows.filter(r => r.state === 'ok'), sounds = good.filter(r => r.kind === 'sound')
   for (const [r, notes] of withNotes([...sounds.filter(r => r.id !== s.mix), ...sounds.filter(r => r.id === s.mix)], good.filter(r => r.kind === 'notes'))) {
@@ -269,7 +288,6 @@ function tracksOf(s: Song, into?: Pick<Song, 'tempo' | 'beats' | 'note'>): Track
   }
   return out
 }
-const known = (title: string, program: number) => (INST.find(([x]) => x.test(title)) ?? INST.find(([, a, b]) => program >= a && program <= b))?.[3] ?? 'Studio Grand'
 
 /** The open project of the user is safe first. */
 async function putAway() {
@@ -289,17 +307,20 @@ async function arrived(o: Own, end: () => boolean) {
 /** The open song has no sound and no tempo of its own yet: it takes the tempo of the ZIP. */
 export const plainSong = (p = project.get()) => p.tracks.every(t => !t.regions.length) && p.tempo === emptyProject.tempo && !p.metronome
 /** The tracks of one ZIP, for the open song. One Undo takes them out. */
-function addTo(s: Song) {
-  const p = project.get(), own = plainSong(p) && s.tempo ? { tempo: s.tempo, beats: s.beats, note: s.note } : null, made = tracksOf(s, own ?? p), tracks = [...p.tracks, ...made]
+function addTo(s: Song, have: Set<string>) {
+  const p = project.get(), own = plainSong(p) && s.tempo ? { tempo: s.tempo, beats: s.beats, note: s.note } : null, made = tracksOf(s, have, own ?? p), tracks = [...p.tracks, ...made]
   if (own && own.tempo !== p.tempo) { takeTempo(own.tempo, tracks); project.set({ beats: own.beats, note: own.note }) } else edit({ tracks, ...own })
   project.set({ selectedTrack: made[0].id, selectedRegion: null })
 }
 /** Makes the projects and saves them. One song opens in the Studio. From the Studio, one song comes into the open project. */
 export async function finish() {
   const o = page, songs = ready(move.get().songs), into = ui.get().panel === 'into' && songs.length === 1, used = new Set(songs.flatMap(s => s.rows.filter(r => r.state === 'ok').flatMap(r => r.parts.map(p => p.clip))))
-  if (into) { await stop(); addTo(songs[0]) } else await putAway()
+  let less = false
+  const has = async (s: Song) => { const r = await realFor(s); less ||= r.less; return r.have }
+  if (into) { await stop(); addTo(songs[0], await has(songs[0])) } else await putAway()
   for (const s of into ? [] : songs) {
-    load({ tempo: s.tempo || 120, beats: s.beats, note: s.note, tracks: tracksOf(s) })
+    const have = await has(s)
+    load({ tempo: s.tempo || 120, beats: s.beats, note: s.note, tracks: tracksOf(s, have) })
     await saveProject(s.name.trim() || 'Imported Song')
   }
   // The other sounds belong to rows that the person took out. The core deletes them.
@@ -307,6 +328,7 @@ export async function finish() {
   reset()
   markSeen()
   ui.set(songs.length > 1 ? { screen: 'create', slot: 'library', panel: null, toast: `${songs.length} projects imported` } : { screen: 'studio', slot: null, panel: null, from: null, mixer: false, trackView: null, zoom: 1 })
+  if (less) ui.set({ toast: 'The phone is nearly full, so some tracks have a simpler sound. Free some space and import again' })
   await clear(o)
 }
 

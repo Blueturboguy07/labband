@@ -125,7 +125,7 @@ export function touchWheel(t: Track, k: 0 | 1, v: number, when = performance.now
 }
 
 // Virtual instrument
-export type Keys = { inst: string; key: string; scale: string; oct: number; mode: 'keys' | 'grid' | 'smart'; /** The knobs of the instrument (DIALS). */ dials?: number[] }
+export type Keys = { inst: string; key: string; scale: string; oct: number; mode: 'keys' | 'grid' | 'smart'; /** The knobs of the instrument (DIALS). */ dials?: number[]; /** The General MIDI program that an imported track came with, until the person takes another instrument. */ gm?: number }
 const KEYS: Keys = { inst: 'Studio Grand', key: 'C', scale: 'Chromatic', oct: 3, mode: 'keys' }
 export const keys = (t: Track): Keys => data(t, KEYS)
 export const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
@@ -153,7 +153,7 @@ export const DIALS: Record<string, [string, number][]> = {
 }
 const OCTAVES: [RegExp, number][] = [[/808|Rewind|Sub Drop/, 1], [/Bass|Cello|Real (Trombone|Drum)/, 2], [/Code|5th|Lead|Saw|Square|Sine|Triangle|Violin|Real (Trumpet|Flute)/, 4]]
 /** A new instrument brings its knobs, and the keyboard goes to its octave. The real kit has pads with the names of its drums; after it (`was`) the keys come back. */
-export const instData = (inst: string, was = ''): Partial<Keys> & { inst: string } => ({ inst, dials: DIALS[inst]?.map(d => d[1]), oct: OCTAVES.find(([x]) => x.test(inst))?.[1] ?? 3, ...inst === REAL_KIT ? { mode: 'grid', key: 'C', scale: 'Chromatic' } : was === REAL_KIT ? { mode: 'keys' } : {} })
+export const instData = (inst: string, was = ''): Partial<Keys> & { inst: string } => ({ inst, gm: undefined, dials: DIALS[inst]?.map(d => d[1]), oct: OCTAVES.find(([x]) => x.test(inst))?.[1] ?? 3, ...inst === REAL_KIT ? { mode: 'grid', key: 'C', scale: 'Chromatic' } : was === REAL_KIT ? { mode: 'keys' } : {} })
 export const keysData = (inst: string): Keys => ({ ...KEYS, ...instData(inst) })
 export const newKeys = (inst: string) => { addTrack('Instrument', 'instrument', { data: keysData(inst) }); ui.set({ screen: 'studio', slot: 'virtualInstruments', trackView: null, mixer: false }) }
 

@@ -2,6 +2,7 @@
 import { barSeconds, beatSeconds, loopSeconds, project, songEnd, type Project, type Region, type Track } from './store'
 import { source } from './engine'
 import { REAL_KIT, drums, force, keys, stepSeconds } from './packs/beats/song'
+import { programOf } from './packs/beats/gm'
 import { isPhone, run, shareOut } from './studio'
 
 /** Sounds of our drum rows as General MIDI drum notes. */
@@ -45,8 +46,9 @@ export function midiFile(t: Track): Uint8Array {
   const events: [number, number[]][] = hitsOf(t).filter(h => h.at < end).flatMap(h => [[Math.round(h.at * ticks), [0x90 | channel, h.m, Math.max(1, Math.round(h.v * 127))]], [Math.round((h.at + h.dur) * ticks), [0x80 | channel, h.m, 0]]] as [number, number[]][])
   for (const w of wheelsOf(t.regions)) if (w.at < end) { const n = Math.round(w.k ? w.v * 127 : 8192 + w.v * (w.v < 0 ? 8192 : 8191)); events.push([Math.round(w.at * ticks), w.k ? [0xb0 | channel, 1, n] : [0xe0 | channel, n & 127, n >> 7]]) }
   events.sort((a, b) => a[0] - b[0] || a[1][0] - b[1][0])
+  const program = t.kind === 'instrument' ? programOf(keys(t)) : undefined
   const name = [...new TextEncoder().encode(t.name)].slice(0, 120), tempo = Math.round(6e7 / p.tempo)
-  const body = [0, 0xff, 3, name.length, ...name, 0, 0xff, 0x51, 3, tempo >> 16 & 255, tempo >> 8 & 255, tempo & 255, 0, 0xff, 0x58, 4, p.beats, Math.log2(p.note), 24, 8]
+  const body = [0, 0xff, 3, name.length, ...name, 0, 0xff, 0x51, 3, tempo >> 16 & 255, tempo >> 8 & 255, tempo & 255, 0, 0xff, 0x58, 4, p.beats, Math.log2(p.note), 24, 8, ...program === undefined ? [] : [0, 0xc0 | channel, program]]
   let last = 0
   for (const [at, e] of events) { body.push(...vlq(at - last), ...e); last = at }
   body.push(0, 0xff, 0x2f, 0)

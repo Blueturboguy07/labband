@@ -618,13 +618,13 @@ impl Control {
         i.load(self.packs.get(id), &self.cache, &self.shared, again);
         Some(i)
     }
-    /// The real instruments of the tracks that somebody hears, or only of this track. After a fault each of them tries to load again.
-    fn needed(&mut self, only: Option<&str>) -> Vec<Arc<Inst>> {
+    /// The real instruments of the tracks that somebody hears, or only of this track. `again`: after a fault each of them tries to load again.
+    fn needed(&mut self, only: Option<&str>, again: bool) -> Vec<Arc<Inst>> {
         let names: Vec<String> = list(&self.song["tracks"]).iter().filter(|t| only.map_or(t["silent"] != true, |id| t["id"] == id) && !list(&t["hits"]).is_empty()).filter_map(|t| wanted(&t["sound"])).map(Into::into).collect();
-        names.iter().filter_map(|n| self.inst(n, true)).collect()
+        names.iter().filter_map(|n| self.inst(n, again)).collect()
     }
     /// A file must have all its instruments: it waits for them, or it is not made.
-    fn whole(&mut self, only: Option<&str>) -> Res<()> { self.needed(only).iter().try_for_each(|i| i.wait()) }
+    fn whole(&mut self, only: Option<&str>) -> Res<()> { self.needed(only, true).iter().try_for_each(|i| i.wait()) }
 
     // ---- finished sounds of tracks ----
     /// The name of the finished sound of this track, and the sound when the song may use it now.
@@ -824,7 +824,7 @@ impl Control {
             "state.get" => {}
             "session.set" => { let scale = or(&v, "scale", 1.0).clamp(0.01, 100.0); self.set_song(v["song"].take(), scale)? }
             // The app says it when an instrument has no sound, each time (`Shared::missing`).
-            "transport.play" => { self.needed(None); let pos = samples(num(&v, "at")?); self.warm.reach(pos, SR); self.send(Msg::Play { pos }) }
+            "transport.play" => { self.needed(None, true); let pos = samples(num(&v, "at")?); self.warm.reach(pos, SR); self.send(Msg::Play { pos }) }
             "transport.seek" => { let pos = samples(num(&v, "at")?); if shared.playing.load(Relaxed) { self.warm.reach(pos, SR / 2) } self.send(Msg::Seek { pos }) }
             // Connectors send record.stop at an interruption, so it stops plain playback too.
             "transport.stop" | "record.stop" => return if busy { self.finish_recording() } else { self.send(Msg::Stop); Ok(Value::Null) },
@@ -1132,6 +1132,14 @@ impl Control {
             "sounds.list" => return Ok(REAL.iter().filter_map(|(name, id)| Some(json!({"name": name, "credit": sampler::credit(self.packs.get(*id)?)?}))).collect()),
             // Loads an instrument, before somebody hears it. The page asks again until it is ready.
             "sounds.load" => return Ok(self.inst(text(&v, "name")?, v["again"] == true).map_or(json!({"ready": true}), |i| match i.state() { State::Ready => json!({"ready": true}), State::Failed(why, _) => json!({"ready": false, "fault": why}), _ => json!({"ready": false}) })),
+            // No instrument of the song loads now. The page asks before Play, until it is so: a long note that begins before its instrument is silent up to its end. `again`: those with a fault try one more time.
+            "sounds.ready" => return Ok(json!(!self.needed(None, v["again"] == true).iter().any(|i| i.state() == State::Loading))),
+            // Which of these instruments a song can have at the same time: the first ones that have room on the phone. `room` = another limit in bytes, for a test.
+            "sounds.fit" => {
+                let names: Vec<(&str, &Source)> = list(&v["names"]).iter().filter_map(|n| REAL.iter().find(|r| Some(r.0) == n.as_str())).filter_map(|r| Some((r.0, self.packs.get(r.1)?))).collect();
+                let played: Vec<&str> = self.insts.values().filter(|i| i.notes().is_some()).map(|i| i.id).collect();
+                return Ok(json!(sampler::fit(&names, &self.cache, &played, v["room"].as_u64().unwrap_or(u64::MAX))))
+            }
             // The finished sounds of tracks: how many play now, how many the song waits for, and how much of its time the sound needs. `now` = do not wait until the phone is too slow. `room` = another limit in bytes, for a test.
             "print.state" => {
                 if let Some(room) = v["room"].as_u64() { self.prints.room = Some(room) }

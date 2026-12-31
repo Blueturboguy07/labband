@@ -204,11 +204,28 @@ fn sweep(dir: &Path, need: u64) -> Res<()> {
     for (_, size, path) in all { if sum + need <= ROOM && !tight() { break } let _ = fs::remove_file(path); sum -= size }
     if tight() { Err(FULL) } else { Ok(()) }
 }
+/// The first of these instruments (name and pack) that have room on the phone together. One that was here before needs none. The files of others may go, but not those that play (`played`): they keep their room until their end.
+pub fn fit<'a>(list: &[(&'a str, &Source)], dir: &Path, played: &[&str], most: u64) -> Vec<&'a str> {
+    let _ = fs::create_dir_all(dir);
+    // A file that is here gets the newest date now, so `sweep` takes the others first.
+    let need: Vec<(PathBuf, u64)> = list.iter().map(|(name, from)| {
+        let Ok((_, _, zones, sign)) = header(from) else { return (PathBuf::new(), 0) };
+        let (size, path) = (room(&zones), plain(dir, REAL.iter().find(|r| r.0 == *name).map_or("", |r| r.1), sign));
+        if ready(&path, size).is_some() { (path, 0) } else { (PathBuf::new(), size as u64 * 2 + END.len() as u64) }
+    }).collect();
+    let others: u64 = fs::read_dir(dir).into_iter().flatten().flatten().filter(|f| { let (path, name) = (f.path(), f.file_name()); path.extension().is_some_and(|e| e == "pcm") && !need.iter().any(|n| n.0 == path) && !played.iter().any(|id| name.to_string_lossy().starts_with(&format!("{id}-"))) }).filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
+    let mut left = disk::free(dir).map_or(ROOM, |f| (f + others).saturating_sub(SPARE)).min(ROOM).min(most);
+    list.iter().zip(&need).filter(|(_, n)| { let good = n.1 <= left; if good { left -= n.1 } good }).map(|(l, _)| l.0).collect()
+}
+/// So many numbers have these recordings.
+fn room(zones: &[Zone]) -> usize { zones.last().map_or(0, |z| z.at + (z.len + 2 * EDGE) * z.sides) }
+/// The file with the plain numbers of a pack.
+fn plain(dir: &Path, id: &str, sign: u64) -> PathBuf { dir.join(format!("{id}-{sign:016x}.pcm")) }
 /// Half files that a stopped app left.
 pub fn clean(dir: &Path) { for f in fs::read_dir(dir).into_iter().flatten().flatten() { if f.path().extension().is_some_and(|e| e == "half") { let _ = fs::remove_file(f.path()); } } }
 
 /// One instrument. The song, the audio thread and the thread that loads it share it.
-pub struct Inst { pub name: &'static str, id: &'static str, notes: OnceLock<Notes>, state: Mutex<State>, done: Condvar }
+pub struct Inst { pub name: &'static str, pub id: &'static str, notes: OnceLock<Notes>, state: Mutex<State>, done: Condvar }
 #[derive(Clone, Copy, PartialEq)]
 pub enum State { Idle, Loading, Ready, /** Why, and when. */ Failed(&'static str, Instant) }
 impl Inst {
@@ -254,10 +271,10 @@ impl Inst {
     fn make(&self, from: &Source, cache: &Path) -> Res<Option<(File, PathBuf, PathBuf)>> {
         CURVE.get_or_init(curve);
         let (pack, _, mut zones, sign) = header(from)?;
-        let size = zones.last().map_or(0, |z| z.at + (z.len + 2 * EDGE) * z.sides);
+        let size = room(&zones);
         // The phone can empty this folder, or take it away.
         fs::create_dir_all(cache).map_err(fault)?;
-        let path = cache.join(format!("{}-{sign:016x}.pcm", self.id));
+        let path = plain(cache, self.id, sign);
         if let Some(file) = ready(&path, size) { self.open(&file, zones)?; return Ok(None) }
         for f in fs::read_dir(cache).map_err(fault)?.flatten() { if f.file_name().to_string_lossy().strip_suffix(".pcm").and_then(|n| n.rsplit_once('-')).is_some_and(|n| n.0 == self.id) { let _ = fs::remove_file(f.path()); } }
         sweep(cache, size as u64 * 2)?;
