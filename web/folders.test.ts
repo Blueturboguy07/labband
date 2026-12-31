@@ -11,7 +11,7 @@ const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws
 const { createElement } = await import('react'), { renderToStaticMarkup } = await import('react-dom/server')
 const [f, keep, { Library }, { tx }, { speak }] = await Promise.all(['/folders.ts', '/keep.ts', '/packs/tools/library.tsx', '/packs/tools/parts.tsx', '/lang/index.ts'].map(m => vite.ssrLoadModule(m)))
 speak('en')
-const song = (id: string, seconds: number, more = {}) => ({ id, name: `Song ${id}`, date: Date.now() - 1000, made: 1, revs: [{ id: `r${id}`, date: 1 }], tracks: 0, seconds, tempo: 120, key: '-', ...more })
+const last = Date.now() - 1000, song = (id: string, seconds: number, more = {}) => ({ id, name: `Song ${id}`, date: last, made: 1, revs: [{ id: `r${id}`, date: 1 }], tracks: 0, seconds, tempo: 120, key: '-', ...more })
 const songs = [song('a', 100), song('b', 104.4), song('c', 60), song('d', 3600), song('e', 5)], FILE = 'studio/folders.json'
 const begin = async (file?: string) => { box.clear(); box.set('studio/library.json', JSON.stringify(songs)); for (const s of songs) box.set(`studio/song-r${s.id}.json`, '{"tracks":[],"tempo":120}'); if (file !== undefined) box.set(FILE, file); await keep.start() }
 const now = () => f.folders.get().list.map((x: { id: string; songs: string[] }) => `${x.id}:${x.songs.join('')}`).join(' '), file = () => JSON.parse(box.get(FILE)!).map((x: { id: string; songs: string[] }) => `${x.id}:${x.songs.join('')}`).join(' ')
@@ -35,7 +35,9 @@ await f.makeFolder('x', 'EP', ['c']); await f.addSongs('x', ['a', 'b']); is.equa
 await f.moveSong('b', -2); is.equal(now(), 'x:bca'); await f.moveSong('b', 1); is.equal(now(), 'x:cba'); await f.moveSong('c', 9); is.equal(now(), 'x:bac', 'not over the end'); is.equal(file(), now())
 is.equal(rows({}), 'EP,d,e', 'the folder comes first, and its songs are in it'); is.match(words({}), /EP 3 songs • 4:24/); is.equal(rows({ page: 'set', folder: 'x' }), 'b,a,c')
 is.equal(rows({ find: 'song a' }), 'a', 'a search finds a song in a folder'); is.match(words({ find: 'song a' }), /Song a EP • /); is.equal(rows({ find: 'ep' }), 'EP'); is.match(words({ find: 'zz' }), /No results found/)
-is.equal(rows({ page: 'folder', id: 'My Projects' }).length, 9, 'My Projects has all songs')
+is.equal(rows({ page: 'folder', folder: 'My Projects' }).length, 9, 'My Projects has all songs')
+// "Delete" in the menu of a song in My Projects: the page keeps its title, and the question has the name of the song. Before, the title was the id of the song.
+is.match(words({ page: 'folder', folder: 'My Projects', sheet: 'delete', id: 'a' }), / My Projects .*Delete “Song a”\?/)
 await f.makeFolder('y', 'Side B'); is.match(words({ page: 'set', folder: 'y' }), /no songs yet/); is.equal(rows({ page: 'add', folder: 'y' }).split(',').sort().join(''), 'abcde'); is.equal(rows({ page: 'add', folder: 'x' }), 'd,e')
 await f.addSongs('y', ['a', 'd']); is.equal(now(), 'x:bc y:ad', 'a song is in one folder'); is.match(words({}), /Side B 2 songs • 1:01:40/)
 await f.takeOut(['b']); is.equal(now(), 'x:c y:ad'); await f.nameFolder('x', 'EP 1'); is.equal(rows({}), 'Side B,EP 1,b,e')

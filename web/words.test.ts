@@ -65,7 +65,7 @@ const values = { genre: 'Rock', forks: true, explicit: true, band: 'b1' }, saved
 box.set('studio/library.json', JSON.stringify([{ id: 'old', name: 'Old song', date: 1, made: 1, revs: [{ id: 'r1', date: 1 }], tracks: 0, seconds: 0, tempo: 120, key: '-', ...values }])); box.set('studio/song-r1.json', '{"tracks":[],"tempo":120}')
 await keep.start()
 const see = (page: unknown) => renderToStaticMarkup(createElement(page as () => null, { close: none } as object)), pages = [see(Create)]
-for (const view of [{ page: '' }, { page: '', find: 'zz' }, { page: 'folder', id: 'My Projects' }, { page: 'folder', id: 'Deleted Projects' }, { page: 'project', id: 'old' }, { page: 'settings', id: 'old' }]) { tx.reset(view); pages.push(see(Library)) }
+for (const view of [{ page: '' }, { page: '', find: 'zz' }, { page: 'folder', folder: 'My Projects' }, { page: 'folder', folder: 'Deleted Projects' }, { page: 'project', id: 'old' }, { page: 'settings', id: 'old' }]) { tx.reset(view); pages.push(see(Library)) }
 for (const panel of [null, 'form']) { ui.set({ panel }); pages.push(see(Save)) }
 const SOCIAL = /publish|distribut|collab|album|playlist|\bbands?\b|communit|liked|purchased|fork|quiz|AI Video|hot now|\bfeed\b|\bposts?\b|\bpublic\b|audience|copy link|unlisted/i
 for (const page of pages) { is.ok(page.length > 300); is.equal(SOCIAL.exec(page.replace(/ (class|style|d)="[^"]*"/g, ''))?.[0], undefined) }

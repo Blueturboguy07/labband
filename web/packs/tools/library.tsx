@@ -73,7 +73,7 @@ function List({ open }: { open: (o: Opened) => void }) {
   const art0 = (y: number, icon: P) => <div style={{ position: 'absolute', left: 'calc(50% - 48px)', top: y, width: 96, height: 94, background: c('light-fill'), clipPath: 'polygon(0 10%,100% 0,92% 100%,6% 92%)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: c('muted') }}><Ic n={icon} s={42} w={1.4} /></div>
   return <>
     <div className="tx-scroll" style={{ top: 80, bottom: 50 }}><div style={{ position: 'relative', top: -80, height: ly + 60 + Math.max(1, n) * 72 }}>
-      {CHIPS.map(([label, icon, x, w]) => <B key={label} x={x} y={97} w={w} label={label} run={() => tx.set({ page: 'folder', id: label })} style={{ ...card, left: x > 16 ? x - slim : x, width: w - slim, borderRadius: 8, justifyContent: 'flex-start', padding: `0 ${16 - slim / 2}px`, gap: 12, fontSize: 14, fontWeight: 600, color: c('light-text') }}><span style={{ color: c('muted'), display: 'flex' }}><Ic n={icon} /></span><span className="t">{label}</span></B>)}
+      {CHIPS.map(([label, icon, x, w]) => <B key={label} x={x} y={97} w={w} label={label} run={() => tx.set({ page: 'folder', folder: label })} style={{ ...card, left: x > 16 ? x - slim : x, width: w - slim, borderRadius: 8, justifyContent: 'flex-start', padding: `0 ${16 - slim / 2}px`, gap: 12, fontSize: 14, fontWeight: 600, color: c('light-text') }}><span style={{ color: c('muted'), display: 'flex' }}><Ic n={icon} /></span><span className="t">{label}</span></B>)}
       <Box x={0} y={ly - 16} w={402} h={nothing ? 246 : 67 + Math.max(1, n) * 72} style={{ ...card, borderRadius: 16 }} />
       <T x={16} y={ly + 5} s={14}>Projects</T>
       <button className="abs" aria-label="New Folder" onClick={() => tx.set({ ask: { kind: 'name' } })} style={{ ...at(127, ly, 31, 31), borderRadius: 16, color: c('muted') }}><Ic n="folderPlus" s={20} /></button>
@@ -196,7 +196,7 @@ export function Library(_: SlotProps) {
   useBack(() => s.sheet ? shut() : s.page ? up() : ui.set({ slot: null }))
   const dialog = (children: ReactNode) => <Fade onClose={shut}><div role="dialog" className="ask light" style={{ padding: 24, fontWeight: 450 }}>{children}</div></Fade>
   return <div className="page light bar24 library" data-top={s.page === 'project' ? undefined : 'card'}>
-    {s.page === 'me' ? <Me back={up} /> : s.page === 'set' && set ? <FolderPage f={set} back={up} more={(at, id) => open(id ? { kind: 'project', at, id } : { kind: 'folder', at, id: set.id })} /> : s.page === 'add' && set ? <AddSongs f={set} sort={order(s.sort)} back={up} /> : s.page === 'folder' && s.id ? <Folder name={s.id} open={open} back={up} /> : s.page === 'project' && p ? <ProjectPage p={p} open={open} back={up} /> : s.page === 'settings' && p ? <Settings p={p} back={up} /> : <List open={open} />}
+    {s.page === 'me' ? <Me back={up} /> : s.page === 'set' && set ? <FolderPage f={set} back={up} more={(at, id) => open(id ? { kind: 'project', at, id } : { kind: 'folder', at, id: set.id })} /> : s.page === 'add' && set ? <AddSongs f={set} sort={order(s.sort)} back={up} /> : s.page === 'folder' && s.folder ? <Folder name={s.folder} open={open} back={up} /> : s.page === 'project' && p ? <ProjectPage p={p} open={open} back={up} /> : s.page === 'settings' && p ? <Settings p={p} back={up} /> : <List open={open} />}
     {s.ask && <FolderBox ask={s.ask} />}
     {menu && <Drop at={menu.at} w={menu.kind === 'sort' ? 175 : menu.kind === 'project' ? 213 : 177} onClose={() => open(null)} items={
       menu.kind === 'sort' ? ['Date Modified', 'Name', 'Date Created'].map(l => ({ label: l, check: s.sort === l, run: () => tx.set({ sort: l }) }))
@@ -214,6 +214,6 @@ export function Library(_: SlotProps) {
       {['Audio', 'Video', 'Image', 'Project'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Project') void sendProject(s.id!, s.rev); else if (t === 'Audio' && p) tx.set({ sheet: 'audio' }); else if (t === 'Image' && p) shareCover(p).catch(() => say('The image could not be saved')); else if (p) openSaved(p.id, s.rev).then(() => { if (ui.get().screen === 'studio') ui.set({ slot: 'videoMix', panel: 'song' }) }) }} style={LINE}>{t}</button>)}
     </>)}
     {kill && <Ask light title="Delete this project forever?" onClose={() => setKill(null)} buttons={[['Cancel', () => setKill(null)], ['Delete', () => { setKill(null); deleteForever(kill).then(() => say('Project deleted forever')) }, true]]} />}
-    {s.sheet === 'delete' && p && <Ask light title="Delete this project?" onClose={shut} buttons={[['Cancel', shut], ['Delete', () => { tx.set({ sheet: null, page: s.page === 'set' || inside ? 'set' : '' }); deleteProject(p.id).then(() => say('Project deleted')) }, true]]} />}
+    {s.sheet === 'delete' && p && <Ask light title={`Delete “${own(p.name)}”?`} onClose={shut} buttons={[['Cancel', shut], ['Delete', () => { tx.set({ sheet: null, page: s.page === 'set' || inside ? 'set' : '' }); deleteProject(p.id).then(() => say('Project deleted')) }, true]]} />}
   </div>
 }

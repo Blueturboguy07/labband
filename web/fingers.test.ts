@@ -303,6 +303,9 @@ await check('the note editor: Duplicate and Zoom to Selection', async () => {
   // The copy of the last note begins in the next region. Behind the end of its own region it was lost.
   project.set({ snap: true }); put(region('r', 0, 2, [0, 60], [3, 62, .5]), region('q', 2, 2)); await everyNote('Duplicate', 40, 60)
   is.deepEqual(parts(), [[2, [0, 60], [3, 62], [3.5, 60]], [2, [2.5, 62]]]); undo(); is.deepEqual(parts(), [[2, [0, 60], [3, 62]], [2]], 'also one step')
+  // Copy from two regions: the notes keep their distances. Before, each had the time inside its own region, and the last one came first.
+  put(region('r', 0, 2, [1, 60], [3, 62]), region('q', 2, 2, [.5, 64])); await everyNote('Copy', 34 + 1.1 * 128, 60)
+  put(region('r', 0, 8)); await hold(34 + .1 * 128, y(60)); tool('Paste'); is.deepEqual(parts(), [[8, [0, 60], [2, 62], [3.5, 64]]])
   // Zoom to four beats: 16 px are free on each side (the page has 400 px beside the names), and the middle row is in the middle.
   put(region('r', 0, 16, [2, 62], [3, 61], [5, 67, 1])); await everyNote('Zoom to Selection', 34 + 2.1 * 128, 62)
   const marks = () => list().filter(e => /^bx-note/.test(e.props.className ?? '')).map(e => [Math.round(e.props.style.left), Math.round(e.props.style.width)]); is.deepEqual(marks(), [[185, 21], [277, 21], [461, 90]], 'a beat is 92 px')

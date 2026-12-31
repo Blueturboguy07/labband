@@ -259,7 +259,6 @@ Image | Imagen | Imagem
 The image could not be saved | No se pudo guardar la imagen | Não deu para salvar a imagem
 Delete this project forever? | ¿Eliminar este proyecto para siempre? | Excluir este projeto para sempre?
 Project deleted forever | Proyecto eliminado para siempre | Projeto excluído para sempre
-Delete this project? | ¿Eliminar este proyecto? | Excluir este projeto?
 Project deleted | Proyecto eliminado | Projeto excluído
 Delete | Eliminar | Excluir
 Delete * | Eliminar * | Excluir *

@@ -5,7 +5,7 @@ import type { FolderAsk } from './folders'
 import './tx.css'
 
 export type Tx = {
-  /** The open folder of the Library, and the box for a folder. */ folder?: string; ask: FolderAsk | null
+  /** The open folder of the Library (or "My Projects", "Deleted Projects"), and the box for a folder. */ folder?: string; ask: FolderAsk | null
   page: string; id?: string; /** The version to download. Without it: the newest. */ rev?: string; menu: string | null; sheet: string | null; tip: string | null
   auto: boolean; string: number; mode: string; open: string | null; freq: boolean; chime: boolean
   playing: boolean; beat: number; bpm: number; beats: number; note: number; sub: number; sound: string

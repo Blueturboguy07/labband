@@ -227,7 +227,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
 
   const span = root.current?.clientWidth ?? window.innerWidth, left = page * (span - SIDE) / scale, right = left + 2.2 * span / scale, firstBeat = Math.floor(left / beat), list = [...sel]
   const TOOLS: [string, IconName | 'V' | 'Q' | 'S', () => void][] = box?.on === 'note'
-    ? [['Delete', 'trash', () => { change(sel, () => null); reset() }], ['Copy', 'copy', () => { const at = Math.min(...list.map(n => n.t)); kept.set({ copied: list.map(n => ({ ...n, t: n.t - at })) }); setBox(null) }], ['Duplicate', 'copyPlus', () => duplicate()], ['Velocity', 'V', () => { setBox(null); setTool('velocity') }], ['Quantize', 'Q', () => { setBox(null); setTool('quantize') }], ['Zoom to Selection', 'fit', () => closeUp()]]
+    ? [['Delete', 'trash', () => { change(sel, () => null); reset() }], ['Copy', 'copy', () => { const { own, from } = picked(); kept.set({ copied: own.map(n => ({ ...n, t: n.t - from })) }); setBox(null) }], ['Duplicate', 'copyPlus', () => duplicate()], ['Velocity', 'V', () => { setBox(null); setTool('velocity') }], ['Quantize', 'Q', () => { setBox(null); setTool('quantize') }], ['Zoom to Selection', 'fit', () => closeUp()]]
     : [...(kept.get().copied ? [['Paste', 'paste', () => {
       const c = kept.get().copied!, v = view.current, b = line((box!.x - SIDE + v.x) / v.wide), m = high - Math.floor((box!.y + v.y) / ROW), top = c[0].m
       setBox(null); setSel(add(c.map(n => ({ ...n, t: n.t + b, m: Math.max(low, Math.min(high, n.m - top + m)) }))))
