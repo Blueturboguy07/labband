@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { createPortal } from 'react-dom'
 import { Capacitor } from '@capacitor/core'
 import { Icon, type IconName } from './icons'
-import { IN, OUT, SLOP, drag, haptic, hold, letGo, muteClick, repeat, still, useBack, useMotion, useTwice } from '../feel'
+import { IN, OUT, SLOP, drag, haptic, hold, lastTap, letGo, muteClick, repeat, still, useBack, useMotion, useTwice } from '../feel'
 import { gesture } from '../store'
 import { openReport } from '../report'
 import './ui.css'
@@ -227,7 +227,7 @@ export function Fade({ onClose, children }: { onClose?: () => void; children: Re
 export function Ask({ title, text, buttons, light, onClose }: { title?: string; text?: string; light?: boolean; buttons: [label: string, run: () => void, danger?: boolean][]; onClose: () => void }) {
   return <Fade onClose={onClose}><div className={light ? 'ask light' : 'ask'} role="dialog" aria-label={title ?? text}>
     {title && <h2>{title}</h2>}{text && <p>{text}</p>}
-    <div>{buttons.map(([label, run, danger]) => <button key={label} className={danger ? 'danger' : ''} onClick={run}><span className="t">{label}</span></button>)}</div>
+    <div>{buttons.map(([label, run, danger]) => <button key={label} className={danger ? 'danger' : ''} onClick={danger ? () => { lastTap(); run() } : run}><span className="t">{label}</span></button>)}</div>
   </div></Fade>
 }
 let rest = 0

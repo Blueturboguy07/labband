@@ -194,6 +194,14 @@ await check('a saved kit goes only after the question', async () => {
   is.ok(find(e => e.props.children === '1 pad'), 'not "1 pads"')
 })
 
+// The second of two quick taps on Delete took the kit under the question into the open sampler.
+await check('two quick taps on Delete are one tap', async () => {
+  const { Ask } = await vite.ssrLoadModule('/ui/index.tsx'), gone: string[] = []
+  const press = (label: string) => all(Ask({ title: 'x', onClose: none, buttons: [['Cancel', () => gone.push('kept')], ['Delete', () => gone.push('gone'), true]] })).find(e => e.type === 'button' && all(e).some(x => x.props.children === label)).props.onClick()
+  const tap = (ms: number) => { const time = performance.now() + ms, e = finger('click', 1, 5, time, { detail: 1 }); send('down', 1, 5, time); send('up', 1, 5, time); page.dispatchEvent(e); return !e.cancelBubble }
+  press('Cancel'); is.deepEqual([gone, tap(90)], [['kept'], true]); press('Delete'); is.deepEqual([gone, tap(90), tap(500)], [['kept', 'gone'], false, true])
+})
+
 // The same tap in Sounds > My Sounds: a collection and an own sound.
 await check('a collection or an own sound goes only after the question', async () => {
   const { MySounds } = await vite.ssrLoadModule('/packs/beats/browse.tsx')

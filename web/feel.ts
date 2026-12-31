@@ -29,8 +29,8 @@ const DOUBLE = 300
 const FAR = 24
 
 // A drag or a hold must not also count as a tap. A finger that goes up far from its first place makes no tap either: a busy phone can lose the moves between.
-let muted = false, from = [0, 0], upAt = 0
-window.addEventListener('pointerdown', e => { muted = false; from = [e.clientX, e.clientY] }, true)
+let muted = false, from = [0, 0], upAt = 0, deaf = 0
+window.addEventListener('pointerdown', e => { muted = e.timeStamp < deaf; from = [e.clientX, e.clientY] }, true)
 window.addEventListener('pointerup', e => { upAt = e.timeStamp; if (e.isPrimary && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > FAR) muted = true }, true)
 window.addEventListener('click', e => {
   // A key (detail 0) or a screen reader clicks without a finger: that click always counts.
@@ -38,6 +38,8 @@ window.addEventListener('click', e => {
   muted = false
 }, true)
 export const muteClick = () => { muted = true }
+/** The question is gone, and the second of two quick taps on Delete must not reach the row that stood under it. */
+export const lastTap = () => { deaf = performance.now() + DOUBLE }
 
 type Down = Pick<ReactPointer, 'clientX' | 'clientY' | 'pointerId'> & { timeStamp?: number }
 /** Follows one finger. A drag starts after 8 px. With an axis, it starts only along that axis. Gives a function that lets the finger go, without `end`. */
