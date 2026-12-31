@@ -162,6 +162,11 @@ await check('a project file is the same song on another phone', async () => {
   const bad = async (what: string, say: RegExp, text: string) => { ui.set({ toast: null }); await send(text); is.match(String(ui.get().toast), say, what); is.deepEqual([plain(), clips.size, library.get().length, ui.get().slot], before, what) }
   await bad('a newer song', /newer LabBand/, text.replace(/"verbs":(\d+)/, (_, n) => `"verbs":${+n + 1}`)); await bad('a color that is not there', /damaged/, text.replace('"color":2', '"color":22')); await bad('no tracks', /damaged/, text.replace('"tracks"', '"trucks"')); await bad('a place that is no number', /damaged/, text.replace('"start":0.1', '"start":"x"'))
   broken = 'import/Año.labband'; await bad('half a file', /damaged/, text); broken = ''
+  // Two files right behind each other, as from a chat app: the second one waits, and nothing of it gets lost.
+  const two = async (...names: string[]) => { const n = library.get().length; for (const name of names) files.add(`import/${name}`); await Promise.all(names.map(name => add([{ file: `import/${name}`, name }]))); await wait(150); return library.get().length - n }, again = async () => { broken = ''; cancel(); await wait(50) }
+  await check('two project files', async () => { is.equal(await two('a.labband', 'b.labband'), 2); is.equal(ui.get().slot, 'library'); await calm('two project files') }); await again()
+  await check('a sound behind a project file', async () => { is.equal(await two('a.labband', 'song.wav'), 1); is.deepEqual(rows(), ['ok']) }); await again()
+  await check('a sound behind a bad file', async () => { broken = 'import/a.labband'; ui.set({ slot: 'move' }); is.equal(await two('a.labband', 'song.wav'), 0); is.deepEqual([rows(), ui.get().slot], [['ok'], 'move']) }); await again()
   // Words without a track are a song too. A ZIP or a project file from the Studio puts them into the Library.
   await check('words without a track', async () => {
     load({ lyrics: 'my only words' }); ui.set({ screen: 'studio', slot: 'import' }); importPage(); is.equal(ui.get().slot, 'move'); await send(text)

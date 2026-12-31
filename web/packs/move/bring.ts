@@ -63,10 +63,11 @@ export function add(files: Incoming[]) {
   o.files.push(...files.map(f => f.file))
   move.set({ busy: true })
   // More files can wait behind these. Only the last ones end the work: before, "Open in Studio" left the others out.
-  const mine: Promise<void> = queue.then(() => take(files, o)).catch(e => { if (!o.over()) ui.set({ toast: say(e) }) }).then(() => { if (o.over()) void clear(o); else if (queue === mine) move.set({ busy: false, part: 0 }) })
+  const mine: Promise<void> = queue.then(() => take(files, o, () => queue === mine)).catch(e => { if (!o.over()) ui.set({ toast: say(e) }) }).then(() => { if (o.over()) void clear(o); else if (queue === mine) move.set({ busy: false, part: 0 }) })
   return queue = mine
 }
-async function take(files: Incoming[], o: Own) {
+/** `end`: no more files wait behind these. */
+async function take(files: Incoming[], o: Own, end: () => boolean) {
   const off = o.over
   const jobs: Job[] = [], touched = new Set<string>()
   const put = (song: string, name: string, get: Job['get']) => { const row = newRow(name); patch(song, s => ({ ...s, rows: [...s.rows, row] })); jobs.push({ song, row: row.id, get }); touched.add(song) }
@@ -98,9 +99,10 @@ async function take(files: Incoming[], o: Own) {
     }
   }
   if (off()) return
-  if (o.whole.length) { if (!move.get().songs.length) return arrived(o); o.whole = []; ui.set({ toast: 'Project imported' }) }
+  // The last files tell where the person goes. The first project file closed the import, and the files behind it got lost without a word.
+  if (o.whole.length && end()) { if (!move.get().songs.length) return arrived(o, end); o.whole = []; ui.set({ toast: 'Project imported' }) }
   // A project file that does not open changes nothing: the page from before is back.
-  else if (bad && !move.get().songs.length) return ui.set({ slot: ui.get().panel === 'library' ? 'library' : null, panel: null })
+  else if (bad && end() && !move.get().songs.length) return ui.set({ slot: ui.get().panel === 'library' ? 'library' : null, panel: null })
   touched.forEach(rename)
   let done = 0
   for (const j of jobs) {
@@ -271,8 +273,9 @@ async function putAway() {
   if (ui.get().screen !== 'create' && changed()) await saveProject(project.get().name ?? 'Untitled')
 }
 /** Project files are in the Library already. One opens in the Studio. */
-async function arrived(o: Own) {
+async function arrived(o: Own, end: () => boolean) {
   await putAway()
+  if (!end()) return
   const ids = o.whole.splice(0)
   reset()
   markSeen()
