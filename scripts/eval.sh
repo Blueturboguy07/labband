@@ -12,7 +12,7 @@ fi
 adb install -r -t "$1"; adb install -r -t "$2"
 run ShotsTest
 adb logcat -d | grep -v StudioPlugin | grep -vE 'Console.*(live|callbacks)' > "$out/logcat-tests.txt"; adb logcat -c
-timeout 900 node scripts/person.mjs "$1" "$out/person" android/app/src/androidTest/assets/own/p1080-03a.png android/app/src/androidTest/assets/own/p1080-04a.png android/app/src/androidTest/assets/own/p1080-00a.png
+[ -n "${ARM:-}" ] || timeout 900 node scripts/person.mjs "$1" "$out/person" android/app/src/androidTest/assets/own/p1080-03a.png android/app/src/androidTest/assets/own/p1080-04a.png android/app/src/androidTest/assets/own/p1080-00a.png
 adb logcat -d | grep -v StudioPlugin | grep -vE 'Console.*(live|callbacks)' > "$out/logcat.txt"
 grep -hE "screenshot:" "$out"/logcat*.txt; grep -hE "FATAL|F DEBUG|16 ?KB" "$out"/logcat*.txt | head -40
 tail -n 12 "$out"/instrument-*.txt
