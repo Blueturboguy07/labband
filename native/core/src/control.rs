@@ -875,7 +875,7 @@ impl Control {
                 let path = self.incoming(&v)?;
                 let m = bring::midi(&fs::read(&path).map_err(err)?)?;
                 let _ = fs::remove_file(path);
-                return Ok(json!({"tempo": m.tempo, "beats": m.beats, "note": m.note, "tracks": m.tracks.iter().map(|t| json!({"name": t.name, "channel": t.channel, "program": t.program, "notes": t.notes})).collect::<Vec<_>>()}));
+                return Ok(json!({"tempo": m.tempo, "beats": m.beats, "note": m.note, "tracks": m.tracks.iter().map(|t| json!({"name": t.name, "channel": t.channel, "program": t.program, "sound": t.sound, "volume": t.turned[0], "expression": t.turned[1], "pan": t.turned[2], "notes": t.notes})).collect::<Vec<_>>()}));
             }
             // Which of the files is the finished mix, and how loud the others are in it.
             "bring.match" => {
