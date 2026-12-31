@@ -386,6 +386,27 @@ await check('two fingers zoom: what is between them stays there, and nothing jum
   for (const px of [96, 92, 88]) { await wait(8); send('move', 1, px) } send('up', 1, 88); const there = clock.get(); await wait(60); is.equal(clock.get(), there, 'the song stands still')
 })
 
+// Report c06d5436: the project did not move any more, it only zoomed. A region that goes to another track is a new element. The list took the finger at that moment, and the browser says so only to the old element.
+await check('the list takes a finger from an element that is gone: the next finger is alone', async () => {
+  const [{ NoteEditor }, { dragRegion, moving, timeline }] = await Promise.all(['/packs/beats/notes.tsx', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), wait = (ms: number) => new Promise(r => setTimeout(r, ms)), { clock } = store
+  start(); store.addTrack('One', 'voice'); store.addTrack('Two', 'voice'); const [one, two] = project.get().tracks.slice(-2), region = { id: 'r', start: 0, dur: 8, wave: 'loud' }
+  store.editTrack(one.id, { regions: [region] }); project.set({ selectedRegion: 'r', past: [], snap: false }); clock.set(4); ui.set({ zoom: 1 })
+  /** A finger on an element of the page: first the page hears it, then the element. */
+  const touch = (id: number, px: number, py: number, go: (e: any) => void) => { const at = Object.assign(new EventTarget(), { isConnected: true, closest: () => null }), e = finger('pointerdown', id, px, performance.now(), { clientY: py, isPrimary: true, target: at, stopPropagation: none }); page.dispatchEvent(e); go(e); return at }
+  const move = (id: number, px: number, py: number) => page.dispatchEvent(finger('pointermove', id, px, performance.now(), { clientY: py })), gone = (at: any, id: number) => { at.isConnected = false; at.dispatchEvent(finger('pointercancel', id, 0, performance.now())) }
+  const a = touch(1, 300, 200, e => dragRegion(e, 'r', 'move', (y: number) => y < 150 ? two.id : one.id)); move(1, 300, 100)
+  is.equal(project.get().tracks.at(-1).regions[0].id, 'r', 'the region is on the other track'); gone(a, 1); is.equal(moving.get().id, null, 'no finger holds the region')
+  touch(2, 300, 700, timeline.onPointerDown); move(2, 280, 700); move(2, 200, 700); await wait(40)
+  is.deepEqual([+clock.get().toFixed(2), ui.get().zoom], [6, 1], 'one finger moves the song'); await wait(100); page.dispatchEvent(finger('pointerup', 2, 200, performance.now()))
+  // The same in the note editor.
+  song.newKeys('Saw'); const keys = track(), node = { clientWidth: 434, clientHeight: 640, style: {}, className: '', getBoundingClientRect: () => ({ left: 0, top: 0, width: 434 }) }, c = open(() => NoteEditor({ t: track(), low: 0, high: 127 }), node), field = () => all(c.draw()).find(e => e.props.className === 'bx-midi').props
+  const beatAt = (px: number) => { store.editTrack(keys.id, { regions: [{ id: 'k', start: 0, dur: 16, wave: 'silent', notes: [] }] }); field().onClick({ clientX: px, clientY: 100 }); return track().regions[0].notes.at(-1).t }
+  store.editTrack(keys.id, { regions: [{ id: 'k', start: 0, dur: 16, wave: 'silent', notes: [] }] }); const wide = beatAt(234) - beatAt(134), first = beatAt(134)
+  store.editTrack(keys.id, { regions: [{ id: 'k', start: 0, dur: 16, wave: 'silent', notes: [] }] }); gone(touch(3, 300, 300, field().onPointerDown), 3); touch(4, 300, 300, field().onPointerDown); move(4, 200, 300); await wait(140)
+  is.deepEqual([beatAt(234) - beatAt(134), +(beatAt(134) - first).toFixed(3)], [wide, +(100 / 128).toFixed(3)], 'one finger moves the notes')
+  page.dispatchEvent(finger('pointerup', 4, 200, performance.now())); c.close()
+})
+
 // Report 4f533c6d: a double tap on a region opens its big page. Report 1881c4bc: Save without a change.
 await check('a double tap on a region, and Save without a change', async () => {
   const [{ RegionBox }, { Save }, keep] = await Promise.all(['/screens/Arrange.tsx', '/packs/edit/project.tsx', '/keep.ts'].map(f => vite.ssrLoadModule(f)))
