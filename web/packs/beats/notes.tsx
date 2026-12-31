@@ -34,9 +34,9 @@ const mine = (t: Track) => project.get().tracks.find(x => x.id === t.id)!
 
 export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] : noteName(m) }: { t: Track; low: number; high: number; names?: (m: number) => string }) {
   const onSide = useWide(), p = project.use(p => ({ tempo: p.tempo, beats: p.beats, note: p.note, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo, snap: p.snap })), beat = beatSeconds(p), bar = barSeconds(p)
-  const [wide, setWide] = useState<number>(NOTE_WIDE[1]), [picked, setSel] = useState<Set<Note>>(new Set()), [asked, setTool] = useState<null | 'velocity' | 'quantize'>(null), [box, setBox] = useState<null | { x: number; y: number; on: 'note' | 'grid' }>(null), [page, setPage] = useState(0)
+  const [wide, setWide] = useState<number>(NOTE_WIDE[1]), [taken, setSel] = useState<Set<Note>>(new Set()), [asked, setTool] = useState<null | 'velocity' | 'quantize'>(null), [box, setBox] = useState<null | { x: number; y: number; on: 'note' | 'grid' }>(null), [page, setPage] = useState(0)
   // Undo of a Paste leaves no chosen note. Then the row of the tool goes too.
-  const sel = useMemo(() => still(picked, t), [picked, t]), tool = sel.size ? asked : null
+  const sel = useMemo(() => still(taken, t), [taken, t]), tool = sel.size ? asked : null
   const root = useRef<HTMLDivElement>(null), layer = useRef<HTMLDivElement>(null), shade = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null), rows = useRef<HTMLDivElement>(null), side = useRef<HTMLDivElement>(null), ruler = useRef<HTMLDivElement>(null), ticks = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null), ring = useRef<HTMLElement>(null)
   const view = useRef({ x: 0, y: 0, wide }), fingers = useRef(new Map<number, { x: number; y: number }>()), pinch = useRef({ d: 0, wide: 0, at: 0 }), frame = useRef(0), stopFling = useRef(() => {}), letDrag = useRef(() => {}), scale = beat ? wide / beat : 1, step = noteGrid(wide)
   view.current.wide = wide
