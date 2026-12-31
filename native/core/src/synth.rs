@@ -6,10 +6,15 @@ use std::sync::{Arc, OnceLock};
 
 pub struct Clip { pub audio: Samples, pub stereo: bool }
 impl Clip {
-    pub fn frames(&self) -> usize { self.audio.len() / if self.stereo { 2 } else { 1 } }
+    pub fn frames(&self) -> usize { if let Some(m) = self.audio.as_moved() { return m.frames() } self.audio.len() / if self.stereo { 2 } else { 1 } }
     #[inline]
     pub fn at(&self, i: i64) -> [f32; 2] {
-        if i < 0 || i as usize >= self.frames() { return [0.0; 2] }
+        if let Some(m) = self.audio.as_moved() { m.at(i) } else { self.written(i) }
+    }
+    /// As `at`, for a sound that is written in memory or on the disk.
+    #[inline]
+    pub fn written(&self, i: i64) -> [f32; 2] {
+        if i < 0 || i as usize >= self.audio.len() / if self.stereo { 2 } else { 1 } { return [0.0; 2] }
         let i = i as usize;
         if self.stereo { [self.audio[i * 2], self.audio[i * 2 + 1]] } else { [self.audio[i]; 2] }
     }

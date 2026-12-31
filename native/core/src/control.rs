@@ -98,8 +98,8 @@ struct Control {
     /// Which strips the audio thread has.
     shapes: HashMap<u64, u64>,
     clips: HashMap<String, Cached>,
-    /// Sounds that `ahead` will stretch: name, old sound, speed and pitch. None = it does not collect.
-    todo: Option<Vec<(String, Arc<Clip>, f64, f64)>>,
+    /// Sounds that `ahead` will stretch: name, old sound, speed, pitch and the sound with this pitch. None = it does not collect.
+    todo: Option<Vec<(String, Arc<Clip>, f64, f64, Option<Arc<Clip>>)>>,
     sounds: HashMap<u64, (Arc<Sound>, u64)>,
     turn: u64,
     writer: Option<Writer>,
@@ -499,8 +499,11 @@ impl Control {
     /// The slow part of `worked` and `part`. While `ahead` collects the work, the old sound stands in for the new one.
     fn stretched(&mut self, key: String, c: Arc<Clip>, speed: f64, semis: f64) -> Arc<Clip> {
         let (speed, semis) = (speed.clamp(0.1, 10.0), semis.clamp(-24.0, 24.0));
-        if let Some(l) = &mut self.todo { if !l.iter().any(|t| t.0 == key) { l.push((key, c.clone(), speed, semis)) } return c }
-        let c = Arc::new(clip::stretch(&c, speed, semis));
+        // Another speed of a sound with this pitch: name, pitch and noise are the same.
+        let but_speed = |k: &str| { let p: Vec<&str> = k.split('\n').collect(); if let [name, _, semis, quiet] = p[..] { Some([name, semis, quiet].map(String::from)) } else { None } };
+        let same = if semis.abs() < 0.005 { None } else { let mine = but_speed(&key); self.clips.iter().filter(|(k, _)| but_speed(k) == mine).find_map(|(_, c)| c.clip.audio.as_moved()?.pitched()) };
+        if let Some(l) = &mut self.todo { if !l.iter().any(|t| t.0 == key) { l.push((key, c.clone(), speed, semis, same)) } return c }
+        let c = clip::moved(&c, speed, semis, same, &self.dir.join("prints"));
         self.clips.insert(key, Cached { clip: c.clone(), used: self.turn });
         c
     }
@@ -512,8 +515,8 @@ impl Control {
         // Two processors stay free for the loudspeaker and the screen. One sound needs no thread: `plan` makes it.
         let hands = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2)).min(6).min(todo.len());
         if hands < 2 { return }
-        let (next, made) = (std::sync::atomic::AtomicUsize::new(0), Mutex::new(vec![]));
-        let work = || while let Some((key, c, speed, semis)) = todo.get(next.fetch_add(1, Relaxed)) { let c = Arc::new(clip::stretch(c, *speed, *semis)); if let Ok(mut m) = made.lock() { m.push((key.clone(), c)) } };
+        let (next, made, dir) = (std::sync::atomic::AtomicUsize::new(0), Mutex::new(vec![]), self.dir.join("prints"));
+        let work = || while let Some((key, c, speed, semis, same)) = todo.get(next.fetch_add(1, Relaxed)) { let c = clip::moved(c, *speed, *semis, same.clone(), &dir); if let Ok(mut m) = made.lock() { m.push((key.clone(), c)) } };
         // What a phone without a free thread leaves, `plan` makes.
         std::thread::scope(|s| for _ in 0..hands { let _ = std::thread::Builder::new().name("stretch".into()).spawn_scoped(s, work); });
         for (key, clip) in made.into_inner().unwrap_or_default() { self.clips.insert(key, Cached { clip, used: self.turn }); }
@@ -533,7 +536,7 @@ impl Control {
         let c = self.worked(name, 1.0, 0.0, quiet)?;
         let ch = if c.stereo { 2 } else { 1 };
         let cut = Clip { audio: c.audio[a as usize * ch..b as usize * ch].to_vec().into(), stereo: c.stereo };
-        let c = Arc::new(clip::stretch(&cut, speed.clamp(0.1, 10.0), semis.clamp(-24.0, 24.0)));
+        let c = clip::moved(&Arc::new(cut), speed.clamp(0.1, 10.0), semis.clamp(-24.0, 24.0), None, &self.dir.join("prints"));
         self.clips.insert(key, Cached { clip: c.clone(), used: self.turn });
         Ok((c, first))
     }

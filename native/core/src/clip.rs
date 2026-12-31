@@ -1,6 +1,11 @@
 //! Work on whole sounds that runs before the sound plays: loudness curve, stretch, noise removal, key.
 use crate::bits::*;
+use crate::disk::{free, Samples};
+use crate::print::LEAVE;
 use crate::synth::Clip;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+use std::io;
 
 /// `rate` values each second, 0..255.
 pub fn peaks(c: &Clip, rate: usize) -> Vec<u8> {
@@ -52,53 +57,113 @@ fn fit(old: &[f32], line: &[f32], ratio: f64) -> usize {
     best
 }
 
-/// `speed` 2 = half as long. `semis` moves the pitch. Overlapping pieces, each placed where it fits the last one best.
-pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
-    let ch = if c.stereo { 2 } else { 1 };
-    // First the pitch by a new rate (this also changes the length), then the length.
-    let rate = (semis / 12.0).exp2();
-    let src: std::borrow::Cow<[f32]> = if semis.abs() < 0.005 { c.audio[..].into() } else {
-        let n = (c.frames() as f64 / rate) as usize;
-        let mut low = [Bq::default(); 2];
-        let mut from = std::borrow::Cow::Borrowed(&c.audio[..]);
-        if rate > 1.0 { for b in &mut low { b.set(Shape::Low, (21_000.0 / rate) as f32, 0.6, 0.0) } let v = from.to_mut(); for f in v.chunks_mut(ch) { for (k, s) in f.iter_mut().enumerate() { for b in &mut low { *s = b.run(k, *s) } } } }
-        let at = |i: i64, k: usize| if i < 0 { 0.0 } else { from.get(i as usize * ch + k).copied().unwrap_or(0.0) };
-        let mut out = Vec::with_capacity(n * ch);
-        for i in 0..n {
+/// The pitch by a new rate. This also changes the length. `put` gets the new sound part by part.
+fn pitched(c: &Clip, rate: f64, put: &mut dyn FnMut(&[f32]) -> io::Result<()>) -> io::Result<()> {
+    const PART: usize = 1 << 15;
+    let (ch, n) = (if c.stereo { 2 } else { 1 }, (c.frames() as f64 / rate) as usize);
+    let mut low = [Bq::default(); 2];
+    if rate > 1.0 { for b in &mut low { b.set(Shape::Low, (21_000.0 / rate) as f32, 0.6, 0.0) } }
+    // The old sound that this part needs, behind the filter. It begins at the frame `first`.
+    let (mut near, mut first) = (Vec::<f32>::new(), 0usize);
+    let mut out = Vec::with_capacity(PART * ch);
+    for from in (0..n).step_by(PART) {
+        let to = (from + PART).min(n);
+        let gone = (((from as f64 * rate) as usize).saturating_sub(1) - first).min(near.len() / ch);
+        near.drain(..gone * ch); first += gone;
+        let (old, end) = (near.len(), (((to - 1) as f64 * rate) as usize + 3).min(c.frames()));
+        near.extend_from_slice(&c.audio[first * ch + old..end * ch]);
+        if rate > 1.0 { for f in near[old..].chunks_mut(ch) { for (k, s) in f.iter_mut().enumerate() { for b in &mut low { *s = b.run(k, *s) } } } }
+        let at = |i: i64, k: usize| if i < 0 { 0.0 } else { near.get((i as usize - first) * ch + k).copied().unwrap_or(0.0) };
+        out.clear();
+        for i in from..to {
             let x = i as f64 * rate; let b = x.floor(); let f = (x - b) as f32; let b = b as i64;
             for k in 0..ch { let (p, q, r, s) = (at(b - 1, k), at(b, k), at(b + 1, k), at(b + 2, k)); out.push(q + 0.5 * f * (r - p + f * (2.0 * p - 5.0 * q + 4.0 * r - s + f * (3.0 * (q - r) + s - p)))) }
         }
-        out.into()
-    };
-    let ratio = speed / rate; // input step for each output step
+        put(&out)?;
+    }
+    Ok(())
+}
+/// Where each piece begins in the old sound. `ratio` = input step for each output step. Gives also the length of the new sound.
+fn places(src: &[f32], ch: usize, ratio: f64) -> (Vec<i64>, usize) {
     let frames = src.len() / ch;
-    if (ratio - 1.0).abs() < 1e-4 { return Clip { audio: src.into_owned().into(), stereo: c.stereo } }
     let total = (frames as f64 / ratio).round() as usize;
-    let mut out = vec![0.0f32; (total + PIECE) * ch];
     // Both sides together, from one place on. Before the sound and behind it there is silence.
     let mono = |from: i64, to: &mut [f32]| {
         let (a, b) = (from.clamp(0, frames as i64) as usize, (from + to.len() as i64).clamp(0, frames as i64) as usize);
         to.fill(0.0);
         if a < b { for (t, f) in to[(a as i64 - from) as usize..].iter_mut().zip(src[a * ch..b * ch].chunks_exact(ch)) { *t = if ch == 2 { f[0] + f[1] } else { f[0] } } }
     };
-    let fade: Vec<f32> = (0..PIECE).map(|i| window((i as f32 + 0.5) / PIECE as f32)).collect();
     let (mut old, mut line) = ([0.0f32; HOP], [0.0f32; LINE]);
-    let (mut at, mut last) = (0usize, 0i64);
-    while at < total {
+    let mut from: Vec<i64> = Vec::with_capacity(total.div_ceil(HOP));
+    for at in (0..total).step_by(HOP) {
         let mut best = (at as f64 * ratio) as i64;
-        if at > 0 {
+        if let Some(last) = from.last() {
             mono(last + HOP as i64, &mut old);
             mono(best - SEEK - 5, &mut line);
             best += fit(&old, &line, ratio) as i64 - SEEK - 5;
         }
+        from.push(best);
+    }
+    (from, total)
+}
+fn fade() -> &'static [f32; PIECE] { static FADE: OnceLock<[f32; PIECE]> = OnceLock::new(); FADE.get_or_init(|| std::array::from_fn(|i| window((i as f32 + 0.5) / PIECE as f32))) }
+fn in_memory(c: &Clip, rate: f64) -> Vec<f32> { let mut v = Vec::with_capacity((c.audio.len() as f64 / rate) as usize + 2); let _ = pitched(c, rate, &mut |p| { v.extend_from_slice(p); Ok(()) }); v }
+
+/// `speed` 2 = half as long. `semis` moves the pitch. Overlapping pieces, each placed where it fits the last one best.
+pub fn stretch(c: &Clip, speed: f64, semis: f64) -> Clip {
+    let ch = if c.stereo { 2 } else { 1 };
+    // First the pitch by a new rate, then the length.
+    let rate = (semis / 12.0).exp2();
+    let src: std::borrow::Cow<[f32]> = if semis.abs() < 0.005 { c.audio[..].into() } else { in_memory(c, rate).into() };
+    let ratio = speed / rate;
+    let frames = src.len() / ch;
+    if (ratio - 1.0).abs() < 1e-4 { return Clip { audio: src.into_owned().into(), stereo: c.stereo } }
+    let (from, total) = places(&src, ch, ratio);
+    let (mut out, fade) = (vec![0.0f32; (total + PIECE) * ch], fade());
+    for (n, best) in from.into_iter().enumerate() {
         for i in (-best).clamp(0, PIECE as i64) as usize..(frames as i64 - best).clamp(0, PIECE as i64) as usize {
-            let (j, g) = ((best + i as i64) as usize * ch, if at == 0 && i < HOP { 1.0 } else { fade[i] });
-            for k in 0..ch { out[(at + i) * ch + k] += src[j + k] * g }
+            let (j, g) = ((best + i as i64) as usize * ch, if n == 0 && i < HOP { 1.0 } else { fade[i] });
+            for k in 0..ch { out[(n * HOP + i) * ch + k] += src[j + k] * g }
         }
-        last = best; at += HOP;
     }
     out.truncate(total * ch);
     Clip { audio: out.into(), stereo: c.stereo }
+}
+
+/// A stretched sound that is not written anywhere: it has only the place of each piece, and mixes the two pieces of a sample when somebody reads it.
+pub struct Moved { src: Arc<Clip>, /** Nobody else has `src`. */ own: bool, from: Vec<i64>, ratio: f64, total: usize, fade: &'static [f32; PIECE] }
+impl Moved {
+    pub fn frames(&self) -> usize { self.total }
+    #[inline]
+    pub fn at(&self, i: i64) -> [f32; 2] {
+        if i < 0 || i as usize >= self.total { return [0.0; 2] }
+        let (n, i) = (i as usize / HOP, i as usize % HOP);
+        let new = self.src.written(self.from[n] + i as i64);
+        if n == 0 { return new }
+        let (old, a, b) = (self.src.written(self.from[n - 1] + (HOP + i) as i64), self.fade[HOP + i], self.fade[i]);
+        [old[0] * a + new[0] * b, old[1] * a + new[1] * b]
+    }
+    /// The old sound with the new pitch, for another speed. None = it has the old pitch.
+    pub fn pitched(&self) -> Option<Arc<Clip>> { self.own.then(|| self.src.clone()) }
+    pub fn on_disk(&self) -> bool { self.src.audio.on_disk() }
+    pub fn room(&self) -> usize { self.from.len() * 8 + if self.own { self.src.audio.room() } else { 0 } }
+    pub fn touch(&self, from: usize, to: usize) { self.src.audio.touch(((from as f64 * self.ratio) as usize).saturating_sub(8192), (to as f64 * self.ratio) as usize + 8192) }
+}
+/// The same sound as `stretch` makes, number by number, for a song. It needs almost no memory: a stereo sound of 3 minutes is 69 MB.
+/// Only another pitch needs a new sound. A long one goes to the disk (`dir`). `same` = this new sound, when it is there already.
+pub fn moved(c: &Arc<Clip>, speed: f64, semis: f64, same: Option<Arc<Clip>>, dir: &Path) -> Arc<Clip> {
+    /// 10 s of stereo.
+    const LONG: usize = 4 << 20;
+    let (rate, own) = ((semis / 12.0).exp2(), semis.abs() >= 0.005);
+    let src = if !own { c.clone() } else { same.unwrap_or_else(|| {
+        let size = (c.audio.len() as f64 / rate) as usize * 4;
+        let there = if size > LONG && free(dir).is_some_and(|f| f > LEAVE + size as u64) { Samples::nameless(dir, c.stereo, |put| pitched(c, rate, put)) } else { None };
+        Arc::new(Clip { audio: there.unwrap_or_else(|| in_memory(c, rate).into()), stereo: c.stereo })
+    }) };
+    let ratio = speed / rate;
+    if (ratio - 1.0).abs() < 1e-4 { return src }
+    let (from, total) = places(&src.audio, if c.stereo { 2 } else { 1 }, ratio);
+    Arc::new(Clip { audio: Samples::moved(Moved { src, own, from, ratio, total, fade: fade() }), stereo: c.stereo })
 }
 
 /// The same work while the sound plays, for the tools: a new speed or pitch needs no waiting and sounds with the next piece (21 ms).
