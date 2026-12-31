@@ -410,3 +410,40 @@ fn a_wav_file_comes_in_straight_from_the_other_app() {
     assert_eq!(d.no(json!({"cmd": "clip.import", "fd": open.as_raw_fd(), "name": "x"})), "not_wav");
     assert_eq!(std::fs::read_dir(d.dir.join("clips")).unwrap().count(), kept);
 }
+
+/// Broken WAV files must not bring silence or a page that waits for ever: the first part `data` is the sound, whatever stands behind it.
+#[cfg(unix)]
+#[test]
+fn a_wav_file_with_a_strange_end_is_the_same_sound() {
+    use std::os::fd::AsRawFd;
+    let d = Desk::new();
+    let x = band(48_000, 2.0).remove(1);
+    let both = |name: &str, bytes: &[u8]| {
+        let file = d.put(name, bytes);
+        let open = std::fs::File::open(d.dir.join(&file)).unwrap();
+        let clock = std::time::Instant::now();
+        let straight = d.raw(json!({"cmd": "clip.import", "fd": open.as_raw_fd(), "name": "x"}));
+        assert!(clock.elapsed().as_millis() < 1_000, "{name}: {:?}", clock.elapsed());
+        (straight, d.raw(json!({"cmd": "clip.import", "path": d.dir.join(&file), "wav": true, "name": "x"})))
+    };
+    let good = wav16(&x, 48_000);
+    let more = |tail: &[u8]| [&good[..], tail].concat();
+    let silent = [&b"data"[..], &4_000u32.to_le_bytes(), &[0; 4_000]].concat();
+    for (name, bytes) in [("two sounds", more(&silent)), ("an empty one", more(b"data\0\0\0\0"))] {
+        let (a, b) = both(name, &bytes);
+        assert_eq!((&a["result"]["seconds"], &b["result"]["seconds"]), (&json!(2.0), &json!(2.0)), "{name} {a} {b}");
+    }
+    // Zeros look like empty parts of 8 bytes, and the core read them one by one.
+    let file = d.put("zeros", &good);
+    let open = std::fs::OpenOptions::new().write(true).read(true).open(d.dir.join(file)).unwrap();
+    open.set_len(100_000_000).unwrap();
+    let clock = std::time::Instant::now();
+    assert_eq!(d.cmd(json!({"cmd": "clip.import", "fd": open.as_raw_fd(), "name": "x"}))["seconds"], 2.0);
+    assert!(clock.elapsed().as_millis() < 1_000, "zeros: {:?}", clock.elapsed());
+    // A size of nearly 2^64 sent the search back to the same place, for ever.
+    let mut long = good.clone();
+    long[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+    long.splice(12..12, [&b"ds64"[..], &28u32.to_le_bytes(), &[0; 8], &(u64::MAX - 7).to_le_bytes(), &[0; 12]].concat());
+    let (a, b) = both("long", &long);
+    assert_eq!((&a["error"], &b["result"]["seconds"]), (&json!("not_wav"), &json!(2.0)));
+}

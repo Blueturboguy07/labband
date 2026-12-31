@@ -121,7 +121,7 @@ impl Pcm {
         let mut head = [0u8; 12];
         if file.read_exact(&mut head).is_err() || !(head.starts_with(b"RIFF") || head.starts_with(b"RF64")) || &head[8..] != b"WAVE" { return Ok(None) }
         let (mut at, mut fmt, mut data, mut long, mut tempo, mut cut) = (12u64, None, None, 0u64, None, false);
-        while at + 8 <= len {
+        while at <= len - 8 {
             let mut h = [0u8; 8];
             file.seek(SeekFrom::Start(at)).map_err(err)?;
             file.read_exact(&mut h).map_err(err)?;
@@ -131,7 +131,8 @@ impl Pcm {
                 b"ds64" => long = u64_at(&body(28)?, 8),
                 b"fmt " => fmt = Some(body(40)?),
                 b"acid" => { let b = body(24)?; let t = f32::from_bits(u32_at(&b, 20)); if (30.0..400.0).contains(&t) { tempo = Some(t) } }
-                b"data" => { let size = if size == 0xffff_ffff && long > 0 { long } else { size }; cut = size > len - at - 8; data = Some((at + 8, size.min(len - at - 8))); if fmt.is_some() && size > 0 { at += 8 + size + (size & 1); continue } }
+                // The first one is the sound, as for every player. What stands behind it can be anything, also 100 MB of zeros that look like empty parts.
+                b"data" if data.is_none() => { let size = if size == 0xffff_ffff && long > 0 { long } else { size }; cut = size > len - at - 8; data = Some((at + 8, size.min(len - at - 8))); if straight && fmt.is_some() { break } if fmt.is_some() && size > 0 { at = at.saturating_add(size).saturating_add(8 + (size & 1)); continue } }
                 _ => {}
             }
             at += 8 + size + (size & 1);
