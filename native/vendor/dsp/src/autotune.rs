@@ -73,6 +73,12 @@ const MIDI_REF: f64 = 69.0;
 const SEARCH_SEMITONES: i32 = 7; // snap search radius; every mask has bit 0, so ±7 always hits
 const LEFT_SEMITONES: f64 = 0.5; // LabBand: so much nearer to another note, 25 cents after the middle, the held note is over. BandLab: 23 to 31 cents
 const JUMP_SEMITONES: f64 = 1.0; // LabBand: no voice glides so far in one frame: a jump, or a slip of the detector
+// LabBand: the law of the style Natural (`set_natural`), a planned difference from BandLab.
+const CENTRE_TAU_SECONDS: f64 = 0.080; // the sung centre: slow beside a vibrato, so the vibrato stays
+const GLIDE_TAU_SECONDS: f64 = 0.035; // each of the two halves of the glide at full strength; a trained singer takes about 100ms from note to note
+const EASY_TAU_SECONDS: f64 = 0.040; // so much longer without strength
+const QUICK_TAU_SECONDS: f64 = 0.010; // while the voice itself jumps to another note, and at the start of a word: nobody hears the correction move then
+const QUICK_FADE_SECONDS: f64 = 0.100;
 const SMOOTHED_SNAP_EPSILON: f64 = 1.0e-4; // pull the one-pole residual to exactly 0 for a bit-exact dry
 
 // Root-relative 12-bit pitch-class masks, indexed EXACTLY like the adapter's scale list:
@@ -132,6 +138,13 @@ pub struct Autotune {
     same: usize,
     off_note: f64,
     eased: f64,
+    // LabBand: the law of the style Natural. 0 = off.
+    natural: f64,
+    centre: f64,
+    pull: f64,
+    quick: f64,
+    room: f64,
+    glide: [f64; 2],
 }
 
 impl Autotune {
@@ -151,6 +164,7 @@ impl Autotune {
         self.flatten_delay = FLATTEN_DELAY_FRAMES;
         self.smooth = 0.60;
         self.ease = 0.0;
+        self.natural = 0.0;
         self.shift = 0.0;
         self.reset();
     }
@@ -188,6 +202,11 @@ impl Autotune {
     /// counts no more, and the style's own `retune` and `smooth` are the fastest that it can be. 0 = the law of `retune` and `smooth`.
     pub fn set_ease(&mut self, seconds: f32) {self.ease = math::clamp(seconds as f64, 0.0, 1.0)}
 
+    /// LabBand: the law of the style Natural, for a voice that sounds sung and not tuned. The sung centre goes to the note in a soft curve, and the
+    /// vibrato stays. `strength` is the part of the way: 1 = all of it, 0.5 = half of it. The lower it is, the less a pitch near the middle between two
+    /// notes gets, and from 0.5 down nothing in the middle itself: then a small change of the sung pitch never makes a jump. 0 = off.
+    pub fn set_natural(&mut self, strength: f32) {self.natural = math::clamp(strength as f64, 0.0, 1.0)}
+
     /// LabBand: a note change takes at least this time constant. The vibrato goes as `retune` says. Comes after `set_retune`.
     pub fn slow_down(&mut self, seconds: f32) {self.retune_tau = self.retune_tau.max(seconds as f64)}
 
@@ -196,6 +215,7 @@ impl Autotune {
     /// The semitone offset the shifter should apply right now: the smoothed note correction minus the
     /// vibrato-flatten term (octave-bounded), scaled by `amount`, plus the manual `shift`.
     pub fn current_semitones(&self) -> f32 {
+        if self.natural > 0.0 {return (self.glide[1] + self.shift) as f32;}
         if self.ease > 0.0 {return (self.eased + self.shift) as f32;}
         let corrected = math::clamp(self.correction - self.flatten, -OCTAVE_CLAMP_SEMITONES, OCTAVE_CLAMP_SEMITONES);
         (self.amount * corrected + self.shift) as f32
@@ -267,6 +287,11 @@ impl Autotune {
         self.same = 0;
         self.off_note = 0.0;
         self.eased = 0.0;
+        self.centre = 0.0;
+        self.pull = 0.0;
+        self.quick = 0.0;
+        self.room = 0.0;
+        self.glide = [0.0; 2];
     }
 
     /// Test-only window into the last detection frame: (detected f0, chosen target note, engaged).
@@ -375,6 +400,21 @@ impl Autotune {
         best
     }
 
+    /// How far the correction should go now for the law of `set_natural`.
+    fn natural_pull(&self, target: i32) -> f64 {
+        let off = target as f64 - self.centre;
+        let side = if off > 0.0 {-1} else {1};
+        // Half of the way to the next note that is free, on the side of the voice.
+        let half = 0.5 * (1..12).find(|step| self.allowed(target + side * step)).unwrap_or(12) as f64;
+        let far = libm::fabs(off) / half;
+        // Right after a leap the note is not sure: a pitch near the middle waits for a moment, also at full strength.
+        let sure = self.natural * (1.0 - 0.5 * self.quick);
+        let start = 0.5 + 0.5 * sure;
+        let near_middle = math::clamp((far - start) / (1.0 - start).max(0.01), 0.0, 1.0);
+        let fade = near_middle * near_middle * (3.0 - 2.0 * near_middle) * (2.0 - 2.0 * sure).min(1.0);
+        self.natural * math::clamp(off, -half, half) * (1.0 - fade)
+    }
+
     fn push(&mut self, decimated: f32) {
         self.ring[(self.write & RING_MASK) as usize] = decimated;
         self.write = self.write.wrapping_add(1);
@@ -453,6 +493,17 @@ impl Autotune {
                 let pitch = if fresh || libm::fabs(folded - self.heard) > SETTLED_SEMITONES {folded} else {self.heard};
                 // While the voice is on its way to another note, the old note pulls no more: in 15 ms it pulled the sound up to 20 cents away.
                 let away = libm::fabs(folded - target as f64) - libm::fabs(folded - self.nearest_allowed(folded) as f64);
+                if self.natural > 0.0 {
+                    // The more the voice is on its way to another note, the less the old note pulls.
+                    let leaves = math::clamp(away / LEFT_SEMITONES - 1.0, 0.0, 1.0);
+                    // A new word, or an octave up or down: the centre starts there.
+                    let anew = fresh || libm::fabs(folded - self.centre) > OCTAVE_CLAMP_SEMITONES;
+                    self.quick = if anew {1.0} else {(self.quick * libm::exp(-self.frame_seconds / QUICK_FADE_SECONDS)).max(leaves)};
+                    let tau = CENTRE_TAU_SECONDS * (1.0 - self.quick) + 1.0e-4;
+                    self.centre += (folded - self.centre) * (1.0 - libm::exp(-self.frame_seconds / tau));
+                    self.pull = self.natural_pull(target) * (1.0 - leaves);
+                    self.room = target as f64 - folded;
+                }
                 if away <= LEFT_SEMITONES {self.off_note = math::clamp(target as f64 - pitch, -OCTAVE_CLAMP_SEMITONES, OCTAVE_CLAMP_SEMITONES);}
                 self.heard = folded;
                 // The shifter's analysis period tracks the INSTANTANEOUS pitch (folded into the centre's
@@ -469,7 +520,7 @@ impl Autotune {
                 self.hangover += 1;
                 if self.hangover > HANGOVER_FRAMES {self.engaged = false;}
             }
-            if !self.engaged {self.note_target = 0.0; self.off_note = 0.0; deviation_now = 0.0; self.known = 0.0;}
+            if !self.engaged {self.note_target = 0.0; self.off_note = 0.0; self.pull = 0.0; deviation_now = 0.0; self.known = 0.0;}
         }
         // Retune glides the note offset on note changes; smooth then damps the whole correction so the
         // ratio stays steady; finally clamp to keep the pitch inside the current octave.
@@ -497,6 +548,18 @@ impl Autotune {
         let tau = if self.engaged {self.ease.max(self.retune_tau + smooth_tau)} else {DECLICK_MIN_TAU_SECONDS};
         self.eased += (self.off_note - self.eased) * (1.0 - libm::exp(-self.frame_seconds / tau));
         if self.eased * self.off_note > 0.0 && libm::fabs(self.eased) > libm::fabs(self.off_note) {self.eased = self.off_note;}
+        if self.natural > 0.0 {
+            // Two halves make a soft curve: it starts and ends slowly.
+            let slow = GLIDE_TAU_SECONDS + EASY_TAU_SECONDS * (1.0 - self.natural);
+            let tau = if self.engaged {slow + (QUICK_TAU_SECONDS - slow) * self.quick} else {DECLICK_MIN_TAU_SECONDS};
+            let alpha = 1.0 - libm::exp(-self.frame_seconds / tau);
+            self.glide[0] += (self.pull - self.glide[0]) * alpha;
+            self.glide[1] += (self.glide[0] - self.glide[1]) * alpha;
+            // The voice comes to the new note by itself: the correction does not push it past.
+            for part in &mut self.glide {
+                if self.quick > 0.2 && *part * self.room > 0.0 && libm::fabs(*part) > libm::fabs(self.room) {*part = self.room;}
+            }
+        }
     }
 }
 

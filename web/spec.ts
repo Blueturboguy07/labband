@@ -92,7 +92,7 @@ const body = (p: Project, t: Track) => {
     id: t.id, vol: t.vol, pan: t.pan, volume: t.auto?.volume ?? [], pans: t.auto?.pan ?? [], sound: sound(t, p),
     audio: t.regions.flatMap(r => pieces(p, r)), // For the core, a wheel is a note below all keys.
     hits: [...wheelsOf(t.regions, p).map(w => [w.at, .001, ...wheelTouch(w.k, w.v)]), ...hitsOf(t, true, p).map(h => [h.at, h.dur, h.m, h.v])],
-    pitch: x?.on && x.knob > 0 ? { key: x.scale === 'Custom' ? 0 : Math.max(0, letter(x.keyRoot)), scale: x.scale === 'Custom' ? `Custom:${x.notes ?? '1'.repeat(12)}` : x.scale, amount: x.knob, effect: x.old ? `${x.effect} 1` : x.effect, harmony: x.harmony, algo: x.algo } : null,
+    pitch: x?.on && x.knob > 0 ? { key: x.scale === 'Custom' ? 0 : Math.max(0, letter(x.keyRoot)), scale: x.scale === 'Custom' ? `Custom:${x.notes ?? '1'.repeat(12)}` : x.scale, amount: x.knob, effect: x.old ? `${x.effect} ${+x.old}` : x.effect, harmony: x.harmony, algo: x.algo } : null,
     fx: chain(t.chain, p.tempo), blend: t.blend ?? 1, ...(t.auto?.blend?.length ? { blends: t.auto.blend } : {}), ...(t.frozen ? { frozen: true } : {}),
   }
   kept.set(t, { p: sign, v })

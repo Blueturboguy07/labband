@@ -198,6 +198,13 @@ await a.saveProject('p1'); a.flush(); a = await app(); await a.openProject('p1')
 is.equal(a.vx.get().effect, 'Classic', 'the pages see the normal name')
 a.vx.set({ knob: .3, on: true }); is.deepEqual(sings(), ['Classic', .3]); a.undo(); is.deepEqual(sings(), ['Classic 1', .4], 'Undo brings the old tuning back')
 a.vx.set({ effect: 'Duet' }); is.deepEqual(sings(), ['Duet', .4])
+// Since version 0.1.31 the style Natural is softer than Classic. A song from 0.1.25 to 0.1.30 keeps the hard one, an older song its own, and a new choice is soft.
+box.clear(); put('library', ['n1', 'n2', 'n3', 'n4'].map(saved)); const natural = tuned(.4, 'Natural'), first = tuned(.4, 'Natural'); Object.assign(first.tracks[0].pitch, { old: true })
+put('song-n11', { ...natural, verbs: 5 }); put('song-n21', { ...natural, verbs: 6 }); put('song-n31', { ...natural, verbs: 7 }); put('song-n41', { ...first, verbs: 6 })
+a = await app(); opened.length = 0; for (const id of ['n1', 'n2', 'n3', 'n4']) { await a.openProject(id); opened.push(sings()) }
+is.deepEqual(opened, [['Natural 1', .4], ['Natural 2', .4], ['Natural', .4], ['Natural 1', .4]])
+await a.openProject('n2'); is.deepEqual([a.vx.get().effect, a.changed()], ['Natural', false]); await a.saveProject('n2'); a.flush(); a = await app(); await a.openProject('n2'); is.deepEqual(sings(), ['Natural 2', .4], 'saved and opened again')
+a.vx.set({ knob: .5, on: true }); is.deepEqual(sings(), ['Natural', .5]); a.undo(); is.deepEqual(sings(), ['Natural 2', .4])
 await vite.close()
 console.log('reverbs of old songs ok')
 process.exit(0)
