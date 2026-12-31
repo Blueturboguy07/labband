@@ -6,7 +6,7 @@ import { engine, source } from './engine'
 import { camera } from './camera'
 import { device, say } from './device'
 import { isPhone, run, shareOut } from './studio'
-import { clipsIn } from './spec'
+import { clipsIn, specOf } from './spec'
 import { fileName, type Format } from './formats'
 import { FX } from './packs/voice/data'
 import { besideSong, openFolders, takeOut } from './folders'
@@ -103,9 +103,15 @@ export async function exportSaved(id: string, rev: string | undefined, format: F
 }
 /** What stands in a project file beside its sounds. */
 type Whole = Pick<Saved, 'name' | 'about' | 'genre'> & { cover?: string; song: Song }
-let packing: Promise<void> | null = null
-/** "Export Project": the song with all its sounds in one file (native/core/src/pack.rs). Another phone opens it as the same song. Without `id` the open song. */
-export const exportProject = (id?: string, rev?: string) => packing ??= (async () => {
+let packing: { of: string; done: Promise<void> } | null = null
+/** "Export Project": the song with all its sounds in one file (native/core/src/pack.rs). Another phone opens it as the same song. Without `id` the open song. A second tap waits for the same file, another song comes after it. */
+export const exportProject = (id?: string, rev?: string) => {
+  const of = `${id} ${rev}`, before = packing
+  if (before?.of === of) return before.done
+  const now = packing = { of, done: (before?.done.catch(() => {}) ?? Promise.resolve()).then(() => packed(id, rev)).finally(() => { if (packing === now) packing = null }) }
+  return now.done
+}
+async function packed(id?: string, rev?: string) {
   const open = project.get(), old = saved.find(s => s.id === (id ?? open.file))
   if (/recording|countin/.test(open.transport)) throw new Error('recording')
   if (!isPhone) throw new Error('only_phone')
@@ -116,21 +122,23 @@ export const exportProject = (id?: string, rev?: string) => packing ??= (async (
   // A share sheet does not open while another app is on the screen.
   if (document.hidden) await new Promise<void>(r => document.addEventListener('visibilitychange', () => r(), { once: true }))
   await shareOut({ path: result.path })
-})().finally(() => { packing = null })
+}
 /** The same with the words on the screen. */
 export async function sendProject(id?: string, rev?: string) {
   ui.set({ toast: 'Exporting...' })
   try { await exportProject(id, rev); ui.set({ toast: null }) } catch (e) { ui.set({ toast: say(e) }) }
 }
 const PICTURE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/
-/** The parts that the Studio cannot live without. A file with other things in them does not open. */
+/** The parts that the Studio cannot live without. A file with other things in them does not open. Without an end for the bars and the loops, the timeline would never be ready. */
 const sound = (w: Whole | null): w is Whole => {
   const text = (...x: unknown[]) => x.every(v => typeof v === 'string'), number = (...x: unknown[]) => x.every(v => typeof v === 'number'), list = (x: unknown, each: (v: any) => unknown) => x === undefined || Array.isArray(x) && x.every(v => v && each(v))
   const s = w?.song, links = (x: unknown) => list(x, l => text(l.name) && typeof l.vals === 'object' && l.vals)
-  return !!s && text(w.name, s.key) && [w.about, w.genre, s.lyrics, s.mastering].every(x => x === undefined || text(x)) && number(s.tempo, s.beats, s.note, s.master) && s.tempo >= 20 && s.tempo <= 400 && s.beats > 0 && s.note > 0
-    && Array.isArray(s.tracks) && list(s.tracks, t => text(t.id, t.name, t.kind) && TRACK_COLORS.includes(t.color) && number(t.vol, t.pan) && links(t.chain) && links(t.aside?.chain) && Array.isArray(t.regions) && list(t.regions, r => text(r.id, r.wave) && number(r.start, r.dur) && r.start >= 0 && r.dur > 0
-      && (r.clip === undefined || text(r.clip)) && list(r.takes, l => text(l.clip)) && list(r.notes, n => number(n.t, n.d, n.m, n.v))))
+  return !!s && text(w.name, s.key) && [w.about, w.genre, s.lyrics, s.mastering].every(x => x === undefined || text(x)) && number(s.tempo, s.beats, s.note, s.master) && s.tempo >= 20 && s.tempo <= 400 && s.beats >= 1 && s.beats <= 255 && s.note >= 1 && s.note <= 128
+    && Array.isArray(s.tracks) && list(s.tracks, t => text(t.id, t.name, t.kind) && TRACK_COLORS.includes(t.color) && number(t.vol, t.pan) && links(t.chain) && links(t.aside?.chain) && Array.isArray(t.regions) && list(t.regions, r => text(r.id, r.wave) && number(r.start, r.dur) && r.start >= 0 && r.dur > 0 && (!r.loop || r.dur >= .01)
+      && (r.clip === undefined || text(r.clip)) && list(r.takes, l => text(l.clip)) && list(r.notes, n => number(n.t, n.d, n.m, n.v)))) && plays(s)
 }
+/** The core gets the song in this form when it opens. */
+const plays = (s: Song) => { try { return !!specOf({ ...emptyProject, ...songFrom(s) }) } catch { return false } }
 /** Opens a project file. It is always a new project, so no other one can get lost. After a fault nothing of it stays. `over`: the person stopped it. */
 export async function importProject(file: string, over = () => false): Promise<string | null> {
   const { text, sounds } = (await run<{ text: string; sounds: Record<string, string> }>('project.open', { file })).result, id = freshId(), rev = freshId(), date = Date.now()

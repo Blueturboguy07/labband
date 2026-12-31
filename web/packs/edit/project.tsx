@@ -6,7 +6,7 @@ import { still, useBack } from '../../feel'
 import { engine, type Clip } from '../../engine'
 import { exportTypes, sizeText, type Format } from '../../formats'
 import { exportMidi, midiFile } from '../../midi'
-import { canSave, keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, sendProject, usePicture, type Saved } from '../../keep'
+import { canSave, changed, keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, sendProject, usePicture, type Saved } from '../../keep'
 import { PickCover } from '../../screens/Crop'
 import { channelName, chooseChannel, chooseInput, device, inputs, say } from '../../device'
 import { showInputs } from '../../native'
@@ -131,6 +131,9 @@ export function Export({ close }: SlotProps) {
 const Loading = () => <div className="ed-busy"><i style={at(0, 0, { left: 'calc(50% - 2px)', top: 'calc(50% - 23px)', width: 4, height: 4, borderRadius: 2, background: 'var(--text)' })} />
   <span style={at(0, 0, { top: 'calc(50% - 9px)', right: 0, textAlign: 'center', fontSize: 16, fontWeight: 620 })}>Loading...</span></div>
 
+/** A ZIP or a project file for a song without a track: the import page takes the place of the empty song. Words are a song too: they stay behind the page, and the import saves them first. */
+export const importPage = () => { if (!changed()) leaveStudio(); ui.set({ slot: 'move', panel: null }) }
+
 /** The system file picker, then a bar at the top. The new track starts at bar 1; the playhead does not move. */
 export function Import({ close }: SlotProps) {
   const [part, setPart] = useState(still() ? .37 : -1)
@@ -148,7 +151,7 @@ export function Import({ close }: SlotProps) {
       if (!live) return
       // The tracks of a ZIP come into the open song.
       if (list === 'many' && project.get().tracks.length) return ui.set({ slot: 'move', panel: 'into' })
-      if (list === 'many') { leaveStudio(); ui.set({ screen: 'create', slot: 'move', panel: null }); return }
+      if (list === 'many') return importPage()
       close()
       if (!list) return
       if (ui.get().screen === 'create') newProject()

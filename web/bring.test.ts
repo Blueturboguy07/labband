@@ -51,7 +51,7 @@ Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform:
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'callback' }] }],
   nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: (_: string, _name: string, o: { eventName: string }, cb: (d: unknown) => void) => { hears[o.eventName] = cb; return '1' } }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
-const [{ importFile, add, choose, cancel, finish, dropRow, move, working }, { say, faults }, { project, ui, track }, { levels }, { exportProject, library, load, saveProject }] = await Promise.all(['/packs/move/bring.ts', '/device.ts', '/store.ts', '/engine.ts', '/keep.ts'].map(f => vite.ssrLoadModule(f)))
+const [{ importFile, add, choose, cancel, finish, dropRow, move, working }, { say, faults }, { project, ui, track }, { levels }, { exportProject, library, load, saveProject }, { importPage }, { speak }] = await Promise.all(['/packs/move/bring.ts', '/device.ts', '/store.ts', '/engine.ts', '/keep.ts', '/packs/edit/project.tsx', '/lang/index.ts'].map(f => vite.ssrLoadModule(f)))
 const until = async (what: string, f: () => unknown) => { for (let i = 0; i < 400; i++) { if (f()) return; await wait(5) } throw new Error(`never: ${what}`) }
 const live = setInterval(() => { levels.done = done }, 5) // 30 times a second on a phone
 const rows = () => move.get().songs.flatMap((s: { rows: { state: string; error?: string }[] }) => s.rows.map(r => r.error ?? r.state))
@@ -162,6 +162,27 @@ await check('a project file is the same song on another phone', async () => {
   const bad = async (what: string, say: RegExp, text: string) => { ui.set({ toast: null }); await send(text); is.match(String(ui.get().toast), say, what); is.deepEqual([plain(), clips.size, library.get().length, ui.get().slot], before, what) }
   await bad('a newer song', /newer LabBand/, text.replace(/"verbs":(\d+)/, (_, n) => `"verbs":${+n + 1}`)); await bad('a color that is not there', /damaged/, text.replace('"color":2', '"color":22')); await bad('no tracks', /damaged/, text.replace('"tracks"', '"trucks"')); await bad('a place that is no number', /damaged/, text.replace('"start":0.1', '"start":"x"'))
   broken = 'import/Año.labband'; await bad('half a file', /damaged/, text); broken = ''
+  // With these the timeline has no end, and the app stands still.
+  for (const [what, from, to] of [['a bar without a length', '"beats":3', '"beats":0.0001'], ['a note value of 100000', '"note":4', '"note":100000'], ['a loop of nothing', '"dur":2', '"dur":1e-7,"loop":9'], ['a part that the core cannot play', '"dur":2', '"dur":2,"tunes":[null]']]) await check(what, () => bad(what, /damaged/, text.replace(from, to)))
+  await check('a bad file in Spanish', async () => { Object.assign(globalThis.document, { documentElement: {} }); speak('es'); broken = 'import/Año.labband'; try { await bad('in Spanish', /^\u2060?Año\.labband\u2060?: Este archivo de proyecto está dañado/, text) } finally { broken = ''; speak('en') } })
+  // Two files right behind each other, as from a chat app: the second one waits, and nothing of it gets lost.
+  const two = async (...names: string[]) => { const n = library.get().length; for (const name of names) files.add(`import/${name}`); await Promise.all(names.map(name => add([{ file: `import/${name}`, name }]))); await wait(150); return library.get().length - n }, again = async () => { broken = ''; cancel(); await wait(50) }
+  await check('two project files', async () => { is.equal(await two('a.labband', 'b.labband'), 2); is.equal(ui.get().slot, 'library'); await calm('two project files') }); await again()
+  await check('a sound behind a project file', async () => { is.equal(await two('a.labband', 'song.wav'), 1); is.deepEqual(rows(), ['ok']) }); await again()
+  await check('a sound behind a bad file', async () => { broken = 'import/a.labband'; ui.set({ slot: 'move' }); is.equal(await two('a.labband', 'song.wav'), 0); is.deepEqual([rows(), ui.get().slot], [['ok'], 'move']) }); await again()
+  // Another song waits for the end of the first export. Before, the person got the first song two times and the second one never.
+  await check('two exports', async () => {
+    const other = await saveProject('Otra'), mine = library.get()[0].id === other ? other : '', got: string[] = [], pack = core['project.pack']
+    core['project.pack'] = async v => { got.push(v.name); await wait(20); return pack(v) }
+    try { await Promise.all([exportProject(id), exportProject(id), exportProject(mine)]) } finally { core['project.pack'] = pack }
+    is.deepEqual(got, ['Año', 'Otra'])
+  })
+  // Words without a track are a song too. A ZIP or a project file from the Studio puts them into the Library.
+  await check('words without a track', async () => {
+    load({ lyrics: 'my only words' }); ui.set({ screen: 'studio', slot: 'import' }); importPage(); is.equal(ui.get().slot, 'move'); await send(text)
+    is.ok(Object.values(disk).some(t => t?.includes('my only words')) && library.get().some((s: { name: string }) => s.name === 'Untitled'), 'the words are lost')
+    load({}); ui.set({ screen: 'studio', slot: 'import' }); importPage(); is.deepEqual([ui.get().screen, ui.get().slot], ['create', 'move'], 'an empty project stays away')
+  })
 })
 cancel(); await wait(50); clips.clear()
 // A ZIP that is chosen in an open song: its tracks come into this song.

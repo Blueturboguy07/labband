@@ -5,6 +5,7 @@ import { changed, deleteForever, importProject, load, openSaved, saveProject } f
 import { engine, levels, type Clip } from '../../engine'
 import { plugin, run, type Incoming } from '../../studio'
 import { say } from '../../device'
+import { own as asIs, t as inWords } from '../../lang'
 import { keysData, kitPads } from '../beats/song'
 import { tempoOf } from '../tools/split'
 import { bare, doneSong, DRUMS, last, level, numbers, pairs, plain, shortNames, songFolders, songName, tempoIn, unnumbered } from './names'
@@ -52,6 +53,9 @@ async function clear(o: Own) {
 /** Files of an import that the person stopped before it began. */
 export const forget = (files: Incoming[]) => { void clear({ ...own(() => true), files: files.map(f => f.file) }) }
 
+/** A fault of one file, with the name of the file. The table of the languages has only the fault. */
+const blame = (name: string, e: unknown) => ui.set({ toast: `${asIs(last(name))}: ${inWords(say(e))}` })
+
 type Job = { song: string; row: string; get: () => Promise<string> }
 let queue: Promise<void> = Promise.resolve(), stopped = 0
 const fresh = () => { const mine = stopped; return own(() => mine !== stopped) }
@@ -63,19 +67,20 @@ export function add(files: Incoming[]) {
   o.files.push(...files.map(f => f.file))
   move.set({ busy: true })
   // More files can wait behind these. Only the last ones end the work: before, "Open in Studio" left the others out.
-  const mine: Promise<void> = queue.then(() => take(files, o)).catch(e => { if (!o.over()) ui.set({ toast: say(e) }) }).then(() => { if (o.over()) void clear(o); else if (queue === mine) move.set({ busy: false, part: 0 }) })
+  const mine: Promise<void> = queue.then(() => take(files, o, () => queue === mine)).catch(e => { if (!o.over()) ui.set({ toast: say(e) }) }).then(() => { if (o.over()) void clear(o); else if (queue === mine) move.set({ busy: false, part: 0 }) })
   return queue = mine
 }
-async function take(files: Incoming[], o: Own) {
+/** `end`: no more files wait behind these. */
+async function take(files: Incoming[], o: Own, end: () => boolean) {
   const off = o.over
   const jobs: Job[] = [], touched = new Set<string>()
   const put = (song: string, name: string, get: Job['get']) => { const row = newRow(name); patch(song, s => ({ ...s, rows: [...s.rows, row] })); jobs.push({ song, row: row.id, get }); touched.add(song) }
   let bad = false
   for (const f of files) {
     if (off()) return
-    const fault = (e: unknown) => { if (!off()) ui.set({ toast: `${last(f.name)}: ${say(e)}` }) }, take = () => importProject(f.file, off).then(id => { if (id) o.whole.push(id) }, e => { bad = true; fault(e); void run('bring.end', { files: [f.file], of: [], drop: [] }).catch(() => {}) })
+    const wrong = (e: unknown) => { if (!off()) blame(f.name, e) }, take = () => importProject(f.file, off).then(id => { if (id) o.whole.push(id) }, e => { bad = true; wrong(e); void run('bring.end', { files: [f.file], of: [], drop: [] }).catch(() => {}) })
     if (PROJECT.test(f.name)) { await take(); continue }
-    const { result } = await run<{ zip: boolean; files: { i: number; name: string; size: number }[] }>('bring.list', { file: f.file }).catch(e => { fault(e); return { result: null } })
+    const { result } = await run<{ zip: boolean; files: { i: number; name: string; size: number }[] }>('bring.list', { file: f.file }).catch(e => { wrong(e); return { result: null } })
     if (off()) return
     if (!result) continue
     // A chat app can change the name of a project file.
@@ -98,9 +103,10 @@ async function take(files: Incoming[], o: Own) {
     }
   }
   if (off()) return
-  if (o.whole.length) { if (!move.get().songs.length) return arrived(o); o.whole = []; ui.set({ toast: 'Project imported' }) }
+  // The last files tell where the person goes. The first project file closed the import, and the files behind it got lost without a word.
+  if (o.whole.length && end()) { if (!move.get().songs.length) return arrived(o, end); o.whole = []; ui.set({ toast: 'Project imported' }) }
   // A project file that does not open changes nothing: the page from before is back.
-  else if (bad && !move.get().songs.length) return ui.set({ slot: ui.get().panel === 'library' ? 'library' : null, panel: null })
+  else if (bad && end() && !move.get().songs.length) return ui.set({ slot: ui.get().panel === 'library' ? 'library' : null, panel: null })
   touched.forEach(rename)
   let done = 0
   for (const j of jobs) {
@@ -271,8 +277,9 @@ async function putAway() {
   if (ui.get().screen !== 'create' && changed()) await saveProject(project.get().name ?? 'Untitled')
 }
 /** Project files are in the Library already. One opens in the Studio. */
-async function arrived(o: Own) {
+async function arrived(o: Own, end: () => boolean) {
   await putAway()
+  if (!end()) return
   const ids = o.whole.splice(0)
   reset()
   markSeen()
@@ -332,7 +339,7 @@ export async function importFile(progress: (part: number) => void, open: () => b
     for (const f of r.files) {
       if (!open()) return null
       // One file that does not open does not stop the others.
-      try { const { clip, seconds } = (await sound(f.file, o, true)).parts![0]; list.push({ clip, name: last(f.name), seconds }) } catch (e) { fault = e; if (open() && count > 1) ui.set({ toast: `${last(f.name)}: ${say(e)}` }) }
+      try { const { clip, seconds } = (await sound(f.file, o, true)).parts![0]; list.push({ clip, name: last(f.name), seconds }) } catch (e) { fault = e; if (open() && count > 1) blame(f.name, e) }
       at++; o.from = performance.now(); o.part = () => 0
     }
     if (!open()) return null
