@@ -1,6 +1,7 @@
 //! A phone for tests: the real core with a made-up microphone and a recorded loudspeaker, in real time.
 //! One request per line on stdin, one answer per line on stdout, both start with a number: `7 {"cmd":"state.get"}`.
 //! BLOCK=4096 = a phone that asks for so many frames at once (256 without it).
+//! The packs of the real instruments come from native/sounds (SOUNDS=folder for another place), and their cache is in the folder of the songs.
 //! `7 POLL` = live values. `7 HEAR 2.5 out.wav` = the last 2.5 s of the loudspeaker: level in dB, pitch, WAV file.
 //! `7 MIC off|sing|loop|FILE.wav` = what the microphone hears. `loop` = the loudspeaker, 1024 frames late and quieter. `loop 5.2` = so many seconds later: a person sings it back.
 use serde_json::json;
@@ -54,6 +55,8 @@ fn main() {
             if let Some(d) = due.checked_duration_since(Instant::now()) { std::thread::sleep(d) }
         }
     }) };
+    let sounds = std::env::var("SOUNDS").map_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("../sounds"), PathBuf::from);
+    engine.command(&json!({"cmd": "sounds.set", "dir": sounds, "cache": dir.join("cache")}).to_string());
     engine.command(r#"{"cmd":"route.set","name":"Speaker","headphones":false,"bluetooth":false,"latencyMs":0}"#);
     let (tx, rx) = mpsc::channel::<(String, String)>();
     let worker = { let engine = engine.clone(); std::thread::spawn(move || for (id, text) in rx {

@@ -5,7 +5,8 @@ use crate::fx::{make, Vals, VALS};
 use crate::pitch::{algo, mask, style, Tune};
 use crate::print::{self, Print};
 use crate::song::{Auto, Master, Now, Piece, Plan, Slot, Strip, Swap, Track};
-use crate::synth::{dialed, drum, patch, Clip, Hit, Pad, Sound, Tint, DRUMS};
+use crate::sampler::{self, Inst, Source, State, REAL};
+use crate::synth::{dialed, drum, patch, real, Clip, Hit, Pad, Sound, Tint, DRUMS};
 use crate::split::{stems, Splitter};
 use crate::disk::Samples;
 use crate::{bring, calibrate, clip, encode, lab, loops, pack, wav, SR};
@@ -28,8 +29,9 @@ const KEEP: usize = 160 << 20;
 
 /// Brings the sound of the next seconds from the disk into memory, so the audio thread never waits for it.
 #[derive(Default)]
-struct Warm { pieces: Mutex<Vec<(i64, i64, i64, bool, f64, Arc<Clip>)>>, cycle: Mutex<Option<i64>>, on: AtomicBool, off: AtomicBool }
+struct Warm { pieces: Mutex<Vec<(i64, i64, i64, bool, f64, Arc<Clip>)>>, cycle: Mutex<Option<i64>>, /** The real instruments: a recording that plays comes from the disk too. */ insts: Mutex<Vec<Weak<Inst>>>, on: AtomicBool, off: AtomicBool }
 impl Warm {
+    fn start(self: &Arc<Self>, shared: &Arc<Shared>) { if !self.on.swap(true, Relaxed) { let (warm, shared) = (self.clone(), shared.clone()); std::thread::spawn(move || warm.run(&shared)); } }
     fn reach(&self, from: i64, len: i64) {
         let (from, len) = (from - 1000, len + 1000); // a jump looks at the 20 ms before its place
         for (at, dur, first, back, speed, c) in self.pieces.lock().unwrap_or_else(|p| p.into_inner()).iter() {
@@ -48,6 +50,7 @@ impl Warm {
                 self.reach(shared.position.load(Relaxed), SR * 3);
                 if let Some(a) = *self.cycle.lock().unwrap_or_else(|p| p.into_inner()) { self.reach(a, SR) }
             }
+            self.insts.lock().unwrap_or_else(|p| p.into_inner()).retain(|i| i.upgrade().inspect(|i| if let Some(n) = i.notes() { n.touch() }).is_some());
             std::thread::sleep(Duration::from_millis(200));
         }
     }
@@ -101,6 +104,10 @@ struct Control {
     /// Sounds that `ahead` will stretch: name, old sound, speed, pitch and the sound with this pitch. None = it does not collect.
     todo: Option<Vec<(String, Arc<Clip>, f64, f64, Option<Arc<Clip>>)>>,
     sounds: HashMap<u64, (Arc<Sound>, u64)>,
+    /// The packs of the real instruments that came with the app, by their names, and the folder for their plain numbers.
+    packs: HashMap<String, Source>,
+    cache: PathBuf,
+    insts: HashMap<&'static str, Arc<Inst>>,
     turn: u64,
     writer: Option<Writer>,
     monitor: bool,
@@ -143,7 +150,7 @@ impl Engine {
         let (trash, returns) = RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
         let mut control = Control {
-            dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), todo: None, sounds: HashMap::new(), turn: 0, writer: None,
+            dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), todo: None, sounds: HashMap::new(), packs: HashMap::new(), cache: dir.join("sounds"), insts: HashMap::new(), turn: 0, writer: None,
             monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, out_ms: None, measured_ms: None, measured_at: None, own_ms: None, own_at: None, delays: Default::default(), path: String::new(), fits: true, asked: vec![], round: true, measured_key: String::new(), offset_ms: 0.0, notice: None, serial: 0, prints: Prints::default(), me: Weak::new(),
         };
         control.load();
@@ -272,6 +279,7 @@ impl Engine {
             "tuner": {"voiced": s.voiced.load(Relaxed), "sung": f32::from_bits(s.sung.load(Relaxed)), "target": f32::from_bits(s.target.load(Relaxed))},
             "xruns": s.xruns.load(Relaxed), "callbacks": s.callbacks.load(Relaxed), "bufferFrames": s.frames_max.load(Relaxed),
             "fault": s.panicked.load(Relaxed), "revived": s.revived.load(Relaxed), "progress": s.progress.load(Relaxed), "refused": s.refused.load(Relaxed), "tight": s.tight.load(Relaxed),
+            "loading": s.loading.load(Relaxed), "missing": s.missing.load(Relaxed), "full": s.full.load(Relaxed),
         });
         s.read.store(true, Relaxed);
         if let Some(x) = s.scope.seen() { (live["tones"], live["bars"], live["cut"]) = (json!(x.tones), json!(x.bars), json!(x.cut)) }
@@ -339,6 +347,8 @@ fn wide(a: &Value) -> (f64, f64) {
     let at = |i: usize| a["wide"][i].as_f64();
     match (at(0), at(1)) { (Some(x), Some(y)) if y > x => (x.min(from), ((y - x) / or(a, "speed", 1.0)).max(dur)), _ => (from, dur) }
 }
+/// The name of the real instrument or of the kit that this sound wants. The other names mean nothing to `Control::inst`.
+fn wanted(sound: &Value) -> Option<&str> { match sound["k"].as_str()? { "keys" => sound["inst"].as_str(), "drums" => sound["kit"].as_str(), _ => None } }
 fn list(v: &Value) -> &[Value] { v.as_array().map_or(&[], Vec::as_slice) }
 /// The parts of `part` samples in which this track plays.
 fn played(t: &Track, part: i64) -> Vec<i64> {
@@ -461,6 +471,10 @@ impl Control {
             let key = p.next().and_then(loops::Key::read).unwrap_or(loops::Key { root: 9, minor: true });
             let genre = p.next().unwrap_or("");
             if p.next() == Some("full") { loops::beat(title, bars, tempo, key, genre) } else { loops::library(title, bars, tempo, key, genre) }
+        } else if let Some((kind, inst)) = name.strip_prefix("play:").and_then(|n| n.split_once('|')).and_then(|(k, n)| Some((k, self.inst(n.split('|').next()?, true)?))) {
+            inst.wait()?;
+            let (title, sound) = (inst.name, Sound::Real { machine: kind == "drums", patch: real(&[]), inst });
+            if kind == "drums" { loops::rhythm(&sound) } else { loops::phrase(title, &sound) }
         } else if let Some(rest) = name.strip_prefix("play:") {
             // A short example: `play:keys|drums|kit|pack|NAME|tempo|key|genre`. An instrument has its knobs in the last place.
             let p: Vec<&str> = rest.split('|').collect();
@@ -548,14 +562,20 @@ impl Control {
         for (_, k, n) in idle { if total <= KEEP { break } self.clips.remove(&k); total -= n }
         let turn = self.turn;
         self.sounds.retain(|_, (_, used)| *used + 40 > turn);
+        // One of them is this map.
+        self.insts.retain(|_, i| Arc::strong_count(i) > 1 || matches!(i.state(), State::Failed(..)));
     }
     fn sound(&mut self, v: &Value) -> Arc<Sound> {
         let id = hash(v.to_string());
+        // Also a sound that is here already: its instrument can try to load again.
+        let inst = wanted(v).and_then(|n| self.inst(n, false));
         if let Some((s, used)) = self.sounds.get_mut(&id) { *used = self.turn; return s.clone() }
         let key = v["key"].as_str().and_then(loops::Key::read).unwrap_or(loops::Key { root: 4, minor: true });
         let name = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        let dials: Vec<f32> = list(&v["dials"]).iter().map(|x| x.as_f64().unwrap_or(0.5) as f32).collect();
         let sound = match v["k"].as_str() {
-            Some("keys") => Sound::Keys(match v["dials"].as_array() { Some(d) => dialed(&name("inst"), &d.iter().map(|x| x.as_f64().unwrap_or(0.5) as f32).collect::<Vec<_>>()), None => patch(&name("inst")) }),
+            Some(k) if inst.is_some() => Sound::Real { inst: inst.unwrap(), patch: real(&dials), machine: k == "drums" },
+            Some("keys") => Sound::Keys(if v["dials"].is_array() { dialed(&name("inst"), &dials) } else { patch(&name("inst")) }),
             Some("drums") => { let kit = name("kit"); Sound::Drums((0..DRUMS).map(|i| Arc::new(drum(&kit, i))).collect()) }
             Some("loops") => Sound::Loops(loops::pack(&name("pack"), or(v, "tempo", 110.0), key, &name("genre"))),
             Some("pads") => {
@@ -584,6 +604,28 @@ impl Control {
         s
     }
 
+    // ---- real instruments ----
+    /// The real instrument with this name. It begins to load now, or `again` after a fault.
+    fn inst(&mut self, name: &str, again: bool) -> Option<Arc<Inst>> {
+        let &(name, id) = REAL.iter().find(|r| r.0 == name)?;
+        let i = match self.insts.get(name) { Some(i) => i.clone(), None => {
+            let i = Arc::new(Inst::new(name)?);
+            self.insts.insert(name, i.clone());
+            self.warm.insts.lock().unwrap_or_else(|p| p.into_inner()).push(Arc::downgrade(&i));
+            self.warm.start(&self.shared);
+            i
+        } };
+        i.load(self.packs.get(id), &self.cache, &self.shared, again);
+        Some(i)
+    }
+    /// The real instruments of the tracks that somebody hears, or only of this track. After a fault each of them tries to load again.
+    fn needed(&mut self, only: Option<&str>) -> Vec<Arc<Inst>> {
+        let names: Vec<String> = list(&self.song["tracks"]).iter().filter(|t| only.map_or(t["silent"] != true, |id| t["id"] == id) && !list(&t["hits"]).is_empty()).filter_map(|t| wanted(&t["sound"])).map(Into::into).collect();
+        names.iter().filter_map(|n| self.inst(n, true)).collect()
+    }
+    /// A file must have all its instruments: it waits for them, or it is not made.
+    fn whole(&mut self, only: Option<&str>) -> Res<()> { self.needed(only).iter().try_for_each(|i| i.wait()) }
+
     // ---- finished sounds of tracks ----
     /// The name of the finished sound of this track, and the sound when the song may use it now.
     fn print(&mut self, t: &Value, v: &Value) -> (u64, Option<Arc<Print>>) {
@@ -591,6 +633,7 @@ impl Control {
         if v["live"] == true || !frozen && weight < 3 { return (0, None) }
         let mut h = DefaultHasher::new();
         env!("CORE_HASH").hash(&mut h);
+        if let Some(p) = REAL.iter().find(|r| wanted(&t["sound"]) == Some(r.0)).and_then(|r| self.packs.get(r.1)) { p.size.hash(&mut h) }
         for (k, x) in t.as_object().into_iter().flatten() { if !matches!(k.as_str(), "id" | "vol" | "pan" | "silent" | "volume" | "pans" | "frozen") { k.hash(&mut h); x.to_string().hash(&mut h) } }
         let key = h.finish().max(1);
         *self.prints.song.entry(key).or_default() |= frozen;
@@ -614,6 +657,12 @@ impl Control {
         let (key, id) = (w.key, w.id);
         let Some(t) = list(&self.song["tracks"]).iter().find(|t| hash(t["id"].as_str().unwrap_or("")) == id).cloned() else { self.prints.wants.retain(|w| w.key != key); return Some(None) };
         let (plan, _) = self.plan(&json!({"tracks": [t]}), true);
+        // A real instrument that is not here yet would be silence for ever.
+        if let Some(Sound::Real { inst, .. }) = plan.tracks.first().map(|t| &*t.sound) { match inst.state() {
+            State::Ready => {}
+            State::Failed(..) => { let refused = &mut self.prints.refused; self.prints.wants.retain(|w| w.key != key || { refused.insert(key, w.frozen); false }); return Some(None) }
+            _ => return Some(None),
+        } }
         // The sounds of the open song stay. Only for a frozen track the automatic ones can go.
         let (dir, song) = (self.dir.join("prints"), &self.prints.song);
         let stay: u64 = song.iter().filter(|&(k, frozen)| *k != key && (*frozen || song.get(&key) != Some(&true))).map(|(k, _)| print::size(&dir, *k)).sum();
@@ -693,7 +742,7 @@ impl Control {
             let pitch = &t["pitch"];
             let tune = (!pitch.is_null()).then(|| Tune { key: or(pitch, "key", 0.0) as i32, mask: mask(pitch["scale"].as_str().unwrap_or("")), amount: or(pitch, "amount", 1.0) as f32, style: style(pitch["effect"].as_str().unwrap_or("")), harmony: or(pitch, "harmony", 1.0) as f32, algo: algo(pitch["algo"].as_str().unwrap_or("")) });
             let (fx, slots, names, lines) = chain(&t["fx"]);
-            let kind = match &*sound { Sound::None => 0, Sound::Keys(_) => 1, Sound::Drums(_) => 2, Sound::Pads(_) => 3, Sound::Loops(_) => 4 };
+            let kind = match &*sound { Sound::None => 0, Sound::Keys(_) | Sound::Real { .. } => 1, Sound::Drums(_) => 2, Sound::Pads(_) => 3, Sound::Loops(_) => 4 };
             let base = hash((kind, tune.map(|t| (t.style, t.algo == 1))));
             let shape = hash((base, &names));
             let new = all || self.shapes.get(&id) != Some(&shape);
@@ -742,7 +791,7 @@ impl Control {
         let any = !near.is_empty();
         *self.warm.pieces.lock().unwrap_or_else(|p| p.into_inner()) = near;
         *self.warm.cycle.lock().unwrap_or_else(|p| p.into_inner()) = plan.cycle.map(|c| c.0);
-        if any && !self.warm.on.swap(true, Relaxed) { let (warm, shared) = (self.warm.clone(), self.shared.clone()); std::thread::spawn(move || warm.run(&shared)); }
+        if any { self.warm.start(&self.shared) }
         let armed = hash(self.song["armed"].as_str().unwrap_or(""));
         self.send(Msg::Plan(Box::new(plan)));
         self.send(Msg::Arm(armed));
@@ -774,7 +823,8 @@ impl Control {
         match cmd.as_str() {
             "state.get" => {}
             "session.set" => { let scale = or(&v, "scale", 1.0).clamp(0.01, 100.0); self.set_song(v["song"].take(), scale)? }
-            "transport.play" => { let pos = samples(num(&v, "at")?); self.warm.reach(pos, SR); self.send(Msg::Play { pos }) }
+            // The app says it when an instrument has no sound, each time (`Shared::missing`).
+            "transport.play" => { self.needed(None); let pos = samples(num(&v, "at")?); self.warm.reach(pos, SR); self.send(Msg::Play { pos }) }
             "transport.seek" => { let pos = samples(num(&v, "at")?); if shared.playing.load(Relaxed) { self.warm.reach(pos, SR / 2) } self.send(Msg::Seek { pos }) }
             // Connectors send record.stop at an interruption, so it stops plain playback too.
             "transport.stop" | "record.stop" => return if busy { self.finish_recording() } else { self.send(Msg::Stop); Ok(Value::Null) },
@@ -909,6 +959,7 @@ impl Control {
             }
             // Loudness and color of every track by itself, and of all tracks together without the master effects.
             "mix.measure" => {
+                self.whole(None)?;
                 let mut song = std::mem::take(&mut self.song);
                 let master = song["masterFx"].take();
                 let (mut plan, _) = self.plan(&song, true);
@@ -961,6 +1012,7 @@ impl Control {
             "record.wave" => return Ok(self.writer.as_ref().map_or(Value::Null, |w| { let all = w.flags.wave.lock().unwrap_or_else(|p| p.into_inner()); json!(base64(&all[(or(&v, "from", 0.0) as usize * 2).min(all.len())..])) })),
             "clip.peaks" => { let rate = or(&v, "rate", 50.0).clamp(5.0, 400.0) as usize; let c = self.clip(text(&v, "clip")?)?; return Ok(json!({"rate": rate, "base64": base64(&clip::peaks(&c, rate))})) }
             "clip.key" | "clip.notes" | "clip.midi" => {
+                self.whole(v["track"].as_str())?;
                 // All sound of the track, put together: files as they are, notes as they play.
                 // Retune gives the parts itself: without its own moves, and without the silence between them.
                 let own = v["audio"].is_array().then(|| json!({"tracks": [{"id": v["track"], "audio": v["audio"]}]}));
@@ -977,7 +1029,7 @@ impl Control {
                 let mut parts = if key { played(t, PART) } else { (0..end).step_by(PART as usize).collect() };
                 if parts.len() > 60 { parts = (0..60).map(|i| parts[i * parts.len() / 60]).collect() }
                 t.tune = None; t.vol = 0.707_945_8; t.pan = 0.5; t.silent = false; t.volume.clear(); t.pans.clear(); t.fx.clear();
-                t.strip = Some(Box::new(Strip::new(matches!(*t.sound, Sound::Keys(_)), None, vec![], false)));
+                t.strip = Some(Box::new(Strip::new(t.sound.toned(), None, vec![], false)));
                 // Two sides that cancel each other still have a key.
                 let right = if key { 0.6 } else { 1.0 };
                 let mut mono = Vec::with_capacity(parts.len() * PART as usize);
@@ -1068,6 +1120,18 @@ impl Control {
                 return Ok(json!({"runsMs": ms, "spreadMs": spread, "medianMs": self.measured_ms}));
             }
             "export.render" => return self.export(&v, shared),
+            // The connector says where the packs of the real instruments are: `dir` = a folder with them, or `packs` = parts of one file. `cache` = a folder that the phone may empty.
+            "sounds.set" => {
+                if let Some(c) = v["cache"].as_str() { self.cache = c.into() }
+                sampler::clean(&self.cache);
+                let one = |p: &Value| Some((p["id"].as_str()?.to_string(), Source { path: p["path"].as_str()?.into(), at: p["at"].as_u64()?, size: p["size"].as_u64()? }));
+                self.packs = list(&v["packs"]).iter().filter_map(one).collect();
+                if let Some(d) = v["dir"].as_str() { for (_, id) in REAL { let path = Path::new(d).join(format!("{id}.pack")); if let Ok(m) = fs::metadata(&path) { self.packs.insert(id.into(), Source { path, at: 0, size: m.len() }); } } }
+            }
+            // The real instruments of this app, and who wants to be named for them.
+            "sounds.list" => return Ok(REAL.iter().filter_map(|(name, id)| Some(json!({"name": name, "credit": sampler::credit(self.packs.get(*id)?)?}))).collect()),
+            // Loads an instrument, before somebody hears it. The page asks again until it is ready.
+            "sounds.load" => return Ok(self.inst(text(&v, "name")?, v["again"] == true).map_or(json!({"ready": true}), |i| match i.state() { State::Ready => json!({"ready": true}), State::Failed(why, _) => json!({"ready": false, "fault": why}), _ => json!({"ready": false}) })),
             // The finished sounds of tracks: how many play now, how many the song waits for, and how much of its time the sound needs. `now` = do not wait until the phone is too slow. `room` = another limit in bytes, for a test.
             "print.state" => {
                 if let Some(room) = v["room"].as_u64() { self.prints.room = Some(room) }
@@ -1228,6 +1292,7 @@ impl Control {
     /// Writes the whole song, one track or a part of the time as a file: `format` is "wav", "flac", "mp3" or "ogg". The sound goes to the file block by block.
     fn export(&mut self, v: &Value, shared: &Shared) -> Res<Value> {
         self.send(Msg::Stop);
+        self.whole(v["track"].as_str())?;
         let song = std::mem::take(&mut self.song);
         let (mut plan, _) = self.plan(&song, true);
         self.song = song;

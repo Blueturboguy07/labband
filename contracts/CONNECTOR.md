@@ -45,6 +45,7 @@ On Android, `window.studioFingers.touch(track, note, vel)` brings a finger on a 
 ## Core commands that a connector sends
 
 - `{"cmd":"route.set","name":"<port type + name>","headphones":bool,"bluetooth":bool,"latencyMs":n}`: at start and at each route change. `headphones` is true for wired and USB headsets and for Bluetooth output. `latencyMs` is the best round-trip number that the phone reports (input + output + buffers). `outMs` is its part from the core to the loudspeaker. Android also sends `ownMs`, the part of the delay that the app makes itself (only with Bluetooth and on the plain mixer; there a measured delay moves only with it), and `path`, the way of the sound: `"0"`, or `"1 4096"` on the plain mixer with the frames that it takes at once. A measured delay belongs to one `path`. For another one the core keeps the nearest number and sends the notice `latency_again` one time. The speaker and headphones with a cable have one number.
+- `{"cmd":"sounds.set","cache":"<folder>","packs":[{"id","path","at","size"}]}`: one time, when the core is new. It says where the real instruments are: `native/sounds/<id>.pack`, in the APK without compression (`path` = the APK, `at` and `size` = the place in it). The iPhone sends `"dir":"<folder>"` in place of `packs`. `cache` is a folder for the opened recordings (up to 400 MB; the system may empty it). An app without packs works too, only without these instruments.
 - `{"cmd":"record.stop"}`: at an interruption, or when the stream dies during a take. Then send `state`. Its result is `{clip, seconds, firstMs}` of the saved take, or null. `firstMs`: see "The clock" in the part about the plugin `Camera`.
 - `{"cmd":"clip.import", ...}`: from `pickAudio`.
 - `{"cmd":"live.preview","clip":...,"at":seconds,"semis":n}`: the sound of the file stands at this place, under a finger. `{"cmd":"live.hand","at":seconds}` moves it, `{"cmd":"live.preview","clip":null}` ends it.
@@ -55,6 +56,8 @@ The web side sends the `bring.*` commands (a song from another app). They work o
 The web side also sends `project.pack` `{name, text, clips}` ("Export Project"; result `{path}`, a file for `share`) and `project.open` `{file: "import/…"}` (result `{text, sounds: {old name: new name}}`). They need seconds for a long song. On Android they have a thread of their own, like `bring.sound`. The file is a ZIP without compression: `labband.json` (`format` = its version, `sounds`, `project` = the text of the web side) and `sounds/<name>.wav`. Errors: `project_damaged`, `project_newer`, `project_large`, `disk_full`. After an error nothing of the file stays.
 
 `route.set` with headphones gone stops a take in the core. The connector does nothing extra.
+
+The web side asks `sounds.list` (result `[{name, credit}]`, the real instruments of this app) and `sounds.load` `{name, again?}` (result `{ready, fault?}`, does not wait; ask again until it is ready). `again` tries again after a fault. Faults: `sound_full`, `sound_broken`. An export waits for the instruments of the song, or ends with such a fault. `live` has `loading` (instruments that load now), `missing` (counts each note or song that asked for an instrument with a fault) and `full` (the fault is a full phone).
 
 ## Automation in the song
 

@@ -35,6 +35,28 @@ pub fn free(dir: &Path) -> Option<u64> {
     Some(s.ours as u64 * s.part as u64)
 }
 enum Owner { Memory(Vec<f32>), File { at: *mut std::ffi::c_void, bytes: usize, /** Only this sound keeps the file. */ own: bool }, /** The slice is empty: `Clip::at` makes the numbers. */ Moved(Box<Moved>) }
+/// A file of 16-bit numbers, read only. `sampler.rs` writes it.
+pub struct Shorts { at: *const i16, len: usize }
+// SAFETY: nobody writes to a finished file, and the view stays until the end.
+unsafe impl Send for Shorts {}
+unsafe impl Sync for Shorts {}
+impl Shorts {
+    /// None = the phone says no.
+    pub fn map(file: &File) -> Option<Self> {
+        let bytes = usize::try_from(file.metadata().ok()?.len()).ok()?;
+        if bytes < 2 { return None }
+        // SAFETY: as in `Samples::map`. The view begins at a page, so the numbers have a good address.
+        let at = unsafe { sys::mmap(std::ptr::null_mut(), bytes, sys::READ, sys::PRIVATE, file.as_raw_fd(), 0) };
+        (at as isize != -1 && !at.is_null()).then(|| Self { at: at.cast(), len: bytes / 2 })
+    }
+}
+impl Deref for Shorts {
+    type Target = [i16];
+    #[inline]
+    // SAFETY: `at` and `len` are the view of `map`.
+    fn deref(&self) -> &[i16] { unsafe { std::slice::from_raw_parts(self.at, self.len) } }
+}
+impl Drop for Shorts { fn drop(&mut self) { unsafe { sys::munmap(self.at as *mut _, self.len * 2); } } }
 /// Reads like a slice of numbers. The numbers are in memory or in a file of floats.
 pub struct Samples { at: *const f32, len: usize, owner: Owner }
 // SAFETY: nobody writes to the numbers after they are made, and the owner keeps them until the end.

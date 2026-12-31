@@ -177,6 +177,17 @@ await check('My Kits after an instrument was used', async () => {
   is.deepEqual(mine(), ['My Kit'], 'the own kit stays, also after 21 instruments')
 })
 
+// The real instruments stand below the first group, and only those that the app has.
+await check('the list of the real instruments', async () => {
+  const { KitList } = await vite.ssrLoadModule('/packs/beats/browse.tsx'), { real } = await vite.ssrLoadModule('/device.ts'), { REAL, REAL_KIT } = song
+  const look = (drum = false) => { const page = all(open(() => KitList({ drum, close: none, pick: none })).draw()); return [page.filter(e => e.props.role === 'button').map(e => e.props['aria-label']), page.filter(e => e.type === 'h3').map(e => e.props.children[0]), page.filter(e => e.type === 'button' && e.props.children?.[1] === 'Real Instruments').length] }
+  shelf.set({ extra: {} }); const [was, groups, chip] = look(), [kits] = look(true)
+  is.ok(!was.some((n: string) => n.startsWith('Real ')) && !groups.includes('Real Instruments') && !chip && !kits.includes(REAL_KIT))
+  real.set({ list: REAL.map(([name]: string[]) => ({ name, credit: '' })) }); const [now, more, button] = look()
+  is.deepEqual([now, more, button], [[...was.slice(0, 4), ...REAL.map((r: string[]) => r[0]), ...was.slice(4)], [groups[0], 'Real Instruments', ...groups.slice(1)], 1])
+  is.deepEqual(look(true)[0], [REAL_KIT, ...kits]); real.set({ list: [{ name: 'Real Harp', credit: '' }] }); is.deepEqual([look()[0].length, look(true)[0]], [was.length + 1, kits]); real.set({ list: [] })
+})
+
 // Report 9573e574: one tap on the trash took a saved kit away for ever. Now its three dots have Delete, and a question with its name comes first.
 await check('a saved kit goes only after the question', async () => {
   const { KitPage } = await vite.ssrLoadModule('/packs/beats/browse.tsx'), pads = [song.newPad('One')], loaded: string[] = []

@@ -1,7 +1,7 @@
 // Writes the notes of a track as a standard MIDI file (format 0, 480 ticks a beat).
 import { barSeconds, beatSeconds, loopSeconds, project, songEnd, type Project, type Region, type Track } from './store'
 import { source } from './engine'
-import { drums, force, stepSeconds } from './packs/beats/song'
+import { REAL_KIT, drums, force, keys, stepSeconds } from './packs/beats/song'
 import { isPhone, run, shareOut } from './studio'
 
 /** Sounds of our drum rows as General MIDI drum notes. */
@@ -40,7 +40,7 @@ export function wheelsOf(regions: Region[], p: Pick<Project, 'tempo' | 'beats' |
   return out.sort((a, b) => a.at - b.at)
 }
 export function midiFile(t: Track): Uint8Array {
-  const p = project.get(), end = songEnd(p) - .001, ticks = 480 * p.tempo / 60, channel = t.kind === 'drums' ? 9 : 0
+  const p = project.get(), end = songEnd(p) - .001, ticks = 480 * p.tempo / 60, channel = t.kind === 'drums' || t.kind === 'instrument' && keys(t).inst === REAL_KIT ? 9 : 0
   const vlq = (n: number) => { const b = [n & 127]; while (n >>= 7) b.unshift(n & 127 | 128); return b }
   const events: [number, number[]][] = hitsOf(t).filter(h => h.at < end).flatMap(h => [[Math.round(h.at * ticks), [0x90 | channel, h.m, Math.max(1, Math.round(h.v * 127))]], [Math.round((h.at + h.dur) * ticks), [0x80 | channel, h.m, 0]]] as [number, number[]][])
   for (const w of wheelsOf(t.regions)) if (w.at < end) { const n = Math.round(w.k ? w.v * 127 : 8192 + w.v * (w.v < 0 ? 8192 : 8191)); events.push([Math.round(w.at * ticks), w.k ? [0xb0 | channel, 1, n] : [0xe0 | channel, n & 127, n >> 7]]) }

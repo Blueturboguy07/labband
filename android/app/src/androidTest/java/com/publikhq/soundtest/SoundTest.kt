@@ -45,6 +45,22 @@ class SoundTest {
         return loud to core
     }
 
+    /** The real instruments come out of the APK: each one loads and sounds. */
+    @Test fun realInstrumentsPlay() {
+        val packs = context.assets.list("").orEmpty().filter { it.endsWith(".pack") }
+        val list = command("""{"cmd":"sounds.list"}""").getJSONArray("result")
+        assertTrue("${list.length()} of ${packs.size}", list.length() == packs.size)
+        for (i in 0 until list.length()) {
+            val name = list.getJSONObject(i).getString("name")
+            val track = if (name == "Real Drum Kit") """"sound":{"k":"drums","kit":"$name"},"hits":[[0,1.5,0,0.9]]""" else """"sound":{"k":"keys","inst":"$name"},"hits":[[0,1.5,48,0.9]]"""
+            command("""{"cmd":"session.set","song":{"beat":0.5,"beats":4,"master":0.75,"end":2,"tracks":[{"id":"a","vol":0.75,"pan":0.5,$track}]}}""")
+            val began = System.nanoTime()
+            val peak = command("""{"cmd":"export.render","name":"real"}""").getJSONObject("result").getDouble("peak")
+            log("$name: peak $peak in ${(System.nanoTime() - began) / 1_000_000} ms")
+            assertTrue("$name: $peak", peak > 0.01)
+        }
+    }
+
     @Test fun everySoundLeavesThePhone() = ActivityScenario.launch(MainActivity::class.java).use {
         Thread.sleep(2_000)
         val audio = context.getSystemService(AudioManager::class.java)

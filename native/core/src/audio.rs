@@ -30,6 +30,10 @@ pub struct Shared {
     /// So many times a frozen track got no finished sound: the frozen tracks take too much, or the phone is full (`tight`). The app says it.
     pub refused: AtomicU32,
     pub tight: AtomicBool,
+    /// So many real instruments load now (sampler.rs), and so many times one has no sound: its pack is not good, or the phone is `full`. The app says it.
+    pub loading: AtomicU32,
+    pub missing: AtomicU32,
+    pub full: AtomicBool,
     pub xruns: AtomicU32,
     /// The microphone gives two sides now (`Audio::right`), and the next take gets both.
     pub wide: AtomicBool,

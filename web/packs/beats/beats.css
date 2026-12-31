@@ -39,6 +39,8 @@
 .bx-grab { position: absolute; left: calc(50% - 17px); top: 84px; width: 34px; height: 4px; border-radius: 2px; background: var(--grip); }
 .bx-name { position: absolute; left: 40px; line-height: 19px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; width: auto !important; }
 .bx-sound { position: absolute; left: 32px; height: 32px; padding: 0 8px; gap: 5px; justify-content: flex-start; font-size: 12px; font-weight: 620; color: var(--muted); max-width: 190px; } .bx-sound .t { overflow: hidden; text-overflow: ellipsis; } .bx-sound:disabled { opacity: 1; }
+/* The buttons for octave and key begin 190 px from the right. */
+.bx-inst > .bx-top > .bx-sound { max-width: min(190px, calc(100% - 222px)); }
 .bx-title { position: absolute; left: 0; right: 0; width: auto !important; text-align: center; font-size: 16px; line-height: 24px; font-weight: 600; }
 .bx-pop { position: absolute; z-index: 21; border-radius: 12px; background: var(--surface-1); border: 1px solid var(--line-strong); }
 .bx-pop .bx-sel { background: var(--surface-2); border-radius: 6px; }
@@ -81,6 +83,8 @@
 .bx-white.none { background: var(--surface-3); } .bx-black.none { background: var(--ink); }
 .bx-white.lit, .bx-black.lit, .bx-strip.lit, .bx-gpad.lit { background: var(--c) !important; color: var(--text); transition: none; }
 .bx-smart { display: grid; grid-template: repeat(6, 1fr) / repeat(4, 1fr); gap: 4px; } .bx-gpad { display: flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--text); color: var(--muted); font: 450 16px/20px 'Albert Sans'; transition: background .25s; } .bx-gpad.root { background: color-mix(in srgb, var(--c) 30%, var(--text)); } .bx-gpad.black { background: #c9ced6; } .bx-gpad:not([data-m]) { opacity: .15; }
+/* The drums of the real kit have names. */
+.bx-kitpads .bx-gpad { padding: 0 2px; font-size: 13px; line-height: 16px; text-align: center; }
 .bx-bands { display: grid; grid-template-rows: repeat(3, 1fr); gap: 8px; } .bx-card { display: flex; background: var(--ink); gap: 1px; border-radius: 8px; overflow: hidden; } .bx-strip { position: relative; flex: 1; background: var(--text); color: var(--muted); font-style: normal; transition: background .25s; } .bx-strip small { position: absolute; left: 0; right: 0; bottom: 17px; text-align: center; font-size: 11px; } .bx-strip:not([data-m]) { opacity: .15; }
 .bx-keys { padding: 5px 0; } .bx-keys > div { display: flex; height: 47px; padding: 2px 8px; overflow-x: auto; scrollbar-width: none; gap: 5px; color: var(--muted); touch-action: pan-x; } .bx-keys button { min-width: 33px; height: 43px; flex: none; white-space: nowrap; font-weight: 620; } .bx-keys .bx-sel { color: var(--text); }
 .menu.bx-layouts { gap: 0; } .menu.bx-layouts button { position: static; width: 152px; height: 48px; gap: 12px; color: var(--text); } .menu.bx-layouts button.on { background: var(--surface-2); border-radius: 8px; }

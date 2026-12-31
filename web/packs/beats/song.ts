@@ -134,15 +134,24 @@ export const noteName = (m: number) => `${NAMES[m % 12]}${Math.floor(m / 12) - 1
 export const LOW = 21, HIGH = 108
 /** The plain waves: at the start they are only the wave. */
 const WAVE: [string, number][] = [['Cutoff', 1], ['Resonance', 0], ['Attack', 0], ['Release', .2], ['Detune', 0]]
+/** The drum kit of the real instruments. On keys and pads each note is its drum of a MIDI file. */
+export const REAL_KIT = 'Real Drum Kit'
+/** The real instruments: recordings in the app (native/sounds; the core has the same names, native/core/src/sampler.rs). The lists show those that this app has: `real` in device.ts. */
+export const REAL: [string, string][] = [['Real Grand Piano', 'Piano'], ['Real Upright Piano', 'Piano'], ['Real Electric Piano', 'Piano'], ['Real Organ', 'Organ'], ['Real Electric Bass', 'Bass'], ['Real Nylon Guitar', 'Guitar'], ['Real Steel Guitar', 'Guitar'], ['Real Electric Guitar', 'Guitar'], ['Real Violins', 'Strings'], ['Real Cellos', 'Strings'], ['Real Solo Violin', 'Strings'], ['Real Pizzicato', 'Strings'], ['Real Harp', 'Strings'], ['Real Trumpet', 'Brass'], ['Real French Horn', 'Brass'], ['Real Trombone', 'Brass'], ['Real Flute', 'Woodwinds'], ['Real Saxophone', 'Woodwinds'], ['Real Choir', 'Choir'], [REAL_KIT, 'Drum Kit']]
+/** Its drums from note 36 on. '' = nothing there. */
+export const REAL_PADS = ['Kick', 'Rim', 'Snare', 'Clap', 'Snare 2', 'Low Tom', 'Closed Hat', 'Low Tom 2', 'Pedal Hat', 'Mid Tom', 'Open Hat', 'Mid Tom 2', 'High Tom', 'Crash', 'High Tom 2', 'Ride', 'China', 'Ride Bell', 'Tambourine', 'Splash', 'Cowbell', 'Crash 2', '', 'Ride 2']
+/** The knobs of the other real instruments. The core starts with the same numbers (`REAL_DIALS` in synth.rs). */
+const REAL_DIALS: [string, number][] = [['Tone', 1], ['Attack', 0], ['Release', .5]]
 /** The instruments with knobs, and where the knobs start. native/core/src/synth.rs `dialed` gives them their sound. */
 export const DIALS: Record<string, [string, number][]> = {
   'Glass 808': [['Air', .35], ['Attack', 0], ['Release', .57], ['Glide', .43]], 'Radio Code': [['Noise', 1], ['Tone', .83], ['Release', 0], ['Glide', 0]],
   'Suspended 5th': [['Tone', .8], ['Swell', .17], ['Mod Amount', 1], ['Mod Speed', .67]], 'Rewind Bass': [['Tone', .31], ['Dirt', 0], ['Speed', .31], ['Glide', 0]],
   Sine: WAVE, Triangle: WAVE, Square: WAVE, Saw: WAVE,
+  ...Object.fromEntries(REAL.filter(r => r[0] !== REAL_KIT).map(r => [r[0], REAL_DIALS])),
 }
-const OCTAVES: [RegExp, number][] = [[/808|Rewind|Sub Drop/, 1], [/Bass|Cello/, 2], [/Code|5th|Lead|Saw|Square|Sine|Triangle|Violin/, 4]]
-/** A new instrument brings its knobs, and the keyboard goes to its octave. */
-export const instData = (inst: string) => ({ inst, dials: DIALS[inst]?.map(d => d[1]), oct: OCTAVES.find(([x]) => x.test(inst))?.[1] ?? 3 })
+const OCTAVES: [RegExp, number][] = [[/808|Rewind|Sub Drop/, 1], [/Bass|Cello|Real (Trombone|Drum)/, 2], [/Code|5th|Lead|Saw|Square|Sine|Triangle|Violin|Real (Trumpet|Flute)/, 4]]
+/** A new instrument brings its knobs, and the keyboard goes to its octave. The real kit has pads with the names of its drums; after it (`was`) the keys come back. */
+export const instData = (inst: string, was = ''): Partial<Keys> & { inst: string } => ({ inst, dials: DIALS[inst]?.map(d => d[1]), oct: OCTAVES.find(([x]) => x.test(inst))?.[1] ?? 3, ...inst === REAL_KIT ? { mode: 'grid', key: 'C', scale: 'Chromatic' } : was === REAL_KIT ? { mode: 'keys' } : {} })
 export const keysData = (inst: string): Keys => ({ ...KEYS, ...instData(inst) })
 export const newKeys = (inst: string) => { addTrack('Instrument', 'instrument', { data: keysData(inst) }); ui.set({ screen: 'studio', slot: 'virtualInstruments', trackView: null, mixer: false }) }
 

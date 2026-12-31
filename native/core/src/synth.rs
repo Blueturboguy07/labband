@@ -1,8 +1,9 @@
-//! Instruments and drums. All sounds are made here, there are no samples.
+//! Instruments and drums. All sounds are made here. Only the real instruments have recordings (sampler.rs).
 use crate::bits::*;
 use crate::fx::Svf;
 use crate::disk::Samples;
-use std::sync::{Arc, OnceLock};
+use crate::sampler::{between, Inst, Notes, HATS, MACHINE};
+use std::sync::{atomic::Ordering::Relaxed, Arc, OnceLock};
 
 pub struct Clip { pub audio: Samples, pub stereo: bool }
 impl Clip {
@@ -29,7 +30,7 @@ impl Clip {
 
 // ---- instruments ----
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Body { /** Sine partials that fall. */ Bars, /** Plucked string. */ String, /** Saw, square or pulse through a filter. */ Waves, /** Two sines, one moves the other. */ Fm, /** Low sine with a drop. */ Boom, /** One plain wave from a table without harmonics that the sample rate cannot hold. */ Plain(Form) }
+pub enum Body { /** Sine partials that fall. */ Bars, /** Plucked string. */ String, /** Saw, square or pulse through a filter. */ Waves, /** Two sines, one moves the other. */ Fm, /** Low sine with a drop. */ Boom, /** One plain wave from a table without harmonics that the sample rate cannot hold. */ Plain(Form), /** A recording of a real instrument. */ Real }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Form { Sine, Triangle, Square, Saw }
 /// The plain waves have five dials (0..1): Cutoff, Resonance, Attack, Release, Detune. web/packs/beats/song.ts `DIALS` starts with the same numbers.
@@ -137,20 +138,34 @@ pub fn dialed(name: &str, v: &[f32]) -> Patch {
     }
 }
 
+/// The dials of a real instrument (0..1): Tone, Attack, Release. In the middle of Release it ends as the recording says. web/packs/beats/song.ts `REAL_DIALS` starts with the same numbers.
+pub const REAL_DIALS: [f32; 3] = [1.0, 0.0, 0.5];
+/// Here `r` is a factor for the end of each recording.
+pub fn real(v: &[f32]) -> Patch {
+    let v: [f32; 3] = std::array::from_fn(|i| v.get(i).copied().unwrap_or(REAL_DIALS[i]).clamp(0.0, 1.0));
+    Patch { body: Body::Real, a: 0.001 + v[1] * v[1] * 2.0, r: ((v[2] - 0.5) * 8.0).exp2(), cut: if v[0] >= 0.999 { 0.0 } else { 60.0 * (20_000.0f32 / 60.0).powf(v[0]) }, q: std::f32::consts::FRAC_1_SQRT_2, ..BASE }
+}
+/// All packs have the same level. With these, a real instrument is as loud as our own ones, and a real kit as our kits.
+const LEVEL: f32 = 0.7;
+const KIT_LEVEL: f32 = 1.6;
+
 const PARTIALS: usize = 12;
 const LINE: usize = 2048;
 /// One sounding note.
 struct Tone { on: bool, /** It sounded at the last change of the sound. */ was: bool, note: i32, vel: f32, wait: usize, left: i64, freed: bool, live: bool, age: u32, env: f32, stage: u8, hz: f32, from: f32,
-    ph: [f32; 4], osc: [[f32; 2]; PARTIALS], turn: [[f32; 2]; PARTIALS], place: [f32; 2], f: Svf, lfo: Lfo, rng: Rng, line: Vec<f32>, at: usize, len: f32, lp: f32, damp: f32, held: f32, count: f32, /** Plain waves: the last sample. */ last: [f32; 2], /** What a note had when a new one took its voice. It goes to zero under the new one, so nothing jumps. */ rest: [f32; 2], /** The wheels: this times faster. */ bend: f32, /** A bent string: the part of the way between its last two samples, and the samples. */ slip: [f32; 3] }
+    ph: [f32; 4], osc: [[f32; 2]; PARTIALS], turn: [[f32; 2]; PARTIALS], place: [f32; 2], f: Svf, lfo: Lfo, rng: Rng, line: Vec<f32>, at: usize, len: f32, lp: f32, damp: f32, held: f32, count: f32, /** Plain waves: the last sample. */ last: [f32; 2], /** What a note had when a new one took its voice. It goes to zero under the new one, so nothing jumps. */ rest: [f32; 2], /** The wheels: this times faster. */ bend: f32, /** A bent string: the part of the way between its last two samples, and the samples. */ slip: [f32; 3], real: Reel }
+/// A real instrument: the recording, its key, the place in it, and how far the note came up. `whole` = it plays to its end, and `cut` = not this time.
+#[derive(Clone, Copy, Default)]
+struct Reel { zone: usize, key: i32, x: f64, rise: f32, whole: bool, cut: bool }
 impl Tone {
-    fn new() -> Self { Self { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, age: 0, env: 0.0, stage: 0, hz: 0.0, from: 0.0, ph: [0.0; 4], osc: [[0.0; 2]; PARTIALS], turn: [[0.0; 2]; PARTIALS], place: [1.0; 2], f: Svf::default(), lfo: Lfo::default(), rng: Rng(77), line: vec![0.0; LINE], at: 0, len: 100.0, lp: 0.0, damp: 0.5, held: 0.0, count: 0.0, last: [0.0; 2], rest: [0.0; 2], bend: 1.0, slip: [0.0; 3] } }
+    fn new() -> Self { Self { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, age: 0, env: 0.0, stage: 0, hz: 0.0, from: 0.0, ph: [0.0; 4], osc: [[0.0; 2]; PARTIALS], turn: [[0.0; 2]; PARTIALS], place: [1.0; 2], f: Svf::default(), lfo: Lfo::default(), rng: Rng(77), line: vec![0.0; LINE], at: 0, len: 100.0, lp: 0.0, damp: 0.5, held: 0.0, count: 0.0, last: [0.0; 2], rest: [0.0; 2], bend: 1.0, slip: [0.0; 3], real: Reel::default() } }
     /// The next samples, and the note is as before.
-    fn ahead(&mut self, p: &Patch, l: &mut [f32], r: &mut [f32]) {
+    fn ahead(&mut self, p: &Patch, notes: Option<&Notes>, l: &mut [f32], r: &mut [f32]) {
         let mut line = [0.0f32; LINE];
         line.copy_from_slice(&self.line);
         // `vec![]` takes no memory, and at the end the empty one goes away.
         let mut now = Tone { line: vec![], ..*self };
-        for (l, r) in l.chunks_mut(CHUNK).zip(r.chunks_mut(CHUNK)) { if self.on { self.run(p, l, r) } }
+        for (l, r) in l.chunks_mut(CHUNK).zip(r.chunks_mut(CHUNK)) { if self.on { self.run(p, notes, l, r) } }
         std::mem::swap(&mut now.line, &mut self.line);
         now.line.copy_from_slice(&line);
         *self = now;
@@ -221,12 +236,13 @@ impl Tone {
         self.slip[1] + (self.slip[2] - self.slip[1]) * self.slip[0]
     }
     /// `run` for `n` samples that nobody hears. The waves stay where they are: after a silence, only the level and the time count.
-    fn skip(&mut self, p: &Patch, n: usize) {
+    fn skip(&mut self, p: &Patch, notes: Option<&Notes>, n: usize) {
         let late = n.min(self.wait);
         self.wait -= late;
         let n = n - late;
         if n == 0 { return }
         (self.last, self.rest) = ([0.0; 2], [0.0; 2]);
+        if p.body == Body::Real { return self.wind(p, notes, n) }
         let own = matches!(p.body, Body::Bars | Body::String);
         let hold = if self.freed { 0 } else { (n as i64).min((self.left - 1).max(0)) as usize };
         if !self.freed { self.left -= hold as i64; if hold < n { self.free() } }
@@ -293,8 +309,59 @@ impl Tone {
             self.last = [self.last[0] + out[0], self.last[1] + out[1]];
         }
     }
-    fn run(&mut self, p: &Patch, l: &mut [f32], r: &mut [f32]) {
+    /// This tone plays the recording `zone` for this key.
+    fn reel(&mut self, z: usize, key: i32, notes: &Notes) {
+        let zone = &notes.zones[z];
+        self.real = Reel { zone: z, key, whole: zone.release == 0.0, ..Reel::default() };
+        self.env = 1.0;
+        self.hz = zone.pace(key); self.from = self.hz;
+        zone.busy.store(true, Relaxed);
+    }
+    /// The end of a recording: each sample takes this part of the level away. 0 = the key does not end it.
+    fn fall(&self, p: &Patch, release: f32) -> f32 { if self.real.cut { slow(0.006) } else if self.real.whole { 0.0 } else { slow((release * p.r).min(4.0)) } }
+    /// `skip` for a recording.
+    fn wind(&mut self, p: &Patch, notes: Option<&Notes>, n: usize) {
+        let Some(z) = notes.and_then(|b| b.zones.get(self.real.zone)) else { self.on = false; return };
+        let hold = if self.freed { 0 } else { (n as i64).min((self.left - 1).max(0)) as usize };
+        if !self.freed { self.left -= hold as i64; if hold < n { self.free() } }
+        self.age += n as u32;
+        self.real.rise = (self.real.rise + n as f32 / (p.a * FS)).min(1.0);
+        self.env *= (1.0 - self.fall(p, z.release)).powi((n - hold) as i32);
+        self.real.x += (self.hz * self.bend) as f64 * n as f64;
+        let len = z.len as f64;
+        if self.real.x >= len && z.round > 0 { self.real.x = len - z.round as f64 + (self.real.x - len) % z.round as f64 }
+        if self.env < 0.0005 || self.real.x >= len { self.on = false }
+    }
+    /// A recorded note. It goes through its recording faster or slower, so it has the pitch of its key. A held note goes round in the loop.
+    fn recorded(&mut self, p: &Patch, notes: Option<&Notes>, l: &mut [f32], r: &mut [f32]) {
+        let Some((notes, z)) = notes.and_then(|b| Some((b, b.zones.get(self.real.zone)?))) else { self.on = false; return };
+        z.busy.store(true, Relaxed);
+        let (step, len, round) = ((self.hz * self.bend) as f64, z.len as f64, z.round as f64);
+        let numbers = notes.numbers(z, (self.real.x + step * l.len() as f64) as usize);
+        let (attack, release) = (1.0 / (p.a * FS), self.fall(p, z.release));
+        let strength = (0.25 + 0.75 * self.vel * self.vel) * if self.real.whole { KIT_LEVEL } else { LEVEL } * z.gain / 32_768.0;
+        let knobs = (p.cut > 0.0).then(|| Svf::knobs(p.cut, p.q));
+        for (l, r) in l.iter_mut().zip(r.iter_mut()) {
+            self.rest = self.rest.map(|x| if x.abs() < 1e-6 { 0.0 } else { x * 0.99 });
+            self.last = self.rest;
+            *l += self.rest[0]; *r += self.rest[1];
+            if self.wait > 0 { self.wait -= 1; continue }
+            if !self.freed { self.left -= 1; if self.left <= 0 { self.free() } }
+            self.age += 1;
+            if self.freed { self.env -= self.env * release; if self.env < 0.0005 { self.on = false; return } }
+            if self.real.rise < 1.0 { self.real.rise = (self.real.rise + attack).min(1.0) }
+            if self.real.x >= len { if round > 0.0 { self.real.x = len - round + (self.real.x - len) % round } else { self.on = false; return } }
+            let mut y = between(numbers, z.sides, self.real.x);
+            self.real.x += step;
+            if let Some(k) = knobs { y = [self.f.run(0, y[0], k)[0], self.f.run(1, y[1], k)[0]] }
+            let g = self.env * soft(self.real.rise) * strength;
+            *l += y[0] * g; *r += y[1] * g;
+            self.last = [self.last[0] + y[0] * g, self.last[1] + y[1] * g];
+        }
+    }
+    fn run(&mut self, p: &Patch, notes: Option<&Notes>, l: &mut [f32], r: &mut [f32]) {
         if let Body::Plain(form) = p.body { self.plain(form, p, l, r); return }
+        if p.body == Body::Real { self.recorded(p, notes, l, r); return }
         let n = l.len();
         let (attack, decay, release) = (1.0 / (p.a.max(0.001) * FS), slow(p.d), slow(p.r.max(0.01) * 0.35));
         let own = matches!(p.body, Body::Bars | Body::String); // these fall by themselves
@@ -338,7 +405,7 @@ impl Tone {
                     let m = sine(self.ph[1]) * index * 0.32;
                     [sine(self.ph[0] + m), sine(self.ph[2] + m)]
                 }
-                Body::Plain(_) => [0.0; 2], // `plain` makes it.
+                Body::Plain(_) | Body::Real => [0.0; 2], // `plain` and `recorded` make them.
                 Body::Boom => {
                     let f = hz * (1.0 + 2.2 * (-sec / 0.018).exp());
                     self.ph[0] = (self.ph[0] + f / FS).fract();
@@ -466,7 +533,14 @@ impl Tint {
         }
     }
 }
-pub enum Sound { None, Keys(Patch), /** Notes 0..11. */ Drums(Vec<Arc<Clip>>), /** Notes 36..51. */ Pads(Vec<Option<Pad>>), /** Notes 36..59: loops that follow the song position. */ Loops(Vec<Arc<Clip>>) }
+pub enum Sound { None, Keys(Patch), /** A real instrument. `machine`: its kit plays in the drum machine, notes 0..11. */ Real { inst: Arc<Inst>, patch: Patch, machine: bool }, /** Notes 0..11. */ Drums(Vec<Arc<Clip>>), /** Notes 36..51. */ Pads(Vec<Option<Pad>>), /** Notes 36..59: loops that follow the song position. */ Loops(Vec<Arc<Clip>>) }
+impl Sound {
+    /// What a key plays, with the recordings of a real instrument when they are there. None = this sound has no keys.
+    #[inline]
+    fn keys(&self) -> Option<(&Patch, Option<&Notes>)> { match self { Sound::Keys(p) => Some((p, None)), Sound::Real { inst, patch, .. } => Some((patch, inst.notes())), _ => None } }
+    /// Its notes are tones, not samples: `Voices::new` wants to know it.
+    pub fn toned(&self) -> bool { matches!(self, Sound::Keys(_) | Sound::Real { .. }) }
+}
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Hit { pub at: i64, pub len: i64, pub note: i32, pub vel: f32 }
 
@@ -527,15 +601,24 @@ impl Voices {
         let x = self.shots.iter().filter(|s| s.on && s.wait == 0 && s.note == note).map(|s| s.x).reduce(f64::min)?;
         (len > 0.0).then(|| [(x / len).min(1.0) as f32, (p.rate * FS as f64 / len) as f32])
     }
+    /// A free voice, else the oldest one.
+    fn spare(&self) -> usize { self.tones.iter().position(|t| !t.on).unwrap_or_else(|| (0..self.tones.len()).max_by_key(|i| self.tones[*i].age + if self.tones[*i].freed { 1 << 28 } else { 0 }).unwrap_or(0)) }
     /// `left` = length in samples. `live` notes stay until `off`.
     pub fn on(&mut self, sound: &Sound, note: i32, vel: f32, wait: usize, left: i64, live: bool) {
         if let Some(i) = WHEELS.iter().position(|w| *w == note) { (if live { &mut self.wheels.hand } else { &mut self.wheels.tape })[i] = vel - 2.0; return }
         match sound {
+            // Until its notes are there, the instrument is silent.
+            Sound::Real { inst, patch, machine } => if let Some(notes) = inst.notes() {
+                let key = if *machine { MACHINE.get(note as usize).copied().unwrap_or(note) } else { note };
+                let zone = notes.zone(key, vel);
+                if HATS.contains(&key) { for t in self.tones.iter_mut().filter(|t| t.on && t.real.whole && HATS.contains(&t.real.key)) { t.real.cut = true; t.free() } }
+                let i = self.spare();
+                if let Some(t) = self.tones.get_mut(i) { t.start(patch, note, vel, wait, left, live, None); t.reel(zone, key, notes) }
+            }
             Sound::Keys(p) => {
                 let playing = self.tones.iter().position(|t| t.on && !t.freed);
                 if p.mono { if let Some(i) = playing { let from = self.tones[i].from; self.tones[i].start(p, note, vel, wait, left, live, Some(from)); return } }
-                // A free voice, else the oldest one.
-                let i = self.tones.iter().position(|t| !t.on).unwrap_or_else(|| (0..self.tones.len()).max_by_key(|i| self.tones[*i].age + if self.tones[*i].freed { 1 << 28 } else { 0 }).unwrap_or(0));
+                let i = self.spare();
                 if let Some(t) = self.tones.get_mut(i) { t.start(p, note, vel, wait, left, live, None) }
                 self.last = Some(note as f32);
             }
@@ -559,7 +642,7 @@ impl Voices {
     /// The places of the wheels after these notes of the song.
     pub fn chase(&mut self, before: &[Hit]) { for (w, x) in WHEELS.iter().zip(&mut self.wheels.tape) { *x = before.iter().rev().find(|h| h.note == *w).map_or(0.0, |h| h.vel - 2.0) } }
     /// All notes fade out (stop, jump).
-    pub fn quiet(&mut self) { self.due = i64::MIN; self.wheels.tape = [0.0; 2]; for t in self.tones.iter_mut().filter(|t| t.on && !t.live) { t.free() } for s in self.shots.iter_mut().filter(|s| s.on && !s.live) { s.freed = true; s.left = -1 } }
+    pub fn quiet(&mut self) { self.due = i64::MIN; self.wheels.tape = [0.0; 2]; for t in self.tones.iter_mut().filter(|t| t.on && !t.live) { t.free(); t.real.cut = t.real.whole } for s in self.shots.iter_mut().filter(|s| s.on && !s.live) { s.freed = true; s.left = -1 } }
     /// The song has another tempo: the notes that sound now end where they end in the new time.
     pub fn pace(&mut self, k: f64) {
         let left = self.tones.iter_mut().filter(|t| t.on && !t.live && !t.freed).map(|t| &mut t.left).chain(self.shots.iter_mut().filter(|s| s.on && !s.live && !s.freed).map(|s| &mut s.left));
@@ -571,11 +654,11 @@ impl Voices {
         if !self.busy() { return }
         // What would sound now: the voices from before the last change (it can be shorter ago than 5 ms), and the others.
         let mut next = [[[0.0f32; FADE]; 2]; 2];
-        if let Sound::Keys(p) = old {
-            let ends = matches!(new, Sound::Keys(b) if b.body != p.body);
+        if let Some((p, notes)) = old.keys() {
+            let ends = match (old, new) { (Sound::Real { inst: a, .. }, Sound::Real { inst: b, .. }) => !Arc::ptr_eq(a, b), _ => new.keys().is_some_and(|b| b.0.body != p.body) };
             for t in self.tones.iter_mut().filter(|t| t.on) {
                 let [l, r] = &mut next[t.was as usize];
-                t.ahead(p, l, r);
+                t.ahead(p, notes, l, r);
                 if ends { t.on = false }
             }
         }
@@ -601,7 +684,7 @@ impl Voices {
         // After this, the whole song comes up from silence.
         (self.fade, self.song) = (0, self.song + n as i64);
         self.wheels.turn(n);
-        if let Sound::Keys(p) = sound { for t in self.tones.iter_mut().filter(|t| t.on) { t.skip(p, n) } }
+        if let Some((p, notes)) = sound.keys() { for t in self.tones.iter_mut().filter(|t| t.on) { t.skip(p, notes, n) } }
         for s in self.shots.iter_mut().filter(|s| s.on) { s.skip(sound, n) }
     }
     /// `song` = sample position for the loops.
@@ -623,7 +706,7 @@ impl Voices {
     }
     /// `was`: only the voices from before the last change, or only the others.
     fn sing(&mut self, sound: &Sound, song: i64, was: Option<bool>, l: &mut [f32], r: &mut [f32]) {
-        if let Sound::Keys(p) = sound { for t in self.tones.iter_mut().filter(|t| t.on && was.is_none_or(|w| w == t.was)) { t.run(p, l, r) } }
+        if let Some((p, notes)) = sound.keys() { for t in self.tones.iter_mut().filter(|t| t.on && was.is_none_or(|w| w == t.was)) { t.run(p, notes, l, r) } }
         self.samples(sound, song, was, l, r)
     }
     fn samples(&mut self, sound: &Sound, song: i64, was: Option<bool>, l: &mut [f32], r: &mut [f32]) {
@@ -684,7 +767,7 @@ impl Voices {
 }
 /// Plays notes into a new stereo sound, for loops and pads.
 pub fn play(sound: &Sound, hits: &[Hit], frames: usize) -> Vec<f32> {
-    let mut v = Voices::new(matches!(sound, Sound::Keys(_)));
+    let mut v = Voices::new(sound.toned());
     let mut out = Vec::with_capacity(frames * 2);
     let mut at = 0usize;
     while at < frames {

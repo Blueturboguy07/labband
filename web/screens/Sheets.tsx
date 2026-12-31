@@ -7,6 +7,7 @@ import { newDrums, newSampler } from '../packs/beats/song'
 import { bx } from '../packs/beats/state'
 import { newVoice } from './tracks'
 import { Appearance } from './Appearance'
+import { Credits } from './Credits'
 import type { SlotId } from '../routes'
 import { useWide } from '../wide'
 
@@ -117,6 +118,7 @@ export function Sheets() {
     shelf.set({ extra: { ...shelf.get().extra, language: LANGS[i][0] } })
   }} />
   if (sheet === 'appearance') return <Appearance close={close} />
+  if (sheet === 'sounds') return <Credits close={close} />
   if (sheet === 'countin') return <Picker top={637} title="Count In" titleTop={28} listTop={76} options={bars} value={bars[p.countInBars]} pick={countInBars => project.set({ countInBars })} />
   return null
 }

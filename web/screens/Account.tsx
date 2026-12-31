@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core'
 import { ListRow, Toggle } from '../ui'
 import { countsUse, setCountsUse, signOut } from '../publik'
 import { shelf, ui } from '../store'
+import { real } from '../device'
 import { still } from '../feel'
 import { languageName } from './Sheets'
 import { openReport } from '../report'
@@ -11,6 +12,7 @@ import { UpdateRows } from './Update'
 /** The last card of Settings has only rows of LabBand. BandLab does not have it: the language, the theme, and on a phone old songs and the publik account. */
 export function Account() {
   const [counts, setCounts] = useState(true), phone = Capacitor.isNativePlatform()
+  const named = real.use(s => s.list.some(x => x.credit))
   shelf.use(s => s.extra.language)
   useEffect(() => { if (phone) countsUse().then(setCounts) }, [])
   // The reference pages have the cards of BandLab only.
@@ -20,6 +22,7 @@ export function Account() {
   return <div className="card" style={{ marginTop: 16 }}>
     <ListRow title="Language" value={languageName()} height={48} chevron onClick={() => ui.set({ sheet: 'language' })} />
     <ListRow title="Appearance" height={48} chevron onClick={() => ui.set({ sheet: 'appearance' })} />
+    {named && <ListRow title="Sounds" height={48} chevron onClick={() => ui.set({ sheet: 'sounds' })} />}
     {phone && <><ListRow title="Bring songs from BandLab" height={48} chevron onClick={() => ui.set({ slot: 'move', panel: null })} />
     <ListRow title="Report a bug" height={48} chevron onClick={openReport} />
     <UpdateRows />

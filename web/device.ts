@@ -21,6 +21,8 @@ export const chooseInput = (key: string) => (isPhone ? plugin.setInput({ key }) 
 export const chooseChannel = (channel: number) => plugin.setChannel({ channel }).then(r => { inputs.set(r); if (r.channels > 1 && r.channel !== channel) ui.set({ toast: TEXT.first_channel }) }, e => ui.set({ toast: say(e) }))
 /** -1 = the first two as left and right. The phone itself has no numbers on its microphones. */
 export const channelName = (channel: number, phone = false) => phone ? channel < 0 ? 'Stereo' : 'Mono' : channel < 0 ? 'Stereo (1 + 2)' : channel ? `Channel ${channel}` : 'Channel 1 + 2'
+/** The real instruments (packs/beats/library.ts `REAL`) that this app has, and who wants to be named for each. A browser has none. `loading`: one of them needs time to load. */
+export const real = makeStore({ list: [] as { name: string; credit: string }[], loading: false })
 /** Newest note of the microphone. Read it in an animation frame. */
 export const ear = { voiced: false, sung: 0, target: 0 }
 
@@ -53,6 +55,8 @@ const TEXT: Record<string, string> = {
   files_denied: 'Allow storage in the phone settings to save files to Downloads',
   photos_denied: 'Allow photos in the phone settings to save the video',
   disk_full: 'The phone is full. Free some space and try again',
+  sound_full: 'The phone is too full to load a real instrument. Free some space and try again',
+  sound_broken: 'A real instrument did not load, so it is silent. Try again, or update LabBand',
   freeze_full: 'No room for another frozen track. Unfreeze one to make room',
   heat: 'The phone is too hot, so the recording stopped',
   film_lost: 'The video did not work. Record it again',
