@@ -6,7 +6,7 @@ set -eu
 # ABI=armeabi-v7a = the library for phones with 32 bits. The emulator must be able to translate it.
 [ -z "${ABI:-}" ] || adb shell getprop ro.product.cpu.abilist
 # CLASSES="SoundTest" = only these tests.
-CLASSES=${CLASSES:-StudioTest BadPhoneTest ImportTest SoundTest SilentTest CameraTest FilmTest MidiTest}
+CLASSES=${CLASSES:-StudioTest BadPhoneTest ImportTest SoundTest SilentTest CameraTest FilmTest MidiTest ShotsTest}
 adb install ${ABI:+--abi "$ABI"} -r -t "$1"
 adb shell dumpsys package com.publikhq.soundtest | grep primaryCpuAbi
 adb install -r -t "$2"
