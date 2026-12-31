@@ -191,6 +191,7 @@ await check('a saved kit goes only after the question', async () => {
   const del = () => { const m = part('Menu').props; m.onClose(); m.items[0].run() }
   del(); is.deepEqual([part('Ask').props.title, kits()], ['Delete “Night”?', ['Night', 'Day']]); answer('Cancel'); is.deepEqual([part('Ask'), part('Menu'), kits()], [undefined, undefined, ['Night', 'Day']])
   dots(); del(); answer('Delete'); is.deepEqual([part('Ask'), kits(), loaded], [undefined, ['Day'], []])
+  is.ok(find(e => e.props.children === '1 pad'), 'not "1 pads"')
 })
 
 // The same tap in Sounds > My Sounds: a collection and an own sound.

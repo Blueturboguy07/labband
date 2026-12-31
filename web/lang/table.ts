@@ -896,6 +896,7 @@ Favorite Packs | Packs favoritos | Packs favoritos
 Favorite Samples | Samples favoritos | Samples favoritos
 Character | Carácter | Caráter
 Key | Tonalidad | Tom
+1 pad | = | =
 # pads | # pads | # pads
 No saved kits yet | Todavía no guardaste kits | Nenhum kit salvo ainda
 No packs found | No hay packs | Nenhum pack

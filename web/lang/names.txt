@@ -10,6 +10,7 @@
 * min
 * ms
 * sample*
+* pad*
 * sound*
 * st
 ** dB
