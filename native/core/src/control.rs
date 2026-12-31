@@ -1017,14 +1017,15 @@ impl Control {
                 self.headphones = v["headphones"].as_bool().unwrap_or(false);
                 self.bluetooth = v["bluetooth"].as_bool().unwrap_or(false);
                 let name = v["name"].as_str().unwrap_or("unknown").to_string();
+                let other = name != self.route;
                 self.route = name;
                 self.path = if self.bluetooth { "" } else { v["path"].as_str().unwrap_or("") }.into();
                 self.reported_ms = or(&v, "latencyMs", 0.0).clamp(0.0, 1000.0);
                 self.own_ms = v["ownMs"].as_f64().filter(|x| *x > 0.0);
                 self.out_ms = v["outMs"].as_f64().map(|x| x.clamp(0.0, 1000.0));
                 self.round = v["input"] != false;
-                // A measured delay belongs to one place and one path only.
-                if self.key() != self.measured_key || !self.fits { self.recall() }
+                // A measured delay belongs to one place and one path only. An old file can have one for the speaker and one for the headphones.
+                if other || self.key() != self.measured_key || !self.fits { self.recall() }
                 // One message at a time: the headphones that came out are more important.
                 if self.round && (self.headphones || !had) && self.measured_ms.is_some() && !self.fits && !self.asked.contains(&self.measured_key) {
                     self.asked.push(self.measured_key.clone());
