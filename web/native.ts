@@ -380,7 +380,12 @@ class Phone implements Sound {
     const now = performance.now(), { loading = 0, missing = 0 } = l
     if (!loading) this.loads = 0; else this.loads ||= now
     const long = !!loading && now - this.loads > 300
-    if (long !== real.get().loading) { real.set({ loading: long }); if (long) ui.set({ toast: 'Loading real instruments' }) }
+    if (long !== real.get().loading) {
+      real.set({ loading: long })
+      // The page of a real instrument says it below its name. A message would lie on its keys.
+      const p = source(), d = p.tracks.find(t => t.id === p.selectedTrack)?.data
+      if (long && !(/^(virtualInstruments|drumMachine)$/.test(ui.get().slot ?? '') && /^Real /.test(String(d?.inst ?? d?.kit)))) ui.set({ toast: 'Loading real instruments' })
+    }
     if (missing !== this.missing) { if (this.missing >= 0) tell(l.full ? 'sound_full' : 'sound_broken'); this.missing = missing }
     if ((l.refused ?? 0) !== this.refused) { this.refused = l.refused ?? 0; if (this.froze) { this.froze = false; tell(l.tight ? 'disk_full' : 'freeze_full') } }
     // The core is ahead of the loudspeaker: the master level and the picture of an effect wait until the person hears it. A report comes each 33 ms.
