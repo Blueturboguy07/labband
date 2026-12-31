@@ -211,20 +211,22 @@ public:
             auto o = out->calculateLatencyMillis();
             return o && o.value() > 0 ? o.value() : out->getBufferSizeInFrames() * 1000.0 / kRate;
         }
-        std::vector<double> all, own;
-        for (int i = 0; i < 15; i++) {
+        int64_t zero = begun_.load();
+        std::vector<double> all;
+        for (int i = 0; i < 35; i++) {
             auto o = out->calculateLatencyMillis();
             auto n = in->calculateLatencyMillis();
-            if (n && n.value() > 0) own.push_back(n.value() + (static_cast<double>(sent_.load() + soon_.load() + out->getBufferSizeInFrames() + kept_.load()) - frames_at(std::chrono::steady_clock::now())) * 1000.0 / kRate);
             if (o && n) {
                 const double sum = o.value() + n.value() + kept_.load(std::memory_order_relaxed) * 1000.0 / kRate;
                 if (o.value() > 0 && n.value() > 0 && sum < 1000) all.push_back(sum);
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(7));
+            // The blocks can come each time just before the microphone gives a large group. Here the app also looks between them.
+            zero = std::min(zero, now_ns() - nanos(in->getFramesWritten()));
+            looked_zero_.store(zero, std::memory_order_relaxed);
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
         }
-        std::sort(own.begin(), own.end());
-        own_ = own.size() >= 5 ? own[own.size() / 2] : -1;
-        if (all.size() >= 5) {
+        if (front_.load() > 0) own_ = front_.load() * 1000 / kRate - static_cast<double>(zero) / 1e6;
+        if (all.size() >= 12) {
             std::sort(all.begin(), all.end());
             return all[all.size() / 2];
         }
@@ -232,8 +234,9 @@ public:
         return frames * 1000.0 / kRate;
     }
 
-    /// The part of the last `latency` that the app makes itself, or -1. It comes from the blocks, not from the report of the
-    /// output: with Bluetooth that report jumps by hundreds of ms while the true delay stays. Only a change of it says something.
+    /// The part of the last `latency` that the app makes itself, or -1: from the moment when a frame of the microphone is here to the
+    /// moment when the output takes the frame of the song beside it. It comes from the blocks, not from the report of the phone: with Bluetooth that report jumps by hundreds of ms while the true delay stays. On the plain way it has the part after
+    /// the mixer only when the sound chip gives its time just then (ExtendedTimestamp::getBestTimestamp of Android). Only a change of it says something.
     double own() const { return own_; }
 
     /// Asks the phone when the microphone heard its frames. Not in the callback: old ways of Android take a lock for it.
@@ -321,6 +324,10 @@ public:
         if (phase_ == Phase::Listen) steady.store(true);
         tune(stream, begin, frames);
         kept_.store(stored_, std::memory_order_relaxed);
+        if (have_input) {
+            front_.store(static_cast<double>(sent_.load(std::memory_order_relaxed) + soon_.load(std::memory_order_relaxed) + stream->getBufferSizeInFrames() - next()), std::memory_order_relaxed);
+            begun_.store(std::min(now_zero_, before_zero_), std::memory_order_relaxed);
+        }
         waits_.store(gap_ > 0 || pad_ > 0 || late_ > 0 || (plain_ && leads_ < 128), std::memory_order_relaxed);
         g_in_core.clear(std::memory_order_release);
         callbacks.fetch_add(1, std::memory_order_relaxed);
@@ -420,7 +427,7 @@ private:
     void clock() {
         auto waiting = in->getAvailableFrames();
         const int64_t newest = in->getFramesRead() + (waiting ? std::max(0, waiting.value()) : 0);
-        now_zero_ = std::min(now_zero_, now_ns() - nanos(newest));
+        now_zero_ = std::min({now_zero_, now_ns() - nanos(newest), looked_zero_.exchange(INT64_MAX, std::memory_order_relaxed)});
         const int64_t guess = std::min(now_zero_, before_zero_), told = told_.load(std::memory_order_relaxed);
         const bool good = told > guess - kTooEarly && told < guess + kTooLate;
         zero_ = good ? told : guess;
@@ -654,6 +661,7 @@ private:
             sc_add_xruns(engine_, 1);
         } else if (lost_windows_ >= kDebtWindows) {
             pad_ = lost_;
+            now_zero_ = before_zero_ = INT64_MAX; // the lost frames do not count, so the frames before them say nothing now
             late_ = 0;
             lost_windows_ = 0;
             lost_ = INT32_MAX;
@@ -678,6 +686,9 @@ private:
     std::atomic<int32_t> kept_{0}; // input that waits in the app and not in the phone (`store`)
     std::atomic<bool> waits_{false}; // the next blocks change the round trip
     std::atomic<int64_t> sent_{0}, soon_{0}; // frames of the song that went out; the earliest time of a block minus its place
+    std::atomic<double> front_{-1};         // when does the output take the frame of the song that stands beside frame 0 of the microphone? In frames of the clock
+    std::atomic<int64_t> begun_{INT64_MAX}; // and when did frame 0 of the microphone come to the app (ns)
+    std::atomic<int64_t> looked_zero_{INT64_MAX}; // the same, seen between two blocks (`latency`)
     double own_ = -1; // only `latency` and `own`
     std::atomic<int64_t> told_{INT64_MIN}; // the phone says: frame 0 of the microphone was heard at this time (ns). INT64_MIN = it does not say it
     std::atomic<int32_t> early_{-1}; // so many ms from the microphone to the app, says the phone. -1 = its times are not good

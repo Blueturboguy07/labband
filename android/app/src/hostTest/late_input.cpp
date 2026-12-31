@@ -25,7 +25,8 @@ struct phone_clock { // the time of the fake phone
     static time_point now() { return time_point(duration(static_cast<rep>(oboe::phone.now / 48000 * 1e9))); }
 };
 }
-namespace std::phone_thread { template <typename T> void sleep_for(T) {} }
+static void sleep(double frames);
+namespace std::phone_thread { template <typename T> void sleep_for(T t) { sleep(std::chrono::duration<double>(t).count() * 48000); } }
 #define steady_clock phone_clock
 #define this_thread phone_thread
 #define private public
@@ -99,15 +100,20 @@ struct Told {
 static std::mt19937 dice;
 static float speaker[8192], sounded = 0, edge = 0;
 
-/// One block of the output, like the callback loop of AAudio.
-static void block(Duplex &d) {
-    oboe::AudioStream &o = *d.out;
+/// The output has space for the next block at this time.
+static double due(const oboe::AudioStream &o) {
     double room = o.written + o.later - o.buffer;
     if (phone.chip) {
         const double turn = std::ceil((room + phone.burst) / phone.chip) - 1;
         room = turn * phone.chip + phone.uneven * std::fmod(turn * .7548776662, 1.);
     }
     if (phone.bluetooth && o.written + phone.burst - o.filled <= o.buffer) room = 0; // the empty buffer fills at once
+    return room;
+}
+/// One block of the output, like the callback loop of AAudio.
+static void block(Duplex &d) {
+    oboe::AudioStream &o = *d.out;
+    const double room = due(o);
     phone.now = std::max(phone.now, room) + phone.jitter * std::uniform_real_distribution<>(0, 1)(dice);
     for (auto &s : phone.stop) if (phone.now >= s.from && phone.now < s.to) phone.now = s.to;
     if (phone.waits && phone.now > o.written + o.later) { o.later = phone.now - o.written; o.gaps++; }
@@ -118,6 +124,15 @@ static void block(Duplex &d) {
     for (int32_t i = 0; i < phone.burst * 2; i += 2) { if (speaker[i] < .5f) edge = std::max(edge, std::abs(speaker[i] - sounded)); sounded = speaker[i]; }
     if ((!phone.waits && phone.now > o.written) || (phone.ghosts && o.sharing == oboe::SharingMode::Exclusive)) o.gaps++;
     o.written += phone.burst;
+}
+
+/// With this one the time goes on while the app looks at its delay (`latency`), and the blocks come. Without it the time stands still.
+static Duplex *awake = nullptr;
+static void sleep(double frames) {
+    if (!awake) return;
+    const double end = phone.now + frames;
+    while (due(*awake->out) < end && phone.now < end) block(*awake);
+    phone.now = std::max(phone.now, end);
 }
 
 /// Opens the sound, waits until `at` seconds, records `takes` takes of `seconds` with a pause of 3 s, and does what Studio.kt does.
@@ -266,9 +281,9 @@ static double apart(bool fresh) {
     double told = 0, first = 0, low = 1e9, high = -1e9;
     // The rule of the core (`measured` in control.rs) for Bluetooth, and what it was.
 #ifndef BEFORE
-    auto ask = [&] { d->latency(); told = d->own(); };
+    auto ask = [&] { awake = d.get(); d->latency(); awake = nullptr; told = d->own(); };
 #else
-    auto ask = [&] { told = d->latency(); };
+    auto ask = [&] { awake = d.get(); told = d->latency(); awake = nullptr; };
 #endif
     auto until = [&](double end) { while (phone.now < end) block(*d); };
     for (int k = 0; k < 10; k++) {
@@ -294,6 +309,60 @@ static double apart(bool fresh) {
         high = std::max(high, off[off.size() / 2]);
     }
     return high - low;
+}
+
+static int holes = 0; // of the takes in `fixed`
+/// Latency Fix, then ten takes on the plain way: the worst place of a take in ms, + = too early. `said`: what the report of the phone has too much at each time.
+/// `fresh`: each take gets a new stream. `at` = so many seconds after the stream opened the test begins.
+static double fixed(bool fresh, double at, const std::function<void(int, double)> &said) {
+    g_bursts = phone.bursts; g_cushion = 0; g_taking = false; take = {}; moved = 0;
+    std::shared_ptr<Duplex> d;
+    double told = 0, then = 0, test = 0, opened = 0, worst = 0; holes = 0;
+    int k = 0;
+    // The rule of the core (`measured` in control.rs) for the plain way, and what it was.
+#ifndef BEFORE
+    auto ask = [&] { awake = d.get(); d->latency(); awake = nullptr; told = d->own(); };
+#else
+    auto ask = [&] { awake = d.get(); told = d->latency(); awake = nullptr; };
+#endif
+    auto until = [&](double end) { while (phone.now < end) { said(k, (phone.now - opened) / 48000); block(*d); } };
+    auto open = [&] {
+        opened = phone.now += 777 * k;
+        said(k, 0);
+        d = std::make_shared<Duplex>(nullptr);
+        Duplex::open(d, true, phone.way, 0);
+        while (!d->steady) block(*d);
+        ask();
+    };
+    // Where the voice is without any correction: this is what the test of LabBand hears.
+    auto off = [&] {
+        std::vector<double> all;
+        for (size_t i = 0; i < take.sound.size(); i++) if (take.sound[i] && take.song[i] >= 0) all.push_back((take.sound[i] - 1 - d->in->heard(take.song[i])) / 48);
+        std::sort(all.begin(), all.end());
+        return all[all.size() / 2];
+    };
+    auto sing = [&](double skip) {
+        if (d->news() & 1) ask(); // Studio.care
+        take = {};
+        take.skip = static_cast<int64_t>(std::max(0., skip + told) * 48);
+        take.asked = g_taking = true;
+        until(phone.now + 4 * 48000);
+        take.on = g_taking = false;
+        return off();
+    };
+    open();
+    until(opened + at * 48000);
+    if (d->news() & 1) ask();
+    then = told;
+    test = -sing(-told); // nothing left out
+    for (k = 1; k <= 10; k++) {
+        if (fresh) open();
+        for (int i = 0; i < 6; i++) { until(phone.now + 24000); if (d->news() & 1) ask(); }
+        const double place = sing(test - then);
+        if (std::abs(place) > std::abs(worst)) worst = place;
+        holes += d->holes_;
+    }
+    return worst;
 }
 
 int main() {
@@ -418,6 +487,34 @@ int main() {
         r = phone_with(name, 3, 60, [&] { headset(chip, group, uneven); phone.bursts = 4; }, 2);
         check(r.holes <= (group == 96 ? 15 : 0) && r.cuts == 0, "the voice is whole"); // with groups of 96 the cushion grows by 2 ms for each hole
         check(r.wrong - r.usual < 11, "the voice stays in time"); // the phone does not tell the true delay here
+    }
+
+    // Report ea4c1b6f (TECNO CC7, Android 9, way 1): the takes were beside the song after Latency Fix.
+    puts("Latency Fix on the plain way, then ten takes: the worst place in ms, + = too early");
+    for (int group : {960, 4096}) for (double shake : {0., 20.}) for (double at : {0., 5.}) for (bool fresh : {true, false}) {
+        const std::pair<const char *, std::function<void(int, double)>> reports[] = {
+            {"the report is right", [](int, double) {}},
+            {"85 ms are missing in the first 3 s", [](int, double t) { phone.wrong_out = t < 3 ? -4096 / 48. : 0; }},
+            {"85 ms are missing now and then", [](int k, double) { phone.wrong_out = k % 3 == 1 ? -4096 / 48. : 0; }},
+            {"the microphone jumps by 60 ms", [](int k, double) { phone.wrong_in = k % 2 ? 60 : 0; }},
+            {"a hole in the test and in 3 takes", [at](int k, double t) { if (k % 3 == 0 && phone.hold.size() <= static_cast<size_t>(k / 3) && t > at + 2) phone.hold.push_back({phone.now, phone.now + 250 * 48}); }},
+            {"the buffer is larger from take 5 on", [](int k, double) { phone.space = k < 5 ? 8192 : 12288; }},
+        };
+        for (auto &report : reports) {
+            phone = {};
+            phone.jitter = 20;
+            dice.seed(1);
+            plain(4096, group);
+            phone.waits = true;
+            phone.mixer = 4096;
+            phone.shake = shake * 48;
+            const double far = fixed(fresh, at, report.second);
+            char name[120];
+            std::snprintf(name, sizeof name, "mic %d, %.0f ms uneven, test after %.0f s, %s", group, shake, at, fresh ? "each take in a new stream" : "all in one stream");
+            printf("%-72s | %-36s | %+7.1f\n", name, report.first, far);
+            check(std::abs(far) < (group == 4096 && shake ? 12 : 10), "each take is at the click");
+            check(holes > 0 || report.first[0] != 'a', "the phone made its holes");
+        }
     }
 
     // Video Mix: the time of the first sample of a take, on the clock of the phone. The picture stands under the sound with it.
