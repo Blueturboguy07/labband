@@ -6,7 +6,13 @@ import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.ParcelFileDescriptor;
+import android.os.ProxyFileDescriptorCallback;
+import android.os.storage.StorageManager;
+import android.system.ErrnoException;
+import android.system.OsConstants;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
@@ -17,7 +23,7 @@ import java.io.OutputStream;
 /**
  * Gives the files of assets/import like other apps do. The first part of the path is the way:
  * file = a real file, offset = a part of a bigger file, pipe = a stream without a length, gone = no such file, locked = no permission,
- * broken = the net goes away in the middle. Java, because Kotlin is only in the app and not in the test APK.
+ * broken = the net goes away in the middle, lost = the same for a file and not a stream, like the apps of the clouds make it. Java, because Kotlin is only in the app and not in the test APK.
  */
 public class TestFiles extends ContentProvider {
     @Override public boolean onCreate() { return true; }
@@ -42,6 +48,21 @@ public class TestFiles extends ContentProvider {
                 ParcelFileDescriptor fd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
                 f.delete();
                 return new AssetFileDescriptor(fd, pad, pad == 0 ? AssetFileDescriptor.UNKNOWN_LENGTH : length);
+            }
+            if (way.equals("lost")) {
+                long length = 0;
+                try (InputStream from = getContext().getAssets().open("import/" + name)) { for (int n; (n = from.read(new byte[16384])) > 0;) length += n; }
+                final long size = length;
+                HandlerThread thread = new HandlerThread("lost");
+                thread.start();
+                return new AssetFileDescriptor(getContext().getSystemService(StorageManager.class).openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, new ProxyFileDescriptorCallback() {
+                    @Override public long onGetSize() { return size; }
+                    @Override public int onRead(long at, int count, byte[] to) throws ErrnoException {
+                        if (at + count > 8192) throw new ErrnoException("read", OsConstants.EIO);
+                        try (InputStream from = getContext().getAssets().open("import/" + name)) { from.skip(at); return Math.max(0, from.read(to, 0, count)); } catch (IOException e) { throw new ErrnoException("read", OsConstants.EIO); }
+                    }
+                    @Override public void onRelease() { thread.quitSafely(); }
+                }, new Handler(thread.getLooper())), 0, AssetFileDescriptor.UNKNOWN_LENGTH);
             }
             ParcelFileDescriptor[] ends = way.equals("broken") ? ParcelFileDescriptor.createReliablePipe() : ParcelFileDescriptor.createPipe();
             new Thread(() -> {
