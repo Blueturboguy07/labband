@@ -230,3 +230,7 @@ async function boot() {
   setTimeout(() => { if (ui.get().slot !== 'move') tidy().catch(() => {}) }, 8000)
 }
 boot()
+
+import * as S0 from './store'
+import { vx as V0 } from './packs/voice/state'
+Object.assign(window, { __lb: { ...S0, vx: V0 } })

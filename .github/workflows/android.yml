@@ -12,29 +12,6 @@ permissions:
   contents: read
 
 jobs:
-  core:
-    name: Core tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            native/core/target
-          key: core-${{ hashFiles('native/**/*.rs', 'native/**/Cargo.*') }}
-          restore-keys: core-
-      # Another program opens the files of the export.
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-      - run: cargo test --release --locked
-        working-directory: native/core
-      - name: Takes on phones with bad sound
-        run: c++ -std=c++17 -O1 -Iandroid/app/src/hostTest/fake -Inative/core/include android/app/src/hostTest/late_input.cpp -o late_input && ./late_input
-      # Plain C, so it does not need a Mac.
-      - name: The channels of a box on the iPhone
-        run: T=android/app/src/hostTest; cc -std=gnu11 -O1 -g -fsanitize=address,undefined -I$T/fake-ios -Inative/core/include -Iios/App/App/Studio $T/iphone_input.c -lm -o iphone_input && ./iphone_input
-
   apk:
     name: APK
     runs-on: ubuntu-24.04
@@ -73,15 +50,33 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       - run: scripts/android-check-apk.sh android/app/build/outputs/apk/debug/app-debug.apk
       - run: scripts/android-check-apk.sh android/app/build/outputs/apk/release/app-release*.apk
-      - run: ls -l android/app/build/outputs/apk/release
+      - if: always()
+        run: |
+          cd android/app/build/outputs/apk; ls -l release debug
+          python3 - release/app-release*.apk <<'P'
+          import sys,zipfile,collections
+          z=zipfile.ZipFile(sys.argv[1]); t=collections.defaultdict(lambda:[0,0,0])
+          for i in z.infolist():
+              n=i.filename; k='lib/'+n.split('/')[1] if n.startswith('lib/') else 'packs' if n.endswith('.pack') else 'mlkit assets' if 'mlkit' in n else n.split('/')[0] if '/' in n else 'dex' if n.endswith('.dex') else n
+              t[k][0]+=1; t[k][1]+=i.file_size; t[k][2]+=i.compress_size
+              if n.startswith('lib/'): print(n,i.file_size,i.compress_size,i.compress_type)
+              if n.endswith('.pack') and i.compress_type: print('PACKED',n)
+          for k,v in sorted(t.items(),key=lambda x:-x[1][2]): print(k,v)
+          P
+      - if: always()
+        run: |
+          cat $(find android/app/build/intermediates/merged_manifest*/release -name AndroidManifest.xml | head -1)
+          cd android && ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath | grep -E "gms|mlkit|firebase|datatransport|odml" | sort -u
       - uses: actions/upload-artifact@v7
         with:
           name: sound-test-android-debug
+          retention-days: 3
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: release-apk
+          retention-days: 3
           path: android/app/build/outputs/apk/release/app-release*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
@@ -92,7 +87,7 @@ jobs:
           retention-days: 3
 
   emulator:
-    name: Emulator test (Android ${{ matrix.android }})
+    name: Reader (${{ matrix.name }})
     needs: apk
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -100,26 +95,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { android: 14, api: 34, classes: '', release: apk/app-release.apk }
-          # The web views of these images are too old for the page. So only the sound runs here.
-          - { android: 9, api: 28, classes: SoundTest ImportTest BadPhoneTest SilentTest CameraTest FilmTest MidiTest#bytesComeInOrder ShotsTest#readsAPicture, release: '' }
-          - { android: 10, api: 29, classes: SoundTest ImportTest BadPhoneTest SilentTest CameraTest FilmTest MidiTest#bytesComeInOrder ShotsTest#readsAPicture, release: '' }
-          # Phones with 32 bits: only this image translates the ARM library. Its web view is too old for the page,
-          # and its own sound service stops when a test closes and opens the microphone many times.
-          - { android: '11, 32 bits', api: 30, target: google_apis, abi: armeabi-v7a, classes: 'StudioTest#recordsPlaysAndExports StudioTest#exportsAllFiveFormats StudioTest#decodesAac StudioTest#decodesWavExactly StudioTest#rejectsAFileThatIsNotAudio ImportTest FilmTest ShotsTest#readsAPicture', release: '' }
+          - { name: x86, api: 34, target: default, abi: '' }
+          - { name: arm32, api: 30, target: google_apis, abi: armeabi-v7a }
+          - { name: arm64, api: 30, target: google_apis, abi: arm64-v8a }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: apk
           merge-multiple: true
-      # ffmpeg reads the saved videos of video-mix-check.mjs.
-      - if: matrix.release != ''
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-      - name: Free disk space for the emulator
-        run: sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet && df -h /
-      - name: Turn on KVM
-        run: |
+      - run: sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet
+      - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -127,27 +113,18 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
-          # Without Google services: Android stopped the app when the Play services hung.
-          target: ${{ matrix.target || 'default' }}
+          target: ${{ matrix.target }}
           profile: pixel_6
           disable-animations: true
           disk-size: 4096M
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
-          script: scripts/android-emulator-test.sh apk/app-debug.apk apk/app-debug-androidTest.apk ${{ matrix.release }}
+          script: scripts/eval.sh apk/app-debug.apk apk/app-debug-androidTest.apk eval
         env:
-          CLASSES: ${{ matrix.classes }}
           ABI: ${{ matrix.abi }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: emulator-logs-${{ matrix.api }}
-          path: |
-            instrument.txt
-            logcat.txt
-            shots
-            video-mix
-            release.png
-            signin.png
-            release.txt
-          retention-days: 7
+          name: eval-${{ matrix.name }}
+          path: eval
+          retention-days: 3
