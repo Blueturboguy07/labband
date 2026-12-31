@@ -188,6 +188,20 @@ await check('the list of the real instruments', async () => {
   is.deepEqual(look(true)[0], [REAL_KIT, ...kits]); real.set({ list: [{ name: 'Real Harp', credit: '' }] }); is.deepEqual([look()[0].length, look(true)[0]], [was.length + 1, kits]); real.set({ list: [] })
 })
 
+// The computed drum kits play only in the drum machine. An instrument track played Electric Keys for them.
+await check('an instrument track gets no kit that it cannot play', async () => {
+  const { KitList } = await vite.ssrLoadModule('/packs/beats/browse.tsx'), { DRUMS } = await vite.ssrLoadModule('/packs/beats/library.ts'), { real } = await vite.ssrLoadModule('/device.ts'), { REAL_KIT } = song
+  const kits = DRUMS.map((d: string[]) => d[0]), page = (drum = false) => { const p = open(() => KitList({ drum, close: none, pick: none })); return { list: () => names(p.draw()), chips: () => all(p.draw()).filter(e => e.type === 'button' && /^Drum (Kits|Pads)$/.test(e.props.children?.[1])).map(e => e.props.children[1]), tap: (label: string) => all(p.draw()).find(e => e.type === 'button' && (e.props.children?.[1] === label || e.props['aria-label'] === label)).props.onClick(), find: (q: string) => all(p.draw()).find(e => e.type?.name === 'Search').props.set(q) } }
+  const names = (e: any) => all(e).filter(e => e.props.role === 'button').map(e => e.props['aria-label']), seen = (q: string) => { const p = page(); p.tap('Search'); p.find(q); return p.list() }
+  shelf.set({ extra: { instruments: ['Blues', 'Studio Grand'] } })
+  is.deepEqual(seen('808'), ['Glass 808']); is.deepEqual(seen('drum'), [])
+  const used = page(); used.tap('Recently used'); is.deepEqual(used.list(), ['Studio Grand'], 'also when the drum machine used it')
+  is.deepEqual(page().chips(), [], 'without the real kit there is no drum kit for keys')
+  real.set({ list: [{ name: REAL_KIT, credit: '' }] }); const p = page()
+  is.deepEqual(p.chips(), ['Drum Kits']); p.tap('Drum Kits'); is.deepEqual(p.list(), [REAL_KIT]); is.deepEqual(seen('drum'), [REAL_KIT])
+  const m = page(true); is.deepEqual([m.chips(), m.list()], [['Drum Kits', 'Drum Pads'], [REAL_KIT, ...kits]], 'the drum machine has them all'); real.set({ list: [] }); shelf.set({ extra: {} })
+})
+
 // Report 9573e574: one tap on the trash took a saved kit away for ever. Now its three dots have Delete, and a question with its name comes first.
 await check('a saved kit goes only after the question', async () => {
   const { KitPage } = await vite.ssrLoadModule('/packs/beats/browse.tsx'), pads = [song.newPad('One')], loaded: string[] = []

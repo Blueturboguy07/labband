@@ -50,8 +50,9 @@ export function KitList({ drum, close, pick }: { drum?: boolean; close: () => vo
   const have = real.use(s => s.list), reals = REAL.filter(([n, t]) => have.some(x => x.name === n) && (!drum || t === 'Drum Kit')), rows = GROUPS.map(([g, names, t]) => [g, names.map(n => [n, KINDS[n] ?? t]), t] as [string, [string, string][], string])
   // The real ones stand below the first group.
   if (reals.length) rows.splice(1, 0, [REALS, reals, ''])
-  const chips = CHIPS.filter(c => drum ? TYPES[c[0]] : c[0] !== REALS || reals.length), q = find ?? ''
-  const all = drum ? [...reals, ...DRUMS] : rows.flatMap(r => r[1]).concat(DRUMS)
+  // Keys play only the real drum kit. The computed kits stay in the drum machine.
+  const all = drum ? [...reals, ...DRUMS] : rows.flatMap(r => r[1]), q = find ?? ''
+  const chips = CHIPS.filter(c => drum ? TYPES[c[0]] : c[0] === REALS ? reals.length : !TYPES[c[0]] || all.some(r => ofType(r[1], c[0])))
   const list = all.filter(([n, t]) => (!type || (type === REALS ? reals.some(r => r[0] === n) : ofType(t, type))) && (!got || used.includes(n)) && has(q, n, t)), flat = drum || type || got || q
   const Row = ([name, t]: [string, string]) => <div key={name} className={`bx-kit ${KINDS[name] ? 'art' : COVER[t] ?? 'art'}`} role="button" aria-label={name} onClick={() => { remember('instruments', name); pick(name) }}>
     <Play id={name} style={at(12, 16)} /><T x={56} y={11} h={23} s={16}>{name}</T><T x={56} y={36} h={15} s={12}>{used.includes(name) && <span style={{ display: 'inline-block', verticalAlign: -3, marginRight: 4, height: 15 }}><I n="history" s={15} w={2} /></span>}{t}</T><Fav id={name} style={{ position: 'absolute', right: 10, top: 18, width: 28, height: 28 }} /></div>
