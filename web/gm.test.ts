@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 
 const none = () => {}, events = { addEventListener: none, removeEventListener: none }, wait = (ms: number) => new Promise(r => setTimeout(r, ms)), hears: Record<string, (d: unknown) => void> = {}
 /** The core: the file that comes in, how often it says "not ready", and the instruments that have no room. */
-type Line = { name: string; channel: number; program: number; notes: number[][] }
+type Line = { name: string; sound?: string; channel: number; program: number; volume?: number; expression?: number; pan?: number; notes: number[][] }
 let lines: Line[] = [], slow = 0, full: string[] = []
 const sent: any[] = [], state = { recording: false, monitor: false, notice: null, route: { name: '', headphones: false, bluetooth: false }, latency: { outMs: 0 } }
 const core: Record<string, (c: any) => unknown> = { 'bring.list': () => ({ zip: false }), 'bring.notes': () => ({ tempo: 120, beats: 4, note: 4, tracks: lines }), 'sounds.ready': () => slow-- <= 0, 'sounds.fit': c => c.names.filter((n: string) => !full.includes(n)) }
@@ -16,7 +16,7 @@ Object.assign(globalThis, { CapacitorCustomPlatform: { name: 'android', plugins:
 Object.assign(globalThis, events, { window: globalThis, location: { hash: '' }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none, removeItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
-const [{ add, finish }, { REAL, REAL_KIT, instData, setData }, { real }, { project, ui, play, stop, track }, { midiFile }, sound, native] = await Promise.all(['/packs/move/bring.ts', '/packs/beats/song.ts', '/device.ts', '/store.ts', '/midi.ts', '/engine.ts', '/native.ts'].map(f => vite.ssrLoadModule(f)))
+const [{ add, finish }, { REAL, REAL_KIT, instData, kitPads, setData }, { real }, { project, ui, play, stop, track, VOL0 }, { midiFile }, sound, native] = await Promise.all(['/packs/move/bring.ts', '/packs/beats/song.ts', '/device.ts', '/store.ts', '/midi.ts', '/engine.ts', '/native.ts'].map(f => vite.ssrLoadModule(f)))
 const line = (program: number, keys = [72], name = '', channel = 0): Line => ({ name, channel, program, notes: keys.map((k, i) => [i, 1, k, 100]) })
 const bring = async (...l: Line[]) => { lines = l; ui.set({ toast: null }); await add([{ file: 'import/1-song.mid', name: 'song.mid' }]); await finish(); return project.get().tracks.map((t: any) => t.data.inst ?? t.data.kit) }
 /** The programs in the MIDI file of a track. */
@@ -49,6 +49,28 @@ const drums = async (program: number, ...keys: number[]) => (await bring(line(pr
 is.deepEqual([await drums(0, 36, 38, 42, 46, 49, 41, 54), await drums(40, 38), await drums(0, 36, 63), await drums(0, 58), await drums(25, 36), await drums(48, 41)], [REAL_KIT, REAL_KIT, ...Array(4).fill('Boom Bap Pocket')])
 if (existsSync(pack)) { const b = readFileSync(pack), has = new Set([...b.toString('latin1', 12, 12 + b.readUInt32LE(8)).matchAll(/^zone (\d+) /gm)].map(m => +m[1])); for (let k = 27; k < 88; k++) is.equal(await drums(0, k) === REAL_KIT, has.has(k), `key ${k}`) }
 await bring(line(8, [36, 38], 'x', 9)); is.deepEqual([programs(project.get().tracks[0]), project.get().tracks[0].regions[0].notes.map((n: { m: number }) => n.m)], [[[9, 8]], [36, 38]])
+
+// The drums of a ready kit go out as drums (channel 10) with the notes of General MIDI, and the same kit comes in again. A pad that is no drum plays its own note, as before.
+const read = (t: any): Line => { const b = [...midiFile(t)], sound = b.findIndex((x, i) => x === 0xff && b[i + 1] === 4), on = b.flatMap((x, i) => (x & 0xf0) === 0x90 && i > 22 && b[i + 2] === 127 ? [[x & 15, b[i + 1]]] : [])
+  return { ...line(0, on.map(x => x[1]), t.name, on[0][0]), sound: sound < 0 ? '' : String.fromCharCode(...b.slice(sound + 3, sound + 3 + b[sound + 2])) } }
+const kitTrack = (kit: string, on: number[], pads = kitPads(), more = {}) => track('k', 'Beat', 1, [{ id: 'r', start: 0, dur: 8, wave: 'silent', notes: on.map((p, i) => ({ t: i, d: .5, m: 36 + p, v: 1 })) }], { kind: 'sampler', data: { kit, pads, ...more } }), beat = [0, 1, 2, 3, 8, 9, 10, 11]
+for (const kit of ['Boom Bap Pocket', 'Gumdrop Trap']) {
+  const t = kitTrack(kit, beat); project.set({ tracks: [t], tempo: 120 }); const out = read(t)
+  is.deepEqual([out.channel, out.notes.map(n => n[2])], [9, [36, 37, 38, 39, 42, 46, 49, 63]], 'drums of General MIDI')
+  is.deepEqual([await bring(out), project.get().tracks[0].regions[0].notes.map((n: { m: number }) => n.m - 36)], [[kit], beat], 'the same kit again')
+}
+for (const t of [kitTrack('Boom Bap Pocket', [0, 12]), kitTrack('Boom Bap Pocket', [0], kitPads().map((p: object) => ({ ...p, clip: 'x' })))]) { project.set({ tracks: [t] }); is.equal(read(t).channel, 0) }
+
+// The volume, the expression and the pan of each channel. Many tracks begin lower, so that they do not reach the full level together.
+const loud = async (...l: Partial<Line>[]) => { await bring(...l.map(x => ({ ...line(0), ...x }))); return project.get().tracks.map((t: any) => [t.vol / VOL0, t.pan].map(x => +x.toFixed(3))) }
+is.deepEqual(await loud({}, { volume: 50, pan: 0 }, { volume: 100, expression: 63.5, pan: 127 }), [[1, .5], [.5, 0], [.5, 1]])
+is.deepEqual(await loud({ volume: 127, pan: 64 }, { volume: 63.5, pan: 32 }), [[1, .5], [.5, .25]], 'no track is louder than 0 dB')
+const sixteen = await loud(...Array(16).fill({})); is.ok(sixteen.every((x: number[]) => x[0] ** 2 < .45 && x[0] ** 2 > .4), `each of 16 has 7 dB less: ${sixteen[0]}`)
+is.deepEqual((await loud({ channel: 9, program: 25, notes: [[0, 1, 36, 100]] }))[0], [.6, .5], 'the computed drums are louder than the real ones')
+// Notes beside their sound are muted and play alone: they keep their level.
+core['bring.sound'] = () => ({ n: 0, seconds: 8, stereo: false, tempo: 120, parts: [{ clip: 'c', at: 0, seconds: 8 }] })
+lines = Array(8).fill(line(0)); await add([{ file: 'import/1-song.wav', name: 'song.wav' }, { file: 'import/2-song.mid', name: 'song.mid' }]); await finish()
+is.deepEqual(project.get().tracks.map((t: any) => [t.muted, t.vol === VOL0]), [[false, true], ...Array(8).fill([true, true])])
 
 // The phone is nearly full: the others play their computed sound, and the person reads it. The program stays.
 full = ['Real Grand Piano']; is.deepEqual(await bring(line(0), line(73)), ['Studio Grand', 'Real Flute']); is.match(String(ui.get().toast), /nearly full/); is.deepEqual(programs(project.get().tracks[0]), [[0, 0]])

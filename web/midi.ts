@@ -1,8 +1,8 @@
 // Writes the notes of a track as a standard MIDI file (format 0, 480 ticks a beat).
 import { barSeconds, beatSeconds, loopSeconds, project, songEnd, type Project, type Region, type Track } from './store'
 import { source } from './engine'
-import { REAL_KIT, drums, force, keys, stepSeconds } from './packs/beats/song'
-import { programOf } from './packs/beats/gm'
+import { REAL_KIT, drums, force, keys, sampler, stepSeconds } from './packs/beats/song'
+import { drumNotes, programOf } from './packs/beats/gm'
 import { isPhone, run, shareOut } from './studio'
 
 /** Sounds of our drum rows as General MIDI drum notes. */
@@ -41,14 +41,17 @@ export function wheelsOf(regions: Region[], p: Pick<Project, 'tempo' | 'beats' |
   return out.sort((a, b) => a.at - b.at)
 }
 export function midiFile(t: Track): Uint8Array {
-  const p = project.get(), end = songEnd(p) - .001, ticks = 480 * p.tempo / 60, channel = t.kind === 'drums' || t.kind === 'instrument' && keys(t).inst === REAL_KIT ? 9 : 0
+  const p = project.get(), end = songEnd(p) - .001, ticks = 480 * p.tempo / 60, hits = hitsOf(t).filter(h => h.at < end)
+  // The drums of a ready kit are drums for all apps. The name of the kit goes along, so LabBand finds it again.
+  const own = t.kind === 'sampler' ? drumNotes(sampler(t), hits.map(h => h.m)) : undefined, kit = own && !sampler(t).own ? sampler(t).kit ?? '' : ''
+  const channel = own || t.kind === 'drums' || t.kind === 'instrument' && keys(t).inst === REAL_KIT ? 9 : 0
   const vlq = (n: number) => { const b = [n & 127]; while (n >>= 7) b.unshift(n & 127 | 128); return b }
-  const events: [number, number[]][] = hitsOf(t).filter(h => h.at < end).flatMap(h => [[Math.round(h.at * ticks), [0x90 | channel, h.m, Math.max(1, Math.round(h.v * 127))]], [Math.round((h.at + h.dur) * ticks), [0x80 | channel, h.m, 0]]] as [number, number[]][])
+  const events: [number, number[]][] = hits.flatMap(h => { const m = own?.get(h.m) ?? h.m; return [[Math.round(h.at * ticks), [0x90 | channel, m, Math.max(1, Math.round(h.v * 127))]], [Math.round((h.at + h.dur) * ticks), [0x80 | channel, m, 0]]] as [number, number[]][] })
   for (const w of wheelsOf(t.regions)) if (w.at < end) { const n = Math.round(w.k ? w.v * 127 : 8192 + w.v * (w.v < 0 ? 8192 : 8191)); events.push([Math.round(w.at * ticks), w.k ? [0xb0 | channel, 1, n] : [0xe0 | channel, n & 127, n >> 7]]) }
   events.sort((a, b) => a[0] - b[0] || a[1][0] - b[1][0])
   const program = t.kind === 'instrument' ? programOf(keys(t)) : undefined
-  const name = [...new TextEncoder().encode(t.name)].slice(0, 120), tempo = Math.round(6e7 / p.tempo)
-  const body = [0, 0xff, 3, name.length, ...name, 0, 0xff, 0x51, 3, tempo >> 16 & 255, tempo >> 8 & 255, tempo & 255, 0, 0xff, 0x58, 4, p.beats, Math.log2(p.note), 24, 8, ...program === undefined ? [] : [0, 0xc0 | channel, program]]
+  const text = (kind: number, s: string) => { const b = [...new TextEncoder().encode(s)].slice(0, 120); return [0, 0xff, kind, b.length, ...b] }, tempo = Math.round(6e7 / p.tempo)
+  const body = [...text(3, t.name), ...kit ? text(4, kit) : [], 0, 0xff, 0x51, 3, tempo >> 16 & 255, tempo >> 8 & 255, tempo & 255, 0, 0xff, 0x58, 4, p.beats, Math.log2(p.note), 24, 8, ...program === undefined ? [] : [0, 0xc0 | channel, program]]
   let last = 0
   for (const [at, e] of events) { body.push(...vlq(at - last), ...e); last = at }
   body.push(0, 0xff, 0x2f, 0)
