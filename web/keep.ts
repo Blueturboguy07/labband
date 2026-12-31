@@ -25,17 +25,18 @@ const parse = <T,>(s: string | null): T | null => { try { return s ? JSON.parse(
 /** Every save is a version with its own file. */
 export type Saved = { id: string; name: string; date: number; made: number; revs: { id: string; date: number }[]; tracks: number; seconds: number; tempo: number; key: string; genre?: string; about?: string; forks?: boolean; explicit?: boolean; /** Date of the user's own cover picture. It has its own file. */ cover?: number; /** Date of the deletion. The files stay for 30 days. */ gone?: number }
 const KEEP = 20
-type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'> & { /** 2: written since version 0.1.9, when the reverbs became as soft as in BandLab. 3: since 0.1.16, when the mastering styles got the size of those in BandLab. 4: since 0.1.17, when three compressors got the level of those in BandLab. 5: since 0.1.18, when the other eight got it. 6: since 0.1.25, when a low Intensity of AutoPitch got slow and soft as in BandLab. */ verbs?: 2 | 3 | 4 | 5 | 6 }
+type Song = Pick<Project, 'tracks' | 'tempo' | 'beats' | 'note' | 'key' | 'lyrics' | 'name' | 'mastering' | 'masterMix' | 'master' | 'file' | 'cycle' | 'cycleFrom' | 'cycleTo'> & { /** 2: written since version 0.1.9, when the reverbs became as soft as in BandLab. 3: since 0.1.16, when the mastering styles got the size of those in BandLab. 4: since 0.1.17, when three compressors got the level of those in BandLab. 5: since 0.1.18, when the other eight got it. 6: since 0.1.25, when a low Intensity of AutoPitch got slow and soft as in BandLab. 7: since 0.1.31, when the AutoPitch style Natural got softer than Classic. */ verbs?: 2 | 3 | 4 | 5 | 6 | 7 }
 type Session = { song: Song; changed: boolean; older?: boolean; open: boolean; position: number; zoom: number; selected: string | null }
 type Prefs = Pick<Project, 'countInBars' | 'metronome' | 'metVol' | 'snap' | 'settings'>
-const songOf = (p: Project): Song => ({ verbs: 6, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
+const songOf = (p: Project): Song => ({ verbs: 7, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
 const PRESSED = ['DIGI Comp', 'GTR Squeeze', 'BL 1176'], LIMITED = ['Clean Limiter', 'FBK Compressor', 'TecLab BA-2A', 'Vintage Limiter', 'Compander', 'Multi-Band Comp', 'Leveller', 'Punchy']
 /** Does this effect of a file with that sign keep the sound that it had? The reverbs without a sign do, three compressors up to 3, the other eight up to 4. */
 const aged = (name: string, sign = 0) => !sign && FX[name]?.cat === 'Reverb' || sign < 4 && PRESSED.includes(name) || sign < 5 && LIMITED.includes(name)
 /** The mastering of a song from before 0.1.16 keeps its sound. */
 const styled = (s: Song, now: boolean): Song => now || !s.mastering ? s : { ...s, masterMix: { eq: null, level: .5, ...s.masterMix, old: true } }
 const songFrom = (s: Song): Song => {
-  if (s.verbs === 6) return s
+  if (s.verbs === 7) return s
+  if (s.verbs === 6) return { ...s, tracks: s.tracks?.map(t => t.pitch?.effect === 'Natural' && !t.pitch.old ? { ...t, pitch: { ...t.pitch, old: 2 } } : t) }
   // At 100 % the tuning is the same as before, but not in the style Natural.
   const tuned = (t: Track): Track => t.pitch && (t.pitch.knob < 1 || t.pitch.effect === 'Natural') ? { ...t, pitch: { ...t.pitch, old: true } } : t
   const older = <T extends { chain?: Link[] }>(t: T): T => t.chain ? { ...t, chain: t.chain.map(l => aged(l.name, s.verbs) ? { ...l, old: true } : l) } : t

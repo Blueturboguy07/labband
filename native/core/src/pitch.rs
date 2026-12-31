@@ -49,10 +49,11 @@ static STYLES: [Style; 24] = [
     st("Halo", 0.8, 0.2, Semis(0.0), &[(Note(0.0), 0.4, -0.5), (Note(7.0), 0.4, 0.5), (Note(12.0), 0.35, 0.0)], &[("Shimmer 1", &[30.0, 40.0, 50.0, 70.0])]),
     st("Drone", 1.0, 0.3, Semis(0.0), &[(Note(0.0), 0.7, -0.3), (Note(-12.0), 0.6, 0.3)], &[]),
 ];
-/// "Classic 1" = the law of the Intensity up to version 0.1.24, for older songs: these numbers come after all the styles.
+/// "Classic 1" = the law of the Intensity up to version 0.1.24, for older songs: these numbers come after all the styles. "Natural 2" = Natural
+/// as it was from 0.1.25 to 0.1.30, the same as Classic.
 pub fn style(name: &str) -> usize {
-    let (name, old) = name.strip_suffix(" 1").map_or((name, 0), |n| (n, STYLES.len()));
-    STYLES.iter().position(|s| s.name == name).unwrap_or(0) + old
+    let (name, old) = [" 1", " 2"].iter().zip(1..).find_map(|(end, k)| Some((name.strip_suffix(end)?, k))).unwrap_or((name, 0));
+    STYLES.iter().position(|s| s.name == name).unwrap_or(0) + old * STYLES.len()
 }
 fn plan(style: usize) -> &'static Style { &STYLES[style % STYLES.len()] }
 /// The slowest correction, in s. BandLab 11.39.2: the Intensity is only the speed, and each note gets all of its correction.
@@ -95,7 +96,7 @@ impl Pitch {
         v.set = *t;
         v.wet = (t.amount * 5.0).clamp(0.0, 1.0);
         v.core.set_key(t.key); v.core.set_mask(t.mask);
-        let old = t.style >= STYLES.len();
+        let (old, natural) = (t.style / STYLES.len() == 1, t.style < STYLES.len() && s.name == "Natural");
         // The older law: a low Intensity corrects less, and nearly as fast. Under 20 % the tuning itself gets smaller, down to nothing. A mix
         // with the dry voice is no way to do this: the two are almost the same tone with another phase, so they take each other away (10 %
         // was up to 17 dB too quiet, and it came and went). At 100 % both laws are the same.
@@ -109,6 +110,7 @@ impl Pitch {
         let slow = if old { 0.0 } else { SLOWEST * (1.0 - t.amount) };
         v.core.set_ease(if t.algo == 2 { 0.0 } else { slow });
         if t.algo == 2 { v.core.slow_down(slow) }
+        v.core.set_natural(if natural { t.amount } else { 0.0 });
         v.core.set_shift(0.0);
     }
     pub fn delay(&self) -> i64 { if self.v.set.algo == 1 { 2 * NEAR } else { DELAY } }

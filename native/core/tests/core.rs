@@ -426,13 +426,13 @@ fn a_light_autopitch_is_as_loud_as_the_voice() {
     }
 }
 
-/// How far a steady voice is beside the note C or E, in cent, in 20 ms before each time (s). It sings C 40 cents too low, and after 1 s E 40 cents too high.
-fn beside(style: &str, amount: f32, at: &[f64]) -> Vec<f64> {
+/// The note (MIDI number) that comes out in 20 ms before each time (s), while a voice sings `midi(seconds)` in C major or the scale `scale`.
+fn sung(style: &str, amount: f32, scale: &str, midi: &dyn Fn(f64) -> f64, at: &[f64]) -> Vec<f64> {
     use studio_core::pitch::{mask, style as named, Pitch, Tune};
-    let mut p = Pitch::new(&Tune { key: 0, mask: mask("Major"), amount, style: named(style), harmony: 1.0, algo: 0 });
+    let mut p = Pitch::new(&Tune { key: 0, mask: mask(scale), amount, style: named(style), harmony: 1.0, algo: 0 });
     let (mut phase, mut y) = (0.0f64, vec![]);
-    for b in 0..1000 {
-        let x: [f32; 96] = std::array::from_fn(|i| { let midi = if b * 96 + i < 48_000 { 59.6 } else { 64.4 }; phase += 440.0 * ((midi - 69.0f64) / 12.0).exp2() / 48_000.0; (1..8).map(|k| (phase * k as f64 * std::f64::consts::TAU).sin() / k as f64).sum::<f64>() as f32 * 0.2 });
+    for b in 0..(at.iter().fold(0.0, |a: f64, t| a.max(*t)) * 500.0) as usize + 25 {
+        let x: [f32; 96] = std::array::from_fn(|i| { phase += 440.0 * ((midi((b * 96 + i) as f64 / 48_000.0) - 69.0) / 12.0).exp2() / 48_000.0; (1..8).map(|k| (phase * k as f64 * std::f64::consts::TAU).sin() / k as f64).sum::<f64>() as f32 * 0.2 });
         let mut l = [0.0; 96]; p.run(&x, &mut l, &mut [0.0; 96]); y.extend_from_slice(&l);
     }
     at.iter().map(|t| {
@@ -441,8 +441,12 @@ fn beside(style: &str, amount: f32, at: &[f64]) -> Vec<f64> {
         let far: Vec<f64> = (100..220).map(|k| (0..700).map(|i| (part[i] - part[i + k]) as f64).map(|d| d * d).sum()).collect();
         let k = (1..far.len() - 1).min_by(|a, b| far[*a].total_cmp(&far[*b])).unwrap();
         let period = 100.0 + k as f64 + 0.5 * (far[k - 1] - far[k + 1]) / (far[k - 1] - 2.0 * far[k] + far[k + 1]);
-        (69.0 + 12.0 * (48_000.0 / period / 440.0).log2() - if *t <= 1.0 { 60.0 } else { 64.0 }) * 100.0
+        69.0 + 12.0 * (48_000.0 / period / 440.0).log2()
     }).collect()
+}
+/// How far a steady voice is beside the note C or E, in cent, in 20 ms before each time (s). It sings C 40 cents too low, and after 1 s E 40 cents too high.
+fn beside(style: &str, amount: f32, at: &[f64]) -> Vec<f64> {
+    sung(style, amount, "Major", &|t| if t < 1.0 { 59.6 } else { 64.4 }, at).iter().zip(at).map(|(m, t)| (m - if *t <= 1.0 { 60.0 } else { 64.0 }) * 100.0).collect()
 }
 /// Report 007b7985: a low Intensity jumped as hard as a high one, and it left the note wrong. In BandLab 11.39.2 the Intensity is only the speed:
 /// the way to a note has a time constant of 90 ms x (1 - Intensity), and it always goes all of the way.
@@ -458,8 +462,8 @@ fn a_low_intensity_of_autopitch_is_slow_and_complete() {
         assert!(far[0].abs() < 3.0 && far[1].abs() < 3.0, "{amount}: the note stays {:.0} and {:.0} cent wrong", far[0], far[1]);
         assert!((least..=most).contains(&tau), "{amount}: {tau} ms");
     }
-    // BandLab tunes the style Natural like Classic. Ours was slow at 100 % and left more than half of the error at 48 %.
-    for amount in [0.48, 1.0] { assert_eq!(beside("Natural", amount, &steps), beside("Classic", amount, &steps), "Natural at {amount}") }
+    // BandLab tunes the style Natural like Classic, and so did LabBand from 0.1.25 to 0.1.30. Songs from that time keep it.
+    for amount in [0.48, 1.0] { assert_eq!(beside("Natural 2", amount, &steps), beside("Classic", amount, &steps), "Natural at {amount}") }
     assert!(beside("Natural 1", 1.0, &[1.06])[0] > 15.0, "an older song keeps its slow Natural");
     // Songs up to 0.1.24 keep their sound: a part of the correction, 74 % and 56 % of the error stay.
     for (amount, stays) in [(0.24, 29.5), (0.48, 22.4), (1.0, 0.0)] {
@@ -467,6 +471,28 @@ fn a_low_intensity_of_autopitch_is_slow_and_complete() {
         println!("an older song, {:.0} %: {:+.1} and {:+.1} cent", amount * 100.0, far[0], far[1]);
         assert!((far[0] + stays).abs() < 1.5 && (far[1] - stays).abs() < 1.5, "{amount}: {far:?}");
     }
+}
+
+/// Report c8e5f492: Natural sounded as hard as Classic, and it jumped by a semitone at a small change of the pitch. Now it is soft, a planned difference
+/// from BandLab: the Intensity is the part of the way to the note, the vibrato stays, and there is no jump.
+#[test]
+fn natural_is_soft_and_leaves_the_vibrato() {
+    let at: Vec<f64> = (0..400).map(|k| 0.6 + k as f64 * 0.005).collect();
+    let (mean, wave) = (|x: &[f64]| x.iter().sum::<f64>() / x.len() as f64, |x: &[f64]| (x.iter().fold(-99.0f64, |a, b| a.max(*b)) - x.iter().fold(999.0f64, |a, b| a.min(*b))) * 50.0);
+    // A note 25 cents too low with a vibrato of 40 cents, 11 whole waves.
+    let vibrato = |style: &str, amount: f32| { let y = sung(style, amount, "Chromatic", &|t| 63.75 + 0.4 * (t * 5.5 * std::f64::consts::TAU).sin(), &at); ((mean(&y) - 64.0) * 100.0, wave(&y)) };
+    // A voice that goes slowly around the middle between two notes, 16 cents to each side: the largest way in 30 ms, in cents.
+    let middle = |style: &str, amount: f32| sung(style, amount, "Chromatic", &|t| 63.5 + 0.16 * (t * 0.9 * std::f64::consts::TAU).sin(), &at).windows(7).map(|w| (w[6] - w[0]).abs() * 100.0).fold(0.0, f64::max);
+    for (style, amount) in [("Natural 2", 1.0), ("Natural 2", 0.5), ("Natural", 1.0), ("Natural", 0.5)] { println!("{style} {amount}: vibrato {:.0?}, middle {:.0}", vibrato(style, amount), middle(style, amount)) }
+    let (full, half) = (vibrato("Natural", 1.0), vibrato("Natural", 0.5));
+    assert!(full.0.abs() < 3.0 && (36.0..46.0).contains(&full.1), "all of the way: {full:?}");
+    assert!((-17.0..-9.0).contains(&half.0) && (36.0..44.0).contains(&half.1), "half of the way: {half:?}");
+    assert!(middle("Natural", 1.0) < 45.0 && middle("Natural", 0.5) < 15.0, "a jump between two notes");
+    // Two leaps, C to E and down to B. 50 ms later the voice is on the way to the note and not past it by more than was sung, 0.15 s later it is there.
+    let times: Vec<f64> = (5..16).map(|k| k as f64 * 0.01).collect();
+    let leap = sung("Natural", 1.0, "Major", &|t| if t < 1.0 { 59.7 } else if t < 1.6 { 64.35 } else { 58.65 }, &times.iter().map(|t| 1.0 + t).chain(times.iter().map(|t| 1.6 + t)).collect::<Vec<_>>());
+    println!("leap {leap:.2?}"); let (up, down) = leap.split_at(times.len());
+    assert!(up.iter().all(|m| (63.95..64.35).contains(m)) && down.iter().all(|m| (58.65..59.05).contains(m)) && (up[10] - 64.0).abs() < 0.03 && (down[10] - 59.0).abs() < 0.03, "{leap:?}");
 }
 
 /// Reports 8af24dd7 and db2cd719: "not accurate with large changes in pitch". After a jump down of more than half an octave the voice croaked for 70 ms.

@@ -1033,6 +1033,7 @@ Pattern * added to arrangement | Patrón * agregado al arreglo | Padrão * adici
 All 8 patterns are in use | Ya usas los 8 patrones | Os 8 padrões já estão em uso
 Quantize | Cuantizar | Quantizar
 Select All | Elegir todo | Selecionar tudo
+Zoom to Selection | Ampliar la selección | Ampliar a seleção
 Recommended settings for this audio pack are * BPM and *. | Este pack suena mejor con * BPM y *. | Este pack soa melhor com * BPM e *.
 No, thanks | No, gracias | Não, obrigado
 Set tempo and key | Usar tempo y tonalidad | Usar andamento e tom

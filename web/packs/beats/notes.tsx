@@ -16,6 +16,10 @@ const ROW = 32, SIDE = 34, TOP = 164
 const ROLL = 140
 /** The end of a note takes a finger this many px before and after it. */
 const END = 14
+/** The chosen notes stay this many px away from the sides of the page. */
+const EDGE = 16
+/** Zoom to Selection goes further out than two fingers, so that 12 bars fill a phone. px for a beat. */
+const FAR = 7
 /** `length` and `v` (velocity): the last ones that the person set. A new note takes them. */
 const kept = makeStore<{ copied: Note[] | null; length: number; v: number }>({ copied: null, length: .25, v: .76 })
 type Hit = { r: Region; n: Note }
@@ -86,9 +90,11 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
     return end <= r.dur + .001 ? r : { ...r, dur: Math.min(later, Math.ceil((r.start + end) / bar - .001) * bar) - r.start }
   }
   const spot = (e: { clientX: number; clientY: number }) => { const b = root.current!.getBoundingClientRect(), v = view.current; return { x: e.clientX - b.left, y: e.clientY - b.top, b: (e.clientX - b.left - SIDE + v.x) / v.wide, m: high - Math.floor((e.clientY - b.top + v.y) / ROW) } }
-  /** Puts notes (times in song beats) into the region under them, or into a new region of whole bars. */
-  const add = (list: Note[]) => {
+  /** Puts notes (times in song beats) into the region under them, or into a new region of whole bars. Notes that begin in the next region go into it: behind the end of their own region nobody sees or hears them. */
+  const add = (list: Note[]): Set<Note> => {
     const own = mine(t).regions, first = Math.min(...list.map(n => n.t)) * beat, r = own.find(r => first >= r.start - .001 && first < r.start + r.dur - .001)
+    const next = Math.min(...own.filter(q => q.start > first + .001).map(q => q.start)), later = list.filter(n => n.t * beat >= next - .001)
+    if (later.length) { const here = add(list.filter(n => !later.includes(n))); gesture.join(); const there = add(later); gesture.end(); return new Set([...here, ...there]) }
     if (r) { const put = list.map(n => ({ ...n, t: n.t - r.start / beat })); editTrack(t.id, { regions: own.map(q => q === r ? grow({ ...r, notes: [...r.notes ?? [], ...put] }) : q) }); return new Set(put) }
     const before = Math.max(0, ...own.filter(q => q.start < first).map(q => q.start + q.dur)), after = Math.min(...own.filter(q => q.start > first).map(q => q.start)), start = Math.max(before, Math.floor(first / bar + 1e-6) * bar)
     const put = list.map(n => ({ ...n, t: n.t - start / beat })), region = grow({ id: freshId(), start, dur: Math.min(after, start + bar) - start, wave: 'silent', notes: put })
@@ -162,7 +168,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
   const zoom = () => {
     const v = view.current, { d, mid } = two(), from = pinch.current
     frame.current = 0
-    v.wide = Math.max(NOTE_WIDE[0], Math.min(NOTE_WIDE[2], from.wide * d / from.d))
+    v.wide = Math.max(Math.min(NOTE_WIDE[0], from.wide), Math.min(NOTE_WIDE[2], from.wide * d / from.d))
     if (project.get().transport === 'stopped') v.x = from.at * v.wide - mid; else center()
     flushSync(() => { setWide(v.wide); paint() })
   }
@@ -221,11 +227,27 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
 
   const span = root.current?.clientWidth ?? window.innerWidth, left = page * (span - SIDE) / scale, right = left + 2.2 * span / scale, firstBeat = Math.floor(left / beat), list = [...sel]
   const TOOLS: [string, IconName | 'V' | 'Q' | 'S', () => void][] = box?.on === 'note'
-    ? [['Delete', 'trash', () => { change(sel, () => null); reset() }], ['Copy', 'copy', () => { const at = Math.min(...list.map(n => n.t)); kept.set({ copied: list.map(n => ({ ...n, t: n.t - at })) }); setBox(null) }], ['Velocity', 'V', () => { setBox(null); setTool('velocity') }], ['Quantize', 'Q', () => { setBox(null); setTool('quantize') }]]
+    ? [['Delete', 'trash', () => { change(sel, () => null); reset() }], ['Copy', 'copy', () => { const at = Math.min(...list.map(n => n.t)); kept.set({ copied: list.map(n => ({ ...n, t: n.t - at })) }); setBox(null) }], ['Duplicate', 'copyPlus', () => duplicate()], ['Velocity', 'V', () => { setBox(null); setTool('velocity') }], ['Quantize', 'Q', () => { setBox(null); setTool('quantize') }], ['Zoom to Selection', 'fit', () => closeUp()]]
     : [...(kept.get().copied ? [['Paste', 'paste', () => {
       const c = kept.get().copied!, v = view.current, b = line((box!.x - SIDE + v.x) / v.wide), m = high - Math.floor((box!.y + v.y) / ROW), top = c[0].m
       setBox(null); setSel(add(c.map(n => ({ ...n, t: n.t + b, m: Math.max(low, Math.min(high, n.m - top + m)) }))))
     }]] as [string, IconName, () => void][] : []), ['Select All', 'S', () => { setBox(null); setSel(new Set(notes.map(h => h.n))) }]]
+  /** The chosen notes with their times in song beats, and where the first begins and the last ends. */
+  const picked = () => { const own = notes.filter(h => sel.has(h.n)).map(({ r, n }) => ({ ...n, t: r.start / beat + n.t })); return { own, from: Math.min(...own.map(n => n.t)), to: Math.max(...own.map(n => n.t + n.d)) } }
+  /** The copy begins where the chosen notes end, with Snap on at the next line of the grid. It is chosen and comes into view. */
+  const duplicate = () => {
+    const { own, from, to } = picked(), by = p.snap ? Math.ceil((to - from) / step - .001) * step : to - from, v = view.current
+    setBox(null); setSel(add(own.map(n => ({ ...n, t: n.t + by }))))
+    v.x = Math.max(v.x, Math.min((from + by) * v.wide - EDGE, (to + by) * v.wide - size().w + EDGE)); paint()
+  }
+  /** The chosen notes fill the page from side to side, and their rows come to the middle. One short note gets the largest zoom, and of a very long part the beginning shows. */
+  const closeUp = () => {
+    const { own, from, to } = picked(), m = own.map(n => n.m), v = view.current, { w, h } = size()
+    v.wide = Math.max(FAR, Math.min(NOTE_WIDE[2], (w - 2 * EDGE) / (to - from)))
+    v.y = (high + .5 - (Math.min(...m) + Math.max(...m)) / 2) * ROW - h / 2
+    if (project.get().transport === 'stopped') v.x = Math.min((from + to) / 2 * v.wide - w / 2, from * v.wide - EDGE); else center()
+    flushSync(() => { setBox(null); setWide(v.wide); paint() })
+  }
   const quantize = (g: number) => setSel(change(sel, (n, r) => { const o = r.start / beat; return { ...n, t: Math.max(0, Math.round((n.t + o) / g) * g - o) } }))
   const [grid, setGrid] = useState(0)
   return <>
