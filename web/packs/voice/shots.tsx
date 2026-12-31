@@ -108,6 +108,6 @@ export function Shots() {
       : <NumberDialog title={open.row.label} value={open.row.text} unit={open.row.unit} min={open.row.param!.min} max={open.row.param!.max} onClose={() => setOpen(null)} onSave={n => put(open.id, open.row.key, Number(n.toFixed(open.row.param!.dec)) / (open.row.scale ?? 1))} />)}
     {big && <Fade onClose={() => setBig(null)}><button className="sh-big" aria-label="Close" onClick={() => setBig(null)}><img src={big} alt="" /></button></Fade>}
     {ask === 'leave' && <Ask text="Discard all changes?" onClose={() => setAsk(null)} buttons={[['Cancel', () => setAsk(null)], ['Discard', away, true]]} />}
-    {ask === 'save' && <Ask title={left === 1 ? '1 value needs a look' : `${left} values need a look`} text="LabBand is not sure about them. You can also change them later." onClose={() => setAsk(null)} buttons={[['Cancel', () => setAsk(null)], ['Save', save]]} />}
+    {ask === 'save' && <Ask title={left === 1 ? '1 value needs a look' : `${left} values need a look`} text={left === 1 ? 'LabBand is not sure about it. You can also change it later.' : 'LabBand is not sure about them. You can also change them later.'} onClose={() => setAsk(null)} buttons={[['Cancel', () => setAsk(null)], ['Save', save]]} />}
   </Full>
 }

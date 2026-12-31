@@ -25,8 +25,9 @@ export function Credits({ close }: { close: () => void }) {
   useBack(close)
   return <div className="page light bar24 credits" role="dialog" aria-label="Sounds">
     <Head title="Sounds" back light onBack={close} />
-    <div className="list"><p>These people recorded the real instruments.</p>
+    <div className="list"><p>The licenses of these recordings ask for the names of their makers.</p>
       {lines.map(line => <section key={line}><h3>{list.filter(x => x.credit === line).map((x, i) => <span key={x.name}>{i > 0 && ', '}<span>{x.name}</span></span>)}</h3><p>{own(line)}</p></section>)}
+      <p>All other recordings are from Versilian Studios and the FreePats project (CC0).</p>
       <h2>Licenses</h2>
       {LICENSES.map(([name, text]) => <section key={name}><h3>{own(name)}</h3>{text.map(x => <p key={x}>{own(x)}</p>)}</section>)}</div>
   </div>
