@@ -8,7 +8,22 @@ use crate::synth::{Clip, Hit, Sound, Voices};
 use dsp::simple_limiter::SimpleLimiter;
 use std::sync::Arc;
 
-pub struct Piece { pub clip: Arc<Clip>, pub at: i64, pub len: i64, pub from: i64, pub gain: f32, pub rise: i64, pub fall: i64, pub back: bool, /** The tools stretch while the sound plays. */ pub flow: Option<Box<Flow>> }
+pub struct Piece { pub clip: Arc<Clip>, pub at: i64, pub len: i64, pub from: i64, pub gain: f32, pub rise: i64, pub fall: i64, /** The fades of the whole region, when they go over a cut of Retune: its start, its fade in, its end, its fade out. */ pub long: Option<[i64; 4]>, pub back: bool, /** The tools stretch while the sound plays. */ pub flow: Option<Box<Flow>> }
+impl Piece {
+    /// The gain at its sample `x`, with the fades.
+    #[inline]
+    fn loud(&self, x: i64) -> f32 {
+        let mut g = self.gain;
+        if x < self.rise { g *= x as f32 / self.rise as f32 }
+        if self.len - x <= self.fall { g *= (self.len - x) as f32 / self.fall as f32 }
+        if let Some([start, rise, end, fall]) = self.long {
+            let p = self.at + x;
+            if p < start + rise { g *= (p - start).max(0) as f32 / rise as f32 }
+            if end - p <= fall { g *= (end - p).max(0) as f32 / fall as f32 }
+        }
+        g
+    }
+}
 pub struct Track {
     pub id: u64, pub shape: u64, /** The same for tracks that differ only in their effects. */ pub base: u64, pub sound: Arc<Sound>, pub pieces: Vec<Piece>, pub hits: Vec<Hit>,
     pub tune: Option<Tune>, pub fx: Vec<(Vals, bool)>, pub blend: f32,
@@ -325,9 +340,7 @@ impl Track {
             let (a, b) = ((q.at - p).max(0), (q.at + q.len - p).min(n));
             for i in a..b {
                 let x = p + i - q.at;
-                let mut g = q.gain;
-                if x < q.rise { g *= x as f32 / q.rise as f32 }
-                if q.len - x <= q.fall { g *= (q.len - x) as f32 / q.fall as f32 }
+                let g = q.loud(x);
                 let y = if let Some(f) = &mut q.flow { f.at(&q.clip, q.from + x) } else { q.clip.at(if q.back { q.from + q.len - 1 - x } else { q.from + x }) };
                 l[i as usize] += y[0] * g; r[i as usize] += y[1] * g;
             }
@@ -349,9 +362,7 @@ impl Track {
         for q in &self.pieces {
             for i in (q.at - p).max(-960)..(q.at + q.len - p).min(240) {
                 let k = p + i - q.at;
-                let mut g = q.gain;
-                if k < q.rise { g *= k as f32 / q.rise as f32 }
-                if q.len - k <= q.fall { g *= (q.len - k) as f32 / q.fall as f32 }
+                let g = q.loud(k);
                 let at = if let Some(f) = &q.flow { ((q.from + k) as f64 * f.speed()) as i64 } else if q.back { q.from + q.len - 1 - k } else { q.from + k };
                 let y = q.clip.at(at);
                 let x = &mut x[(i + 960) as usize];

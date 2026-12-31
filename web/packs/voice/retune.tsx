@@ -1,38 +1,22 @@
-// Retune: the notes of a voice as blocks on lanes of one semitone. A drag moves one block up or down, the slice button cuts a block at the playhead.
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+// Retune: the notes of a voice as blocks on lanes of one semitone, each block where it was sung. A drag moves one block up or down, the slice button cuts a block at the playhead.
+// The chosen note has a bar: hear it alone, put it on the key, take it back, and move it by semitones or cents.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { drag, muteClick } from '../../feel'
 import { say } from '../../device'
-import { engine } from '../../engine'
+import { stage } from '../../engine'
 import type { SlotProps } from '../../routes'
-import { Icon, Menu } from '../../ui'
-import { barSeconds, clock, editRegion, editRegions, gesture, project, ui, useClock, type Region } from '../../store'
+import { Icon, Menu, Repeat, Solid } from '../../ui'
+import { FROZEN, barSeconds, clock, editRegion, editRegions, gesture, play, project, regionOf, seek, stop, ui, useClock, type Region, type Track } from '../../store'
+import { noteName } from '../beats/song'
 import { Waveform, colorVar, timeline, usePps, useSong, useWindow } from '../../screens/Timeline'
 import { TrackIcon } from '../../screens/Mixer'
 import { Pages } from '../../screens/Takes'
 import { Full } from './parts'
 import { current } from './state'
+import { LEAST, MOST, blocks, borders, hearKey, inFile, inKey, inSong, keyOf, moveBy, notesOf, onKey, part, pitchOf, type Cut, type Key, type Sung } from './sung'
 import { own } from '../../lang'
 
-type Cut = [from: number, to: number, semis: number]
-const MOST = 12, LANE = 45, LEAST = .06
-const speedOf = (r: Region) => r.speed ?? 1
-/** The part of the sound file (s) that a region uses, and a place in it as song seconds. */
-const range = (r: Region): [number, number] => { const a = r.offset ?? 0; return [a, a + r.dur * speedOf(r)] }
-const inSong = (r: Region, x: number) => { const [a, b] = range(r); return r.start + (r.reversed ? b - x : x - a) / speedOf(r) }
-const inFile = (r: Region, t: number) => { const [a, b] = range(r); return r.reversed ? b - (t - r.start) * speedOf(r) : a + (t - r.start) * speedOf(r) }
-
-/** A new block starts with each new note. A long rest ends the block in its middle. */
-function borders(r: Region, notes: [number, number, number, number][]): number[] {
-  const own = notes.filter(n => n[0] + n[1] > r.start + .02 && n[0] < r.start + r.dur - .02).sort((x, y) => x[0] - y[0]), out: number[] = []
-  own.forEach((n, i) => { const b = own[i - 1]; if (b) out.push(inFile(r, n[0] - (b[0] + b[1]) > .3 ? (n[0] + b[0] + b[1]) / 2 : n[0])) })
-  return out.sort((x, y) => x - y)
-}
-/** Blocks without holes from one end of the region to the other: the saved moves, and between them the notes that were found. */
-export function blocks(r: Region, found: number[]): Cut[] {
-  const [a, b] = range(r), was = (r.tunes ?? []).filter(t => t[1] > a && t[0] < b), free = (x: number) => !was.some(t => t[0] - LEAST < x && t[1] + LEAST > x)
-  const all = [a, ...was.flatMap(t => [t[0], t[1]]), ...found.filter(free), b].filter(x => x >= a && x <= b).sort((x, y) => x - y), some = all.filter((x, i) => i === 0 || x - all[i - 1] > .002)
-  return some.slice(1).map((x, i) => [some[i], x, was.find(t => t[0] < (some[i] + x) / 2 && t[1] > (some[i] + x) / 2)?.[2] ?? 0])
-}
+const LANE = 32
 const text = (s: number) => `${s > 0 ? '+' : ''}${s.toFixed(2)}st`
 
 function Ruler({ px }: { px: number }) {
@@ -45,45 +29,101 @@ function Ruler({ px }: { px: number }) {
   </div></div>
 }
 
+/** Plays only one block, with the tuning and the effects of its track. */
+let alone: (() => void) | null = null
+function hearOnly(t: Track, r: Region, [from, to]: Cut, tell: (on: boolean) => void) {
+  const [a, b] = [inSong(r, from), inSong(r, to)].sort((x, y) => x - y), p = project.get(), was = clock.get(), late = (r.shift ?? 0) / 1000
+  stage({ ...p, metronome: false, cycle: false, tracks: p.tracks.map(x => x.id === t.id ? { ...x, muted: false, solo: true, regions: [part(r, a - r.start, b - r.start)] } : { ...x, solo: false, regions: [] }) })
+  seek(a + late)
+  play()
+  if (project.get().transport !== 'playing') return stage(null)
+  const off = [clock.on(s => { if (s >= b + late + .05) alone?.() }), project.on(() => { if (project.get().transport !== 'playing') alone?.() })]
+  alone = () => { alone = null; off.forEach(f => f()); stop(); stage(null); seek(was); tell(false) }
+  tell(true)
+}
+
+/** What a person can do with the chosen note. */
+function NoteBar({ pitch, semis, move, set, alone, hear, tune }: { pitch: number | null; semis: number; /** A step from the newest place: the button repeats while a finger holds it. */ move: (by: number) => void; set: (semis: number) => void; alone: boolean; hear: () => void; /** The move that puts it on the key. */ tune: number }) {
+  const now = pitch === null ? null : pitch + semis, whole = Math.trunc(semis), sign = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}`
+  const step = (name: string, value: number, by: number, less: string, more: string) => <div className="rt-step"><Repeat aria-label={less} disabled={semis <= -MOST} run={() => move(-by)}><Icon name="minus" size={20} /></Repeat><span><b>{sign(value)}</b><small>{name}</small></span><Repeat aria-label={more} disabled={semis >= MOST} run={() => move(by)}><Icon name="plus" size={20} /></Repeat></div>
+  return <div className="rt-note" onClick={e => e.stopPropagation()}>
+    <button className="ear" aria-label={alone ? 'Stop' : 'Play Note'} onClick={hear}><Solid name={alone ? 'pause' : 'play'} size={22} /></button>
+    <span className="name">{now === null ? <small>No clear note</small> : <><b>{noteName(Math.round(now))}</b><small>{`${sign(Math.round((now - Math.round(now)) * 100))} ct`}</small></>}</span>
+    <button className="chip" disabled={pitch === null || tune === semis} onClick={() => set(tune)}><span className="t">To Key</span></button>
+    <button className="chip" disabled={!semis} onClick={() => set(0)}><span className="t">Reset</span></button>
+    {step('Semitones', whole, 1, 'Semitone Down', 'Semitone Up')}
+    {step('Cents', Math.round((semis - whole) * 100), .01, 'Cent Down', 'Cent Up')}
+  </div>
+}
+
 export function Retune({ close }: SlotProps) {
-  const id = current()?.id, t = project.use(p => p.tracks.find(t => t.id === id)), px = usePps(), snap = project.use(p => p.snap)
-  const [found, setFound] = useState<Record<string, number[]> | null>(null), [sel, setSel] = useState<{ r: string; i: number } | null>(null), [held, setHeld] = useState<{ r: string; i: number; semis: number } | null>(null), [menu, setMenu] = useState(false)
-  const song = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), regions = t?.regions.filter(r => r.clip) ?? []
+  const id = current()?.id, t = project.use(p => p.tracks.find(t => t.id === id)), px = usePps(), snap = project.use(p => p.snap), songKey = project.use(p => p.key)
+  const [found, setFound] = useState<Map<string, Sung[]> | null>(null), [guess, setGuess] = useState<Key | null>(null), [sel, setSel] = useState<{ r: string; i: number } | null>(null), [held, setHeld] = useState<{ r: string; i: number; semis: number } | null>(null), [menu, setMenu] = useState(false), [solo, setSoloed] = useState(false)
+  const song = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), regions = t?.regions.filter(r => r.clip) ?? [], [left, right] = useWindow(px)
   useSong(song, px)
-  useEffect(() => { list.current!.scrollTop = (MOST - 7) * LANE; if (!t || !regions.length) return setFound({}); let live = true; engine.notes(t.id).then(n => { if (live) setFound(Object.fromEntries(regions.map(r => [r.id, borders(r, n)]))) }, e => { if (live) { setFound({}); ui.set({ toast: say(e) }) } }); return () => { live = false } }, [])
+  const key = t ? keyOf(t, songKey) ?? guess : null
+  useEffect(() => {
+    if (!t || !regions.length) return setFound(new Map())
+    let live = true
+    // The page opens at a sound, not at an empty place.
+    const at = clock.get(), under = (r: Region) => at >= r.start && at < r.start + r.dur, chosen = regions.find(r => r.id === project.get().selectedRegion), near = chosen ?? regions.find(under) ?? [...regions].sort((x, y) => Math.abs(x.start - at) - Math.abs(y.start - at))[0]
+    if (project.get().transport === 'stopped' && !under(near)) seek(near.start)
+    notesOf(t.id, regions, clock.get(), (found, first) => { setFound(found); if (first && !keyOf(t, project.get().key)) hearKey(t.id, regions).then(k => { if (live) setGuess(k) }) }, () => live).catch(e => { if (live) { setFound(f => f ?? new Map()); ui.set({ toast: say(e) }) } })
+    return () => { live = false }
+  }, [])
   // Solo is only for this page.
-  useEffect(() => () => { const was = soloed; soloed = null; if (was) setSolo(was, false) }, [])
-  const cuts = useMemo(() => new Map(found ? regions.map(r => [r.id, blocks(r, found[r.id] ?? [])]) : []), [t, found])
-  const here = useClock(s => { const r = regions.find(r => s > r.start && s < r.start + r.dur), l = r && cuts.get(r.id); if (!r || !l) return ''; const x = inFile(r, s), i = l.findIndex(c => c[0] < x - LEAST && c[1] > x + LEAST); return i < 0 ? '' : `${r.id} ${i}` })
+  useEffect(() => () => { alone?.(); const was = soloed; soloed = null; if (was) setSolo(was, false) }, [])
+  const cuts = useMemo(() => new Map(found ? regions.map(r => { const l = found.get(r.id) ?? []; return [r.id, blocks(r, borders(r, l)).map(c => ({ c, pitch: pitchOf(r, c, l) }))] }) : []), [t, found])
+  // The lanes reach an octave over the highest and under the lowest note.
+  const sung = [...cuts.values()].flat().flatMap(x => x.pitch ?? []), sorted = [...sung].sort((x, y) => x - y), mid = sorted[sorted.length >> 1] ?? 60, top = Math.ceil(sorted.at(-1) ?? mid) + MOST, low = Math.floor(sorted[0] ?? mid) - MOST, yOf = (m: number) => (top - m) * LANE
+  const here = useClock(s => { const r = regions.find(r => s > r.start && s < r.start + r.dur), l = r && cuts.get(r.id); if (!r || !l) return ''; const x = inFile(r, s), i = l.findIndex(({ c }) => c[0] < x - LEAST && c[1] > x + LEAST); return i < 0 ? '' : `${r.id} ${i}` })
+  const mine = sel && regions.find(r => r.id === sel.r), one = mine && cuts.get(mine.id)?.[sel.i], semis = held && sel && held.r === sel.r && held.i === sel.i ? held.semis : one?.c[2] ?? 0, place = one ? yOf((one.pitch ?? mid) + semis) : null
+  // At the start: the notes near the playhead stand in the middle. More notes can bring more lanes at the top.
+  const lanes = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (!found) return
+    const box = list.current!
+    if (lanes.current === null) { const s = clock.get(), all = regions.flatMap(r => (cuts.get(r.id) ?? []).flatMap(({ c, pitch }) => pitch === null ? [] : [{ m: pitch + c[2], far: Math.abs((inSong(r, c[0]) + inSong(r, c[1])) / 2 - s) }])).sort((x, y) => x.far - y.far); box.scrollTop = yOf(all[0]?.m ?? mid) - box.clientHeight / 2 + LANE / 2 }
+    else box.scrollTop += (top - lanes.current) * LANE
+    lanes.current = top
+  }, [found, top])
+  // The chosen note and its label stay over the bar.
+  useLayoutEffect(() => { const box = list.current; if (!box || place === null || held) return; if (place - 48 < box.scrollTop) box.scrollTop = place - 48; else if (place + LANE + 8 > box.scrollTop + box.clientHeight) box.scrollTop = place + LANE + 8 - box.clientHeight }, [place, !!held])
   if (!t) return null
-  const save = (r: Region, next: Cut[]) => editRegion(r.id, { tunes: next })
+  const save = (r: Region, next: Cut[]) => { alone?.(); editRegion(r.id, { tunes: next }) }
+  const put = (rid: string, i: number, to: (semis: number) => number) => { const r = regionOf(project.get(), rid), l = cuts.get(rid); if (!r || !l) return; const now = r.tunes?.find(c => c[0] === l[i].c[0])?.[2] ?? l[i].c[2], next = to(now); if (next !== now) save(r, l.map(({ c }, k) => k === i ? [c[0], c[1], next] : c)) }
   const pull = (e: PointerEvent, r: Region, i: number) => {
-    const was = cuts.get(r.id)!, from = was[i][2]; let now = from
-    drag(e, { axis: 'y', slop: 4, start: () => { gesture.start(); setSel({ r: r.id, i }) }, move: (_, dy) => { now = Math.round(Math.max(-MOST, Math.min(MOST, from - dy / LANE)) * 100) / 100; setHeld({ r: r.id, i, semis: now }) },
-      end: () => { if (now !== from) save(r, was.map((c, k) => k === i ? [c[0], c[1], now] : c)); gesture.end(); setHeld(null); muteClick() } })
+    const from = cuts.get(r.id)![i].c[2]; let now = from
+    drag(e, { axis: 'y', slop: 4, start: () => { alone?.(); gesture.start(); setSel({ r: r.id, i }) }, move: (_, dy) => { now = moveBy(from, -dy / LANE); setHeld({ r: r.id, i, semis: now }) },
+      end: () => { put(r.id, i, () => now); gesture.end(); setHeld(null); muteClick() } })
   }
-  const slice = () => { const [rid, n] = here.split(' '), r = regions.find(r => r.id === rid), l = r && cuts.get(r.id); if (!r || !l) return; const i = +n, x = inFile(r, clock.get()), [a, b, s] = l[i]; save(r, [...l.slice(0, i), [a, x, s], [x, b, s], ...l.slice(i + 1)]); setSel(null) }
+  const slice = () => { const [rid, n] = here.split(' '), r = regions.find(r => r.id === rid), l = r && cuts.get(r.id)?.map(x => x.c); if (!r || !l) return; const i = +n, x = inFile(r, clock.get()), [a, b, s] = l[i]; save(r, [...l.slice(0, i), [a, x, s], [x, b, s], ...l.slice(i + 1)]); setSel(null) }
+  const hear = () => { if (alone) return alone(); if (!mine || !one) return; if (t.frozen) return ui.set({ toast: FROZEN }); stop(); hearOnly(t, mine, one.c, setSoloed) }
   const moved = regions.some(r => r.tunes?.length)
-  return <Full back={close} bar><div className="rt" style={colorVar(t)}>
-    <header><span className="ic"><TrackIcon t={{ kind: t.kind, frozen: false }} /></span><b>Retune</b><em>{own(t.name)}</em>
+  return <Full back={close} bar><div className={one ? 'rt bared' : 'rt'} style={colorVar(t)}>
+    <header><span className="ic"><TrackIcon t={{ kind: t.kind, frozen: false }} /></span><b>Retune</b><em><span>{own(t.name)}</span>{key && <><i>·</i><span className="key">{key.name}</span></>}</em>
       <button aria-label="View More" style={{ right: 97 }} disabled={!moved} onClick={() => setMenu(true)}><span style={{ display: 'flex', transform: 'rotate(90deg)' }}><Icon name="dots" size={24} /></span></button>
       <button aria-label="Snap to Grid" aria-pressed={snap} style={{ right: 50 }} onClick={() => { project.set({ snap: !snap }); ui.set({ toast: `Snap to Grid is ${snap ? 'Off' : 'On'}` }) }}><span style={{ display: 'flex', position: 'relative' }}><Icon name="magnet" size={22} />{!snap && <i className="slash" />}</span></button>
       <button aria-label="Close" style={{ right: 3 }} onClick={close}><Icon name="close" size={24} /></button></header>
     <Ruler px={px} />
-    <div ref={list} className="rt-list" {...timeline} onClick={() => setSel(null)}><div className="all" style={{ height: (2 * MOST + 1) * LANE }}>
+    <div ref={list} className="rt-list" {...timeline} onClick={() => setSel(null)}><div className="all" style={{ height: (top - low + 1) * LANE }}>
+      <div className="rt-rows">{Array.from({ length: top - low + 1 }, (_, i) => top - i).map(n => <i key={n} className={inKey(n, key) ? 'in' : ''} />)}</div>
       <div ref={song} className="song">
         {regions.map(r => <div key={r.id} className="rt-region" style={{ left: r.start * px, width: r.dur * px }}><span className="wave"><Waveform r={r} px={px} /></span>
-          {cuts.get(r.id)?.map(([a, b, was], i) => {
-            const on = sel?.r === r.id && sel.i === i, semis = held?.r === r.id && held.i === i ? held.semis : was, x = [inSong(r, a), inSong(r, b)].sort((p, q) => p - q)
-            return <button key={i} className={on ? 'cut on' : 'cut'} aria-label={`Segment ${i + 1}, ${text(semis)}`} aria-pressed={on} style={{ left: (x[0] - r.start) * px, width: Math.max(4, (x[1] - x[0]) * px), top: (MOST - semis) * LANE }} onPointerDown={e => pull(e, r, i)} onClick={e => { e.stopPropagation(); setSel(on ? null : { r: r.id, i }) }}>{on && <span className="tip">{text(semis)}</span>}</button>
+          {cuts.get(r.id)?.map(({ c: [a, b, was], pitch }, i) => {
+            const x = [inSong(r, a), inSong(r, b)].sort((p, q) => p - q), on = sel?.r === r.id && sel.i === i
+            if (!on && (x[1] * px < left || x[0] * px > right)) return null
+            const semis = held?.r === r.id && held.i === i ? held.semis : was, m = (pitch ?? mid) + semis
+            return <button key={i} className={`cut${on ? ' on' : ''}${pitch === null ? ' dim' : ''}`} aria-label={pitch === null ? `Segment ${i + 1}, ${text(semis)}` : `Segment ${i + 1}, ${noteName(Math.round(m))}, ${text(semis)}`} aria-pressed={on} style={{ left: (x[0] - r.start) * px, width: Math.max(4, (x[1] - x[0]) * px), top: yOf(m) }} onPointerDown={e => pull(e, r, i)} onClick={e => { e.stopPropagation(); alone?.(); setSel(on ? null : { r: r.id, i }) }}>{on && <span className="tip">{text(semis)}</span>}</button>
           })}</div>)}
       </div>
-      <div className="rt-lanes">{Array.from({ length: 2 * MOST + 1 }, (_, i) => MOST - i).map(n => <span key={n}>{n ? `${n > 0 ? '+' : '−'}${Math.abs(n)}` : ''}</span>)}</div>
+      <div className="rt-lanes">{Array.from({ length: top - low + 1 }, (_, i) => top - i).map(n => <span key={n} className={inKey(n, key) ? 'in' : ''}>{noteName(n)}</span>)}</div>
     </div></div>
     {!found && <i className="vx-spin rt-wait" />}
     <div className="playhead" style={{ top: 68, bottom: 0 }} />
     <button className="rt-slice" aria-label="Slice" disabled={!here || !!held} onClick={slice}><Icon name="split" size={26} /></button>
-    {menu && <Menu left={window.innerWidth - 220} top={46} onClose={() => setMenu(false)} items={[{ label: 'Reset Edits', run: () => { editRegions(regions.map(r => r.id), { tunes: undefined }); setSel(null) } }]} />}
+    {mine && one && <NoteBar pitch={one.pitch} semis={semis} move={by => put(mine.id, sel.i, s => moveBy(s, by))} set={s => put(mine.id, sel.i, () => s)} alone={solo} hear={hear} tune={one.pitch === null ? semis : onKey(one.pitch, semis, key)} />}
+    {menu && <Menu left={window.innerWidth - 220} top={46} onClose={() => setMenu(false)} items={[{ label: 'Reset Edits', run: () => { alone?.(); editRegions(regions.map(r => r.id), { tunes: undefined }); setSel(null) } }]} />}
   </div></Full>
 }
 

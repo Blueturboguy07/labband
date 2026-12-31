@@ -309,6 +309,12 @@ fn or(v: &Value, key: &str, other: f64) -> f64 { v[key].as_f64().filter(|n| n.is
 fn text<'a>(v: &'a Value, key: &str) -> Res<&'a str> { v[key].as_str().ok_or(format!("missing_{key}")) }
 fn samples(seconds: f64) -> i64 { (seconds * SR as f64).round() as i64 }
 fn hash(x: impl Hash) -> u64 { let mut h = DefaultHasher::new(); x.hash(&mut h); h.finish().max(2) }
+/// The place (s) and the length of a part. A moved note of Retune that goes on in the next region gives all of the note (`wide`): both regions play one sound, and the cut between them is not heard.
+fn wide(a: &Value) -> (f64, f64) {
+    let (from, dur) = (or(a, "from", 0.0), or(a, "dur", 0.0));
+    let at = |i: usize| a["wide"][i].as_f64();
+    match (at(0), at(1)) { (Some(x), Some(y)) if y > x => (x.min(from), ((y - x) / or(a, "speed", 1.0)).max(dur)), _ => (from, dur) }
+}
 fn list(v: &Value) -> &[Value] { v.as_array().map_or(&[], Vec::as_slice) }
 /// The parts of `part` samples in which this track plays.
 fn played(t: &Track, part: i64) -> Vec<i64> {
@@ -449,7 +455,7 @@ impl Control {
     /// Stretches the sounds of these tracks side by side. A new tempo needs all sounds of a song again, and a cheap phone has eight slow processors.
     fn ahead<'a>(&mut self, tracks: impl Iterator<Item = &'a Value>, live: bool) {
         self.todo = Some(vec![]);
-        for a in tracks.flat_map(|t| list(&t["audio"])).filter(|a| !live || a["back"] == true) { let _ = self.part(a["clip"].as_str().unwrap_or(""), or(a, "speed", 1.0), or(a, "semis", 0.0), a["quiet"] == true, or(a, "from", 0.0), or(a, "dur", 0.0)); }
+        for a in tracks.flat_map(|t| list(&t["audio"])).filter(|a| !live || a["back"] == true) { let _ = self.part(a["clip"].as_str().unwrap_or(""), or(a, "speed", 1.0), or(a, "semis", 0.0), a["quiet"] == true, or(a, "from", 0.0), wide(a)); }
         let todo = self.todo.take().unwrap_or_default();
         // Two processors stay free for the loudspeaker and the screen. One sound needs no thread: `plan` makes it.
         let hands = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2)).min(6).min(todo.len());
@@ -461,13 +467,13 @@ impl Control {
         for (key, clip) in made.into_inner().unwrap_or_default() { self.clips.insert(key, Cached { clip, used: self.turn }); }
     }
     /// Another pitch for a short part of a long sound: only that part is made (Retune cuts a take into many of them).
-    /// Gives the sound and the sample in it where the part begins.
-    fn part(&mut self, name: &str, speed: f64, semis: f64, quiet: bool, from: f64, dur: f64) -> Res<(Arc<Clip>, i64)> {
+    /// Gives the sound and the sample in it where the part begins. `made` = the place and the length of the sound to make.
+    fn part(&mut self, name: &str, speed: f64, semis: f64, quiet: bool, from: f64, made: (f64, f64)) -> Res<(Arc<Clip>, i64)> {
         let start = samples(from / speed);
         if semis.abs() < 0.005 { return Ok((self.worked(name, speed, semis, quiet)?, start)) }
         const STEP: i64 = SR / 2;
         let whole = self.clip(name)?.frames() as i64;
-        let (a, b) = ((samples(from) - SR / 10).max(0) / STEP * STEP, ((samples(from + dur * speed) + SR / 10 + STEP - 1) / STEP * STEP).min(whole));
+        let (a, b) = ((samples(made.0) - SR / 10).max(0) / STEP * STEP, ((samples(made.0 + made.1 * speed) + SR / 10 + STEP - 1) / STEP * STEP).min(whole));
         if b <= a || (b - a) * 2 > whole { return Ok((self.worked(name, speed, semis, quiet)?, start)) }
         let first = start - (a as f64 / speed).round() as i64;
         let key = format!("{name}\n{speed:.5}\n{semis:.3}\n{quiet}\n{a}\n{b}");
@@ -609,11 +615,11 @@ impl Control {
                 // A missing file must not stop the other tracks.
                 let (back, quiet) = (a["back"] == true, a["quiet"] == true);
                 let live = v["live"] == true && !back;
-                let Ok((c, from)) = (if live { let speed = speed.clamp(0.1, 10.0); self.worked(name, 1.0, 0.0, quiet).map(|c| (c, samples(or(a, "from", 0.0) / speed))) } else { self.part(name, speed, semis, quiet, or(a, "from", 0.0), or(a, "dur", 0.0)) }) else { continue };
+                let Ok((c, from)) = (if live { let speed = speed.clamp(0.1, 10.0); self.worked(name, 1.0, 0.0, quiet).map(|c| (c, samples(or(a, "from", 0.0) / speed))) } else { self.part(name, speed, semis, quiet, or(a, "from", 0.0), wide(a)) }) else { continue };
                 let (at, len) = (samples(or(a, "at", 0.0)), samples(or(a, "dur", 0.0)));
                 let flow = live.then(|| Box::new(clip::Flow::new(speed.clamp(0.1, 10.0), semis)));
                 let frames = if live { (c.frames() as f64 / speed.clamp(0.1, 10.0)) as i64 } else { c.frames() as i64 };
-                let mut p = Piece { clip: c.clone(), at, len, from, gain: 10f32.powf(or(a, "gain", 0.0) as f32 / 20.0), rise: samples(or(a, "rise", 0.0)), fall: samples(or(a, "fall", 0.0)), back, flow };
+                let mut p = Piece { clip: c.clone(), at, len, from, gain: 10f32.powf(or(a, "gain", 0.0) as f32 / 20.0), rise: samples(or(a, "rise", 0.0)), fall: samples(or(a, "fall", 0.0)), long: a["long"].as_array().map(|l| [0, 1, 2, 3].map(|i| samples(l.get(i).and_then(Value::as_f64).unwrap_or(0.0)))), back, flow };
                 // A cut in the middle of a sound gets a very short fade, but not where the next part goes on.
                 let id = format!("{name}\n{speed}\n{semis}\n{back}\n{:p}", Arc::as_ptr(&c));
                 // A merged region goes on where its first and its last part went on: `head` and `tail` are these parts.
@@ -653,7 +659,7 @@ impl Control {
     fn edge(&mut self, a: &Value) -> Option<(i64, i64, String)> {
         let (name, speed, semis, len) = (a["clip"].as_str()?, or(a, "speed", 1.0), or(a, "semis", 0.0), samples(or(a, "dur", 0.0)));
         if a["back"] == true { return None }
-        let (c, from) = self.part(name, speed, semis, a["quiet"] == true, or(a, "from", 0.0), or(a, "dur", 0.0)).ok()?;
+        let (c, from) = self.part(name, speed, semis, a["quiet"] == true, or(a, "from", 0.0), wide(a)).ok()?;
         Some((from, from + len, format!("{name}\n{speed}\n{semis}\nfalse\n{:p}", Arc::as_ptr(&c))))
     }
     /// `scale`: the song is faster or slower now, and the place in it goes on at the same sound.
@@ -901,8 +907,10 @@ impl Control {
             "clip.peaks" => { let rate = or(&v, "rate", 50.0).clamp(5.0, 400.0) as usize; let c = self.clip(text(&v, "clip")?)?; return Ok(json!({"rate": rate, "base64": base64(&clip::peaks(&c, rate))})) }
             "clip.key" | "clip.notes" | "clip.midi" => {
                 // All sound of the track, put together: files as they are, notes as they play.
+                // Retune gives the parts itself: without its own moves, and without the silence between them.
+                let own = v["audio"].is_array().then(|| json!({"tracks": [{"id": v["track"], "audio": v["audio"]}]}));
                 let song = std::mem::take(&mut self.song);
-                let (mut plan, _) = self.plan(&song, true);
+                let (mut plan, _) = self.plan(own.as_ref().unwrap_or(&song), true);
                 self.song = song;
                 let (want, key) = (id(&v), cmd == "clip.key");
                 let Some(t) = plan.tracks.iter_mut().find(|t| t.id == want) else { return if key { Err("track_empty".into()) } else { Ok(Value::Null) } };
@@ -919,7 +927,7 @@ impl Control {
                 let right = if key { 0.6 } else { 1.0 };
                 let mut mono = Vec::with_capacity(parts.len() * PART as usize);
                 for from in parts { let (mut pos, end) = (from, end.min(from + PART)); while pos < end { let n = CHUNK.min((end - pos) as usize); let (mut l, mut r) = ([0.0; CHUNK], [0.0; CHUNK]); t.render(Now::file(pos), false, None, 24_000.0, &mut l[..n], &mut r[..n]); for i in 0..n { mono.push((l[i] + r[i] * right) * 0.5) } pos += n as i64 } }
-                if cmd == "clip.notes" { return Ok(json!(clip::notes(&mono))) }
+                if cmd == "clip.notes" { return Ok(if own.is_some() { json!(clip::sung(&mono).iter().map(|n| (n.0, n.1, n.4, n.3)).collect::<Vec<_>>()) } else { json!(clip::notes(&mono)) }) }
                 if cmd == "clip.midi" {
                     // Drums have hits but almost no steady tones.
                     let notes = clip::notes(&mono);

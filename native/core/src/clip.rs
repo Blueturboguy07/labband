@@ -290,7 +290,9 @@ pub fn key(x: &[f32]) -> Option<(i32, bool)> {
 }
 
 /// Writes a sung or played line as notes: start and length in seconds, note number, force 0..1.
-pub fn notes(x: &[f32]) -> Vec<(f64, f64, i32, f32)> {
+pub fn notes(x: &[f32]) -> Vec<(f64, f64, i32, f32)> { sung(x).into_iter().map(|n| (n.0, n.1, n.2, n.3)).collect() }
+/// The same, and behind each note the pitch that was really sung, with its part of a semitone (Retune).
+pub fn sung(x: &[f32]) -> Vec<(f64, f64, i32, f32, f64)> {
     const STEP: usize = 480;
     let mut ear = crate::pitch::Ear::new();
     // The detector answers late by about this many steps.
@@ -300,7 +302,9 @@ pub fn notes(x: &[f32]) -> Vec<(f64, f64, i32, f32)> {
         let (sung, _, voiced) = ear.hear(p);
         (voiced && loud > 0.006 && (20.0..110.0).contains(&sung)).then_some((sung, loud))
     }).collect();
-    let mut out: Vec<(f64, f64, i32, f32)> = vec![];
+    // Without the slide into the note and out of it, and without the ends of a vibrato.
+    let real = |a: usize, b: usize| { let cut = if b - a > 12 { 4 } else { 1 }; let mut p: Vec<f32> = list[a + cut..b - cut].iter().flatten().map(|s| s.0).collect(); p.sort_by(f32::total_cmp); let k = p.len() / 5; let p = &p[k..p.len() - k]; p.iter().map(|x| *x as f64).sum::<f64>() / p.len().max(1) as f64 };
+    let mut out: Vec<(f64, f64, i32, f32, f64)> = vec![];
     let mut i = 0;
     while i < list.len() {
         let Some((first, _)) = list[i] else { i += 1; continue };
@@ -316,8 +320,8 @@ pub fn notes(x: &[f32]) -> Vec<(f64, f64, i32, f32)> {
             let len = (end - i) as f64 * 0.01;
             let note = mid.round() as i32;
             match out.last_mut() {
-                Some(p) if p.2 == note && at - (p.0 + p.1) < 0.03 => p.1 = at + len - p.0,
-                _ => out.push((at, len, note, (0.35 + top * 2.5).min(1.0))),
+                Some(p) if p.2 == note && at - (p.0 + p.1) < 0.03 => { p.4 = (p.4 * p.1 + real(i, end) * len) / (p.1 + len); p.1 = at + len - p.0 }
+                _ => out.push((at, len, note, (0.35 + top * 2.5).min(1.0), real(i, end))),
             }
         }
         i = end.max(i + 1);

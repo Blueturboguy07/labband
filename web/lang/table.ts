@@ -1270,6 +1270,15 @@ Snap to Grid is On | Ajuste a la cuadrícula activado | Ajuste à grade ligado
 Snap to Grid is Off | Ajuste a la cuadrícula desactivado | Ajuste à grade desligado
 Segment #, * | Segmento #, * | Segmento #, *
 Reset Edits | Deshacer todo | Desfazer tudo
+Play Note | Oír la nota | Ouvir a nota
+No clear note | Sin nota clara | Sem nota clara
+To Key | A la tonalidad | Para o tom
+Cents | = | =
+* ct | = | =
+Semitone Down | Bajar un semitono | Descer um semitom
+Semitone Up | Subir un semitono | Subir um semitom
+Cent Down | Bajar un cent | Descer um cent
+Cent Up | Subir un cent | Subir um cent
 Introducing Retune | Conoce Retune | Conheça o Retune
 Correct your voice and audio recordings by hand. Choose a part of the sound and move its pitch up or down until the take is right. | Corrige a mano tu voz y tus grabaciones. Elige una parte del sonido y sube o baja el tono hasta que la toma quede bien. | Corrija à mão sua voz e suas gravações. Escolha uma parte do som e suba ou desça o tom até o take ficar certo.
 See How It Works | Ver cómo funciona | Ver como funciona
