@@ -195,14 +195,30 @@ fn ready(path: &Path, size: usize) -> Option<File> {
     let _ = file.set_modified(SystemTime::now());
     (&end == END).then_some(file)
 }
-/// Makes room for `need` more bytes: first the instruments that nobody used for the longest time go. What plays now stays good, because the phone keeps a file until its view ends.
-fn sweep(dir: &Path, need: u64) -> Res<()> {
-    let mut all: Vec<(SystemTime, u64, PathBuf)> = fs::read_dir(dir).map_err(fault)?.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "pcm")).filter_map(|f| { let m = f.metadata().ok()?; Some((m.modified().ok()?, m.len(), f.path())) }).collect();
+/// The files with plain numbers in this folder, with their pack: the one that nobody used for the longest time is the first.
+fn opened(dir: &Path) -> Vec<(SystemTime, u64, PathBuf)> {
+    let mut all: Vec<_> = fs::read_dir(dir).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "pcm")).filter_map(|f| { let m = f.metadata().ok()?; Some((m.modified().ok()?, m.len(), f.path())) }).collect();
     all.sort();
-    let mut sum: u64 = all.iter().map(|f| f.1).sum();
-    let tight = || disk::free(dir).is_some_and(|f| f < need + SPARE);
-    for (_, size, path) in all { if sum + need <= ROOM && !tight() { break } let _ = fs::remove_file(path); sum -= size }
-    if tight() { Err(FULL) } else { Ok(()) }
+    all
+}
+fn is_of(path: &Path, id: &str) -> bool { path.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&format!("{id}-"))) }
+/// So many of these files go, from the first one on, for `lack` bytes. Files of the open song (`kept`) stay. None = all others together are too little: then nothing goes.
+pub fn leaving(all: &[(SystemTime, u64, PathBuf)], kept: &[&str], lack: u64) -> Option<Vec<PathBuf>> {
+    let mut sum = 0;
+    let gone = all.iter().filter(|f| !kept.iter().any(|id| is_of(&f.2, id))).take_while(|f| { let more = sum < lack; if more { sum += f.1 } more }).map(|f| f.2.clone()).collect();
+    (sum >= lack).then_some(gone)
+}
+/// Makes room for `need` more bytes. A file that an instrument still has open keeps its room until the end of the instrument: `rest` ends those that the song does not have any more.
+fn sweep(dir: &Path, need: u64, kept: &[&str], rest: impl Fn()) -> Res<()> {
+    let lack = || disk::free(dir).map_or(0, |f| (need + SPARE).saturating_sub(f));
+    let all = opened(dir);
+    for path in leaving(&all, kept, lack()).ok_or(FULL)? { let _ = fs::remove_file(path); }
+    // The limit of all files together is not so strict: the instruments of the song stay.
+    let all = opened(dir);
+    let over = (all.iter().map(|f| f.1).sum::<u64>() + need).saturating_sub(ROOM);
+    for path in leaving(&all, kept, over).unwrap_or_default() { let _ = fs::remove_file(path); }
+    for _ in 0..60 { if lack() == 0 { return Ok(()) } rest(); std::thread::sleep(Duration::from_millis(50)) }
+    Err(FULL)
 }
 /// The first of these instruments (name and pack) that have room on the phone together. One that was here before needs none. The files of others may go, but not those that play (`played`): they keep their room until their end.
 pub fn fit<'a>(list: &[(&'a str, &Source)], dir: &Path, played: &[&str], most: u64) -> Vec<&'a str> {
@@ -213,7 +229,7 @@ pub fn fit<'a>(list: &[(&'a str, &Source)], dir: &Path, played: &[&str], most: u
         let (size, path) = (room(&zones), plain(dir, REAL.iter().find(|r| r.0 == *name).map_or("", |r| r.1), sign));
         if ready(&path, size).is_some() { (path, 0) } else { (PathBuf::new(), size as u64 * 2 + END.len() as u64) }
     }).collect();
-    let others: u64 = fs::read_dir(dir).into_iter().flatten().flatten().filter(|f| { let (path, name) = (f.path(), f.file_name()); path.extension().is_some_and(|e| e == "pcm") && !need.iter().any(|n| n.0 == path) && !played.iter().any(|id| name.to_string_lossy().starts_with(&format!("{id}-"))) }).filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
+    let others: u64 = opened(dir).iter().filter(|f| !need.iter().any(|n| n.0 == f.2) && !played.iter().any(|id| is_of(&f.2, id))).map(|f| f.1).sum();
     let mut left = disk::free(dir).map_or(ROOM, |f| (f + others).saturating_sub(SPARE)).min(ROOM).min(most);
     list.iter().zip(&need).filter(|(_, n)| { let good = n.1 <= left; if good { left -= n.1 } good }).map(|(l, _)| l.0).collect()
 }
@@ -234,8 +250,8 @@ impl Inst {
     pub fn notes(&self) -> Option<&Notes> { self.notes.get() }
     fn lock(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap_or_else(|p| p.into_inner()) }
     pub fn state(&self) -> State { *self.lock() }
-    /// Starts to load it, when nobody did. `again`: also after a fault, without a pause.
-    pub fn load(self: &Arc<Self>, from: Option<&Source>, cache: &Path, shared: &Arc<Shared>, again: bool) {
+    /// Starts to load it, when nobody did. `again`: also after a fault, without a pause. `rest`: see `sweep`.
+    pub fn load(self: &Arc<Self>, from: Option<&Source>, cache: &Path, shared: &Arc<Shared>, again: bool, rest: impl Fn() + Send + 'static) {
         {
             let mut s = self.lock();
             match *s { State::Loading | State::Ready => return, State::Failed(_, at) if !again && at.elapsed() < Duration::from_secs(30) => return, _ => {} }
@@ -247,7 +263,7 @@ impl Inst {
             // One after the other: each takes all free processors.
             static TURN: Mutex<()> = Mutex::new(());
             let turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
-            let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| from.ok_or(BROKEN).and_then(|f| me.make(&f, &cache)))).unwrap_or(Err(BROKEN));
+            let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| from.ok_or(BROKEN).and_then(|f| me.make(&f, &cache, &shared, &rest)))).unwrap_or(Err(BROKEN));
             me.end(made.as_ref().map(|_| ()).map_err(|e| *e), &shared);
             // The person plays already. Only a file that is safe on the disk gets its name.
             if let Ok(Some((file, half, path))) = made { if file.sync_data().is_err() || fs::rename(&half, path).is_err() { let _ = fs::remove_file(half); } }
@@ -268,7 +284,7 @@ impl Inst {
         match *s { State::Ready => Ok(()), State::Failed(e, _) => Err(e.into()), _ => Err(BROKEN.into()) }
     }
     /// Gives the new file, its name for now and its name later. None = the file was there.
-    fn make(&self, from: &Source, cache: &Path) -> Res<Option<(File, PathBuf, PathBuf)>> {
+    fn make(&self, from: &Source, cache: &Path, shared: &Shared, rest: impl Fn()) -> Res<Option<(File, PathBuf, PathBuf)>> {
         CURVE.get_or_init(curve);
         let (pack, _, mut zones, sign) = header(from)?;
         let size = room(&zones);
@@ -277,7 +293,8 @@ impl Inst {
         let path = plain(cache, self.id, sign);
         if let Some(file) = ready(&path, size) { self.open(&file, zones)?; return Ok(None) }
         for f in fs::read_dir(cache).map_err(fault)?.flatten() { if f.file_name().to_string_lossy().strip_suffix(".pcm").and_then(|n| n.rsplit_once('-')).is_some_and(|n| n.0 == self.id) { let _ = fs::remove_file(f.path()); } }
-        sweep(cache, size as u64 * 2)?;
+        let kept = shared.kept.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        sweep(cache, size as u64 * 2, &kept, rest)?;
         static COUNT: AtomicU64 = AtomicU64::new(0);
         let half = cache.join(format!("{}-{}.half", self.id, COUNT.fetch_add(1, Relaxed)));
         let made = || -> Res<File> {

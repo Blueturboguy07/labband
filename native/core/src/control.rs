@@ -109,6 +109,8 @@ struct Control {
     cache: PathBuf,
     insts: HashMap<&'static str, Arc<Inst>>,
     turn: u64,
+    /// The turn of the newest song.
+    song_turn: u64,
     writer: Option<Writer>,
     monitor: bool,
     headphones: bool, bluetooth: bool, route: String,
@@ -150,7 +152,7 @@ impl Engine {
         let (trash, returns) = RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
         let mut control = Control {
-            dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), todo: None, sounds: HashMap::new(), packs: HashMap::new(), cache: dir.join("sounds"), insts: HashMap::new(), turn: 0, writer: None,
+            dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), todo: None, sounds: HashMap::new(), packs: HashMap::new(), cache: dir.join("sounds"), insts: HashMap::new(), turn: 0, song_turn: 0, writer: None,
             monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, out_ms: None, measured_ms: None, measured_at: None, own_ms: None, own_at: None, delays: Default::default(), path: String::new(), fits: true, asked: vec![], round: true, measured_key: String::new(), offset_ms: 0.0, notice: None, serial: 0, prints: Prints::default(), me: Weak::new(),
         };
         control.load();
@@ -561,7 +563,9 @@ impl Control {
         idle.sort();
         for (_, k, n) in idle { if total <= KEEP { break } self.clips.remove(&k); total -= n }
         let turn = self.turn;
-        self.sounds.retain(|_, (_, used)| *used + 40 > turn);
+        // A real instrument keeps much room on the phone, so it goes with its last track.
+        let song = self.song_turn;
+        self.sounds.retain(|_, (s, used)| *used + 40 > turn && (*used >= song || !matches!(**s, Sound::Real { .. })));
         // One of them is this map.
         self.insts.retain(|_, i| Arc::strong_count(i) > 1 || matches!(i.state(), State::Failed(..)));
     }
@@ -615,7 +619,8 @@ impl Control {
             self.warm.start(&self.shared);
             i
         } };
-        i.load(self.packs.get(id), &self.cache, &self.shared, again);
+        let me = self.me.clone();
+        i.load(self.packs.get(id), &self.cache, &self.shared, again, move || if let Some(c) = me.upgrade() { if let Ok(mut c) = c.try_lock() { c.collect(); c.tidy_after_preview() } });
         Some(i)
     }
     /// The real instruments of the tracks that somebody hears, or only of this track. `again`: after a fault each of them tries to load again.
@@ -769,6 +774,8 @@ impl Control {
     /// `scale`: the song is faster or slower now, and the place in it goes on at the same sound.
     fn set_song(&mut self, v: Value, scale: f64) -> Res<()> {
         self.turn += 1;
+        self.song_turn = self.turn;
+        *self.shared.kept.lock().unwrap_or_else(|p| p.into_inner()) = REAL.iter().filter(|r| list(&v["tracks"]).iter().any(|t| wanted(&t["sound"]) == Some(r.0))).map(|r| r.1).collect();
         let before = std::mem::take(&mut self.prints.wants);
         let other = |c: &Self| !c.shapes.is_empty() && !list(&v["tracks"]).iter().any(|t| c.shapes.contains_key(&hash(t["id"].as_str().unwrap_or(""))));
         // Another song: it has to show first that it is too much for this phone.

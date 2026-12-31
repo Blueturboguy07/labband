@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::*};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use studio_core::sampler::{between, Inst, Source, REAL};
+use studio_core::sampler::{between, leaving, Inst, Source, REAL};
 use studio_core::synth::{patch, play, real, Hit, Sound, Voices, REAL_DIALS};
 use studio_core::{encode, wav, Engine};
 
@@ -54,7 +54,7 @@ fn tones(low: i32, high: i32) -> Vec<Rec> {
         Rec { keys: [k, k + 2], root: 69.0 + 12.0 * (f / 440.0).log2(), vels: [1, 127], x: (0..36_000).map(|i| (i as f64 * f / 48_000.0 * TAU).sin() as f32 * 0.5).collect(), right: 1.0, round: Some((24_000, 28_800)), release: 300.0, gain: 0.0 }
     }).collect()
 }
-fn loaded(name: &str, from: &Source, cache: &Path) -> Arc<Inst> { let i = Arc::new(Inst::new(name).unwrap()); i.load(Some(from), cache, &Default::default(), false); i.wait().unwrap(); i }
+fn loaded(name: &str, from: &Source, cache: &Path) -> Arc<Inst> { let i = Arc::new(Inst::new(name).unwrap()); i.load(Some(from), cache, &Default::default(), false, || ()); i.wait().unwrap(); i }
 fn sound(i: &Arc<Inst>, v: &[f32]) -> Sound { Sound::Real { inst: i.clone(), patch: real(v), machine: false } }
 fn left(x: &[f32]) -> Vec<f32> { x.iter().step_by(2).copied().collect() }
 fn top(x: &[f32]) -> f32 { x.iter().fold(0.0, |a, s| a.max(s.abs())) }
@@ -345,6 +345,39 @@ fn a_lost_instrument_is_never_silent_without_a_word() {
     p.sounds();
     assert_eq!(p.export()["ok"], true);
     assert_eq!(p.load("Real Grand Piano")["ready"], true);
+}
+
+/// Before, one instrument without room on the phone took the files of all others away, also those of the open song.
+#[test]
+fn a_full_phone_loses_only_what_it_must() {
+    let at = |s: u64| std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(s);
+    let all = [(at(1), 40, "real-harp-01.pcm"), (at(2), 30, "real-violin-02.pcm"), (at(3), 20, "real-violins-03.pcm"), (at(4), 10, "real-flute-04.pcm")].map(|(t, n, f)| (t, n, PathBuf::from("/x").join(f)));
+    let names = |kept: &[&str], lack| leaving(&all, kept, lack).map(|l| l.iter().map(|p| p.file_name().unwrap().to_string_lossy().split_once("-0").unwrap().0.to_string()).collect::<Vec<_>>().join(" "));
+    assert_eq!(names(&[], 0).as_deref(), Some(""), "there is room");
+    assert_eq!(names(&[], 41).as_deref(), Some("real-harp real-violin"), "the oldest ones, and no more");
+    assert_eq!(names(&["real-harp", "real-violin"], 5).as_deref(), Some("real-violins"), "the song keeps its own");
+    assert_eq!((names(&["real-harp"], 60).as_deref(), names(&["real-harp"], 61)), (Some("real-violin real-violins real-flute"), None), "too little: nothing goes");
+}
+
+/// An instrument that no track has any more ends, so that its file can go. The files of the song stay when the phone asks for room.
+#[test]
+fn the_instrument_of_another_song_ends() {
+    let p = Phone::new("other");
+    for id in ["real-grand", "real-harp"] { pack(&p.dir.join("packs"), id, "", &tones(57, 63)); }
+    p.sounds();
+    let one = |name: &str| song(vec![track("a", json!({"k": "keys", "inst": name}), json!([[0.0, 1.0, 60, 0.8]]))], 1.0);
+    p.set(&one("Real Grand Piano"));
+    p.load("Real Grand Piano");
+    let limit = Instant::now() + Duration::from_secs(20);
+    while p.files().iter().any(|f| f.ends_with(".half")) { assert!(Instant::now() < limit); std::thread::sleep(Duration::from_millis(5)) }
+    std::fs::remove_file(p.dir.join("cache").join(&p.files()[0])).unwrap();
+    // The next song. After it, nobody has the piano open: it must be made again.
+    for _ in 0..2 { p.set(&one("Real Harp")); p.hear(0.05); }
+    p.cmd(json!({"cmd": "sounds.list"}));
+    p.set(&one("Real Harp"));
+    p.load("Real Harp");
+    p.load("Real Grand Piano");
+    while p.files().iter().filter(|f| f.ends_with(".pcm")).count() < 2 { assert!(Instant::now() < limit, "{:?}", p.files()); std::thread::sleep(Duration::from_millis(5)) }
 }
 
 /// The phone may empty the cache folder at any time, and an app that stops leaves half a file.

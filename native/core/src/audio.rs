@@ -7,7 +7,7 @@ use crate::song::{Master, Now, Plan, Strip, Swap};
 use crate::synth::{Clip, Hit};
 use rtrb::{Consumer, Producer};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::*};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Default)]
 pub struct Shared {
@@ -34,6 +34,8 @@ pub struct Shared {
     pub loading: AtomicU32,
     pub missing: AtomicU32,
     pub full: AtomicBool,
+    /// The packs of the real instruments in the open song. Their files stay on the phone.
+    pub kept: Mutex<Vec<&'static str>>,
     pub xruns: AtomicU32,
     /// The microphone gives two sides now (`Audio::right`), and the next take gets both.
     pub wide: AtomicBool,
