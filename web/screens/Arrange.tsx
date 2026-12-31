@@ -205,7 +205,7 @@ export function Arrange() {
           {group && <i className="group" style={{ left: group.from * px, width: (group.to - group.from) * px, top: tops[group.top], height: tops[group.low] + laneHeight(p.tracks[group.low]) - tops[group.top] }} />}
           {p.tracks.map((t, i) => <Lane key={t.id} t={t} off={grey(i)} top={tops[i]} rows={takeRows(t)} px={px} sel={p.selectedRegion} also={also} rowAt={rowAt} />)}
         </div></div>
-        {!mixer && p.tracks.map((t, i) => takeRows(t) > 0 && <TakesBar key={t.id} id={t.id} top={tops[i] + rowSize(t) + 3} />)}
+        {!mixer && p.tracks.map((t, i) => takeRows(t) > 0 && <TakesBar key={t.id} id={t.id} top={tops[i] + laneHeight(t)} n={takeRows(t)} />)}
         <div ref={layer} className={['mixlayer', mixer && 'open', far && 'far'].filter(Boolean).join(' ')} style={{ height: rows + foot, minHeight: '100%', transform: `translateX(${mixer ? 0 : away}px)` }} onPointerDown={pull} onClick={e => { if (mixer) e.stopPropagation() }}>
           {p.tracks.map((t, i) => <div key={t.id} className="mixrow" onPointerDownCapture={e => lift(e, t.id)}><Card t={t} n={i + 1} sel={t.id === p.selectedTrack} off={off[i]} tip={i ? null : tip} />{takeRows(t) > 0 && <div style={colorVar(t, off[i])} className={t.id === p.selectedTrack ? 'tk-side sel' : 'tk-side'}><TakeNumbers n={takeRows(t)} /></div>}</div>)}
           <div style={{ position: 'relative', height: foot }}>

@@ -241,6 +241,7 @@ Delete this project? | ¿Eliminar este proyecto? | Excluir este projeto?
 Project deleted | Proyecto eliminado | Projeto excluído
 Delete | Eliminar | Excluir
 Delete * | Eliminar * | Excluir *
+Delete “*”? | ¿Eliminar “*”? | Excluir “*”?
 Edit | Editar | Editar
 Cover | Portada | Capa
 Edit Cover | Editar portada | Editar capa

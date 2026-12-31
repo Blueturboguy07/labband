@@ -1,7 +1,7 @@
 // Full pages: instruments and drum kits, sampler kits, looper packs, sounds, beats, palette.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { BugButton, Dialog, DialogButtons, Field, Menu, Sheet } from '../../ui'
+import { Ask, BugButton, Dialog, DialogButtons, Field, Menu, Sheet } from '../../ui'
 import { say } from '../../device'
 import { similar, type Like } from './similar'
 import { useBack } from '../../feel'
@@ -72,6 +72,7 @@ const BPMS: Record<string, [number, number]> = { 'Under 90': [0, 89], '90 - 119'
 /** Sampler kits and looper packs. */
 export function KitPage({ looper, back, pick }: { looper?: boolean; back: () => void; pick: (name: string, pads?: (Pad | null)[]) => void }) {
   const [mine, setMine] = useState(false), [find, setFind] = useState<string | null>(null), [f, setF] = useState(NONE), [open, setOpen] = useState<null | 'Genre' | 'Character' | 'Key' | 'BPM'>(null), kits = shelf.use(s => (s.extra.kits ?? []) as MyKit[]), favs = shelf.use(s => s.favs)
+  const [dots, setDots] = useState<{ kit: MyKit; left: number; top: number } | null>(null), [gone, setGone] = useState<MyKit | null>(null), keepIt = () => setGone(null) // the three dots of an own kit, and the question before it goes
   const all = looper ? PACK_LIST : KIT_LIST, slot = looper ? 'packs' : 'samplerKits', q = find ?? '', one = (i: number) => [...new Set(all.map(p => String(p[i])))]
   const list = all.filter(p => has(q, p[0], p[3]) && (!f.Genre || p[3] === f.Genre) && (!f.Character || p[4] === f.Character) && (!f.Key || p[2] === f.Key) && (!f.BPM || p[1] >= BPMS[f.BPM][0] && p[1] <= BPMS[f.BPM][1]) && (f.kind !== 'recent' || recent(slot).includes(p[0])) && (f.kind !== 'star' || favs.includes(p[0])))
   const flat = q || Object.values(f).some(Boolean), take = (n: string) => { remember(slot, n); pick(n) }
@@ -88,7 +89,7 @@ export function KitPage({ looper, back, pick }: { looper?: boolean; back: () => 
       {([['recent', 'history', 'Recently used'], ['star', 'star', 'Favorites']] as const).map(([k, ic, label]) => <button key={k} style={{ width: 38 }} aria-label={label} aria-pressed={f.kind === k} className={f.kind === k ? 'on' : ''} onClick={() => setF({ ...f, kind: f.kind === k ? '' : k })}><I n={ic} s={20} fill={k === 'star'} /></button>)}
       {(['Genre', 'Character', 'Key', 'BPM'] as const).map(l => <button key={l} style={{ padding: '0 14px' }} aria-label={l} aria-pressed={!!f[l]} className={f[l] ? 'on' : ''} onClick={() => setOpen(l)}>{f[l] || l}</button>)}</div></div>}
     {mine ? kits.length ? <div className="bx-scroll bx-mid" style={{ position: 'absolute', left: 0, right: 0, top: 60, bottom: 0 }}>{kits.map(k => <div key={k.name} className="bx-kit violet tall" role="button" aria-label={own(k.name)} onClick={() => pick(k.name, k.pads)}><T x={16} y={20} h={22} s={16}>{own(k.name)}</T><T x={16} y={45} h={15} s={11}>{`${k.pads.filter(Boolean).length} pads`}</T>
-      <button aria-label={`Delete ${own(k.name)}`} style={{ position: 'absolute', right: 6, top: 16, width: 48, height: 48 }} onClick={e => { e.stopPropagation(); shelf.set({ extra: { ...shelf.get().extra, kits: kits.filter(x => x !== k) } }) }}><I n="trash" s={20} /></button></div>)}</div> : <Nothing text="No saved kits yet" />
+      <button aria-label={`View More, ${own(k.name)}`} style={{ position: 'absolute', right: 6, top: 16, width: 48, height: 48 }} onClick={e => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); setDots({ kit: k, left: b.right - 186, top: b.top + 32 }) }}><I n="dots" s={20} /></button></div>)}</div> : <Nothing text="No saved kits yet" />
       : <div className="bx-scroll bx-mid" style={{ position: 'absolute', left: 0, right: 0, top: 106, bottom: 0 }}>
         {flat ? list.length ? list.map(Row) : <Nothing text="No packs found" /> : <>
           <h3 style={{ marginTop: looper ? 0 : 8 }}>{looper ? 'Trap & Hip Hop Packs' : 'Urban Beats & Vibes'}</h3>
@@ -96,6 +97,8 @@ export function KitPage({ looper, back, pick }: { looper?: boolean; back: () => 
           <h3 style={{ marginTop: 18 }}>{looper ? 'All Packs' : 'All Kits'}</h3>
           {all.map(Row)}</>}
       </div>}
+    {dots && createPortal(<div className="bx-over"><Menu left={dots.left} top={dots.top} onClose={() => setDots(null)} items={[{ label: 'Delete', danger: true, run: () => setGone(dots.kit) }]} /></div>, document.querySelector('.app') ?? document.body)}
+    {gone && <Ask title={`Delete “${own(gone.name)}”?`} text="You won’t be able to undo this action." onClose={keepIt} buttons={[['Cancel', keepIt], ['Delete', () => { keepIt(); shelf.set({ extra: { ...shelf.get().extra, kits: kits.filter(x => x !== gone) } }) }, true]]} />}
     {open && <Sheet top={874 - 110 - options.length * 48} onClose={() => setOpen(null)}><span className="t bx-title" style={{ top: 14 }}>{open}</span><div className="bx-patlist" style={{ top: 62 }}>{options.map(o => <button key={o} onClick={() => { setF({ ...f, [open]: f[open] === o ? '' : o }); setOpen(null) }}><span className="t" style={{ left: 16 }}>{o}</span>{f[open] === o && <span className="now"><I n="check" s={16} /></span>}</button>)}</div></Sheet>}
   </Page>
 }

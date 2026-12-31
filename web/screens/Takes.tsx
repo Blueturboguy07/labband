@@ -26,9 +26,10 @@ export function TakeLane({ t, px, top }: { t: Track; px: number; top: number }) 
 }
 /** The numbers of the takes at the left edge. */
 export const TakeNumbers = ({ n }: { n: number }) => <div className="tk-nums" style={{ height: n * TAKE }}>{Array.from({ length: n }, (_, i) => <b key={i} style={{ top: i * TAKE + 8 }}>{i + 1}</b>)}</div>
-export const TakesBar = ({ id, top }: { id: string; top: number }) => <div className="tk-bar" style={{ top }}>
+/** The bar under the takes. Rows that fill more than half of the screen push that place out of sight. Then the bar stays above the round button, so a person sees what the numbers are and how they go away (report 5dd4c773). */
+export const TakesBar = ({ id, top, n }: { id: string; top: number; n: number }) => <div className="tk-foot" style={{ top, height: n * TAKE + 31 }}><div className={n * TAKE > innerHeight / 2 ? 'tk-bar stay' : 'tk-bar'}>
   <button onClick={e => { e.stopPropagation(); ui.set({ slot: 'takes' }) }}><Icon name="lines" size={16} /><span className="t">Takes</span><Icon name="info" size={15} /></button>
-  <button aria-label="Hide Takes" onClick={e => { e.stopPropagation(); showTakes(id, false) }}><Icon name="close" size={16} /></button></div>
+  <button aria-label="Hide Takes" onClick={e => { e.stopPropagation(); showTakes(id, false) }}><Icon name="close" size={16} /></button></div></div>
 
 const PAGES = [
   ['About Takes', 'Takes are multiple recordings of the same section. Edit and combine your favorite takes for the perfect recording.', 'See How It Works'],

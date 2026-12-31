@@ -10,7 +10,7 @@ const none = () => {}, page = new EventTarget(), box = new Map<string, string>()
 const padAt = (x: number) => ({ closest: (s: string) => s === '[data-pad]' && x >= 0 ? { dataset: { pad: String(Math.floor(x / 100)) } } : null })
 const on = { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), dispatchEvent: page.dispatchEvent.bind(page) }
 class Pointer extends Event { pointerId: number; constructor(type: string, how: { pointerId: number }) { super(type); this.pointerId = how.pointerId } }
-Object.assign(globalThis, on, { PointerEvent: Pointer, window: globalThis, innerWidth: 411, innerHeight: 800, location: { hash: '' }, document: { ...on, hidden: false, elementFromPoint: padAt, querySelector: () => ({ getBoundingClientRect: () => ({ width: 411 }) }) }, matchMedia: () => ({ matches: false, ...on }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
+Object.assign(globalThis, on, { PointerEvent: Pointer, window: globalThis, innerWidth: 411, innerHeight: 800, location: { hash: '' }, document: { ...on, hidden: false, elementFromPoint: padAt, querySelector: () => ({ nodeType: 1, getBoundingClientRect: () => ({ width: 411 }) }) }, matchMedia: () => ({ matches: false, ...on }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
 const [store, { engine }, song, view, pads] = await Promise.all(['/store.ts', '/engine.ts', '/packs/beats/song.ts', '/packs/beats/state.tsx', '/packs/beats/pads.tsx'].map(f => vite.ssrLoadModule(f))), { project, ui, shelf, undo } = store, { bx } = view
@@ -175,6 +175,29 @@ await check('My Kits after an instrument was used', async () => {
   shelf.set({ extra: { kits: [{ name: 'My Kit', pads: [song.newPad('One')] }] } })
   for (let i = 0; i < 21; i++) use(i)
   is.deepEqual(mine(), ['My Kit'], 'the own kit stays, also after 21 instruments')
+})
+
+// Report 9573e574: one tap on the trash took a saved kit away for ever. Now its three dots have Delete, and a question with its name comes first.
+await check('a saved kit goes only after the question', async () => {
+  const { KitPage } = await vite.ssrLoadModule('/packs/beats/browse.tsx'), pads = [song.newPad('One')], loaded: string[] = []
+  shelf.set({ extra: { kits: [{ name: 'Night', pads }, { name: 'Day', pads }] } })
+  // A menu is drawn in another place of the page: its elements stand in `children` of the portal.
+  const p = open(() => KitPage({ back: none, pick: (n: string) => loaded.push(n) })), under = (e: any): any[] => Array.isArray(e) ? e.flatMap(under) : e?.props ? [e, ...under(e.props.children)] : e?.children ? under(e.children) : []
+  const find = (f: (e: any) => boolean) => under(p.draw()).find(f), part = (name: string) => find(e => e.type?.name === name), kits = () => shelf.get().extra.kits.map((k: any) => k.name)
+  const answer = (label: string) => part('Ask').props.buttons.find((b: any) => b[0] === label)[1]()
+  const dots = () => find(e => e.type === 'button' && /Night/.test(e.props['aria-label'])).props.onClick({ stopPropagation: none, currentTarget: { getBoundingClientRect: () => ({ right: 389, top: 134 }) } })
+  find(e => e.props.children === 'My Kits').props.onClick(); dots()
+  is.deepEqual(kits(), ['Night', 'Day'], 'the first tap takes nothing away'); is.deepEqual(part('Menu').props.items.map((i: any) => i.label), ['Delete'])
+  const del = () => { const m = part('Menu').props; m.onClose(); m.items[0].run() }
+  del(); is.deepEqual([part('Ask').props.title, kits()], ['Delete “Night”?', ['Night', 'Day']]); answer('Cancel'); is.deepEqual([part('Ask'), part('Menu'), kits()], [undefined, undefined, ['Night', 'Day']])
+  dots(); del(); answer('Delete'); is.deepEqual([part('Ask'), kits(), loaded], [undefined, ['Day'], []])
+})
+
+// Report 5dd4c773: 16 takes filled the screen, and the bar that says "Takes" and puts them away was below it.
+await check('the bar of many takes stays on the screen', async () => {
+  const { TakesBar } = await vite.ssrLoadModule('/screens/Takes.tsx'), bar = (n: number) => all(TakesBar({ id: 'a', top: 84, n })).map(e => e.props.className).find(c => /^tk-bar/.test(c))
+  is.deepEqual([bar(2), bar(17)], ['tk-bar', 'tk-bar stay'], 'a few takes have it under their rows, as in BandLab')
+  is.match(readFileSync(`${import.meta.dirname}/screens/screens.css`, 'utf8'), /\.tk-bar\.stay \{ position: sticky; bottom: \d+px; \}/)
 })
 
 // Reports cd57fc98 and 4f533c6d: a box to choose notes, a velocity that follows the finger, a grid that gets finer with the zoom. All as measured in BandLab.
