@@ -2,6 +2,7 @@
 // There is no page here: a component runs with small hooks, and its handlers get the events of the fingers.
 import { strict as is } from 'node:assert'
 import * as React from 'react'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'vite'
 
 const none = () => {}, page = new EventTarget(), box = new Map<string, string>()
@@ -199,7 +200,7 @@ await check('the note editor: box, velocity, zoom and Snap', async () => {
   const tap = (px: number, py: number) => get().field.props.onClick({ clientX: px, clientY: py })
   tap(x(3), top); tap(x(2.6), y(74)); is.deepEqual(notes().at(-1), [2.5, .25, 74, .3], 'a new note has the last velocity')
   // The middle of the two fingers is at beat 0, so beat 0 stays there.
-  const pinch = (from: number, to: number) => { down(1, 34 - from / 2, 300); down(2, 34 + from / 2, 300); go('move', 2, 34 - from / 2 + to, 300); go('up', 2, 34, 300); go('up', 1, 34 - from / 2, 300) }
+  const pinch = (from: number, to: number) => { down(1, 34 - from / 2, 300); down(2, 34 + from / 2, 300); go('move', 1, 34 - to / 2, 300); go('move', 2, 34 + to / 2, 300); go('up', 2, 34 + to / 2, 300); go('up', 1, 34 - to / 2, 300) }
   pinch(100, 900); fresh([0, 60]); tap(34 + 256 * .7, y(70)); is.deepEqual(notes().at(-1).slice(0, 2), [.625, .25], 'at the largest zoom the grid is 1/32')
   project.set({ snap: false }); tap(34 + 256 * .9, y(68)); is.equal(+notes().at(-1)[0].toFixed(3), .9, 'without Snap a note begins at the finger'); project.set({ snap: true })
   pinch(900, 34); fresh([0, 60]); tap(34 + 32 * 2.8, y(70)); is.deepEqual(notes().at(-1).slice(0, 2), [2, .5], 'at the smallest zoom it is one beat')
@@ -207,6 +208,35 @@ await check('the note editor: box, velocity, zoom and Snap', async () => {
   const after = 34 + 32 * 1.25, pull = (px: number) => { fresh([1, 70]); down(1, px, y(70)); for (const by of [16, 32]) go('move', 1, px + by, y(70)); go('up', 1, px + 32, y(70)); return notes()[0].slice(0, 2) }
   is.deepEqual([pull(after + 12), pull(after + 16)], [[1, 1], [1, .25]], 'the end of a short note'); tap(after + 12, y(70)); is.equal(notes().length, 2)
   c.close()
+})
+
+// Report bf332a5d: the zoom of the note editor jumped. The notes got their new place one picture before their new width, and at the end the first finger put them back to the place from before the zoom.
+await check('two fingers zoom: what is between them stays there, and nothing jumps at the end', async () => {
+  const [{ NoteEditor }, { timeline }] = await Promise.all(['/packs/beats/notes.tsx', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), wait = (ms: number) => new Promise(r => setTimeout(r, ms)), { clock } = store
+  start(); song.newKeys('Saw'); project.set({ snap: false }); clock.set(4) // beat 8 is in the middle, at 234 px
+  const at = track(), fresh = () => store.editTrack(at.id, { regions: [{ id: 'r', start: 0, dur: 16, wave: 'silent', notes: [{ t: 8, d: 1, m: 60, v: .8 }] }] })
+  fresh(); project.set({ past: [] })
+  const node = { clientWidth: 434, clientHeight: 640, style: {}, className: '', getBoundingClientRect: () => ({ left: 0, top: 0, width: 434 }) }, c = open(() => NoteEditor({ t: track(), low: 0, high: 127 }), node), field = () => all(c.draw()).find(e => e.props.className === 'bx-midi').props
+  const e = (px: number, py = 100) => ({ clientY: py, isPrimary: true, stopPropagation: none }), down = (id: number, px: number, py?: number) => field().onPointerDown(finger('pointerdown', id, px, performance.now(), e(px, py))), go = (type: string, id: number, px: number, py?: number) => page.dispatchEvent(finger(`pointer${type}`, id, px, performance.now(), e(px, py)))
+  /** The beat at this place, from a new note there. */
+  const beatAt = (px: number) => { fresh(); field().onClick({ clientX: px, clientY: 100 }); return +track().regions[0].notes.at(-1).t.toFixed(3) }
+  down(1, 134); down(2, 334); go('move', 1, 94); go('move', 2, 494); await wait(40)
+  is.equal(beatAt(294), 8, 'the middle of the fingers went from 234 to 294, and beat 8 with it')
+  go('up', 2, 494); go('move', 1, 99); is.equal(beatAt(299), 8, 'one finger goes on from there')
+  await wait(8); go('move', 1, 119); await wait(8); go('move', 1, 139); go('up', 1, 139); await wait(60); is.equal(beatAt(339), 8, 'no slide after a zoom')
+  down(1, 134, 100); down(2, 134, 300); go('move', 2, 134, 200); go('up', 2, 134, 200); go('up', 1, 134); is.equal(+(beatAt(234) - beatAt(134)).toFixed(3), +(100 / 128).toFixed(3), 'one finger above the other: half the distance, half the width')
+  // The row of the note is in the middle of the page. A second finger puts the note back.
+  fresh(); project.set({ past: [] }); const before = track().regions[0].notes, x = 134 + (8 - beatAt(134)) * 128 + 20; fresh(); project.set({ past: [] })
+  down(1, x, 320); go('move', 1, x + 30, 320); is.notEqual(track().regions[0].notes[0].t, 8, 'one finger moves the note')
+  down(2, x + 100, 320); go('move', 1, x - 60, 320); go('up', 1, x - 60, 320); go('up', 2, x + 100, 320); is.deepEqual([track().regions[0].notes, project.get().past.length], [before, 0])
+  c.close()
+  is.match(readFileSync('web/packs/beats/notes.tsx', 'utf8'), /flushSync\(\(\) => \{ setWide\(.*paint\(\) \}\)/, 'the width and the place come in one picture')
+  // The song: the play line is the fixed place. The zoom begins without a jump, and the song does not slide on.
+  clock.set(20); ui.set({ zoom: 1 })
+  const touch = (id: number, px: number) => timeline.onPointerDown(finger('pointerdown', id, px, performance.now(), { target: { closest: () => null } }))
+  touch(1, 100); touch(2, 200); send('move', 2, 211); await wait(40); is.ok(ui.get().zoom > 1 && ui.get().zoom < 1.02, `the first step: ${ui.get().zoom}`)
+  send('move', 2, 320); await wait(40); is.equal(ui.get().zoom, 2); send('up', 2, 320)
+  for (const px of [96, 92, 88]) { await wait(8); send('move', 1, px) } send('up', 1, 88); const there = clock.get(); await wait(60); is.equal(clock.get(), there, 'the song stands still')
 })
 
 // Report 4f533c6d: a double tap on a region opens its big page. Report 1881c4bc: Save without a change.

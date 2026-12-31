@@ -40,7 +40,7 @@ export function useWindow(pps: number): [number, number] {
 // Fingers on the time axis
 let stopFling = () => {}
 const fingers = new Map<number, { x: number; y: number }>()
-let mode: 'off' | 'wait' | 'pan' | 'pinch' | 'dead' = 'off', x0 = 0, y0 = 0, from = 0, d0 = 0, zoom0 = 1, still2 = true, down2 = 0, lastTap2 = 0
+let mode: 'off' | 'wait' | 'pan' | 'pinch' | 'dead' = 'off', x0 = 0, y0 = 0, from = 0, d0 = 0, zoom0 = 1, still2 = true, slides = true, wider = 0, down2 = 0, lastTap2 = 0
 let path: [number, number][] = []
 const span = () => { const [a, b] = [...fingers.values()]; return Math.max(24, Math.hypot(a.x - b.x, a.y - b.y)) }
 export const pps = () => PPS / 120 * project.get().tempo * ui.get().zoom
@@ -59,14 +59,17 @@ export const release = () => {
 /** The song moves only after 20 px, so a tap on a region stays a tap. */
 const PAN = 20
 function anchor(x: number, y: number) { x0 = x; y0 = y; from = clock.get(); path = [[performance.now(), x]] }
+const zoom = () => { wider = 0; ui.set({ zoom: Math.min(8, Math.max(.15, zoom0 * span() / d0)) }) }
 function onMove(e: PointerEvent) {
   const f = fingers.get(e.pointerId)
   if (!f) return
   f.x = e.clientX; f.y = e.clientY
   if (mode === 'pinch' && fingers.size > 1) {
     const d = span()
-    if (Math.abs(d - d0) > 10) still2 = false
-    if (!still2) ui.set({ zoom: Math.min(8, Math.max(.15, zoom0 * d / d0)) })
+    // The zoom begins after these 10 px and without them. With them, the song jumped at the first step.
+    if (still2 && Math.abs(d - d0) > 10) { still2 = false; d0 += Math.sign(d - d0) * 10 }
+    // Both fingers move before a picture: one step for both.
+    if (!still2) wider ||= requestAnimationFrame(zoom)
     return
   }
   if (mode === 'wait') {
@@ -87,6 +90,7 @@ function onMove(e: PointerEvent) {
   }
 }
 function onUp(e: PointerEvent) {
+  if (wider) { cancelAnimationFrame(wider); zoom() }
   if (!fingers.delete(e.pointerId)) return
   if (mode === 'pinch' && fingers.size === 1) {
     muteClick()
@@ -101,7 +105,7 @@ function onUp(e: PointerEvent) {
   for (const t of ['pointerup', 'pointercancel']) window.removeEventListener(t, onUp as EventListener)
   window.removeEventListener('pointermove', onMove)
   if (mode === 'pan') {
-    const now = performance.now(), [t, x] = path[0], v = now - path.at(-1)![0] > 60 || e.type !== 'pointerup' ? 0 : (e.clientX - x) / Math.max(8, now - t)
+    const now = performance.now(), [t, x] = path[0], v = !slides || now - path.at(-1)![0] > 60 || e.type !== 'pointerup' ? 0 : (e.clientX - x) / Math.max(8, now - t)
     stopFling = fling(v, dx => { const t = clock.get() - dx / pps(); if (free()) scrub(t); return t > 0 && free() }, release)
   }
   mode = 'off'
@@ -119,8 +123,9 @@ export const timeline = {
       for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, onUp as EventListener)
     }
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    if (fingers.size === 1) { mode = 'wait'; anchor(e.clientX, e.clientY) }
-    if (fingers.size === 2) { mode = 'pinch'; d0 = span(); zoom0 = ui.get().zoom; still2 = true; down2 = performance.now() }
+    if (fingers.size === 1) { mode = 'wait'; slides = true; anchor(e.clientX, e.clientY) }
+    // The finger that stays after a pinch moves the song, but the song does not slide on.
+    if (fingers.size === 2) { mode = 'pinch'; slides = false; d0 = span(); zoom0 = ui.get().zoom; still2 = true; down2 = performance.now() }
   },
   onWheel(e: React.WheelEvent) {
     if (e.ctrlKey) ui.set({ zoom: Math.min(8, Math.max(.15, ui.get().zoom * Math.exp(-e.deltaY / 200))) })
