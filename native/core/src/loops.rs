@@ -246,13 +246,7 @@ pub fn example(kind: &str, name: &str, tempo: f64, key: Key, genre: &str) -> Cli
     match kind {
         // The tuner says "in tune".
         "ding" => level((0..24_000).flat_map(|i| { let t = i as f32 / FS; let y = (sine(1318.5 * t) + if t > 0.09 { sine(1975.5 * t) } else { 0.0 }) * (-t * 9.0).exp() * (t * 400.0).min(1.0); [y, y] }).collect(), 0.35),
-        "drums" => {
-            let step = 60.0 / 96.0 / 4.0;
-            let rows: [(usize, &str); 5] = [(0, "x------x--x-----x-x----x--x-----"), (2, "----x-------x-------x-------x--x"), (6, "x-x-x-x-x-x-x-x-x-x-x-xxx-x-x-x-"), (8, "--------------x-----------------"), (9, "-------x--------------x---x-----")];
-            let hits: Vec<Hit> = (0..32).flat_map(|i| rows.iter().filter(move |r| r.1.as_bytes()[i] == b'x').map(move |r| Hit { at: (i as f64 * step * FS as f64) as i64, len: 6000, note: r.0 as i32, vel: if i % 4 == 0 { 0.85 } else { 0.65 } })).collect();
-            let sound = Sound::Drums((0..DRUMS).map(|i| Arc::new(drum(name, i))).collect());
-            level(play(&sound, &hits, (33.0 * step * FS as f64) as usize), 0.8)
-        }
+        "drums" => rhythm(&Sound::Drums((0..DRUMS).map(|i| Arc::new(drum(name, i))).collect())),
         "pack" | "kit" => {
             let all = pack(name, tempo, key, genre);
             let n = all[0].frames().min(all[8].frames());
@@ -261,18 +255,28 @@ pub fn example(kind: &str, name: &str, tempo: f64, key: Key, genre: &str) -> Cli
             level(mix, 0.8)
         }
         _ => {
-            // Chord, then a small run. Low instruments play low.
-            let low = ["bass", "808", "sub", "cello"].iter().any(|w| name.to_lowercase().contains(w));
-            let base = if low { 36 } else { 60 };
-            let b = 24_000i64;
-            let mut hits: Vec<Hit> = [0, 7, 3, 12, 10, 7, 3].iter().enumerate().map(|(i, n)| Hit { at: i as i64 * b / 2, len: b / 2, note: base + n, vel: 0.75 }).collect();
-            for n in if low { vec![0] } else { vec![0, 3, 7] } { hits.push(Hit { at: b * 4, len: b * 2, note: base + n, vel: 0.8 }) }
             // Here `genre` holds the knobs of an instrument.
             let dials: Vec<f32> = genre.split(',').filter_map(|x| x.parse().ok()).collect();
-            let patch = if dials.is_empty() { patch(name) } else { dialed(name, &dials) };
-            level(play(&Sound::Keys(patch), &hits, b as usize * 8), 0.75)
+            phrase(name, &Sound::Keys(if dials.is_empty() { patch(name) } else { dialed(name, &dials) }))
         }
     }
+}
+/// The example of a drum kit.
+pub fn rhythm(sound: &Sound) -> Clip {
+    let step = 60.0 / 96.0 / 4.0;
+    let rows: [(usize, &str); 5] = [(0, "x------x--x-----x-x----x--x-----"), (2, "----x-------x-------x-------x--x"), (6, "x-x-x-x-x-x-x-x-x-x-x-xxx-x-x-x-"), (8, "--------------x-----------------"), (9, "-------x--------------x---x-----")];
+    let hits: Vec<Hit> = (0..32).flat_map(|i| rows.iter().filter(move |r| r.1.as_bytes()[i] == b'x').map(move |r| Hit { at: (i as f64 * step * FS as f64) as i64, len: 6000, note: r.0 as i32, vel: if i % 4 == 0 { 0.85 } else { 0.65 } })).collect();
+    level(play(sound, &hits, (33.0 * step * FS as f64) as usize), 0.8)
+}
+/// The example of an instrument.
+pub fn phrase(name: &str, sound: &Sound) -> Clip {
+    // Chord, then a small run. Low instruments play low.
+    let low = ["bass", "808", "sub", "cello"].iter().any(|w| name.to_lowercase().contains(w));
+    let base = if low { 36 } else { 60 };
+    let b = 24_000i64;
+    let mut hits: Vec<Hit> = [0, 7, 3, 12, 10, 7, 3].iter().enumerate().map(|(i, n)| Hit { at: i as i64 * b / 2, len: b / 2, note: base + n, vel: 0.75 }).collect();
+    for n in if low { vec![0] } else { vec![0, 3, 7] } { hits.push(Hit { at: b * 4, len: b * 2, note: base + n, vel: 0.8 }) }
+    level(play(sound, &hits, b as usize * 8), 0.75)
 }
 /// One bar of clicks; it plays round and round.
 pub fn click(tempo: f64, beats: usize, parts: usize, sound: &str) -> Clip {

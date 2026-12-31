@@ -17,6 +17,7 @@ pub mod pack;
 pub mod pitch;
 mod print;
 pub mod resample;
+pub mod sampler;
 pub mod song;
 pub mod split;
 pub mod synth;

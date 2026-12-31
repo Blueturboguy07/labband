@@ -1,4 +1,4 @@
-/* The small part of LAME and libvorbis that the export needs (src/encode.rs). */
+/* The small part of LAME and libvorbis that the export needs (src/encode.rs), and the way back for the recorded instruments (src/sampler.rs). */
 #include <stdlib.h>
 #include <string.h>
 #include "lame.h"
@@ -52,6 +52,40 @@ int lb_ogg_write(Ogg *o, const float *l, const float *r, int n, Put put, void *f
 }
 
 void lb_ogg_close(Ogg *o) { ogg_stream_clear(&o->os); vorbis_block_clear(&o->vb); vorbis_dsp_clear(&o->v); vorbis_info_clear(&o->vi); free(o); }
+
+/* Takes the next frames, one row of numbers for each side. 0 = go on. */
+typedef int (*Take)(void *to, float **sides, int frames);
+
+/* Reads a whole OGG file from the memory. 0 = all of it is good. */
+int lb_ogg_read(const unsigned char *bytes, long n, int rate, int channels, Take take, void *to) {
+  ogg_sync_state oy; ogg_stream_state os; ogg_page page; ogg_packet p;
+  vorbis_info vi; vorbis_comment vc; vorbis_dsp_state v; vorbis_block vb;
+  int heads = 0, open = 0, bad = 0, r, k;
+  float **pcm;
+  char *room;
+  ogg_sync_init(&oy); vorbis_info_init(&vi); vorbis_comment_init(&vc);
+  if ((room = ogg_sync_buffer(&oy, n))) { memcpy(room, bytes, n); ogg_sync_wrote(&oy, n); } else bad = 1;
+  while (!bad && (r = ogg_sync_pageout(&oy, &page))) {
+    if (r < 0) { bad = 1; break; }
+    if (!open) { ogg_stream_init(&os, ogg_page_serialno(&page)); open = 1; }
+    if (ogg_stream_pagein(&os, &page)) { bad = 1; break; }
+    while (!bad && (r = ogg_stream_packetout(&os, &p))) {
+      if (r < 0) { bad = 1; break; }
+      if (heads < 3) {
+        if (vorbis_synthesis_headerin(&vi, &vc, &p) < 0) { bad = 1; break; }
+        if (heads == 2 && (vi.rate != rate || vi.channels != channels || vorbis_synthesis_init(&v, &vi))) { bad = 1; break; }
+        if (++heads == 3) vorbis_block_init(&v, &vb);
+        continue;
+      }
+      if (vorbis_synthesis(&vb, &p) || vorbis_synthesis_blockin(&v, &vb)) { bad = 1; break; }
+      while (!bad && (k = vorbis_synthesis_pcmout(&v, &pcm)) > 0) { bad = take(to, pcm, k); vorbis_synthesis_read(&v, k); }
+    }
+  }
+  if (heads == 3) { vorbis_block_clear(&vb); vorbis_dsp_clear(&v); }
+  if (open) ogg_stream_clear(&os);
+  vorbis_comment_clear(&vc); vorbis_info_clear(&vi); ogg_sync_clear(&oy);
+  return bad || heads < 3;
+}
 
 lame_t lb_mp3_open(int rate, int kbps) {
   lame_t g = lame_init();
