@@ -215,6 +215,11 @@ await check('a collection or an own sound goes only after the question', async (
   bx.set({ mine: 'Uploads' }); dog(); is.deepEqual([ask().props.title, names()], ['Delete “Dog”?', 'Sun,Dog,Cat']); answer('Delete'); is.equal(names(), 'Sun,Cat'); bx.set({ mine: '' })
 })
 
+// Splitter, Recent Songs: a long file name pushed the trash off the screen, so that song could not go.
+await check('a long name in the Splitter leaves room for the trash', () => {
+  is.match(readFileSync(`${import.meta.dirname}/packs/tools/tx.css`, 'utf8'), /\.tx-recent \.t \{ flex: 1; min-width: 0; overflow: hidden;/)
+})
+
 // Report 5dd4c773: 16 takes filled the screen, and the bar that says "Takes" and puts them away was below it.
 await check('the bar of many takes stays on the screen', async () => {
   const { TakesBar } = await vite.ssrLoadModule('/screens/Takes.tsx'), bar = (n: number) => all(TakesBar({ id: 'a', top: 84, n })).map(e => e.props.className).find(c => /^tk-bar/.test(c))
