@@ -85,6 +85,7 @@ await check('the outline of a chosen region does not move its wave', () => {
   const css = readFileSync(new URL('./screens/screens.css', import.meta.url), 'utf8')
   is.doesNotMatch(css.match(/\n\.region\.sel \{[^}]*\}/)![0], /border|padding/)
   is.match(css, /\.region\.sel::after \{[^}]*border: 2px/)
+  is.doesNotMatch(css, /\n\.region\.sel svg/, 'and the wave keeps its color')
 })
 await vite.close()
 console.log(red ? `wave: ${red} RED` : 'wave: ok')

@@ -234,7 +234,9 @@ function useEnds(clip: string, lod: number, k: number, on: boolean) {
   if (fine.has(key) || kept.current[0] !== key) kept.current = [key, fine.get(key)]
   return on ? kept.current[1] ?? null : null
 }
-type Curve = { rate: number; values: Uint8Array }
+type Curve = { rate: number; values: Uint8Array; seconds?: number }
+/** The length of a sound file (s). */
+export const longOf = (c: Curve) => c.seconds ?? c.values.length / c.rate
 /** What a piece shows until the core has made it: the same place from the pieces of other zooms, as fine as there are. Only a place that none of them has comes from the short list of `peaks`. */
 export function standIn(clip: string, lod: number, k: number, curve: Curve, on: boolean, made: { get(key: string): Float32Array | null | undefined } = fine) {
   const v = new Float32Array(CHUNK * 2 + 2), zooms = [2, 4]

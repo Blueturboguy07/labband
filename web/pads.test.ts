@@ -1,7 +1,7 @@
 // The pads of the sampler as measured in BandLab 11.39: the text and the steps of the dials, the zoom of the waveform, and which pads have the new sound of the dials.
 import { strict as is } from 'node:assert'
 import { createServer } from 'vite'
-import { dialText, marked, marks, notch, pinched, zoomed } from './packs/beats/dials.ts'
+import { dialText, marked, marks, notch, pinched, widest, zoomed } from './packs/beats/dials.ts'
 
 // Volume, Pan, Pitch, Attack, Release, Tone at both ends.
 is.deepEqual([0, 1, 2, 3, 4, 5].map(k => [dialText(k, 0), dialText(k, 1)]), [['-∞ dB', '+6.0 dB'], ['100% L', '100% R'], ['-12.00 st', '12.00 st'], ['0ms', '1s'], ['0ms', '5.00s'], ['100.00Hz LP', '8.00kHz HP']])
@@ -13,6 +13,11 @@ is.equal(dialText(2, notch(.5 + 100 / 447, true)), '5.37 st')
 // Two fingers at the middle of the box, 4 times further apart: the middle stays, and the sound never ends inside the box.
 is.deepEqual(pinched({ z: 1, x: 0, d: .2, mid: .5 }, .8, .5), { z: 4, x: 1.5 })
 is.deepEqual([zoomed(20, 99), zoomed(.3, 4), zoomed(2, -1)], [{ z: 8, x: 7 }, { z: 1, x: 0 }, { z: 2, x: 0 }])
+
+// A long sound goes on until 20 ms fill the box, a short one at least to 8 times.
+is.deepEqual([widest(14), widest(.1), widest(0)].map(Math.round), [700, 8, 8])
+is.deepEqual(pinched({ z: 350, x: 100, d: .2, mid: .5 }, .8, .5, 700), { z: 700, x: 200.5 })
+is.deepEqual(marked({ start: .5, end: .6 }, 1, 0, .001), { start: .5, end: .501 })
 
 // Reverse turns the markers around with the picture: the same part sounds. The start marker stays at the left.
 const half = { start: 0, end: .5, reversed: true }

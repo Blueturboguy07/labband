@@ -1010,7 +1010,7 @@ impl Control {
             "clip.tones" => { let c = self.clip(text(&v, "clip")?)?; return Ok(json!(clip::tones(&c, num(&v, "at")? * SR as f64, or(&v, "semis", 0.0)).iter().map(|x| x.round() as i32).collect::<Vec<_>>())) }
             // The running take: the same for each 5 ms, from the part `from` on. Null = no take.
             "record.wave" => return Ok(self.writer.as_ref().map_or(Value::Null, |w| { let all = w.flags.wave.lock().unwrap_or_else(|p| p.into_inner()); json!(base64(&all[(or(&v, "from", 0.0) as usize * 2).min(all.len())..])) })),
-            "clip.peaks" => { let rate = or(&v, "rate", 50.0).clamp(5.0, 400.0) as usize; let c = self.clip(text(&v, "clip")?)?; return Ok(json!({"rate": rate, "base64": base64(&clip::peaks(&c, rate))})) }
+            "clip.peaks" => { let rate = or(&v, "rate", 50.0).clamp(5.0, 400.0) as usize; let c = self.clip(text(&v, "clip")?)?; return Ok(json!({"rate": rate, "seconds": c.frames() as f64 / SR as f64, "base64": base64(&clip::peaks(&c, rate))})) }
             "clip.key" | "clip.notes" | "clip.midi" => {
                 self.whole(v["track"].as_str())?;
                 // All sound of the track, put together: files as they are, notes as they play.

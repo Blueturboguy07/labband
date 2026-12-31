@@ -50,9 +50,8 @@
 .region.live > i { background: color-mix(in srgb, var(--c) 60%, #fff); z-index: 1; }
 .region > i { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--c) 60%, transparent); }
 .region.sel { background: color-mix(in srgb, var(--c) 62%, #000); }
-/* The outline lies on the region. A border of the region itself moved the wave by 2 px and made it lower. */
+/* The outline lies on the region. A border of the region itself moved the wave by 2 px and made it lower. The wave keeps its color, as in the reference. */
 .region.sel::after { content: ''; position: absolute; inset: 0; border: 2px solid var(--text); border-radius: inherit; }
-.region.sel svg { fill: color-mix(in srgb, var(--c) 82%, #000); }
 .region .wave, .tk .wave { position: absolute; inset: 0; }
 .region .wave > i, .tk .wave > i { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--c) 60%, transparent); }
 .region svg.fade { fill: none; stroke: var(--text); stroke-width: 1; vector-effect: non-scaling-stroke; }

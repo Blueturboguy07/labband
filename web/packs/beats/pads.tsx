@@ -7,12 +7,12 @@ import { engine, levels } from '../../engine'
 import { say } from '../../device'
 import { openReport } from '../../report'
 import { Panel } from '../../screens/Panel'
-import { colorVar, outline, useCurve } from '../../screens/Timeline'
+import { FileWave, colorVar, longOf, outline, useCurve, useWidth } from '../../screens/Timeline'
 import { selected, useTrack } from '../../screens/tracks'
 import { KNOBS, kitPads, loopPack, newPad, newLooper, sampler, setData, setPad, touchNote, type Pad } from './song'
 import { Head, I, T, at, bx, pop } from './state'
 import { Browser, KitPage } from './browse'
-import { FINE, WAY, copied, dialText, marked, marks, notch, pinched, zoomed, type Zoom } from './dials'
+import { FINE, WAY, copied, dialText, marked, marks, notch, pinched, widest, zoomed, type Zoom } from './dials'
 import { packInfo } from './library'
 import { NoteEditor } from './notes'
 import { appBox, useWide } from '../../wide'
@@ -30,7 +30,7 @@ const SHAPES = [[1, 1.6], [1, 9], [1, 5], [.9, 6], [.7, .6], [.7, .7], [.7, .9],
 /** Short sounds have few values: the line between them is straight. */
 const between = (v: Uint8Array, x: number) => { const p = x * (v.length - 1), i = Math.floor(p), a = v[i] ?? 0; return a + ((v[i + 1] ?? a) - a) * (p - i) }
 /** The loudness shape of a pad: from its sound file, or from the fall time of its built-in voice. */
-/** `whole`: the editor shows all of the sound. A pad shows only the part that it plays. */
+/** `whole`: the editor shows all of a built-in sound. A pad shows only the part that it plays. */
 function PadWave({ pad, n = 60, whole }: { pad: Pad; n?: number; whole?: boolean }) {
   const curve = useCurve(pad.clip), [top, fall] = SHAPES[pad.voice ?? 0], [r0, r1] = pad.range ?? [0, 1], [a, b] = whole ? [r0, r1] : [r0 + (r1 - r0) * pad.start, r0 + (r1 - r0) * pad.end]
   const v = Array.from({ length: n }, (_, i) => {
@@ -223,15 +223,19 @@ function Now({ i, pad }: { i: number; pad: Pad }) {
   }, [id, i])
   return <b ref={ref} style={{ opacity: 0 }} aria-hidden />
 }
-/** The sound of the pad. Two fingers make it up to 8 times wider, one finger moves it, and a tap puts the start marker there. A marker goes with one finger: the second finger puts it back. */
+/** The sound of the pad. Two fingers make it wider until 20 ms fill the box, one finger moves it, and a tap puts the start marker there. A marker goes with one finger: the second finger puts it back. */
 export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
-  const box = useRef<HTMLDivElement>(null), [see, setSee] = useState<Zoom>({ z: 1, x: 0 }), now = useRef(see), fingers = useRef(new Map<number, number>()), base = useRef({ z: 1, x: 0, d: 1, mid: 0 }), tap = useRef(true), marker = useRef<(() => void) | null>(null)
+  const box = useRef<HTMLDivElement>(null), [wish, setSee] = useState<Zoom>({ z: 1, x: 0 }), curve = useCurve(pad.clip), [r0, r1] = pad.range ?? [0, 1], long = curve ? longOf(curve) : 0, secs = long * (r1 - r0), most = widest(secs), see = zoomed(wish.z, wish.x, most), now = useRef(see), wide = useWidth(box), fingers = useRef(new Map<number, number>()), base = useRef({ z: 1, x: 0, d: 1, mid: 0 }), tap = useRef(true), marker = useRef<(() => void) | null>(null)
   const set = (p: Partial<Pad>) => setPad(selected(), i, p), show = (v: Zoom) => { now.current = v; setSee(v) }, [a, b] = marks(pad)
+  // A crop makes the sound shorter: then the largest zoom is smaller too.
+  now.current = see
+  /** The core plays at least a thousandth of a sound file. */
+  const gap = Math.min(.02, Math.max(.02 / see.z, .001 / (r1 - r0)))
   const pull = (e: ReactPointer, side: 0 | 1) => {
     e.stopPropagation()
     if (e.button) return
     const w = box.current!.clientWidth * see.z
-    if (!fingers.current.size) marker.current = drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set(marked(pad, side, (side ? b : a) + dx / w)), end: gesture.end })
+    if (!fingers.current.size) marker.current = drag(e, { axis: 'x', slop: 0, start: gesture.start, move: dx => set(marked(pad, side, (side ? b : a) + dx / w, gap)), end: gesture.end })
     down(e)
   }
   const down = (e: ReactPointer) => {
@@ -244,7 +248,7 @@ export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
       if (marker.current) return
       if (f.size === 1 && tap.current) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < SLOP) return; tap.current = false; muteClick(); hold() }
       const { d, mid } = two()
-      if (f.size === 2) show(pinched(base.current, d, mid)); else if (f.size === 1) show(zoomed(base.current.z, base.current.x + base.current.mid - mid))
+      if (f.size === 2) show(pinched(base.current, d, mid, most)); else if (f.size === 1) show(zoomed(base.current.z, base.current.x + base.current.mid - mid, most))
     }
     const up = (m: PointerEvent) => {
       if (m.pointerId !== id) return
@@ -253,13 +257,15 @@ export function WaveBox({ i, pad }: { i: number; pad: Pad }) {
       if (f.size) return hold()
       if (marker.current) { marker.current = null; return }
       const pad = sampler(selected()).pads[i]
-      if (tap.current && m.type === 'pointerup' && pad) set(marked(pad, 0, (at(m.clientX) + now.current.x) / now.current.z))
+      if (tap.current && m.type === 'pointerup' && pad) set(marked(pad, 0, (at(m.clientX) + now.current.x) / now.current.z, gap))
     }
     if (f.size && marker.current) { marker.current(); gesture.drop(); marker.current = null }
     f.set(id, at(x0)); tap.current = f.size === 1; hold()
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
   }
-  const n = 220 * 2 ** Math.ceil(Math.log2(see.z)), wave = useMemo(() => <PadWave pad={pad} n={n} whole />, [pad, n])
+  const n = 220 * 2 ** Math.ceil(Math.log2(see.z)), drawn = useMemo(() => pad.clip ? null : <PadWave pad={pad} n={n} whole />, [pad, n])
+  // A sound file: only the part in the box and half a box beside it, as fine as the zoom.
+  const wave = pad.clip ? <div className="bx-pwave"><span className="wave" style={{ transform: `scale(1, ${pad.loud ? 1.24 : .95})` }}>{secs > 0 && <FileWave clip={pad.clip} from={r0 * long} to={r1 * long} back={!!pad.reversed} wide={wide * see.z / secs} a={(see.x - .5) * wide} b={(see.x + 1.5) * wide} />}</span></div> : drawn
   return <div ref={box} className={see.z > 1 ? 'bx-wavebox wider' : 'bx-wavebox'} style={{ '--p': `var(${COLORS[pad.color]})` } as CSSProperties} onPointerDown={down}><div className="all" style={{ left: `${-see.x * 100}%`, width: `${see.z * 100}%` }}>{wave}
     <u style={{ left: 0, width: `${a * 100}%` }} /><u style={{ right: 0, width: `${(1 - b) * 100}%` }} /><Now i={i} pad={pad} />
     <i className="a" role="slider" aria-label="Sample start" aria-valuenow={Math.round(a * 100)} style={{ left: `${a * 100}%` }} onPointerDown={e => pull(e, 0)} />
@@ -301,7 +307,7 @@ function PadEditor({ t, i, pad }: { t: Track; i: number; pad: Pad }) {
     const { start, end } = pad
     let cuts = [0, 1, 2, 3, 4, 5, 6, 7].map(k => start + (end - start) * k / 8)
     if (pad.clip) try {
-      const long = await engine.peaks(pad.clip).then(c => c ? c.values.length / c.rate : 0), [a, b] = pad.range ?? [0, 1], at = (x: number) => (a + (b - a) * x) * long
+      const long = await engine.peaks(pad.clip).then(c => c ? longOf(c) : 0), [a, b] = pad.range ?? [0, 1], at = (x: number) => (a + (b - a) * x) * long
       const found = long ? (await engine.hits(pad.clip, at(start), at(end))).map(h => (h[0] / long - a) / (b - a)) : []
       if (found.length > 1) cuts = [start, ...found.filter(x => x > start + .005)]
     } catch (e) { return ui.set({ toast: say(e) }) }
