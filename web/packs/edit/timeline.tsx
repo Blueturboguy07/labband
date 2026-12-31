@@ -5,7 +5,7 @@ import type { SlotProps } from '../../routes'
 import { drag, fling, muteClick, rolling, useBack } from '../../feel'
 import { barSeconds, clock, editTrack, gesture, project, ui, type Point, type Track } from '../../store'
 import { laneHeight, rowSize } from '../../screens/Arrange'
-import { colorVar, timeline, usePps, useSong } from '../../screens/Timeline'
+import { colorVar, takes, timeline, usePps, useSong } from '../../screens/Timeline'
 import { at, T } from './common'
 import { own } from '../../lang'
 import { appBox, middle, useWide } from '../../wide'
@@ -56,9 +56,10 @@ export function Automation({ close }: SlotProps) {
   const save = (t: Track, next: Point[]) => editTrack(t.id, withPoints(t, param, next))
   const read = (e: { clientX: number; clientY: number }, top: number, h: number): Point => [Math.max(0, clock.get() + (e.clientX - middle()) / px), Math.min(1, Math.max(0, 1 - (e.clientY - top - 8) / (h - 16)))]
   const grab = (e: PointerEvent<HTMLElement>, t: Track, k: number) => {
-    e.stopPropagation()
+    let off = () => {}
+    if (!takes(e, () => { off(); gesture.drop(); setMark(null) })) return timeline.onPointerDown(e)
     const top = e.currentTarget.parentElement!.getBoundingClientRect().top, h = laneHeight(t), points = pointsOf(t, param)
-    drag(e, { slop: 2, start: () => { gesture.start(); setMark({ k, held: true }) }, move: (_, __, m) => {
+    off = drag(e, { slop: 2, start: () => { gesture.start(); setMark({ k, held: true }) }, move: (_, __, m) => {
       const [s, v] = read(m, top, h), lo = points[k - 1]?.[0] ?? 0, hi = points[k + 1]?.[0] ?? Infinity
       save(t, points.map((q, i) => i === k ? [Math.min(hi, Math.max(lo, s)), v] : q))
     }, end: () => { gesture.end(); setMark({ k }) } })

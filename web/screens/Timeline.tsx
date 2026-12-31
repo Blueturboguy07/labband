@@ -48,8 +48,8 @@ const span = () => { const [a, b] = [...fingers.values()]; return Math.max(24, M
 export const pps = () => PPS / 120 * project.get().tempo * ui.get().zoom
 const free = () => { const t = project.get().transport; return t === 'stopped' || t === 'playing' }
 let resume = false, leftOnly = false
-/** A region follows the first finger. This puts it back. */
-let letRegion = () => {}
+/** Puts back what the first finger took. */
+let putBack = () => {}
 /** While the song plays, a drag stops it. After the drag it plays on from the new place. */
 const scrub = (t: number) => { if (project.get().transport === 'playing') { resume = true; stop() } seek(t) }
 /** The grid of the playhead, in seconds. */
@@ -128,14 +128,22 @@ export const timeline = {
       for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, onUp as EventListener)
     }
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    if (fingers.size === 1) { mode = 'wait'; slides = true; anchor(e.clientX, e.clientY) }
+    if (fingers.size === 1) { mode = 'wait'; putBack = () => {}; slides = true; anchor(e.clientX, e.clientY) }
     // The finger that stays after a pinch moves the song, but the song does not slide on.
-    if (fingers.size === 2) { letRegion(); mode = 'pinch'; slides = false; d0 = span(); zoom0 = ui.get().zoom; still2 = true; down2 = performance.now() }
+    if (fingers.size === 2) { putBack(); putBack = () => {}; mode = 'pinch'; slides = false; d0 = span(); zoom0 = ui.get().zoom; still2 = true; down2 = performance.now() }
   },
   onWheel(e: React.WheelEvent) {
     if (e.ctrlKey) ui.set({ zoom: Math.min(8, Math.max(.15, ui.get().zoom * Math.exp(-e.deltaY / 200))) })
     else if (e.deltaX && free()) seek(clock.get() + e.deltaX / pps())
   },
+}
+/** This finger takes a region or a point, not the song. A second finger zooms: then `back` puts it back. False when this is the second finger: the timeline gets it. */
+export function takes(e: ReactPointer, back: () => void) {
+  if (fingers.size) return false
+  e.stopPropagation()
+  timeline.onPointerDown(e)
+  mode = 'dead'; putBack = back
+  return true
 }
 
 /** An end of the cycle band moves in beats, or freely with Snap off. The band stays at least one beat long. Like in the reference, the song scrolls while the finger is at the screen edge, so the band reaches each part of a song. */
@@ -298,10 +306,8 @@ const ROLL = 200
  *  With many chosen regions, all of them move, and an end that moves takes the same end of all others with it.
  *  When the finger goes up, the region cuts what it covers. One drag is one undo step. A second finger zooms: it puts the region back. */
 export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: number) => string | undefined) {
-  if (fingers.size) return // the timeline takes the second finger
-  e.stopPropagation()
-  timeline.onPointerDown(e)
-  mode = 'dead'
+  let off = () => {}
+  if (!takes(e, () => { off(); cancelAnimationFrame(frame); pulled.id = ''; gesture.drop(); moving.set({ id: null }) })) return
   const p = project.get(), before = p.tracks, r = before.flatMap(t => t.regions).find(r => r.id === id)!, home = before.find(t => t.regions.includes(r))!, px = pps(), g = grid(beatSeconds(p), p.beats, px)
   const snap = (t: number) => p.snap ? Math.round(t / g) * g : t
   const many = picked().includes(id) ? before.flatMap(t => t.regions).filter(q => q.id !== id && picked().includes(q.id)) : [], also = edge === 'loop' || edge === 'stretch' ? [] : many, first = Math.min(r.start, ...also.map(q => q.start))
@@ -349,13 +355,12 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
     if (push && (push > 0 || at > 0) && project.get().transport === 'stopped') { seek(at + Math.max(-EDGE, Math.min(EDGE, push)) / 4 / px); place() }
     frame = requestAnimationFrame(roll)
   }
-  const off = drag(e, {
+  off = drag(e, {
     axis: rowAt ? undefined : 'x', start: () => { gesture.start(); if (edge === 'loop') pulled.id = id; moving.set({ id, edge }); frame = requestAnimationFrame(roll) },
     move: (_, __, m) => { x = m.clientX; y = m.clientY; place() },
     end: () => {
       cancelAnimationFrame(frame)
       pulled.id = ''
-      letRegion = () => {}
       if (also.length) edit({ tracks: project.get().tracks.map(t => { const mine = t.regions.filter(q => q.id === id || also.some(x => x.id === q.id)); return mine.length ? { ...t, regions: [...mine.reduce((l, m) => carve(l, m.start, m.start + reach(p, m)), t.regions.filter(q => !mine.includes(q))), ...mine] } : t }) })
       const now = project.get().tracks, own = now.find(t => t.regions.some(q => q.id === id)), mine = own?.regions.find(q => q.id === id), far = mine ? mine.start + reach(p, mine) : 0
       if (own && mine && own.regions.some(q => q !== mine && q.start < far - .001 && q.start + q.dur > mine.start + .001))
@@ -365,13 +370,6 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
       if (edge !== 'stretch' && ui.get().slot === 'regionToolbar') ui.set({ slot: null, panel: null })
     },
   })
-  letRegion = () => {
-    letRegion = () => {}
-    off(); cancelAnimationFrame(frame)
-    if (moving.get().id !== id) return
-    pulled.id = ''
-    gesture.drop(); moving.set({ id: null })
-  }
 }
 /** The light column of a region that moves (or of all chosen ones), and the thin line of an edge that moves. */
 export function MoveMark() {

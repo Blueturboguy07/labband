@@ -339,6 +339,12 @@ await check('Automation: the empty place moves the song, and a touch that stops 
   await flick(empty); is.ok(clock.get() > 3, `the song moved to ${clock.get()} s`)
   tap(300); is.equal(pointsOf(track(), 'volume').length, 0, 'the touch only stops the song')
   tap(300); is.equal(pointsOf(track(), 'volume').length, 1, 'the next tap makes a point')
+  // Two fingers on a point zoom. Before, they moved it.
+  const [was] = pointsOf(track(), 'volume'), dot = () => all(open(() => Automation({ close: none })).draw()).find(e => e.type === 'button' && e.props.onDoubleClick), steps = project.get().past.length
+  const on = (id: number, x: number) => { send('down', id, x); dot().props.onPointerDown(finger('pointerdown', id, x, 0, { ...e(x), stopPropagation: none, currentTarget: { parentElement: { getBoundingClientRect: () => ({ top: 0 }) } } })) }
+  on(1, 300); send('move', 1, 340); is.ok(pointsOf(track(), 'volume')[0][0] > was[0], 'one finger moves it')
+  on(2, 380); send('move', 2, 460); await new Promise(r => setTimeout(r, 40)); send('up', 2, 460); send('up', 1, 340)
+  is.deepEqual([pointsOf(track(), 'volume'), project.get().past.length], [[was], steps], 'the second finger puts it back'); is.ok(ui.get().zoom > 1, 'and zooms'); ui.set({ zoom: 1 })
 })
 
 await check('a sticker stays where the finger leaves it', async () => {
