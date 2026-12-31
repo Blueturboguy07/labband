@@ -4,12 +4,13 @@ import { Ask, Fade, Icon, Repeat, Sheet, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { still, useBack } from '../../feel'
 import { engine, type Clip } from '../../engine'
-import type { Format } from '../../formats'
+import { exportTypes, sizeText, type Format } from '../../formats'
+import { exportMidi, midiFile } from '../../midi'
 import { canSave, keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, usePicture, type Saved } from '../../keep'
 import { PickCover } from '../../screens/Crop'
 import { channelName, chooseChannel, chooseInput, device, inputs, say } from '../../device'
 import { showInputs } from '../../native'
-import { edit, emptyProject, freshId, nextColor, project, stop, takeTempo, track, ui } from '../../store'
+import { edit, emptyProject, freshId, loopSeconds, nextColor, project, songEnd, stop, takeTempo, track, ui } from '../../store'
 import { isPhone } from '../../studio'
 import { importFile, tempoOfBeat } from '../move/bring'
 import { tx } from '../tools/parts'
@@ -176,17 +177,28 @@ export function BeatTempo({ close }: SlotProps) {
     chosen={now} choose={n => { if (n !== now) takeTempo(n); close() }} note="The grid and the metronome take this tempo. The sound does not change." close={close} />
 }
 
+/** "Export" of a track: the types with the size of each file. BandLab has one row for each type in the menu: a planned difference (the owner's yes, Dec 30 2026). */
+export function ExportAs({ close }: SlotProps) {
+  const target = ui.use(u => u.target), p = project.get(), t = p.tracks.find(t => t.id === target), long = songEnd(p)
+  if (!t) return null
+  // The file is as long as the song. The regions of a track do not lie over each other.
+  const full = Math.min(1, t.regions.reduce((n, r) => n + Math.min(loopSeconds(p, r), long - r.start), 0) / (long || 1))
+  const rows = exportTypes(long, full).map(({ format, size }) => ({ key: format.toUpperCase(), size, run: () => ui.set({ slot: 'exportAudio', target, panel: format }) }))
+  if (['drums', 'instrument', 'sampler'].includes(t.kind)) rows.push({ key: 'MIDI', size: sizeText(midiFile(t).length), run: () => { close(); exportMidi(t).catch(() => ui.set({ toast: 'Export failed' })) } })
+  return <Choices title="Export" rows={rows.map(r => ({ ...r, name: r.key }))} choose={key => rows.find(r => r.key === key)!.run()} close={close} />
+}
+
 /** One choice of a list, on a sheet as high as the list. A choice with a kind is higher. */
-function Choices<K extends string | number>({ title, rows, chosen, choose, note, close }: { title: string; rows: { key: K; name: string; kind?: string }[]; chosen: K; choose: (key: K) => void; note?: string; close: () => void }) {
+function Choices<K extends string | number>({ title, rows, chosen, choose, note, close }: { title: string; rows: { key: K; name: string; kind?: string; size?: string }[]; chosen?: K; choose: (key: K) => void; note?: string; close: () => void }) {
   // Two lines of the note have room. With large text of the phone it has more, and the sheet grows.
   const high = rows.reduce((h, r) => h + (r.kind ? 62 : 48), 0), [more, setMore] = useState(0), size = (n: HTMLElement | null) => { if (n) setMore(Math.max(0, n.offsetHeight - 40)) }
   return <Sheet top={670 - Math.max(0, high - 110 + (note ? 40 + more : 0))} onClose={close}>
     <span className="sheet-title" style={{ top: 14 }}>{title}</span>
     <div className="card" style={at(16, 62, { right: 16, background: 'var(--surface-3)' })}>
-      {rows.map(({ key, name, kind }) =>
-        <button key={key} className="row" aria-pressed={chosen === key} style={{ height: kind ? 62 : 48, paddingLeft: 32 }} onClick={() => choose(key)}>
+      {rows.map(({ key, name, kind, size }) =>
+        <button key={key} className="row" aria-pressed={chosen === undefined ? undefined : chosen === key} style={{ height: kind ? 62 : 48, paddingLeft: 32 }} onClick={() => choose(key)}>
           <span style={{ textAlign: 'left' }}><span className="t" style={{ fontSize: 16, lineHeight: '22px' }}>{name}</span>{kind && <span className="t" style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)' }}>{kind}</span>}</span>
-          {chosen === key && <Icon name="check" size={16} />}</button>)}
+          {chosen === key && <Icon name="check" size={16} />}{size && <span className="t" style={{ fontSize: 14, color: 'var(--muted)' }}>{size}</span>}</button>)}
     </div>
     {note && <p ref={size} style={at(32, 62 + high + 14, { right: 32, margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--muted)' })}>{note}</p>}
   </Sheet>

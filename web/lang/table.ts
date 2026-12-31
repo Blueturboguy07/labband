@@ -27,6 +27,8 @@ Export as MP3 | Exportar en MP3 | Exportar em MP3
 Export as FLAC | Exportar en FLAC | Exportar em FLAC
 Export as OGG | Exportar en OGG | Exportar em OGG
 Export as MIDI | Exportar en MIDI | Exportar em MIDI
+about # MB | aprox. # MB | cerca de # MB
+about # kB | aprox. # kB | cerca de # kB
 Export failed | No se pudo exportar | Não deu para exportar
 Remove | Quitar | Remover
 Track name | Nombre de la pista | Nome da faixa

@@ -392,6 +392,7 @@ Lo–fi
 M-Dual Rect Ch1
 M-Dual Rect Ch2
 M-Dual Rect Ch3
+* kB
 MIDI
 Main Stage
 Major
