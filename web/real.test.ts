@@ -43,6 +43,11 @@ is.deepEqual([instData('Real Harp', REAL_KIT).mode, instData('Real Harp', 'Saw')
 const channel = (inst: string) => { const t = track('t', 'x', 1, [{ id: 'r', start: 0, dur: 4, notes: [{ t: 0, d: 1, m: 38, v: .5 }], wave: 'silent' }], { kind: 'instrument', data: keysData(inst) }); project.set({ tracks: [t] }); return [...midiFile(t)].some((b, i, a) => b === 0x99 && a[i + 1] === 38) }
 is.deepEqual([channel(REAL_KIT), channel('Real Harp')], [true, false], 'channel 10 has the drums'); project.set({ tracks: [] })
 
+// The page "Sounds" has the license texts of NOTICE.md: a person with the app does not see the repository.
+const { LICENSES } = await vite.ssrLoadModule('/screens/Credits.tsx'), shown: string = (LICENSES ?? []).flat(2).join('\n'), notice = readFileSync(`${import.meta.dirname}/../NOTICE.md`, 'utf8').split('## Real instruments')[1]
+is.deepEqual([...notice.matchAll(/^> (.+)$/gm)].map(m => m[1]).filter(l => !shown.includes(l)), [])
+is.deepEqual([...new Set(notice.split('\n').filter(l => /CC BY|MIT/.test(l) && l.startsWith('- ')).flatMap(l => l.match(/https:[^\s),]+/g)!))].filter(l => !shown.includes(l)), ['https://github.com/sfzinstruments/jlearman.jRhodes3c'])
+
 const { phone, open } = await vite.ssrLoadModule('/native.ts')
 list = [{ name: REAL_KIT, credit: '' }]
 await open(); await wait(120)

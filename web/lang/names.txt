@@ -693,3 +693,14 @@ Ride Bell
 Shots
 Splash
 Tambourine
+Salamander Grand Piano
+CC BY 3.0: https://creativecommons.org/licenses/by/3.0/
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+MuldjordKit
+MuseScore_General
+FluidR3 (original version) by Frank Wen, Copyright (c) 2000-2002, 2008.
+Mono conversion (FluidR3Mono) by Michael Cowgill, Copyright (c) 2014-17.
+Adaptation for MuseScore_General by S. Christian Collins, Copyright (c) 2018-19.
+Temple Blocks instrument provided by Ethan Winer, Copyright (c) 2002.
+Drumline Cymbals provided by Michael Schorsch, Copyright (c) 2016.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

@@ -1765,6 +1765,7 @@ Loading real instruments | Cargando instrumentos reales | Carregando instrumento
 A real instrument did not load, so it is silent. Try again, or update LabBand | Un instrumento real no cargó y no suena. Inténtalo de nuevo o actualiza LabBand | Um instrumento real não carregou e está sem som. Tente de novo ou atualize o LabBand
 The phone is too full to load a real instrument. Free some space and try again | El teléfono está demasiado lleno para cargar un instrumento real. Libera espacio e inténtalo de nuevo | O celular está cheio demais para carregar um instrumento real. Libere espaço e tente de novo
 These people recorded the real instruments. | Estas personas grabaron los instrumentos reales. | Estas pessoas gravaram os instrumentos reais.
+Licenses | Licencias | Licenças
 Woodwinds | Viento madera | Madeiras
 Organ | Órgano | Órgão
 Choir | Coro | Coral
