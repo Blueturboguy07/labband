@@ -58,10 +58,11 @@ pub fn zip_list(path: &Path) -> Res<Vec<Entry>> {
     }
     Ok(out)
 }
-struct Crc { table: [u32; 256], now: u32 }
+pub(crate) struct Crc { table: [u32; 256], now: u32 }
 impl Crc {
-    fn new() -> Self { let mut table = [0u32; 256]; for (i, t) in table.iter_mut().enumerate() { let mut c = i as u32; for _ in 0..8 { c = if c & 1 != 0 { 0xedb8_8320 ^ c >> 1 } else { c >> 1 } } *t = c } Self { table, now: !0 } }
-    fn add(&mut self, b: &[u8]) { for x in b { self.now = self.table[((self.now ^ *x as u32) & 255) as usize] ^ self.now >> 8 } }
+    pub fn new() -> Self { let mut table = [0u32; 256]; for (i, t) in table.iter_mut().enumerate() { let mut c = i as u32; for _ in 0..8 { c = if c & 1 != 0 { 0xedb8_8320 ^ c >> 1 } else { c >> 1 } } *t = c } Self { table, now: !0 } }
+    pub fn add(&mut self, b: &[u8]) { for x in b { self.now = self.table[((self.now ^ *x as u32) & 255) as usize] ^ self.now >> 8 } }
+    pub fn end(&self) -> u32 { !self.now }
 }
 /// Writes one file of the archive to `to` and checks it.
 pub fn zip_take(path: &Path, e: &Entry, to: &Path) -> Res<()> {
@@ -95,13 +96,13 @@ pub fn zip_take(path: &Path, e: &Entry, to: &Path) -> Res<()> {
         _ => return Err("zip_method".into()),
     }
     out.flush().map_err(err)?;
-    if done != e.size || !crc.now != e.crc { return Err("zip_damaged".into()) }
+    if done != e.size || crc.end() != e.crc { return Err("zip_damaged".into()) }
     Ok(())
 }
 
 // ---- sound files ----
 /// A sound file without compression. Reads the first two channels.
-pub struct Pcm { file: BufReader<File>, start: u64, pub frames: u64, /** So many bytes of sound can still come: after them a WAV file has names and pictures. */ left: u64, channels: usize, pub rate: u32, bits: usize, float: bool, /** Tempo that some programs write into a loop file. */ pub tempo: Option<f32> }
+pub struct Pcm { file: BufReader<File>, start: u64, pub frames: u64, /** So many bytes of sound can still come: after them a WAV file has names and pictures. */ left: u64, pub channels: usize, pub rate: u32, bits: usize, float: bool, /** Tempo that some programs write into a loop file. */ pub tempo: Option<f32> }
 impl Pcm {
     /// Numbers as the phone decodes them (M4A, MP3 …): floats, or whole numbers with 16 bits.
     pub fn raw(path: &Path, rate: u32, channels: usize, bits: usize) -> Res<Self> {
@@ -148,13 +149,13 @@ impl Pcm {
         file.seek(SeekFrom::Start(start)).map_err(err)?;
         Ok(Some(Self { file: BufReader::with_capacity(1 << 18, file), start, frames: size / (channels * bits / 8) as u64, left: 0, channels, rate, bits, float: tag == 3, tempo }))
     }
-    fn seek(&mut self, frame: u64) -> Res<()> {
+    pub(crate) fn seek(&mut self, frame: u64) -> Res<()> {
         let (frame, step) = (frame.min(self.frames), (self.channels * self.bits / 8) as u64);
         self.left = (self.frames - frame) * step;
         self.file.seek(SeekFrom::Start(self.start + frame * step)).map(|_| ()).map_err(err)
     }
     /// The next frames, left and right.
-    fn read(&mut self, frames: usize, l: &mut Vec<f32>, r: &mut Vec<f32>) -> Res<usize> {
+    pub(crate) fn read(&mut self, frames: usize, l: &mut Vec<f32>, r: &mut Vec<f32>) -> Res<usize> {
         let width = self.bits / 8; let step = width * self.channels;
         let mut b = vec![0u8; ((frames * step) as u64).min(self.left) as usize];
         self.left -= b.len() as u64;

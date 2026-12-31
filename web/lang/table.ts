@@ -203,6 +203,11 @@ Just now | Ahora | Agora
 Today | Hoy | Hoje
 Yesterday | Ayer | Ontem
 Project Settings | Ajustes del proyecto | Ajustes do projeto
+Export Project | Exportar proyecto | Exportar projeto
+Project imported | Proyecto importado | Projeto importado
+This project file is damaged. Export it again on the other phone | Este archivo de proyecto está dañado. Expórtalo otra vez en el otro teléfono | Este arquivo de projeto está danificado. Exporte de novo no outro celular
+This project comes from a newer LabBand. Update LabBand and try again | Este proyecto viene de un LabBand más nuevo. Actualiza LabBand e inténtalo de nuevo | Este projeto vem de um LabBand mais novo. Atualize o LabBand e tente de novo
+This project is too large for one file. Delete some tracks first | Este proyecto es demasiado grande para un archivo. Elimina algunas pistas primero | Este projeto é grande demais para um arquivo. Apague algumas faixas primeiro
 Project duplicated | Proyecto duplicado | Projeto duplicado
 Projects | Proyectos | Projetos
 My Projects | Míos | Meus

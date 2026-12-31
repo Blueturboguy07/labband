@@ -13,6 +13,7 @@ pub mod fx;
 mod howl;
 pub mod lab;
 pub mod loops;
+pub mod pack;
 pub mod pitch;
 mod print;
 pub mod resample;

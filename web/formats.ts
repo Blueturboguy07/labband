@@ -16,3 +16,6 @@ export const sizeText = (bytes: number) => bytes < 99_500 ? `${Math.max(.1, byte
 export const exportItems = (run: (format: Format) => void, seconds = 0) => LABELS.map(([format, label]) => ({ label, note: seconds > 0 && !/flac|ogg/.test(format) ? sizeText(sizeOf(format, seconds)) : undefined, run: () => run(format) }))
 /** The list behind "Export" of a track: each format with its size. */
 export const exportTypes = (seconds: number, full: number) => LABELS.map(([format]) => { const size = sizeText(sizeOf(format, seconds, full)); return { format, size: !seconds ? undefined : sure(format, seconds) ? size : `about ${size}` } })
+
+/** The name of a song as the name of a file. */
+export const fileName = (name: string) => name.replace(/[/\\:]/g, '-').replace(/^\.+/, '').trim() || 'Untitled'

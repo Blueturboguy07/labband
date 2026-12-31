@@ -89,7 +89,7 @@ function Found({ song }: { song: Song }) {
 
 export function Move({ close }: SlotProps) {
   const { songs, busy, copying } = move.use(), first = ui.use(u => u.panel === 'first'), [ask, setAsk] = useState(false), [saving, setSaving] = useState(false)
-  const some = songs.length > 0 || copying, good = ready(songs)
+  const some = songs.length > 0 || copying || busy, good = ready(songs)
   const leave = () => { markSeen(); cancel(); ui.set({ panel: null }); close() }
   const back = () => some ? setAsk(true) : leave()
   useBack(back)
@@ -103,7 +103,7 @@ export function Move({ close }: SlotProps) {
     </header>
     <main>
       {!some ? <How /> : <>
-        {copying && <p className="mv-wait"><i />Copying your files...</p>}
+        {(copying || busy && !songs.length) && <p className="mv-wait"><i />Copying your files...</p>}
         {songs.map(s => <Found key={s.id} song={s} />)}
         {!busy && missing && <p className="mv-more">Only one track is here. Add the other tracks of this song, or send the next one from BandLab.</p>}
       </>}

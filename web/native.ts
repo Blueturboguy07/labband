@@ -1,5 +1,5 @@
 // The sound of the phone: gives the song to the Rust core and brings back position, levels, takes and notices.
-import type { Format } from './formats'
+import { fileName, type Format } from './formats'
 import { engine, levels, source, type Clip, type Look, type Print, type Sound, type Take } from './engine'
 import { barSeconds, clock, endTake, lastTake, project, ui, type Project, type Track, type Transport } from './store'
 import { lineAfter } from './rules'
@@ -314,7 +314,7 @@ class Phone implements Sound {
       given = plugin.command({ json: `{"cmd":"session.set","song":${song}}` }).then(r => { read(r.reply); this.push() }).catch(e => { this.text = ''; this.push(); throw e })
       this.text = song; this.sent = []; this.has = []
     }
-    const [{ result }] = await Promise.all([run<{ path: string }>('export.render', { format: m4a ? 'wav' : format, title: name, name: name.replace(/[/\\:]/g, '-').replace(/^\.+/, '').trim() || 'Untitled', track }), given])
+    const [{ result }] = await Promise.all([run<{ path: string }>('export.render', { format: m4a ? 'wav' : format, title: name, name: fileName(name), track }), given])
     // A share sheet does not open while another app is on the screen.
     if (document.hidden) await new Promise<void>(r => document.addEventListener('visibilitychange', () => r(), { once: true }))
     await shareOut({ path: result.path, m4a }, message)

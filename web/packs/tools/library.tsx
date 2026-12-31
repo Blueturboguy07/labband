@@ -6,8 +6,9 @@ import { useBack } from '../../feel'
 import { ui, play, seek } from '../../store'
 import { exportItems, type Format } from '../../formats'
 import { say as told } from '../../device'
-import { keepPicture, deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, exportSaved, library, newProject, openSaved, type Saved } from '../../keep'
+import { keepPicture, deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, exportSaved, library, newProject, openSaved, sendProject, type Saved } from '../../keep'
 import { Nav, ago } from '../../screens/Create'
+import { choose } from '../move/bring'
 import { UpdateCard } from '../../screens/Update'
 import { Account } from '../../screens/Account'
 import type { SlotProps } from '../../routes'
@@ -42,7 +43,7 @@ const LINE: CSSProperties = { display: 'flex', width: '100%', padding: 0, height
 const box = (e: React.MouseEvent) => e.currentTarget.getBoundingClientRect()
 
 const projectItems = (id: string, icons: boolean): Item[] => ([
-  ['Project Settings', 'edit', () => tx.set({ page: 'settings', id })], ['Duplicate', 'copy', () => { duplicateProject(id).then(() => say('Project duplicated')) }], ['Delete', 'trash', () => tx.set({ sheet: 'delete', id })],
+  ['Project Settings', 'edit', () => tx.set({ page: 'settings', id })], ['Duplicate', 'copy', () => { duplicateProject(id).then(() => say('Project duplicated')) }], ['Export Project', 'download', () => { void sendProject(id) }], ['Delete', 'trash', () => tx.set({ sheet: 'delete', id })],
 ] as [string, P, () => void][]).map(([label, icon, run]) => ({ label, icon: icons ? icon : undefined, run, danger: label === 'Delete' }))
 
 /** LabBand has no service for other people: no albums, bands or publishing. The Library shows only what is on this phone. */
@@ -71,6 +72,7 @@ function List({ open }: { open: (o: Opened) => void }) {
       {CHIPS.map(([label, icon, x, w]) => <B key={label} x={x} y={97} w={w} label={label} run={() => tx.set({ page: 'folder', id: label })} style={{ ...card, left: x > 16 ? x - slim : x, width: w - slim, borderRadius: 8, justifyContent: 'flex-start', padding: `0 ${16 - slim / 2}px`, gap: 12, fontSize: 14, fontWeight: 600, color: c('light-text') }}><span style={{ color: c('muted'), display: 'flex' }}><Ic n={icon} /></span><span className="t">{label}</span></B>)}
       <Box x={0} y={ly - 16} w={402} h={nothing ? 246 : 67 + Math.max(1, list.length) * 72} style={{ ...card, borderRadius: 16 }} />
       <T x={16} y={ly + 5} s={14}>Projects</T>
+      <B x={166} y={ly} w={92} h={31} label="Import" run={() => { void choose(() => ui.set({ slot: 'move', panel: 'library' })) }} style={{ borderRadius: 16, background: c('muted', 14), fontSize: 14, fontWeight: 600 }}>Import</B>
       <button className="abs" aria-label="Sort by" onClick={e => open({ kind: 'sort', at: box(e) })} style={{ ...at(264, ly, 31, 31), borderRadius: 16, color: c('muted') }}><Ic n="sort" s={20} /></button>
       <B x={303} y={ly} w={83} h={31} label="New" run={() => { newProject(); ui.set({ sheet: 'new' }) }} style={{ ...dark, borderRadius: 16, gap: 8, fontSize: 14, fontWeight: 600 }}><Plus />New</B>
       {list.map((p, i) => <div key={p.id} style={at(0, ly + 43 + i * 72, 402, 72)}>
@@ -196,7 +198,7 @@ export function Library(_: SlotProps) {
     {s.sheet === 'mixdown' && <Ask light text="Generating your mixdown. It might take some time, just wait a bit and do not leave this page in the meantime." onClose={shut} buttons={[['Got It', shut]]} />}
     {s.sheet === 'saveas' && dialog(<>
       <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Save As</span>
-      {['Audio', 'Video', 'Image'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Audio' && p) tx.set({ sheet: 'audio' }); else if (t === 'Image' && p) shareCover(p).catch(() => say('The image could not be saved')); else if (p) openSaved(p.id, s.rev).then(() => { if (ui.get().screen === 'studio') ui.set({ slot: 'videoMix', panel: 'song' }) }) }} style={LINE}>{t}</button>)}
+      {['Audio', 'Video', 'Image', 'Project'].map(t => <button key={t} onClick={() => { shut(); if (t === 'Project') void sendProject(s.id!, s.rev); else if (t === 'Audio' && p) tx.set({ sheet: 'audio' }); else if (t === 'Image' && p) shareCover(p).catch(() => say('The image could not be saved')); else if (p) openSaved(p.id, s.rev).then(() => { if (ui.get().screen === 'studio') ui.set({ slot: 'videoMix', panel: 'song' }) }) }} style={LINE}>{t}</button>)}
     </>)}
     {kill && <Ask light title="Delete this project forever?" onClose={() => setKill(null)} buttons={[['Cancel', () => setKill(null)], ['Delete', () => { setKill(null); deleteForever(kill).then(() => say('Project deleted forever')) }, true]]} />}
     {s.sheet === 'delete' && p && <Ask light title="Delete this project?" onClose={shut} buttons={[['Cancel', shut], ['Delete', () => { tx.set({ sheet: null, page: '' }); deleteProject(p.id).then(() => say('Project deleted')) }, true]]} />}

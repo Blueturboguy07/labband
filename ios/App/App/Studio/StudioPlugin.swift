@@ -108,8 +108,11 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     static let sounds: [UTType] = [.audio, .mpeg4Movie, .quickTimeMovie, .mpeg]
     @objc func pickAudio(_ call: CAPPluginCall) { openPicker(call, Self.sounds, many: false) }
 
-    /// Many files at once: sound, MIDI and ZIP. They come into the folder `import` of the project.
-    @objc func pickFiles(_ call: CAPPluginCall) { openPicker(call, Self.sounds + [.midi, .zip], many: true) }
+    /// A ZIP, and the project file of LabBand (Info.plist).
+    static let archives: [UTType] = [.zip, UTType(filenameExtension: "labband")].compactMap { $0 }
+
+    /// Many files at once: sound, MIDI, ZIP and projects. They come into the folder `import` of the project.
+    @objc func pickFiles(_ call: CAPPluginCall) { openPicker(call, Self.sounds + [.midi] + Self.archives, many: true) }
 
     private func openPicker(_ call: CAPPluginCall, _ types: [UTType], many: Bool) {
         DispatchQueue.main.async {

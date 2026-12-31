@@ -306,11 +306,21 @@ final class SelfTest {
             const parts = []; await Capacitor.Plugins.Studio.addListener('decoding', d => parts.push(d));
             const raw = await Capacitor.Plugins.Studio.decode({file: 'import/two.m4a'});
             await cmd({cmd: 'bring.end', files: ['import/one.m4a'], of: [], drop: []});
-            return JSON.stringify([await cmd({cmd: 'bring.sound', whole: true, ...raw}), parts.length, parts[0]]);
+            const made = await cmd({cmd: 'bring.sound', whole: true, ...raw});
+            window.brought = made.result?.parts[0].clip;
+            return JSON.stringify([made, parts.length, parts[0]]);
             """)
         check("the end of an import leaves the file of another one", text.contains(#""ok":true"#), String(text.prefix(300)))
         check("the decoder tells its place", text.contains(#""file":"import\/two.m4a""#) || text.contains(#""file":"import/two.m4a""#))
         check("no imported file stays", try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+        // Report b579976e: a song goes into one file, and another phone opens it.
+        let packed = try await js("const r = await cmd({cmd: 'project.pack', name: 'Año', text: JSON.stringify({clip: window.brought}), clips: [window.brought]}); return r.result?.path ?? JSON.stringify(r)")
+        let file = folder.appendingPathComponent("song.labband")
+        try FileManager.default.moveItem(atPath: packed, toPath: file.path)
+        let opened = try await js("const r = await cmd({cmd: 'project.open', file: 'import/song.labband'}), s = r.result?.sounds ?? {}; return JSON.stringify([r.ok, r.result?.text.includes(window.brought), Object.keys(s)[0] === window.brought, s[window.brought] !== window.brought, r.error])")
+        check("a project comes back from its file", opened.contains("[true,true,true,true"), opened)
+        check("the iPhone knows the project file", UTType(filenameExtension: "labband")?.identifier == "com.publikhq.labband.project")
+        try FileManager.default.removeItem(at: file)
         let old = self.folder.appendingPathComponent("stopped/import/left.f32")
         try FileManager.default.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("left".utf8).write(to: old)

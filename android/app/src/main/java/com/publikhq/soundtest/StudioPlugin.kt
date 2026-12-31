@@ -66,6 +66,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         val uris = when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data) // "Open with"
             else -> return
         }
         activity.intent = Intent(Intent.ACTION_MAIN) // a restart of the page must not bring the files again
@@ -120,8 +121,8 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     @PluginMethod
     fun command(call: PluginCall) {
         val json = call.getString("json") ?: return call.reject("json is missing")
-        // The other commands do not wait for a song that comes in.
-        if (json.startsWith("""{"cmd":"bring.sound"""")) thread(name = "studio-bring") { call.resolve(reply(studio.bring(json))) }
+        // The other commands do not wait for a song that comes in or goes out.
+        if (json.startsWith("""{"cmd":"bring.sound"""") || json.startsWith("""{"cmd":"project.""")) thread(name = "studio-bring") { call.resolve(reply(studio.bring(json))) }
         else studio.post { call.resolve(reply(studio.command(json))) }
     }
 

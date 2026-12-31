@@ -6,14 +6,14 @@ import { still, useBack } from '../../feel'
 import { engine, type Clip } from '../../engine'
 import { exportTypes, sizeText, type Format } from '../../formats'
 import { exportMidi, midiFile } from '../../midi'
-import { canSave, keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, usePicture, type Saved } from '../../keep'
+import { canSave, keepPicture, leaveStudio, library, mayLeave, newProject, saveProject, sendProject, usePicture, type Saved } from '../../keep'
 import { PickCover } from '../../screens/Crop'
 import { channelName, chooseChannel, chooseInput, device, inputs, say } from '../../device'
 import { showInputs } from '../../native'
 import { edit, emptyProject, freshId, loopSeconds, nextColor, project, songEnd, stop, takeTempo, track, ui } from '../../store'
 import { isPhone } from '../../studio'
 import { importFile, tempoOfBeat } from '../move/bring'
-import { tx } from '../tools/parts'
+import { Ic, tx } from '../tools/parts'
 import { Range, T, at, pc } from './common'
 import { locale, own, t } from '../../lang'
 import { useWide } from '../../wide'
@@ -95,11 +95,12 @@ export function Save({ close }: SlotProps) {
   if (page === 'form') return <Form start={+at0} close={shut} />
   // A project that is in the Library already gets a new version at once.
   const again = () => { const p = project.get(); if (!p.file) return ui.set({ panel: 'form' }); shut(); if (canSave()) save(p.name ?? 'Untitled'); else ui.set({ toast: 'No changes to save' }) }
-  const rows: [string, IconName, () => void][] = [['Save', 'save', again], ['Record Video', 'target', () => ui.set({ slot: 'videoMix', panel: 'song' })]]
-  return <Fade onClose={shut}><div className="ask" role="dialog" aria-label="Project Actions" style={{ height: 188, padding: 0, borderRadius: 8 }}>
+  const rows: [string, ReactNode, () => void][] = [['Save', <Icon name="save" size={20} />, again], ['Record Video', <Icon name="target" size={20} />, () => ui.set({ slot: 'videoMix', panel: 'song' })],
+    ['Export Project', <Ic n="download" s={20} />, () => { shut(); void sendProject() }]]
+  return <Fade onClose={shut}><div className="ask" role="dialog" aria-label="Project Actions" style={{ height: 251, padding: 0, borderRadius: 8 }}>
     <T x={16} y={18} size={20} line={25} weight={450}>Project Actions</T>
     {rows.map(([label, icon, run], k) => <button key={label} style={at(0, 61 + k * 63.5, { right: 0, height: 63.5, borderTop: '1px solid var(--line-strong)', justifyContent: 'flex-start', paddingLeft: 48, fontSize: 16, fontWeight: 450 })} onClick={run}>
-      <span style={at(16, 21, { color: 'var(--muted)', display: 'flex' })}><Icon name={icon} size={20} /></span><span className="t">{label}</span></button>)}
+      <span style={at(16, 21, { color: 'var(--muted)', display: 'flex' })}>{icon}</span><span className="t">{label}</span></button>)}
   </div></Fade>
 }
 

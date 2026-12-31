@@ -4,10 +4,10 @@ import { useEffect } from 'react'
 import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, ui, unmark, type Link, type Project, type Shelf, type Track } from './store'
 import { engine, source } from './engine'
 import { camera } from './camera'
-import { device } from './device'
-import { isPhone, run } from './studio'
+import { device, say } from './device'
+import { isPhone, run, shareOut } from './studio'
 import { clipsIn } from './spec'
-import type { Format } from './formats'
+import { fileName, type Format } from './formats'
 import { FX } from './packs/voice/data'
 
 const web = { read: (k: string) => localStorage.getItem('studio/' + k), write: (k: string, v: string | null) => v === null ? localStorage.removeItem('studio/' + k) : localStorage.setItem('studio/' + k, v) }
@@ -95,6 +95,57 @@ export async function exportSaved(id: string, rev: string | undefined, format: F
   const song = await readProject(id, rev)
   if (!song) throw new Error('song_gone')
   await engine.share(song.name!, format, undefined, song)
+}
+/** What stands in a project file beside its sounds. */
+type Whole = Pick<Saved, 'name' | 'about' | 'genre'> & { cover?: string; song: Song }
+let packing: Promise<void> | null = null
+/** "Export Project": the song with all its sounds in one file (native/core/src/pack.rs). Another phone opens it as the same song. Without `id` the open song. */
+export const exportProject = (id?: string, rev?: string) => packing ??= (async () => {
+  const open = project.get(), old = saved.find(s => s.id === (id ?? open.file))
+  if (/recording|countin/.test(open.transport)) throw new Error('recording')
+  if (!isPhone) throw new Error('only_phone')
+  const song = id ? parse<Song>(await read(`song-${rev ?? old?.revs[0]?.id}.json`)) : songOf(open)
+  if (!song) throw new Error('song_gone')
+  const name = (id ? old?.name : open.name) ?? 'Untitled', whole: Whole = { name, about: old?.about, genre: old?.genre, cover: old && await loadPicture(old), song }
+  const { result } = await run<{ path: string }>('project.pack', { name: fileName(name), text: JSON.stringify(whole), clips: [...new Set(clipsIn(JSON.stringify(song)))] })
+  // A share sheet does not open while another app is on the screen.
+  if (document.hidden) await new Promise<void>(r => document.addEventListener('visibilitychange', () => r(), { once: true }))
+  await shareOut({ path: result.path })
+})().finally(() => { packing = null })
+/** The same with the words on the screen. */
+export async function sendProject(id?: string, rev?: string) {
+  ui.set({ toast: 'Exporting...' })
+  try { await exportProject(id, rev); ui.set({ toast: null }) } catch (e) { ui.set({ toast: say(e) }) }
+}
+const PICTURE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/
+/** The parts that the Studio cannot live without. A file with other things in them does not open. */
+const sound = (w: Whole | null): w is Whole => {
+  const text = (...x: unknown[]) => x.every(v => typeof v === 'string'), number = (...x: unknown[]) => x.every(v => typeof v === 'number'), list = (x: unknown, each: (v: any) => unknown) => x === undefined || Array.isArray(x) && x.every(v => v && each(v))
+  const s = w?.song, links = (x: unknown) => list(x, l => text(l.name) && typeof l.vals === 'object' && l.vals)
+  return !!s && text(w.name, s.key) && [w.about, w.genre, s.lyrics, s.mastering].every(x => x === undefined || text(x)) && number(s.tempo, s.beats, s.note, s.master) && s.tempo >= 20 && s.tempo <= 400 && s.beats > 0 && s.note > 0
+    && Array.isArray(s.tracks) && list(s.tracks, t => text(t.id, t.name, t.kind) && number(t.color, t.vol, t.pan) && links(t.chain) && links(t.aside?.chain) && Array.isArray(t.regions) && list(t.regions, r => text(r.id, r.wave) && number(r.start, r.dur) && r.start >= 0 && r.dur > 0
+      && (r.clip === undefined || text(r.clip)) && list(r.takes, l => text(l.clip)) && list(r.notes, n => number(n.t, n.d, n.m, n.v))))
+}
+/** Opens a project file. It is always a new project, so no other one can get lost. After a fault nothing of it stays. `over`: the person stopped it. */
+export async function importProject(file: string, over = () => false): Promise<string | null> {
+  const { text, sounds } = (await run<{ text: string; sounds: Record<string, string> }>('project.open', { file })).result, id = freshId(), rev = freshId(), date = Date.now()
+  try {
+    // The sounds have new names here. A sound that was not in the file must not become a sound of another song on this phone.
+    const got = parse<{ project: Whole }>(text.replace(/"((?:take|file)-[0-9a-f]+-\d+(?:-\d+)?)"/g, (_, c: string) => `"${sounds[c] ?? 'file-0-0'}"`))?.project ?? null
+    if ((got?.song?.verbs ?? 0) > 6) throw new Error('project_newer')
+    if (!sound(got)) throw new Error('project_damaged')
+    if (over()) throw new Error('over')
+    const { song, name, about, genre, cover } = got
+    await write(`song-${rev}.json`, JSON.stringify(song))
+    await setLibrary([{ id, name, about, genre, date, made: date, revs: [{ id: rev, date }], tracks: song.tracks.length, seconds: songEnd({ ...emptyProject, ...song }), tempo: song.tempo, key: song.key }, ...saved])
+    if (cover && PICTURE.test(cover)) await keepPicture(id, cover)
+    return id
+  } catch (e) {
+    if (saved.some(s => s.id === id)) await deleteForever(id).catch(() => {})
+    await run('bring.end', { files: [], of: [], drop: Object.values(sounds) }).catch(() => {})
+    if (over()) return null
+    throw e
+  }
 }
 export const editSaved = (id: string, patch: Partial<Saved>) => setLibrary(saved.map(s => s.id === id ? { ...s, ...patch } : s))
 // The user's own covers, project id -> data address. One file per project. They load when a page shows them.
