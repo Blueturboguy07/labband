@@ -242,7 +242,7 @@ await check('the note editor: box, velocity, zoom and Snap', async () => {
   get(); const top = y(72)
   down(1, x(1.6), y(66)); await wait(430); go('move', 1, x(1.3), y(67)); go('move', 1, x(.6), y(69)); await wait(40)
   is.deepEqual(get().chosen, ['note A4', 'note G4'], 'the box chooses what it touches while it grows')
-  go('up', 1, x(.6), y(69)); is.deepEqual([get().chosen.length, get().tools], [2, ['Delete', 'Copy', 'Velocity', 'Quantize']])
+  go('up', 1, x(.6), y(69)); is.deepEqual([get().chosen.length, get().tools], [2, ['Delete', 'Copy', 'Duplicate', 'Velocity', 'Quantize', 'Zoom to Selection']])
   // The slider keeps its first function during a drag. Before, only the first step came to the notes.
   get().list.find(e => e.props['aria-label'] === 'Velocity').props.onClick()
   const slide = get().list.find(e => e.props.label === 'Velocity').props.onChange; slide(.7); slide(.5); slide(.3)
@@ -280,6 +280,39 @@ await check('AutoPitch: a key while the scale is Chromatic', async () => {
   tap('Chromatic'); is.deepEqual([now(), key('A').look], [['A', 'Chromatic'], '']); tap('Major'); is.deepEqual(now(), ['A', 'Major'], 'the key is still there')
   tap('Custom'); tap('D'); is.deepEqual([now(), key('D').look], [['A', 'Custom'], 'dim'], 'an own scale has no key')
   c.close(); vx.set({ keyMenu: false })
+})
+
+// Two tools that BandLab does not have (a planned difference since Dec 30 2026).
+await check('the note editor: Duplicate and Zoom to Selection', async () => {
+  const { NoteEditor } = await vite.ssrLoadModule('/packs/beats/notes.tsx'), wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+  start(); song.newKeys('Saw'); store.clock.set(0); project.set({ snap: true })
+  const at = track(), region = (id: string, start: number, dur: number, ...n: number[][]) => ({ id, start, dur, wave: 'silent', notes: n.map(([t, m, d = .25]) => ({ t, d, m, v: .5 })) }), put = (...regions: object[]) => { store.editTrack(at.id, { regions }); project.set({ past: [] }); store.clock.set(1); store.clock.set(0) }
+  put(region('r', 0, 2, [0, 60], [.5, 62], [1, 64, .5])) // row 62 is in the middle, a beat is 128 px
+  const node = { clientWidth: 434, clientHeight: 640, style: {}, className: '', getBoundingClientRect: () => ({ left: 0, top: 0, width: 434 }) }, c = open(() => NoteEditor({ t: track(), low: 0, high: 127 }), node), list = () => all(c.draw()), field = () => list().find(e => e.props.className === 'bx-midi').props
+  const y = (m: number) => 320 + (62 - m) * 32, names = (cls: string) => list().filter(e => e.props.className === cls).map(e => e.props['aria-label']), tool = (name: string) => list().find(e => e.props['aria-label'] === name).props.onClick()
+  const hold = async (px: number, py: number) => { const e = { clientY: py, isPrimary: true, stopPropagation: none }; field().onPointerDown(finger('pointerdown', 1, px, performance.now(), e)); await wait(430); page.dispatchEvent(finger('pointerup', 1, px, performance.now(), e)) }
+  /** Chooses all notes and takes a tool of the note at this place. */
+  const everyNote = async (name: string, px: number, m: number) => { await hold(430, 10); tool('Select All'); await hold(px, y(m)); tool(name) }
+  const parts = () => track().regions.map((r: any) => [r.dur, ...r.notes.map((n: any) => [+n.t.toFixed(3), n.m])])
+  await everyNote('Duplicate', 40, 60)
+  is.deepEqual(parts(), [[2, [0, 60], [.5, 62], [1, 64], [1.5, 60], [2, 62], [2.5, 64]]]); is.deepEqual(names('bx-note sel'), ['note C4', 'note D4', 'note E4']); is.equal(project.get().past.length, 1)
+  await hold(34 + 1.6 * 128, y(60)); tool('Duplicate'); is.deepEqual([parts()[0][0], ...parts()[0].slice(-3)], [4, [3, 60], [3.5, 62], [4, 64]], 'the copy of the copy: its region is one bar longer')
+  undo(); undo(); is.deepEqual(parts(), [[2, [0, 60], [.5, 62], [1, 64]]], 'one step back for each copy')
+  // Played a bit late: the copy is as late, from the next line of the grid on. Without Snap it begins where the last note ends.
+  for (const [on, copy] of [[true, [[.52, 60], [.75, 62]]], [false, [[.45, 60], [.68, 62]]]] as const) { project.set({ snap: on }); put(region('r', 0, 2, [.02, 60, .2], [.25, 62, .2])); await everyNote('Duplicate', 40, 60); is.deepEqual(parts()[0].slice(-2), copy) }
+  // The copy of the last note begins in the next region. Behind the end of its own region it was lost.
+  project.set({ snap: true }); put(region('r', 0, 2, [0, 60], [3, 62, .5]), region('q', 2, 2)); await everyNote('Duplicate', 40, 60)
+  is.deepEqual(parts(), [[2, [0, 60], [3, 62], [3.5, 60]], [2, [2.5, 62]]]); undo(); is.deepEqual(parts(), [[2, [0, 60], [3, 62]], [2]], 'also one step')
+  // Zoom to four beats: 16 px are free on each side (the page has 400 px beside the names), and the middle row is in the middle.
+  put(region('r', 0, 16, [2, 62], [3, 61], [5, 67, 1])); await everyNote('Zoom to Selection', 34 + 2.1 * 128, 62)
+  const marks = () => list().filter(e => /^bx-note/.test(e.props.className ?? '')).map(e => [Math.round(e.props.style.left), Math.round(e.props.style.width)]); is.deepEqual(marks(), [[185, 21], [277, 21], [461, 90]], 'a beat is 92 px')
+  project.set({ snap: false }); field().onClick({ clientX: 0, clientY: 0 }); const beatAt = (px: number, py: number) => { store.editTrack(at.id, { regions: [region('r', 0, 16)] }); field().onClick({ clientX: px, clientY: py }); const n = track().regions[0].notes[0]; return [+n.t.toFixed(2), n.m] }
+  is.deepEqual([beatAt(34 + 16, 320), beatAt(34 + 384, 320 + 3 * 32)], [[2, 64], [6, 61]])
+  // Twelve bars fit too, although two fingers do not go so far out. They go on from there without a jump.
+  put(region('r', 0, 24, [0, 64], [47, 64, 1])); await everyNote('Zoom to Selection', 34 + 5, 62); is.deepEqual(marks(), [[1, 4], [361, 6]])
+  const two = (type: string, id: number, px: number) => { const e = finger(`pointer${type}`, id, px, performance.now(), { clientY: 600, isPrimary: true, stopPropagation: none }); type === 'down' ? field().onPointerDown(e) : page.dispatchEvent(e) }
+  two('down', 1, 184); two('down', 2, 284); two('move', 1, 134); two('move', 2, 334); two('up', 2, 334); two('up', 1, 134); is.deepEqual(marks()[1], [722, 13], 'two times as wide')
+  c.close()
 })
 
 // Report bf332a5d: the zoom of the note editor jumped. The notes got their new place one picture before their new width, and at the end the first finger put them back to the place from before the zoom.
