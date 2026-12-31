@@ -407,6 +407,28 @@ await check('the list takes a finger from an element that is gone: the next fing
   page.dispatchEvent(finger('pointerup', 4, 200, performance.now())); c.close()
 })
 
+// A chosen region that went straight up stayed on its track, or stopped one track away: the list took the finger to scroll.
+await check('a chosen region goes straight up to another track, and the list stays', async () => {
+  const { RegionBox } = await vite.ssrLoadModule('/screens/Arrange.tsx')
+  start(); store.addTrack('One', 'voice'); store.addTrack('Two', 'voice'); const [one, two] = project.get().tracks.slice(-2), region = { id: 'r', start: 0, dur: 8, wave: 'loud' }, other = { id: 'q', start: 9, dur: 2, wave: 'loud' }
+  store.editTrack(one.id, { regions: [region, other] })
+  /** A finger goes straight up on region r. Does the browser scroll the list with it? */
+  const up = (sel: boolean, also: string[] = []) => {
+    project.set({ selectedRegion: sel ? 'r' : 'q', transport: 'stopped' }); ui.set({ also, slot: null })
+    const at = Object.assign(new EventTarget(), { isConnected: true, closest: () => null }), body = all(open(() => (RegionBox as any).type({ r: region, t: one, px: 40, sel, more: false, shown: false, rowAt: (y: number) => y < 150 ? two.id : one.id })).draw()).find(e => e.props['data-id'] === 'r')
+    const e = finger('pointerdown', 1, 300, performance.now(), { clientY: 200, isPrimary: true, target: at, currentTarget: at, stopPropagation: none }); page.dispatchEvent(e); body.props.onPointerDown(e)
+    const moves = () => { const m = new Event('touchmove', { cancelable: true }); at.dispatchEvent(m); return !m.defaultPrevented }, before = moves()
+    page.dispatchEvent(finger('pointermove', 1, 300, performance.now(), { clientY: 100 })); at.isConnected = false; const after = moves()
+    page.dispatchEvent(finger('pointerup', 1, 300, performance.now(), { clientY: 100 })); at.dispatchEvent(new Event('touchend'))
+    const where = project.get().tracks.findIndex((t: any) => t.regions.some((q: any) => q.id === 'r')); if (where === project.get().tracks.length - 1) undo()
+    return [before, after, moves(), where - project.get().tracks.length + 2]
+  }
+  is.deepEqual(up(true), [false, false, true, 1], 'it goes to the other track, and the list is free again')
+  is.deepEqual(up(false), [true, true, true, 0], 'a region that is not chosen: the list scrolls')
+  is.deepEqual(up(true, ['q']), [true, true, true, 0], 'many regions move only in time: the list scrolls')
+  ui.set({ also: [] })
+})
+
 // Report 4f533c6d: a double tap on a region opens its big page. Report 1881c4bc: Save without a change.
 await check('a double tap on a region, and Save without a change', async () => {
   const [{ RegionBox }, { Save }, keep] = await Promise.all(['/screens/Arrange.tsx', '/packs/edit/project.tsx', '/keep.ts'].map(f => vite.ssrLoadModule(f)))

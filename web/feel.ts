@@ -109,6 +109,12 @@ export const letGo = (pointerId: number) => window.dispatchEvent(new PointerEven
 // A list that takes a finger to scroll says so only to the element that the finger touched. A region that just went to another track is a new element, so nobody on the page heard the end of the finger, and each finger after it was the second one of a zoom.
 const lost = (e: Event) => { if ((e.currentTarget as Element).isConnected === false) letGo((e as PointerEvent).pointerId) }
 window.addEventListener('pointerdown', e => e.target?.addEventListener('pointercancel', lost), true)
+const keep = (e: Event) => e.preventDefault()
+/** The list under this finger does not scroll until the finger goes up. The touched element gets all moves of the finger, also after it has left the page. */
+export function holdList(at: EventTarget) {
+  at.addEventListener('touchmove', keep, { passive: false })
+  for (const end of ['touchend', 'touchcancel']) at.addEventListener(end, () => at.removeEventListener('touchmove', keep), { once: true })
+}
 
 /** Runs once at the touch, again after 400 ms, then every 100 ms until the finger goes up. */
 export function repeat(run: () => void) {
