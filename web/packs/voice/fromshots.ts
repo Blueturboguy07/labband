@@ -165,13 +165,14 @@ export const keysOf = (name: string): string[] => ONE_KNOB.has(name) ? ['amount'
 export function page(shot: Shot): Page {
   const all = spots(shot), g = shot.gray, as = (name: string) => settings(name, all, g), nothing = (why: Why): Page => ({ part: null, rows: new Set(), why, as })
   // The name stands in the middle, and its group below it.
-  const below = (l: Spot) => all.some(o => CATS.has(o.f) && o.cy - l.cy > .025 && o.cy - l.cy < .1 && Math.abs(o.mid - l.mid) < .05)
+  const below = (l: Spot) => all.find(o => CATS.has(o.f) && o.cy - l.cy > .025 && o.cy - l.cy < .1 && Math.abs(o.mid - l.mid) < .05)
   const plain = (s: string) => fold(s).replace(/\+/g, ''), central = all.filter(l => Math.abs(l.mid - .5) < .12), titles = central.filter(l => NAMES.some(n => plain(n) === plain(l.t)))
   const rowsOf = (part: Part) => new Set(Object.keys(part.vals))
   const get = all.map(l => /^Get access to (.+?) and other/i.exec(l.t)?.[1]).find(n => n && NAMES.some(x => fold(x) === fold(n))), locked = !!get || all.some(l => /^getmembersh/i.test(l.t.replace(/\s/g, '')))
   const title = titles.find(below) ?? titles.find(l => rowsOf(as(NAMES.find(n => plain(n) === plain(l.t))!)).size > 0)
-  // The name stands exactly in the middle. If not, a side of the picture is gone, and the places of the switches and the sliders are wrong.
-  if (title && Math.abs(title.mid - .5) > .02) return nothing(g.width < 480 ? 'small' : 'side')
+  // The name and its group stand exactly in the middle. If not, a side of the picture is gone, and the places of the switches and the sliders are wrong.
+  // One of the two is enough: around the dim name of an effect that is off, the reader sometimes takes a part of the ground too.
+  if (title && ![title, below(title)].some(l => l && Math.abs(l.mid - .5) <= .02)) return nothing(g.width < 480 ? 'small' : 'side')
   const amount = all.find(l => l.f.endsWith(fold('Blend')) && l.x < .25), blend = amount && all.find(l => l.x > .7 && Math.abs(l.cy - amount.cy) < .03 && /^\d+\s?%$/.test(l.t))
   const wet = blend ? { blend: parseInt(blend.t) } : {}
   if (title || get) {
