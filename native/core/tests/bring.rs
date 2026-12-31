@@ -447,3 +447,18 @@ fn a_wav_file_with_a_strange_end_is_the_same_sound() {
     let (a, b) = both("long", &long);
     assert_eq!((&a["error"], &b["result"]["seconds"]), (&json!("not_wav"), &json!(2.0)));
 }
+
+/// Whole numbers with the name of floats: the sound is noise, but the next sound of the track must be there.
+#[test]
+fn broken_floats_do_not_make_the_track_silent() {
+    let d = Desk::new();
+    let huge: Sound = (0..48_000).map(|i| [if i % 50 < 25 { 3e38 } else { -3e38 }; 2]).collect();
+    let get = |name: &str, bytes: &[u8]| d.cmd(json!({"cmd": "clip.import", "path": d.dir.join(d.put(name, bytes)), "wav": true, "name": "x"}));
+    let bad = get("huge", &wav(&huge, 48_000, 3, 32, |s| s.to_le_bytes().to_vec()));
+    let ok = get("ok", &wav16(&band(48_000, 2.0)[1], 48_000));
+    let fx = json!([{"name": "Studio Reverb", "on": true, "v": [50.0, 90.0, 50.0]}]);
+    d.cmd(json!({"cmd": "session.set", "song": {"tracks": [{"id": "a", "vol": V0, "pan": 0.5, "sound": null, "fx": fx, "audio": [{"clip": bad["clip"], "at": 0, "dur": 1}, {"clip": ok["clip"], "at": 6, "dur": 2}]}], "beat": 0.5, "beats": 4, "master": V0, "end": 8}}));
+    let b = std::fs::read(d.cmd(json!({"cmd": "export.render", "name": "Test"}))["path"].as_str().unwrap()).unwrap();
+    let top = b[44 + 6 * 48_000 * 6..].chunks_exact(3).map(|f| (i32::from_le_bytes([0, f[0], f[1], f[2]]) >> 8).abs()).max().unwrap();
+    assert!(top > 100_000, "the track is silent after broken numbers: {top}");
+}

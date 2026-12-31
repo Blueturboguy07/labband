@@ -165,8 +165,8 @@ impl Pcm {
         let n = have / step;
         let right = if self.channels > 1 { width } else { 0 };
         let one: fn(&[u8]) -> f32 = match (self.float, self.bits) {
-            (true, 32) => |b| { let v = f32::from_le_bytes([b[0], b[1], b[2], b[3]]); if v.is_finite() { v } else { 0.0 } },
-            (true, _) => |b| { let v = f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as f32; if v.is_finite() { v } else { 0.0 } },
+            (true, 32) => |b| { let v = f32::from_le_bytes([b[0], b[1], b[2], b[3]]); heal(v) },
+            (true, _) => |b| { let v = f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as f32; heal(v) },
             (_, 8) => |b| (b[0] as f32 - 128.0) / 128.0,
             (_, 16) => |b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32_768.0,
             (_, 24) => |b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0,
@@ -176,6 +176,9 @@ impl Pcm {
         Ok(n)
     }
 }
+
+/// A broken file can hold any number. No sound is 96 dB over the top, and numbers near the end of the range made each effect of the track silent until the song opened again.
+fn heal(v: f32) -> f32 { if v.is_finite() { v.clamp(-65_536.0, 65_536.0) } else { 0.0 } }
 
 /// Every so many samples of the file one goes into the sketch. A mix is the sum of its tracks at each of these places too.
 const EVERY: usize = 24;
