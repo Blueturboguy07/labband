@@ -97,6 +97,7 @@ internal class Studio private constructor(private val context: Context) {
     @Volatile var micFault: String? = null
         private set
     @Volatile private var fault = "" // the newest failure, for bug reports
+    @Volatile private var delay: JSONObject? = null // what the core used last for the delay, for bug reports
 
     // Only `timer` uses these.
     private var lastCallbacks = -1L
@@ -177,6 +178,7 @@ internal class Studio private constructor(private val context: Context) {
         val state = answer?.optJSONObject("state")
         val took = recording && (answer?.optJSONObject("result")?.optDouble("seconds", 0.0) ?: 0.0) >= 1
         if (state != null) recording = state.optBoolean("recording")
+        state?.optJSONObject("latency")?.let { delay = it }
         if (starts) Native.taking(recording)
         // Read it now: when the headphones came out, a new stream opens before the next work of the queue, and it heard nothing yet.
         if (took && !recording && running && mic) { if (JSONObject(describe()).optBoolean("heard")) heard() else post { silent() } }
@@ -238,12 +240,16 @@ internal class Studio private constructor(private val context: Context) {
         val box = channels().let { (all, one) -> if (all > 1) ", channel ${if (one == 0) "1 + 2" else if (one < 0) "stereo" else one} of $all (open ${now.optJSONObject("input")?.optInt("channels") ?: 0})" else "" }
         val quiet = context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
         val allowed = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        return listOf("way ${now.opt("way") ?: "none"}${if (safe) " (safe mode)" else ""}", part("output"), part("input"),
+        // A phone keeps its way over a new start, and then only `saved` knows the reason.
+        val why = if (safe) "safe mode" else if (left.isEmpty() && saved.getInt("way", 0) == now.optInt("way", -1) && first > 0) saved.getString("why", null) ?: "kept" else null
+        return listOf("way ${now.opt("way") ?: "none"}${why?.let { " ($it)" } ?: ""}", part("output"), part("input"),
             "volume ${volume()}/${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}${if (quiet > 1) " (do not disturb $quiet)" else ""}${if (audio.mode != 0) " (call mode ${audio.mode})" else ""}",
             // The loudest sample of the last seconds, and since the app started.
             "to ${device("output", AudioManager.GET_DEVICES_OUTPUTS)} ${peak("loudOut")}", "from ${device("input", AudioManager.GET_DEVICES_INPUTS)} ${peak("loudIn")}$box",
             "microphone ${if (!allowed) "not allowed" else if (blocked()) "blocked" else "allowed"}${JSONObject(poll()).optInt("revived").let { if (it > 0) ", core started again $it" else "" }}",
-            "load ${now.optInt("load")}%", "gaps ${now.optInt("xruns")}", "input holes ${now.optInt("holes")}$left", "left out ${now.optInt("leftOut")} ms", "stamp ${now.optInt("stampMs")} ms", if (fault.isEmpty()) "no faults" else "fault $fault").joinToString(", ")
+            "load ${now.optInt("load")}%", "gaps ${now.optInt("xruns")}", "input holes ${now.optInt("holes")}$left", "left out ${now.optInt("leftOut")} ms", "stamp ${now.optInt("stampMs")} ms",
+            // The next take moves by the first number. The second one is what the phone says.
+            delay?.run { "delay ${optInt("usedMs")} ms (phone ${optInt("reportedMs")}, ${if (isNull("measuredMs")) "no test" else "test ${optInt("measuredMs")}"})" } ?: "no delay", if (fault.isEmpty()) "no faults" else "fault $fault").joinToString(", ")
     }
 
     // ---- called from any thread ----
@@ -450,6 +456,7 @@ internal class Studio private constructor(private val context: Context) {
             val error = Native.open(core, mic, next, from?.id ?: 0, channels, channel)
             if (error == null) {
                 way = next
+                if (said.isNotEmpty()) ", way ${said.joinToString()}".let { if (it !in left) left += it }
                 return null
             }
             said += "$next $error"
@@ -494,18 +501,29 @@ internal class Studio private constructor(private val context: Context) {
     /** This way is not good on this phone. The next stream takes the next one. */
     private fun leave(why: String) {
         left += ", left way $way $why"
+        saved.edit().putString("why", "left way $way $why").apply()
         // Without an exclusive way, shared is the way that we have now.
         way = if (way == 0 && JSONObject(describe()).optJSONObject("output")?.optString("sharing") == "Exclusive") 3 else if (way == 1) 2 else 1
         keep()
     }
     private fun keep() = saved.edit().putInt("way", way).putString("android", Build.FINGERPRINT).putInt("core", CORE).apply()
 
+    /**
+     * How the sound goes through Android: the way, and on the plain mixer how much it takes at once. A measured delay belongs to it.
+     * The microphone of the phone and the one on the cable are the same part of the phone, another one adds its name.
+     */
+    private fun path(output: JSONObject, plain: Boolean) = "$way" + (if (plain) " ${output.optInt("burst")}" else "") +
+        (used()?.takeIf { !it.phone && it.kind != "Wired Headset" }?.let { " ${it.key}" } ?: "")
+
     private fun sendRoute() {
         val route = Route.now(audio, Native.outputDevice())
+        val output = JSONObject(describe()).optJSONObject("output") ?: JSONObject()
+        val plain = output.optString("performance") != "LowLatency"
         send(
             // Another microphone has another delay, so a measured delay belongs to both.
             JSONObject().put("cmd", "route.set").put("name", route.name + (input?.let { ", ${it.key}" } ?: "")).put("headphones", route.headphones)
-                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).put("ownMs", Native.ownLatency()).put("outMs", Native.playLatency()).put("input", mic).toString()
+                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).put("outMs", Native.playLatency()).put("input", mic)
+                .apply { if (route.bluetooth || plain) put("ownMs", Native.ownLatency()); if (mic) put("path", path(output, plain)) }.toString()
         )
     }
 
