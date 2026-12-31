@@ -59,6 +59,7 @@ struct Phone {
     double way_in = 0;          // so much later a frame of the microphone comes to the app
     InputPreset preset{};       // what the app asked the last microphone for
     int channels = 1, channel = 1; // a box with so many sockets, and the one that the person sings into (0 = into the first two, -1 = a stereo pair)
+    bool unchosen = false;      // the person never chose a channel of the box: the app takes the first two together
     bool twins = false;         // a USB microphone: one voice, the same in the first two sockets
     bool adds = false;          // the app asks for one channel of a box: the phone adds the first two. If not, it takes their middle (Android 13, channels.cpp)
     bool ghosts = false;        // the exclusive way counts a gap for each block, although none is there

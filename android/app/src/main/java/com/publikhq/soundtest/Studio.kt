@@ -389,7 +389,10 @@ internal class Studio private constructor(private val context: Context) {
     private fun used(): Input? = if (!running || !mic) null else input
         ?: JSONObject(describe()).optJSONObject("input")?.optInt("device")?.let { id -> Input.all(audio).firstOrNull { it.id == id } }
     /** The choice for this microphone, see input_channel.h: 1, 2 …, 0 = 1 + 2, -1 = stereo. A box that came back with fewer channels gives the first one. The phone has no sockets, only mono and stereo. */
-    private fun channel(of: Input): Int = saved.getInt("channel ${of.key}", 1).let { if (of.channels > 1 && it in -1..(if (of.phone) -1 else of.channels)) it else 1 }
+    private fun channel(of: Input): Int = if (unchosen(of)) 0 else saved.getInt("channel ${of.key}", 1).let { if (of.channels > 1 && it in -1..(if (of.phone) -1 else of.channels)) it else 1 }
+
+    /** A box with two or more channels, and nobody chose one: the core hears the first two together, so nobody who sings into the second one gets a silent take. */
+    private fun unchosen(of: Input) = !of.phone && of.channels > 1 && !saved.contains("channel ${of.key}")
 
     /** The microphone in use belongs to the phone. */
     fun own() = used()?.phone == true
@@ -416,12 +419,12 @@ internal class Studio private constructor(private val context: Context) {
         // The phone itself counts only when nothing else is connected.
         val all = if (mic) input?.let { listOf(it) } ?: Input.all(audio) else emptyList()
         val boxes = all.filter { !it.phone }
-        val box = boxes.ifEmpty { all }.firstOrNull { channel(it) != 1 }
+        val box = boxes.ifEmpty { all }.firstOrNull { channel(it) != 1 && !unchosen(it) }
         if (box != null) for (channels in listOf(box.channels, maxOf(2, channel(box))).distinct()) if (openWith(box, channels, channel(box)) == null) return null
-        // Nobody chose, but a USB microphone or a box is there: two channels, and the core takes the left one, as in BandLab. Of a stream with one channel
-        // the phone makes the mix, and a phone that adds the two gives 6 dB more (report b579976e). The microphone of the phone itself stays as it was.
+        // A USB microphone or a box, and nobody chose, or the first channel: two channels, and the core makes the mix or takes the left one. Of a stream with one
+        // channel the phone makes the mix, and a phone that adds the two gives 6 dB more (report b579976e). The microphone of the phone itself stays as it was.
         if (box == null && boxes.any { it.channels > 1 }) {
-            if (Native.open(core, true, way, input?.id ?: 0, 2, 1) == null) return null
+            if (Native.open(core, true, way, input?.id ?: 0, 2, if (boxes.any { unchosen(it) }) 0 else 1) == null) return null
             Thread.sleep(200)
         }
         // A chosen microphone that does not start must not stop the recording: then the phone decides.

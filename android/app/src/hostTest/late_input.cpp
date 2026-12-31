@@ -138,7 +138,7 @@ static Told record(double at, double seconds, int takes) {
 #ifdef BEFORE
         Duplex::open(d, true, way, 0);
 #else
-        Duplex::open(d, true, way, 0, phone.channel == 1 ? std::min(phone.channels, 2) : phone.channels, phone.channel); // like Studio.kt
+        Duplex::open(d, true, way, 0, phone.unchosen || phone.channel == 1 ? std::min(phone.channels, 2) : phone.channels, phone.unchosen ? 0 : phone.channel); // like Studio.kt
 #endif
         while (!d->steady) block(*d);
         told = d->latency();
@@ -481,11 +481,14 @@ int main() {
     // Report b579976e: a USB microphone was louder than in BandLab. It gives one voice on two channels. An app that asks for one channel gets a mix of
     // the phone, and some phones add the two: 6 dB more. BandLab asks for two channels and keeps the left one.
     for (bool adds : {false, true}) {
-        r = phone_with(adds ? "a USB microphone, the phone adds its channels" : "a USB microphone, the phone takes their middle", 3, 10, [&] { phone.channels = 2; phone.twins = true; phone.adds = adds; });
+        r = phone_with(adds ? "a USB microphone, the phone adds its channels" : "a USB microphone, the phone takes their middle", 3, 10, [&] { phone.channels = 2; phone.unchosen = phone.twins = true; phone.adds = adds; });
         const float step = take.sound[48001] - take.sound[48000]; // the microphone counts 1, 2, 3 ...
         printf("%46s |  the take has %+.1f dB\n", "", 20 * std::log10(step));
         check(step == 1, "the take is as loud as the left channel of the microphone");
     }
+    // A box with a guitar in its second socket, and nobody chose a channel. Up to 0.1.28 the phone gave the middle of both. The left one alone is a silent take.
+    r = phone_with("a box, the sound is only in socket 2", 3, 10, [&] { phone.channels = 2; phone.channel = 2; phone.unchosen = true; });
+    check(take.sound[48001] - take.sound[48000] == .5f, "the second socket is in the take");
 
     // Report 198e9858: the fast way was very quiet on Samsung phones. VoicePerformance has no rule for the level.
     for (int way : {kFast, kSafe, kOld, kShared}) {
