@@ -41,7 +41,7 @@ fn file(chain: &[&Case], clip: &Arc<Clip>, n: usize) -> Vec<f32> {
     let slots = chain.iter().map(|c| Slot::new(&c.n, make(&c.n).unwrap(), &vals(&c.v), true)).collect();
     let mut t = Track::bus();
     t.id = 5; t.fx = chain.iter().map(|c| (vals(&c.v), true)).collect(); t.strip = Some(Box::new(Strip::new(false, None, slots, false)));
-    t.pieces = vec![studio_core::song::Piece { clip: clip.clone(), at: 0, len: clip.frames() as i64, from: 0, gain: 1.0, rise: 0, fall: 0, back: false, flow: None }];
+    t.pieces = vec![studio_core::song::Piece { clip: clip.clone(), at: 0, len: clip.frames() as i64, from: 0, gain: 1.0, rise: 0, fall: 0, long: None, back: false, flow: None }];
     let mut plan = Plan::empty(); plan.tracks.push(t);
     let mut master = Master::new();
     let mut out = Vec::with_capacity(n * 2);

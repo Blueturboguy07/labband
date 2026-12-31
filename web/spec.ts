@@ -56,15 +56,17 @@ function sound(t: Track, p: Project) {
     default: return null
   }
 }
-type Piece = { at: number; dur: number; from: number; speed: number; semis: number; rise: number; fall: number; back: boolean }
-/** Retune: the piece is cut at the borders of the moved notes. Short crossfades hide the cuts. */
+type Piece = { at: number; dur: number; from: number; speed: number; semis: number; rise: number; fall: number; back: boolean; /** The fades of the whole region: start, fade in, end, fade out. */ long?: number[]; /** The whole moved note, when the region has only a part of it. */ wide?: number[] }
+/** Retune: the piece is cut at the borders of the moved notes. Short crossfades hide the cuts. A part that sounds backwards has its first cut at its end. */
 function tuned<P extends Piece>(x: P, tunes: [number, number, number][]): P[] {
   const end = x.from + x.dur * x.speed, X = .006, cuts = [...new Set([x.from, end, ...tunes.flatMap(t => [t[0], t[1]])].filter(c => c >= x.from && c <= end))].sort((a, b) => a - b)
+  // A fade that ends in the first or in the last part stays there.
+  const side = (i: number) => (cuts[i + 1] - cuts[i]) / x.speed, ends = [side(0), side(cuts.length - 2)], [head, tail] = x.back ? ends.reverse() : ends, over = x.rise > head || x.fall > tail
   return cuts.slice(1).flatMap((b, i) => {
-    const a = cuts[i], semis = x.semis + (tunes.find(t => t[0] < b - .001 && t[1] > a + .001)?.[2] ?? 0), first = i === 0, last = i === cuts.length - 2
+    const a = cuts[i], t = tunes.find(t => t[0] < b - .001 && t[1] > a + .001), semis = x.semis + (t?.[2] ?? 0), first = i === 0, last = i === cuts.length - 2
     if (b - a < .002) return []
-    const over = last ? 0 : X, dur = (b - a) / x.speed + over, at = x.back ? x.at + (end - b) / x.speed - (last ? 0 : X) : x.at + (a - x.from) / x.speed
-    return [{ ...x, at, dur, from: x.back ? a : a, semis, rise: first ? x.rise : X, fall: last ? x.fall : X }]
+    const more = last ? 0 : X, dur = (b - a) / x.speed + more, at = x.back ? x.at + (end - b) / x.speed - more : x.at + (a - x.from) / x.speed
+    return [{ ...x, at, dur, from: a, semis, rise: (x.back ? last : first) ? over ? 0 : x.rise : X, fall: (x.back ? first : last) ? over ? 0 : x.fall : X, ...(over ? { long: [x.at, x.rise, x.at + x.dur, x.fall] } : {}), ...(t && (t[0] < a - .001 || t[1] > b + .001) ? { wide: [t[0], t[1]] } : {}) }]
   })
 }
 /** A region with all its loop copies. */

@@ -31,7 +31,7 @@ pub struct Print { clip: Option<Arc<Clip>>, spans: Vec<Span>, /** It has the mar
 impl Print {
     pub fn pieces(&self) -> Vec<Piece> {
         let Some(clip) = &self.clip else { return vec![] };
-        self.spans.iter().map(|&[at, from, len]| Piece { clip: clip.clone(), at, len, from, gain: 1.0, rise: 0, fall: 0, back: false, flow: None }).collect()
+        self.spans.iter().map(|&[at, from, len]| Piece { clip: clip.clone(), at, len, from, gain: 1.0, rise: 0, fall: 0, long: None, back: false, flow: None }).collect()
     }
 }
 fn wave(dir: &Path, key: u64) -> PathBuf { dir.join(format!("{key:016x}.wav")) }

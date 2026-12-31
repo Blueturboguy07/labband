@@ -224,7 +224,7 @@ class Phone implements Sound {
     this.asking = performance.now() + 2000
     run<string | null>('record.wave', { from: wave.length / 2 }).then(({ result }) => { if (result && wave === levels.wave) for (const v of swing(result)) wave.push(v) }).catch(() => {}).finally(() => { this.asking = performance.now() + 50 })
   }
-  async key(track: string) { await this.push(); return (await run<{ root: number; minor: boolean } | null>('clip.key', { track })).result }
+  async key(track: string, audio?: object[]) { await this.push(); return (await run<{ root: number; minor: boolean } | null>('clip.key', { track, audio })).result }
 
   // ---- played by hand ----
   /** The tracks that the core has now, and the touches that wait in its queue. */
@@ -266,7 +266,7 @@ class Phone implements Sound {
   async preview(clip: string | null) { return (await run<{ seconds: number | null }>('live.preview', { clip })).result.seconds ?? undefined }
   hand(at: number, file?: { clip: string; semis: number }) { plugin.command({ json: JSON.stringify(file ? { cmd: 'live.preview', ...file, at } : { cmd: 'live.hand', at }) }).catch(() => {}) }
   async tones(clip: string, at: number, semis: number) { return (await run<number[]>('clip.tones', { clip, at, semis })).result }
-  async notes(track: string) { await this.push(); return (await run<[number, number, number, number][]>('clip.notes', { track })).result ?? [] }
+  async notes(track: string, audio?: object[]) { await this.push(); return (await run<[number, number, number, number][]>('clip.notes', { track, audio })).result ?? [] }
   async midi(track: string) { await this.push(); return (await run<{ kind: 'drums' | 'voice'; notes: [number, number, number, number][] }>('clip.midi', { track })).result }
   /** The core tells its progress with the live reports. */
   private async slow<T>(work: Promise<{ result: T }>, progress?: (part: number) => void): Promise<T> {
