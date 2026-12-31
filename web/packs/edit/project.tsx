@@ -229,12 +229,12 @@ export function Latency({ close }: SlotProps) {
     stop().then(() => engine.delay()).then(v => { setMs(Math.round(v)); setStep(4) }, e => { setStep(2); ui.set({ toast: say(e) }) })
   }
   const centre = (top: number, width: number, children: ReactNode, more?: object) => <p style={at(0, top, { left: `calc(50% - ${width / 2}px)`, width, margin: 0, textAlign: 'center', ...more })}>{children}</p>
-  const button = (top: number, width: number, label: string, run: () => void) => <button className="ed-pill" style={at(0, top, { left: `calc(50% - ${width / 2}px)`, width, height: 46 })} onClick={run}><span className="t">{label}</span></button>
+  const button = (top: number, width: number, label: string, run: () => void) => <button className="ed-pill" style={at(0, top, { right: 0, margin: '0 auto', minWidth: width, width: 'max-content', padding: '0 16px', height: 46 })} onClick={run}><span className="t">{label}</span></button>
   const link = (top: number, label: string, run: () => void) => <button style={at(0, top, { left: 'calc(50% - 80px)', width: 160, height: 40, fontWeight: 620 })} onClick={run}><span className="t">{label}</span></button>
   return <div className="page ed-page">
-    <button aria-label="Back" style={at(4, 4, { width: 48, height: 48 })} disabled={step === 3} onClick={() => step === 2 || step === 5 ? setStep(1) : close()}><Icon name="back" /></button>
-    {/* On its side, all parts stand under each other and the page scrolls. */}
-    <div className={wide ? 'ed-flow' : 'contents'}>
+    <button aria-label="Back" style={at(4, 4, { width: 48, height: 48, zIndex: 1 })} disabled={step === 3} onClick={() => step === 2 || step === 5 ? setStep(1) : close()}><Icon name="back" /></button>
+    {/* On its side, all parts stand under each other and the page scrolls. On a low screen it scrolls too. */}
+    <div className={wide ? 'ed-flow' : step === 1 ? 'ed-low' : 'ed-low up'}>
     {step === 1 ? <>
       {!wide && <i style={at(0, 56, { right: 0, height: 140, background: 'linear-gradient(165deg, var(--link) 0 45%, transparent 45% 55%, var(--track-3) 55% 80%, transparent 80%)', opacity: .7 })} />}
       {centre(232, 354, 'Keep your recordings in sync with your project', { fontSize: 22, lineHeight: '29px', fontWeight: 620 })}

@@ -114,6 +114,8 @@
 .ed-genres .ed-chip { position: static; font-weight: 620; } .ed-genres .ed-chip[aria-pressed=true] { background: var(--text); color: var(--ink); }
 .ed-flow { position: absolute; left: 0; right: 0; top: 56px; bottom: 0; padding: 0 max(16px, 50% - 324px) 24px; display: flex; flex-direction: column; align-items: center; gap: 14px; overflow-y: auto; scrollbar-width: none; }
 .ed-flow > *, .ed-flow p, .ed-flow .ed-flowstep > *, .ed-flowrow > * { position: relative !important; left: auto !important; top: auto !important; flex: none; } .ed-flow > p { width: auto !important; max-width: 600px; } .ed-flow > button { padding-inline: 16px; }
+/* Upright. The last button ends at 699. On a lower screen the parts go up into the free space, and what is still too low can scroll. */
+.ed-low { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow-y: auto; scrollbar-width: none; } .ed-low.up { top: max(-170px, min(0px, 100% - 699px)); }
 .ed-flowrow { display: flex; } .ed-flowrow > p { order: 1; } .ed-flowrow > button:last-child { order: 2; } .ed-flowstep { display: flex; gap: 24px; width: 250px; }
 .wide .ed-work > div { width: 370px; }
 .wide .settings .row > div { max-width: none !important; }

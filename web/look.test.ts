@@ -27,6 +27,8 @@ assert.doesNotMatch(read('packs/beats/browse.tsx'), /`bx-tab [^>]*style=\{/, 'ta
 
 // On a screen of 360 x 640 the knob of AutoPitch lay over the button for key and scale, and a tap on it did nothing.
 assert.match(read('packs/voice/voice.css'), /\.vx-key, \.vx-key \+ \.vx-round \{ z-index: 1; \}/, 'the button for key and scale lies over the knob')
+// Latency Fix at 360 x 640: "Start Test" was cut at the bottom and nobody reached "Advanced Settings". In Spanish "Empezar la prueba" was wider than its button.
+assert.match(read('packs/edit/project.tsx'), /minWidth: width, width: 'max-content'/); assert.match(read('packs/edit/project.tsx'), /'ed-flow' : step === 1 \? 'ed-low' : 'ed-low up'/); assert.match(read('packs/edit/pack.css'), /\.ed-low \{[^}]*overflow-y: auto/)
 
 // Report 4daf7a85: more colors for tracks. The seven of BandLab stay as they are. On each of ours white text is easy to read, its wave shows on its region as well as with those seven, and no two of all look the same.
 const colorsOf = (kind: string) => [...theme.matchAll(new RegExp(`--${kind}-(\\d+): #([0-9a-f]{6});`, 'g'))].map(m => [+m[1], m[2].match(/../g)!.map(x => parseInt(x, 16) / 255)] as const), tracks = colorsOf('track')
