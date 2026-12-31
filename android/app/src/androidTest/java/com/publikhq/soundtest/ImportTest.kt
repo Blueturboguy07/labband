@@ -108,13 +108,15 @@ class ImportTest {
         fun floats(reply: JSONObject) = File(studio.projectDir, "clips/${reply.getJSONObject("result").getString("clip")}.wav").readBytes().let { ByteBuffer.wrap(it, 44, it.size - 44).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer() }
         val wrong = mutableListOf<String>()
         try {
-            val all = listOf(48_000, 44_100, 96_000, 22_050, 11_025).flatMap { rate -> listOf(1, 2).flatMap { channels -> listOf(16, 24, 32, -32).map { bits -> "$rate-$channels-$bits" to wav(rate, channels, abs(bits), float = bits < 0) } } } +
-                listOf("picture-16" to wav(44_100, 2, 16, picture = 60_001), "odd-16" to wav(44_100, 1, 16, odd = 1), "odd-24" to wav(48_000, 1, 24, odd = 1))
-            for ((name, bytes) in all) {
-                val file = File(folder, "$name.wav").apply { writeBytes(bytes) }
+            val all = listOf(48_000, 44_100, 96_000, 22_050, 11_025).flatMap { rate -> listOf(1, 2).flatMap { channels -> listOf(16, 24, 32, -32).map { bits -> wav(rate, channels, abs(bits), float = bits < 0).let { Triple("$rate-$channels-$bits", it, it) } } } } +
+                // The decoder gets these three plain: Android (9 to 14) does not read a file with a picture this large before its sound.
+                listOf(Triple("picture-16", wav(44_100, 2, 16, picture = 60_001), wav(44_100, 2, 16)), Triple("odd-16", wav(44_100, 1, 16, odd = 1), wav(44_100, 1, 16)), Triple("odd-24", wav(48_000, 1, 24, odd = 1), wav(48_000, 1, 24)))
+            for ((name, bytes, plain) in all) {
+                val file = File(folder, "$name.wav").apply { writeBytes(plain) }
                 val raw = File(folder, "old.raw")
                 val made = BeatDecoder.decode(context, Uri.fromFile(file), raw, small = true)
                 val old = JSONObject(studio.bring(JSONObject().put("cmd", "clip.import").put("path", raw.path).put("rate", made.rate).put("channels", made.channels).put("bits", made.bits).put("name", "x").toString()))
+                file.writeBytes(bytes)
                 val new = JSONObject(studio.straight(Uri.fromFile(file), "x") ?: throw AssertionError("$name: not straight"))
                 assertTrue("$name $old $new", old.getBoolean("ok") && new.getBoolean("ok"))
                 file.delete()
