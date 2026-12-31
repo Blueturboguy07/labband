@@ -449,6 +449,7 @@ fn a_file_of_another_app_needs_no_copy() {
     for whole in [true, false] {
         let want = d.cmd(json!({"cmd": "bring.sound", "file": d.put("copy.wav", &song), "whole": whole}));
         let (open, place) = (file("other.wav", &song), d.put("place.wav", b""));
+        assert_eq!(d.cmd(json!({"cmd": "bring.list", "file": place}))["zip"], false);
         let got = d.cmd(json!({"cmd": "bring.sound", "file": place, "whole": whole, "fd": open.as_raw_fd()}));
         assert_eq!((&got["seconds"], &got["tempo"], &got["peak"], &got["stereo"]), (&want["seconds"], &json!(93.0), &want["peak"], &want["stereo"]));
         assert!(bytes(&got) == bytes(&want), "another sound");
