@@ -320,7 +320,8 @@ final class SelfTest {
         await dismiss()
         let picked = try await js("return window.picked")
         check("one picture is chosen", picked == #"{"count":1}"#, picked)
-        let shot = Self.object(try await js("return JSON.stringify(await Capacitor.Plugins.Shots.read({index: 0}))"))
+        let shot = Self.object(try await js("return JSON.stringify(await Capacitor.Plugins.Shots.read({index: 0}).catch(e => ({error: e.code})))"))
+        guard shot["error"] == nil else { return check("the phone reads the picture", false, "\(shot)") }
         let lines = (shot["lines"] as? [[String: Any]] ?? []).compactMap { l -> (text: String, x: Double, y: Double)? in
             guard let t = l["t"] as? String, let x = l["x"] as? Double, let y = l["y"] as? Double, let w = l["w"] as? Double, let h = l["h"] as? Double else { return nil }
             return (t, x + w / 2, y + h / 2)

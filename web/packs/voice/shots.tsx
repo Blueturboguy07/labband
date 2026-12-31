@@ -19,6 +19,7 @@ const WHY: Record<Why | 'unread', string> = {
 }
 const NOTE: Record<Note, string> = {
   locked: 'The other app locks this effect. Check all its values.', switch: 'LabBand cannot see if this effect was on or off.', twice: 'Two pictures show the same values. LabBand takes them as one effect.',
+  more: 'The pictures show a setting that LabBand does not have.',
 }
 type Effect = Read & { id: number }
 type Found = { effects: Effect[]; lost: { at: number; why: Why | 'unread' }[]; blend?: number; pictures: string[] }

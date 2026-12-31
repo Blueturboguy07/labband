@@ -55,6 +55,7 @@ is.deepEqual(first('BL 1176', 'Compressor', [['Ratio', '9: 1'], ...bl().slice(1)
 const ping = first('Ping Pong Delay', 'Delay', [row('Ping Pong Delay', 'Mix', 28), ['Left Delay', '320 ms', .32], row('Ping Pong Delay', 'Right Delay', 5)])
 is.deepEqual([ping.vals.Mix, ping.vals['Left Delay unit'], ping.vals['Left Delay ms'], ping.vals['Right Delay'], ping.doubts['Right Delay']], [28, 'ms', 320, 5, undefined])
 is.deepEqual([ping.doubts.Feedback, ping.vals.Feedback], ['missing', FX['Ping Pong Delay'].params.find((p: { n: string }) => p.n === 'Feedback').d], 'a setting that is in no picture has its start value and a mark')
+is.deepEqual(first('BL 1176', 'Compressor', [...bl(), ['Warmth', '12 %', .12]]).notes, ['more'], 'a row that we do not have')
 
 // The second picture of a long effect has no name. It goes to the effect before it.
 const ez = (labels: [string, number][]) => labels.map(([l, n]) => row('EZ EQ', l, n)), long = [shot('EZ EQ', 'Equalizer', ez([['High Pass', 95], ['Frequency', 3200], ['Gain', -4.5]])), shot('', '', ez([['Gain', -4.5], ['Width', 2.5], ['Low Pass', 9000]]), { title: false })].map(page)

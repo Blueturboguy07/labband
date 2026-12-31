@@ -13,7 +13,7 @@ export type Why = 'none' | 'dark' | 'small' | 'language' | 'cut' | 'side' | 'unk
 /** `check`: it was read, but it can be wrong. `missing`: it is in no picture, so it has its start value. */
 export type Doubt = 'check' | 'missing'
 export type Read = { name: string; on: boolean; vals: Link['vals']; doubts: Record<string, Doubt>; /** The numbers of its pictures. */ from: number[]; /** Why a person must look at the whole effect. */ notes: Note[] }
-export type Note = 'locked' | 'switch' | 'twice'
+export type Note = 'locked' | 'switch' | 'twice' | 'more'
 
 /** Some readers take a letter from another alphabet that looks the same. */
 const TWINS = new Map([...'АВЕЅІКМНОРСТХУаеѕіорсху'].map((c, i) => [c, 'abesikmhopctxyaesiopcxy'[i]]))
@@ -72,7 +72,7 @@ function chosen(g: Gray, words: Spot[]): Spot | undefined {
 }
 
 // ---- one picture ----
-type Part = Omit<Read, 'from' | 'notes'> & { locked: boolean; seen: boolean }
+type Part = Omit<Read, 'from' | 'notes'> & { locked: boolean; seen: boolean; /** The picture has a row that we do not have. */ more: boolean }
 /** `name` is empty when the picture shows rows but no name: it goes on below the picture before it. */
 export type Page = { part: Part | null; rows: Set<string>; why: Why | null; blend?: number; /** The rows of this picture as settings of another effect. */ as: (name: string) => Part }
 
@@ -153,7 +153,8 @@ function settings(name: string, all: Spot[], g: Gray): Part {
     const l = all.find(o => Math.abs(o.mid - .5) < .06 && /^[\dO]{1,3}\s?%$/.test(o.t.trim())), n = l ? Number(clean(l.t).replace('%', '')) : NaN
     if (n >= 0 && n <= 100) put('amount', n / 100, true)
   }
-  return { name, on: true, vals, doubts, locked: false, seen: true }
+  const ours = new Set(keysOf(name).map(fold))
+  return { name, on: true, vals, doubts, locked: false, seen: true, more: name !== 'Visual EQ' && valued(all).some(l => !ours.has(l.f)) }
 }
 
 /** Every setting of an effect, with the names of the other bands. */
@@ -191,8 +192,9 @@ export function page(shot: Shot): Page {
   if (bright[Math.floor(bright.length * .999)] < 110) return nothing('dark')
   return nothing('none')
 }
-/** How many rows of the picture have a name at the left and a number at the right. */
-const values = (all: Spot[]) => all.filter(v => v.x > .6 && /^[+-]?\d+([.,/]\d+)?\s*(%|dB|Hz|ms|st|beat|bits|:\s?1)?$/i.test(v.t.trim()) && all.some(l => l.x < .2 && l.right < v.x && /\p{L}{3}/u.test(l.t) && l.f !== fold('Blend') && Math.abs(l.cy - v.cy) < .026)).length
+/** The names at the left that have a number at the right. */
+const valued = (all: Spot[]) => all.filter(l => l.x < .2 && /\p{L}{3}/u.test(l.t) && !l.f.endsWith(fold('Blend')) && all.some(v => v.x > .6 && l.right < v.x && /^[+-]?\d+([.,/]\d+)?\s*(%|dB|Hz|ms|st|beat|bits|:\s?1)?$/i.test(v.t.trim()) && Math.abs(l.cy - v.cy) < .026))
+const values = (all: Spot[]) => valued(all).length
 
 // ---- all pictures ----
 /** The chain in the order of the pictures. A second picture of the same effect adds its settings. `lost`: pictures that gave nothing. */
@@ -214,11 +216,12 @@ export function chainOf(pages: Page[]): { chain: Read[]; lost: { at: number; why
     if (to && both && (!part.seen || to.on === part.on) && equal(part, to, both)) {
       for (const k of rows) if (!to.rows.has(k) || to.doubts[k] && !part.doubts[k]) { to.vals[k] = part.vals[k]; if (part.doubts[k]) to.doubts[k] = part.doubts[k]; else delete to.doubts[k]; to.rows.add(k) }
       to.from.push(i)
+      if (part.more && !to.notes.includes('more')) to.notes.push('more')
       // The same settings again: one effect with two pictures, or two effects that are equal.
       if (both.length === rows.length && p.part && !to.notes.includes('twice')) to.notes.push('twice')
       return
     }
-    chain.push({ name: part.name, on: part.on, vals: { ...part.vals }, doubts: { ...part.doubts }, from: [i], rows: new Set(rows), notes: [...(part.locked ? ['locked' as const] : []), ...(part.seen ? [] : ['switch' as const])] })
+    chain.push({ name: part.name, on: part.on, vals: { ...part.vals }, doubts: { ...part.doubts }, from: [i], rows: new Set(rows), notes: [...(part.locked ? ['locked' as const] : []), ...(part.seen ? [] : ['switch' as const]), ...(part.more ? ['more' as const] : [])] })
   })
   return { chain: chain.map(({ rows, ...e }) => {
     for (const k of keysOf(e.name)) {

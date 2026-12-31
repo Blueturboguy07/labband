@@ -1333,6 +1333,7 @@ LabBand does not have this effect. | LabBand no tiene este efecto. | O LabBand n
 The other app locks this effect. Check all its values. | La otra app bloquea este efecto. Revisa todos sus valores. | O outro app bloqueia este efeito. Confira todos os valores dele.
 LabBand cannot see if this effect was on or off. | LabBand no ve si este efecto estaba activado o no. | O LabBand não vê se este efeito estava ligado ou não.
 Two pictures show the same values. LabBand takes them as one effect. | Dos imágenes muestran los mismos valores. LabBand las toma como un solo efecto. | Duas imagens mostram os mesmos valores. O LabBand entende como um só efeito.
+The pictures show a setting that LabBand does not have. | Las imágenes muestran un ajuste que LabBand no tiene. | As imagens mostram um ajuste que o LabBand não tem.
 All values are set | Todos los valores están listos | Todos os valores estão prontos
 1 value needs a look | Revisa 1 valor | Confira 1 valor
 # values need a look | Revisa # valores | Confira # valores
