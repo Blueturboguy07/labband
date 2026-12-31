@@ -178,9 +178,10 @@ def unroll(x, rate, loop, hold, fall, long):
     return x[at] * 10 ** (-fall * np.maximum(0, t - hold) / 20)[:, None]
 
 def bows(x, rate, k):
-    """Places (second, dB) where the noise between the partials jumps up: a new bow or a breath. In a loop it would come again and again."""
+    """Places (second, dB) where the noise between the partials jumps up, or where the sound has a hole: a new bow or a breath. In a loop it would come again and again."""
     f0 = hz(k); n = 1 << (int(max(0.023, 6 / f0) * rate) - 1).bit_length(); h = rate // 100; f = np.fft.rfftfreq(n, 1 / rate); use = (np.abs(f / f0 - np.round(f / f0)) > 0.27) & (f > f0 * 1.2) & (f < 9000); w = np.hanning(n)[:, None]
     v = np.array([db((np.abs(np.fft.rfft(x[i:i + n] * w, axis=0))[use] ** 2).sum()) for i in range(0, len(x) - n, h)]); up = v - np.array([np.median(v[max(0, j - 60):j + 60]) for j in range(len(v))]); out = []
+    g = np.convolve(power(x, rate), np.ones(5) / 5, 'same')[n // (2 * h):][:len(v)]; g = 10 * np.log10(np.maximum(g, 1e-12)); g = np.array([np.median(g[max(0, j - 60):j + 60]) for j in range(len(g))]) - g; up[:len(g)] = np.maximum(up[:len(g)], np.where(g > 4, 1.5 * g, 0))  # or a hole in the sound
     for j in np.argsort(-up):
         if up[j] < 3: break
         if j > 20 and all(abs(j - o) > 20 for o, _ in out): out.append((int(j), float(up[j])))
@@ -267,9 +268,9 @@ def steel(st):
 def electric(st):
     f = st.inside('EGuitarFSBS-clean-SFZ+FLAC-20260807.7z', 'bridge')
     return layers([names(f, r'([A-G]#?\d)_s\d_soft_01'), names(f, r'([A-G]#?\d)_s\d_01')], 36, 90, (80,), kind='ring', long=6, mix=True, release=400)
-def violins(st): return layers([vsco(st, 'Strings/Violin Section/susVib', 'VlnEns_susVib_', 'G2 B2 D3 F#3 A3 C4 E4 G4 B4 D5', e) for e in ('_v1.wav', '_v2.wav')], 55, 90, kind='held', cross=0.6, short=1.6, most=6.5, under=12, rise=0.03, release=500)
-def cellos(st): return layers([vsco(st, 'Strings/Cello Section/susvib', 'susvib_', 'C1 E1 G1 B1 D2 F2 A2 C3 E3 G3 B3 D4 F4', e) for e in ('_v1_1.wav', '_v3_1.wav')], 36, 80, kind='held', cross=0.6, short=1.6, most=6.5, under=12, rise=0.03, release=600)
-def violin(st): return layers([vsco(st, 'Strings/Solo Violin/Arco Vib', 'LLVln_ArcoVib_', 'G3 A3 C4 E4 G4 A4 C5 E5 G5 A5 C6 E6 G6 A6 C7', e, 1) for e in ('_p.wav', '_f.wav')], 55, 100, kind='held', cross=0.3, short=1.4, under=14, rise=0.015, mono=True, release=300)
+def violins(st): return layers([vsco(st, 'Strings/Violin Section/susVib', 'VlnEns_susVib_', 'G2 B2 D3 F#3 A3 C4 E4 G4 B4 D5', e) for e in ('_v1.wav', '_v2.wav')], 55, 90, kind='held', cross=0.6, short=1.6, most=9, under=12, rise=0.03, release=500)
+def cellos(st): return layers([vsco(st, 'Strings/Cello Section/susvib', 'susvib_', 'C1 E1 G1 B1 D2 F2 A2 C3 E3 G3 B3 D4 F4', e) for e in ('_v1_1.wav', '_v3_1.wav')], 36, 80, kind='held', cross=0.6, short=1.6, most=9, under=12, rise=0.03, release=600)
+def violin(st): return layers([vsco(st, 'Strings/Solo Violin/Arco Vib', 'LLVln_ArcoVib_', 'G3 A3 C4 E4 G4 A4 C5 E5 G5 A5 C6 E6 G6 A6 C7', e, 1) for e in ('_p.wav', '_f.wav')], 55, 100, kind='held', cross=0.3, short=1.4, most=9, under=14, rise=0.015, mono=True, release=300)
 def pizzicato(st):
     # Two takes of each note. This is the one whose players are more together.
     n = 'G2 A2 B2 D3 F#3 A3 C4 E4 G4 B4 D5'.split(); take = '12112121112', '22222112112'
@@ -342,7 +343,7 @@ def sound(job):
         x = np.concatenate([x[:e], x[s:e], x[s:e], x[s:e]]); s = math.ceil(s / step) + FS // 5; x = rumble(resample(x, step), FS, 0.4 * hz(z.root), 0.7 * hz(z.root)); g = level(x, FS, 0.15); x *= (np.median(g) / g).clip(0.25, 4)[:, None] ** 0.7; loop = s, s + n; x = np.concatenate([x[:s + n], fade(x[s + np.arange(TAIL) % n], 512)])
     else:
         raw, _ = begin(x, rate, how.get('under', 20), how.get('rise', 0.004)); y, end = even(raw, rate); far = cents(y[rate // 3:max(rate, int(end * rate))], rate, z.root, near=45)
-        for _ in range(2):
+        for _ in range(4):
             x = rumble(resample(raw, rate / FS * 2 ** (-far / 1200)), FS, 0.45 * hz(z.root), 0.75 * hz(z.root)); x, _ = begin(x, FS, 50, how.get('rise', 0.004)); x, end = even(x, FS)
             like, s, e = find_loop(x, FS, z.root, min(end, how.get('most', 4.5)), how['short'], how['cross']); off = cents(x[s:e], FS, z.root, near=45)
             if abs(off) < 1: break
