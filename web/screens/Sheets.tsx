@@ -93,7 +93,7 @@ function Picker({ top, title, titleTop, listTop, options, value, pick }: { top: 
   return <Sheet top={top} onClose={close}>
     <Title top={titleTop}>{title}</Title>
     <div style={at(listTop, 16, { right: 16, bottom: 0, overflowY: 'auto', scrollbarWidth: 'none' })}>
-      <div className="card" style={{ background: 'var(--surface-3)', marginBottom: 16 }}>
+      <div className="card high" style={{ background: 'var(--surface-3)', marginBottom: 16 }}>
         {options.map((o, i) => <button key={o} className="row" aria-pressed={o === value} style={{ height: 47.67 }} onClick={() => { pick(i); close() }}>
           <span className="t" style={{ fontSize: 16, lineHeight: '22px' }}>{o}</span>{o === value && <Icon name="check" size={20} />}</button>)}
       </div>

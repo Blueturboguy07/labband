@@ -222,8 +222,9 @@ await check('a long name in the Splitter leaves room for the trash', () => {
 
 // Report 5dd4c773: 16 takes filled the screen, and the bar that says "Takes" and puts them away was below it.
 await check('the bar of many takes stays on the screen', async () => {
-  const { TakesBar } = await vite.ssrLoadModule('/screens/Takes.tsx'), bar = (n: number) => all(TakesBar({ id: 'a', top: 84, n })).map(e => e.props.className).find(c => /^tk-bar/.test(c))
+  const { TakesBar } = await vite.ssrLoadModule('/screens/Takes.tsx'), bar = (n: number, more = {}) => all(TakesBar({ id: 'a', top: 84, n, ...more })).map(e => e.props.className).find(c => /^tk-bar/.test(c))
   is.deepEqual([bar(2), bar(17)], ['tk-bar', 'tk-bar stay'], 'a few takes have it under their rows, as in BandLab')
+  is.deepEqual([bar(4, { wide: true }), bar(4, { inside: true })], ['tk-bar stay', 'tk-bar stay'], 'a phone on its side has no room for 4 takes; the open mixer has the bar too')
   is.match(readFileSync(`${import.meta.dirname}/screens/screens.css`, 'utf8'), /\.tk-bar\.stay \{ position: sticky; bottom: \d+px; \}/)
 })
 
@@ -247,6 +248,9 @@ await check('the note editor: box, velocity, zoom and Snap', async () => {
   get().list.find(e => e.props['aria-label'] === 'Velocity').props.onClick()
   const slide = get().list.find(e => e.props.label === 'Velocity').props.onChange; slide(.7); slide(.5); slide(.3)
   is.deepEqual([notes().map((n: number[]) => n[3]), get().chosen.length], [[.8, .3, .3, .8], 2])
+  for (let i = 0; i < 3; i++) undo()
+  is.deepEqual([notes().map((n: number[]) => n[3]), get().chosen.length], [[.8, .8, .8, .8], 2], 'after Undo the notes are still chosen')
+  slide(.3); is.deepEqual([notes().map((n: number[]) => n[3]), get().chosen.length], [[.8, .3, .3, .8], 2], 'and the slider still moves them')
   const tap = (px: number, py: number) => get().field.props.onClick({ clientX: px, clientY: py })
   tap(x(3), top); tap(x(2.6), y(74)); is.deepEqual(notes().at(-1), [2.5, .25, 74, .3], 'a new note has the last velocity')
   // The middle of the two fingers is at beat 0, so beat 0 stays there.
@@ -256,12 +260,13 @@ await check('the note editor: box, velocity, zoom and Snap', async () => {
   pinch(900, 34); fresh([0, 60]); tap(34 + 32 * 2.8, y(70)); is.deepEqual(notes().at(-1).slice(0, 2), [2, .5], 'at the smallest zoom it is one beat')
   // This note is 8 px wide. A finger up to 14 px after its end still has the end, as in BandLab. A tap there makes a new note.
   const after = 34 + 32 * 1.25, pull = (px: number) => { fresh([1, 70]); down(1, px, y(70)); for (const by of [16, 32]) go('move', 1, px + by, y(70)); go('up', 1, px + 32, y(70)); return notes()[0].slice(0, 2) }
-  is.deepEqual([pull(after + 12), pull(after + 16)], [[1, 1], [1, .25]], 'the end of a short note'); tap(after + 12, y(70)); is.equal(notes().length, 2)
+  is.deepEqual([pull(after + 12), pull(after + 16)], [[1, 1], [1, .25]], 'the end of a short note')
+  is.deepEqual([pull(after - 4), pull(after - 12)], [[2, .25], [2, .25]], 'a finger on a short note, or just before it, moves it'); fresh([1, 70]); tap(after + 12, y(70)); is.equal(notes().length, 2)
   // Many short notes on this wide grid: a drag up keeps their lengths, and a drag to the side keeps their distances.
   const many = async (...n: number[][]) => { fresh(...n); down(3, x(3), y(75)); await wait(430); go('up', 3, x(3), y(75)); get().list.find(e => e.props['aria-label'] === 'Select All').props.onClick(); is.equal(get().chosen.length, n.length) }
   const move = (px: number, m: number, dx: number, dy: number) => { down(1, px, y(m)); for (const k of [.5, 1]) go('move', 1, px + dx * k, y(m) + dy * k); go('up', 1, px + dx, y(m) + dy); return notes().map((n: number[]) => n.slice(0, 3)) }
   await many([0, 60], [.25, 61], [.5, 62])
-  is.deepEqual(move(34 + 32 * .3, 61, 0, -32).map((n: number[]) => n[1]), [.25, .25, .25]); is.deepEqual(move(34 + 32 * .3, 61, 36, 0).map((n: number[]) => n[1]), [1.75, 1.75, 1.75])
+  is.deepEqual(move(34 + 32 * .3, 61, 0, -32).map((n: number[]) => n[1]), [.25, .25, .25]); is.deepEqual(move(34 + 32 * .6, 62, 36, 0).map((n: number[]) => n[1]), [1.75, 1.75, 1.75])
   pinch(100, 200); await many([0, 60], [.25, 61], [1 / 3, 62]) // a beat is 64 px, the grid is half a beat
   is.deepEqual(move(34 + 1, 60, 0, -32), [[0, .25, 61], [.25, .25, 62], [1 / 3, .25, 63]]); is.deepEqual(move(34 + 1, 61, 40, 0), [[.5, .25, 61], [.75, .25, 62], [.5 + 1 / 3, .25, 63]])
   c.close()
@@ -320,7 +325,7 @@ await check('the note editor: Duplicate and Zoom to Selection', async () => {
 
 // Report bf332a5d: the zoom of the note editor jumped. The notes got their new place one picture before their new width, and at the end the first finger put them back to the place from before the zoom.
 await check('two fingers zoom: what is between them stays there, and nothing jumps at the end', async () => {
-  const [{ NoteEditor }, { timeline }] = await Promise.all(['/packs/beats/notes.tsx', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), wait = (ms: number) => new Promise(r => setTimeout(r, ms)), { clock } = store
+  const [{ NoteEditor }, { timeline, useWindow }] = await Promise.all(['/packs/beats/notes.tsx', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), wait = (ms: number) => new Promise(r => setTimeout(r, ms)), { clock } = store
   start(); song.newKeys('Saw'); project.set({ snap: false }); clock.set(4) // beat 8 is in the middle, at 234 px
   const at = track(), fresh = () => store.editTrack(at.id, { regions: [{ id: 'r', start: 0, dur: 16, wave: 'silent', notes: [{ t: 8, d: 1, m: 60, v: .8 }] }] })
   fresh(); project.set({ past: [] })
@@ -342,8 +347,11 @@ await check('two fingers zoom: what is between them stays there, and nothing jum
   // The song: the play line is the fixed place. The zoom begins without a jump, and the song does not slide on.
   clock.set(20); ui.set({ zoom: 1 })
   const touch = (id: number, px: number) => timeline.onPointerDown(finger('pointerdown', id, px, performance.now(), { target: { closest: () => null } }))
-  touch(1, 100); touch(2, 200); send('move', 2, 211); await wait(40); is.ok(ui.get().zoom > 1 && ui.get().zoom < 1.02, `the first step: ${ui.get().zoom}`)
-  send('move', 2, 320); await wait(40); is.equal(ui.get().zoom, 2); send('up', 2, 320)
+  /** The part of the song that is drawn: from and to, in widths of the screen around the play line. */
+  const drawn = () => { const px = 40 * ui.get().zoom, w = 411, [a, b] = open(() => useWindow(px)).draw(); return [a, b].map(x => (x - clock.get() * px) / w) }
+  is.equal(drawn()[1] - drawn()[0], 3)
+  touch(1, 100); touch(2, 200); send('move', 2, 211); await wait(40); { const [a, b] = drawn(); is.ok(a <= -.5 && b >= .5 && b - a < 1.3, `a zoom draws only the screen: ${a} to ${b}`) } is.ok(ui.get().zoom > 1 && ui.get().zoom < 1.02, `the first step: ${ui.get().zoom}`)
+  send('move', 2, 320); await wait(40); is.equal(ui.get().zoom, 2); send('up', 2, 320); is.equal(+(drawn()[1] - drawn()[0]).toFixed(3), 3, 'then all of it again')
   for (const px of [96, 92, 88]) { await wait(8); send('move', 1, px) } send('up', 1, 88); const there = clock.get(); await wait(60); is.equal(clock.get(), there, 'the song stands still')
 })
 
@@ -355,7 +363,7 @@ await check('a double tap on a region, and Save without a change', async () => {
   const opened = (id: string, pause: number) => {
     ui.set({ slot: null, panel: null, trackView: null, also: [] }); project.set({ selectedRegion: null, selectedTrack: pad }); bx.reset()
     const t = project.get().tracks.find((t: any) => t.id === id), c = open(() => (RegionBox as any).type({ r: t.regions[0], t, px: 40, sel: project.get().selectedRegion === t.regions[0].id, more: false, shown: false }))
-    for (const time of [1000, 1100 + pause]) { const b = all(c.draw()).find(e => e.type === 'button')!, e = { stopPropagation: none, preventDefault: none }; b.props.onPointerDown(finger('pointerdown', 1, 50, time, e)); page.dispatchEvent(finger('pointerup', 1, 50, time + 50)); b.props.onClick(finger('click', 1, 50, time + 50, e)) }
+    for (const time of [1000, 1100 + pause]) { const b = all(c.draw()).find(e => e.type === 'button')!, e = { stopPropagation: none, preventDefault: none, target: { closest: () => null } }; b.props.onPointerDown(finger('pointerdown', 1, 50, time, e)); page.dispatchEvent(finger('pointerup', 1, 50, time + 50)); b.props.onClick(finger('click', 1, 50, time + 50, e)) }
     return [ui.get().slot, ui.get().trackView, bx.get().mode, project.get().selectedRegion]
   }
   is.deepEqual(opened(keys.id, 100), ['virtualInstruments', null, 'midi', 'k'], 'notes'); is.deepEqual(opened(voice.id, 100), [null, voice.id, 'keys', 'v'], 'a sound')
@@ -382,6 +390,12 @@ await check('Automation: the empty place moves the song, and a touch that stops 
   await flick(empty); is.ok(clock.get() > 3, `the song moved to ${clock.get()} s`)
   tap(300); is.equal(pointsOf(track(), 'volume').length, 0, 'the touch only stops the song')
   tap(300); is.equal(pointsOf(track(), 'volume').length, 1, 'the next tap makes a point')
+  // Two fingers on a point zoom. Before, they moved it.
+  const [was] = pointsOf(track(), 'volume'), dot = () => all(open(() => Automation({ close: none })).draw()).find(e => e.type === 'button' && e.props.onDoubleClick), steps = project.get().past.length
+  const on = (id: number, x: number) => { send('down', id, x); dot().props.onPointerDown(finger('pointerdown', id, x, 0, { ...e(x), stopPropagation: none, currentTarget: { parentElement: { getBoundingClientRect: () => ({ top: 0 }) } } })) }
+  on(1, 300); send('move', 1, 340); is.ok(pointsOf(track(), 'volume')[0][0] > was[0], 'one finger moves it')
+  on(2, 380); send('move', 2, 460); await new Promise(r => setTimeout(r, 40)); send('up', 2, 460); send('up', 1, 340)
+  is.deepEqual([pointsOf(track(), 'volume'), project.get().past.length], [[was], steps], 'the second finger puts it back'); is.ok(ui.get().zoom > 1, 'and zooms'); ui.set({ zoom: 1 })
 })
 
 await check('a sticker stays where the finger leaves it', async () => {

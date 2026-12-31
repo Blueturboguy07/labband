@@ -1,5 +1,5 @@
 // The note editor. A tap adds or deletes a note, a drag moves it, its end changes the length. A hold opens the tools; a drag after the hold opens a box that chooses all notes it touches.
-import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointer } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer } from 'react'
 import { flushSync } from 'react-dom'
 import { Icon, Slider, type IconName } from '../../ui'
 import { drag, fling, hold, letGo, SLOP, useBack } from '../../feel'
@@ -14,7 +14,7 @@ import { useTurned, useWide } from '../../wide'
 const ROW = 32, SIDE = 34, TOP = 164
 /** While the box is at an edge, the notes scroll this many px in a second. */
 const ROLL = 140
-/** The end of a note takes a finger this many px before and after it. */
+/** The end of a note takes a finger this many px before and after it. The first px of a note, as many, always move it: a shorter note has its end only after it, and also takes a finger just before it. */
 const END = 14
 /** The chosen notes stay this many px away from the sides of the page. */
 const EDGE = 16
@@ -23,13 +23,24 @@ const FAR = 7
 /** `length` and `v` (velocity): the last ones that the person set. A new note takes them. */
 const kept = makeStore<{ copied: Note[] | null; length: number; v: number }>({ copied: null, length: .25, v: .76 })
 type Hit = { r: Region; n: Note }
+/** A change makes new notes. Here each one knows its first self, so Undo and Redo find the chosen notes again. */
+const roots = new WeakMap<Note, Note>(), rootOf = (n: Note) => roots.get(n) ?? n
+function still(sel: Set<Note>, t: Track) {
+  if (!sel.size) return sel
+  const all = t.regions.flatMap(r => r.notes ?? []), here = new Set(all)
+  if ([...sel].every(n => here.has(n))) return sel
+  const was = new Set([...sel].map(rootOf))
+  return new Set(all.filter(n => was.has(rootOf(n))))
+}
 /** A quiet note is darker, as in BandLab: a third of the color at velocity 0, all of it at 1. */
 const shadeOf = (v: number) => `color-mix(in srgb, var(--c) ${Math.round(Math.min(100, 34 + 70 * v))}%, #000)`
 const mine = (t: Track) => project.get().tracks.find(x => x.id === t.id)!
 
 export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] : noteName(m) }: { t: Track; low: number; high: number; names?: (m: number) => string }) {
   const onSide = useWide(), p = project.use(p => ({ tempo: p.tempo, beats: p.beats, note: p.note, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo, snap: p.snap })), beat = beatSeconds(p), bar = barSeconds(p)
-  const [wide, setWide] = useState<number>(NOTE_WIDE[1]), [sel, setSel] = useState<Set<Note>>(new Set()), [tool, setTool] = useState<null | 'velocity' | 'quantize'>(null), [box, setBox] = useState<null | { x: number; y: number; on: 'note' | 'grid' }>(null), [page, setPage] = useState(0)
+  const [wide, setWide] = useState<number>(NOTE_WIDE[1]), [taken, setSel] = useState<Set<Note>>(new Set()), [asked, setTool] = useState<null | 'velocity' | 'quantize'>(null), [box, setBox] = useState<null | { x: number; y: number; on: 'note' | 'grid' }>(null), [page, setPage] = useState(0)
+  // Undo of a Paste leaves no chosen note. Then the row of the tool goes too.
+  const sel = useMemo(() => still(taken, t), [taken, t]), tool = sel.size ? asked : null
   const root = useRef<HTMLDivElement>(null), layer = useRef<HTMLDivElement>(null), shade = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null), rows = useRef<HTMLDivElement>(null), side = useRef<HTMLDivElement>(null), ruler = useRef<HTMLDivElement>(null), ticks = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null), ring = useRef<HTMLElement>(null)
   const view = useRef({ x: 0, y: 0, wide }), fingers = useRef(new Map<number, { x: number; y: number }>()), pinch = useRef({ d: 0, wide: 0, at: 0 }), frame = useRef(0), stopFling = useRef(() => {}), letDrag = useRef(() => {}), scale = beat ? wide / beat : 1, step = noteGrid(wide)
   view.current.wide = wide
@@ -78,7 +89,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
   /** Changes notes. `next` gives the new note, or null to delete it. */
   const change = (which: Set<Note>, next: (n: Note, r: Region) => Note | null) => {
     const fresh = new Set<Note>()
-    editTrack(t.id, { regions: mine(t).regions.map(r => !r.notes?.some(n => which.has(n)) ? r : grow({ ...r, notes: r.notes.flatMap(n => { if (!which.has(n)) return [n]; const m = next(n, r); if (!m) return []; fresh.add(m); return [m] }) })) })
+    editTrack(t.id, { regions: mine(t).regions.map(r => !r.notes?.some(n => which.has(n)) ? r : grow({ ...r, notes: r.notes.flatMap(n => { if (!which.has(n)) return [n]; const m = next(n, r); if (!m) return []; roots.set(m, rootOf(n)); fresh.add(m); return [m] }) })) })
     return fresh
   }
   /** Velocity for the chosen notes and for the next new one. The slider keeps the function of its first touch for the whole drag, so the chosen notes come from a ref: `sel` is old after the first step. */
@@ -108,10 +119,10 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
   /** With Snap on, no note is shorter than half of the grid. */
   const least = p.snap ? step / 2 : .05
 
-  /** The note under the finger. `beside`: when there is none, the one that ends just before the finger. A tap beside a note still makes a new one. */
+  /** The note under the finger. `beside`: when there is none, the one that ends just before the finger, or a short one that begins just after it. A tap beside a note still makes a new one. */
   const under = (at: { b: number; m: number }, beside = false) => {
-    const find = (more: number) => notes.findLast(h => h.n.m === at.m && at.b >= h.r.start / beat + h.n.t && at.b < h.r.start / beat + h.n.t + h.n.d + more)
-    return find(0) ?? (beside ? find(END / view.current.wide) : undefined)
+    const near = END / view.current.wide, find = (more: number, before = 0) => notes.findLast(h => h.n.m === at.m && at.b >= h.r.start / beat + h.n.t - Math.max(0, before - h.n.d) && at.b < h.r.start / beat + h.n.t + h.n.d + more)
+    return find(0) ?? (beside ? find(near) ?? find(0, near) : undefined)
   }
   const tap = (e: React.MouseEvent) => {
     const at = spot(e)
@@ -203,7 +214,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
     const hit = at.x < SIDE ? undefined : under(at, true)
     hold(e, () => { if (at.x >= SIDE && f.size < 2) choose(e, hit) }, true)
     if (!hit) return pan(e)
-    const end = (hit.r.start / beat + hit.n.t + hit.n.d) * v.wide - v.x + SIDE, size = at.x > end - END, from = new Set(sel.has(hit.n) ? sel : [hit.n]), first = new Map([...from].map(n => [n, n]))
+    const end = (hit.r.start / beat + hit.n.t + hit.n.d) * v.wide - v.x + SIDE, size = at.x > end - Math.max(0, Math.min(END, hit.n.d * v.wide - END)), from = new Set(sel.has(hit.n) ? sel : [hit.n]), first = new Map([...from].map(n => [n, n]))
     let now = from, pitch = hit.n.m
     /** All chosen notes go by the way of the one under the finger. Each on its own line, short notes fell together on one beat when the grid is wide. Less than half a step is no way: a drag up or down keeps the time. */
     const grab = hit.r.start / beat + hit.n.t + (size ? hit.n.d : 0), way = (b: number) => !p.snap ? b : Math.abs(b) < step / 2 ? 0 : snap(grab + b) - grab

@@ -31,10 +31,12 @@ export function useWidth(ref: RefObject<HTMLElement | null>) {
   }, [])
   return width
 }
-/** The part of the song (in px from its start) that is on the screen or near it. It changes once per screen width. */
+/** While two fingers zoom, each step draws everything again. So only the screen itself is there, and what is near it comes when a finger goes up. */
+const zooms = makeStore({ on: false })
+/** The part of the song (in px from its start) that is on the screen or near it. It changes once per screen width, in a zoom four times. */
 export function useWindow(pps: number): [number, number] {
-  const w = view.use(v => v.width), page = useClock(t => Math.floor(t * pps / w))
-  return [(page - 1) * w, (page + 2) * w]
+  const w = view.use(v => v.width), now = zooms.use(z => z.on), part = now ? w / 4 : w, page = useClock(t => Math.floor(t * pps / part))
+  return now ? [page * part - w / 2, (page + 1) * part + w / 2] : [(page - 1) * w, (page + 2) * w]
 }
 
 // Fingers on the time axis
@@ -46,6 +48,8 @@ const span = () => { const [a, b] = [...fingers.values()]; return Math.max(24, M
 export const pps = () => PPS / 120 * project.get().tempo * ui.get().zoom
 const free = () => { const t = project.get().transport; return t === 'stopped' || t === 'playing' }
 let resume = false, leftOnly = false
+/** Puts back what the first finger took. */
+let putBack = () => {}
 /** While the song plays, a drag stops it. After the drag it plays on from the new place. */
 const scrub = (t: number) => { if (project.get().transport === 'playing') { resume = true; stop() } seek(t) }
 /** The grid of the playhead, in seconds. */
@@ -59,7 +63,7 @@ export const release = () => {
 /** The song moves only after 20 px, so a tap on a region stays a tap. */
 const PAN = 20
 function anchor(x: number, y: number) { x0 = x; y0 = y; from = clock.get(); path = [[performance.now(), x]] }
-const zoom = () => { wider = 0; ui.set({ zoom: Math.min(8, Math.max(.15, zoom0 * span() / d0)) }) }
+const zoom = () => { wider = 0; if (!zooms.get().on) zooms.set({ on: true }); ui.set({ zoom: Math.min(8, Math.max(.15, zoom0 * span() / d0)) }) }
 function onMove(e: PointerEvent) {
   const f = fingers.get(e.pointerId)
   if (!f) return
@@ -94,6 +98,7 @@ function onUp(e: PointerEvent) {
   if (!fingers.delete(e.pointerId)) return
   if (mode === 'pinch' && fingers.size === 1) {
     muteClick()
+    zooms.set({ on: false })
     const now = performance.now()
     if (still2 && now - down2 < 300) { if (now - lastTap2 < 500) { ui.set({ zoom: 1 }); lastTap2 = 0 } else lastTap2 = now }
     const [f] = fingers.values()
@@ -123,14 +128,22 @@ export const timeline = {
       for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, onUp as EventListener)
     }
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    if (fingers.size === 1) { mode = 'wait'; slides = true; anchor(e.clientX, e.clientY) }
+    if (fingers.size === 1) { mode = 'wait'; putBack = () => {}; slides = true; anchor(e.clientX, e.clientY) }
     // The finger that stays after a pinch moves the song, but the song does not slide on.
-    if (fingers.size === 2) { mode = 'pinch'; slides = false; d0 = span(); zoom0 = ui.get().zoom; still2 = true; down2 = performance.now() }
+    if (fingers.size === 2) { putBack(); putBack = () => {}; mode = 'pinch'; slides = false; d0 = span(); zoom0 = ui.get().zoom; still2 = true; down2 = performance.now() }
   },
   onWheel(e: React.WheelEvent) {
     if (e.ctrlKey) ui.set({ zoom: Math.min(8, Math.max(.15, ui.get().zoom * Math.exp(-e.deltaY / 200))) })
     else if (e.deltaX && free()) seek(clock.get() + e.deltaX / pps())
   },
+}
+/** This finger takes a region or a point, not the song. A second finger zooms: then `back` puts it back. False when this is the second finger: the timeline gets it. */
+export function takes(e: ReactPointer, back: () => void) {
+  if (fingers.size) return false
+  e.stopPropagation()
+  timeline.onPointerDown(e)
+  mode = 'dead'; putBack = back
+  return true
 }
 
 /** An end of the cycle band moves in beats, or freely with Snap off. The band stays at least one beat long. Like in the reference, the song scrolls while the finger is at the screen edge, so the band reaches each part of a song. */
@@ -291,9 +304,10 @@ export const moving = makeStore<{ id: string | null; edge: Edge }>({ id: null, e
 const ROLL = 200
 /** Drag a region or one of its ends. A region also goes to another track (`rowAt` gives the track under a y). At the screen edge the song scrolls.
  *  With many chosen regions, all of them move, and an end that moves takes the same end of all others with it.
- *  When the finger goes up, the region cuts what it covers. One drag is one undo step. */
+ *  When the finger goes up, the region cuts what it covers. One drag is one undo step. A second finger zooms: it puts the region back. */
 export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: number) => string | undefined) {
-  e.stopPropagation()
+  let off = () => {}
+  if (!takes(e, () => { off(); cancelAnimationFrame(frame); pulled.id = ''; gesture.drop(); moving.set({ id: null }) })) return
   const p = project.get(), before = p.tracks, r = before.flatMap(t => t.regions).find(r => r.id === id)!, home = before.find(t => t.regions.includes(r))!, px = pps(), g = grid(beatSeconds(p), p.beats, px)
   const snap = (t: number) => p.snap ? Math.round(t / g) * g : t
   const many = picked().includes(id) ? before.flatMap(t => t.regions).filter(q => q.id !== id && picked().includes(q.id)) : [], also = edge === 'loop' || edge === 'stretch' ? [] : many, first = Math.min(r.start, ...also.map(q => q.start))
@@ -341,7 +355,7 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
     if (push && (push > 0 || at > 0) && project.get().transport === 'stopped') { seek(at + Math.max(-EDGE, Math.min(EDGE, push)) / 4 / px); place() }
     frame = requestAnimationFrame(roll)
   }
-  drag(e, {
+  off = drag(e, {
     axis: rowAt ? undefined : 'x', start: () => { gesture.start(); if (edge === 'loop') pulled.id = id; moving.set({ id, edge }); frame = requestAnimationFrame(roll) },
     move: (_, __, m) => { x = m.clientX; y = m.clientY; place() },
     end: () => {

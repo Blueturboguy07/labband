@@ -113,7 +113,7 @@ export function Arrange() {
   const p = project.use(s => ({ tracks: s.tracks, selectedTrack: s.selectedTrack, selectedRegion: s.selectedRegion, sounds: s.settings.sounds }))
   const also = ui.use(u => u.also.join(' '))
   const { mixer, tip, slot, panel, inside } = ui.use(u => ({ mixer: u.mixer, tip: u.tip, slot: u.slot, panel: u.panel, inside: !!openPanel(u) }))
-  takeLanes.use()
+  const open = takeLanes.use(l => l.open)
   const box = useRef<HTMLDivElement>(null), song = useRef<HTMLDivElement>(null), layer = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
   const width = useWidth(box), px = usePps(), away = -(width - SIDE)
   // The names belong to the start of the song and move away with it. Then a small FX mark shows under the icon.
@@ -171,6 +171,13 @@ export function Arrange() {
     if (tops[i] < e.scrollTop) e.scrollTop = tops[i]
     else if (tops[i] + laneHeight(p.tracks[i]) > e.scrollTop + e.clientHeight - under) e.scrollTop = tops[i] + laneHeight(p.tracks[i]) - e.clientHeight + under
   }, [p.selectedTrack, p.tracks.length])
+  // Takes that open come onto the screen, with their bar above the round button. With no room for all of them, their lane goes to the top.
+  const had = useRef(open)
+  useEffect(() => {
+    const i = p.tracks.findIndex(t => open.includes(t.id) && !had.current.includes(t.id)), e = list.current
+    had.current = open
+    if (i >= 0 && e) e.scrollTop = Math.max(e.scrollTop, Math.min(tops[i], tops[i] + rowSize(p.tracks[i]) + 115 - e.clientHeight))
+  }, [open])
 
   // While a box is open, the list does not scroll with the finger.
   useEffect(() => {
@@ -205,9 +212,9 @@ export function Arrange() {
           {group && <i className="group" style={{ left: group.from * px, width: (group.to - group.from) * px, top: tops[group.top], height: tops[group.low] + laneHeight(p.tracks[group.low]) - tops[group.top] }} />}
           {p.tracks.map((t, i) => <Lane key={t.id} t={t} off={grey(i)} top={tops[i]} rows={takeRows(t)} px={px} sel={p.selectedRegion} also={also} rowAt={rowAt} />)}
         </div></div>
-        {!mixer && p.tracks.map((t, i) => takeRows(t) > 0 && <TakesBar key={t.id} id={t.id} top={tops[i] + laneHeight(t)} n={takeRows(t)} />)}
+        {!mixer && p.tracks.map((t, i) => takeRows(t) > 0 && <TakesBar key={t.id} id={t.id} top={tops[i] + laneHeight(t)} n={takeRows(t)} wide={wide} />)}
         <div ref={layer} className={['mixlayer', mixer && 'open', far && 'far'].filter(Boolean).join(' ')} style={{ height: rows + foot, minHeight: '100%', transform: `translateX(${mixer ? 0 : away}px)` }} onPointerDown={pull} onClick={e => { if (mixer) e.stopPropagation() }}>
-          {p.tracks.map((t, i) => <div key={t.id} className="mixrow" onPointerDownCapture={e => lift(e, t.id)}><Card t={t} n={i + 1} sel={t.id === p.selectedTrack} off={off[i]} tip={i ? null : tip} />{takeRows(t) > 0 && <div style={colorVar(t, off[i])} className={t.id === p.selectedTrack ? 'tk-side sel' : 'tk-side'}><TakeNumbers n={takeRows(t)} /></div>}</div>)}
+          {p.tracks.map((t, i) => <div key={t.id} className="mixrow" onPointerDownCapture={e => lift(e, t.id)}><Card t={t} n={i + 1} sel={t.id === p.selectedTrack} off={off[i]} tip={i ? null : tip} />{takeRows(t) > 0 && <div style={colorVar(t, off[i])} className={t.id === p.selectedTrack ? 'tk-side sel' : 'tk-side'}><TakeNumbers n={takeRows(t)} />{mixer && <TakesBar id={t.id} top={laneHeight(t)} n={takeRows(t)} inside />}</div>}</div>)}
           <div style={{ position: 'relative', height: foot }}>
             <MixTools />
             <button className="addtrack" aria-label="Create Track" style={{ top: 2 }} onClick={e => { e.stopPropagation(); ui.set({ sheet: 'new' }) }}><Icon name="plus" /></button>
