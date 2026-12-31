@@ -106,7 +106,8 @@ jobs:
           - { android: 10, api: 29, classes: SoundTest ImportTest BadPhoneTest SilentTest CameraTest FilmTest MidiTest#bytesComeInOrder ShotsTest#readsAPicture, release: '' }
           # Phones with 32 bits: only this image translates the ARM library. Its web view is too old for the page,
           # and its own sound service stops when a test closes and opens the microphone many times.
-          - { android: '11, 32 bits', api: 30, target: google_apis, abi: armeabi-v7a, classes: 'StudioTest#recordsPlaysAndExports StudioTest#exportsAllFiveFormats StudioTest#decodesAac StudioTest#decodesWavExactly StudioTest#rejectsAFileThatIsNotAudio ImportTest FilmTest ShotsTest#readsAPicture', release: '' }
+          # Its translator also lacks instructions that the reader of screenshots uses. So the reader does not run here.
+          - { android: '11, 32 bits', api: 30, target: google_apis, abi: armeabi-v7a, classes: 'StudioTest#recordsPlaysAndExports StudioTest#exportsAllFiveFormats StudioTest#decodesAac StudioTest#decodesWavExactly StudioTest#rejectsAFileThatIsNotAudio ImportTest FilmTest', release: '' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
