@@ -99,7 +99,7 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 .toast.update { bottom: 58px; z-index: 5; } .toast.update button + button { margin-left: 16px; }
 .ask { position: absolute; z-index: 21; left: 41px; right: 41px; top: 50%; transform: translateY(-50%); padding: 24px 16px 3px 24px; background: var(--surface-1); border-radius: 28px; }
 .ask.light { background: var(--light-card); color: var(--light-text); }
-.ask h2 { margin: 0 8px 16px 0; font-size: 20px; line-height: 27px; font-weight: 600; overflow-wrap: anywhere; }
+.ask h2 { margin: 0 8px 16px 0; font-size: 20px; line-height: 27px; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
 .ask p { margin: 0 8px 18px 0; line-height: 20px; white-space: pre-line; }
 .ask > div { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .ask button { height: 48px; padding: 0 16px; font-weight: 620; }

@@ -41,6 +41,9 @@ for (const [n, c] of tracks.slice(7)) {
   for (const [k, other] of tracks) if (k !== n) assert.ok(apart(c, other) > .1, `colors ${n} and ${k} look different: ${apart(c, other)}`)
 }
 
+// A song from another person can have a name of any length. Its question keeps the buttons on the screen.
+assert.match(read('ui/ui.css'), /\.ask h2 \{[^}]*-webkit-line-clamp: 6/)
+
 const { isDark } = await import('./look.ts')
 assert.deepEqual([undefined, '', 'dark', 'light'].map(c => [isDark(c, false), isDark(c, true)]), [[false, true], [false, true], [true, true], [false, false]])
 console.log('look: ok')
