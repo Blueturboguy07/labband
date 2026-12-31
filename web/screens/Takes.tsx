@@ -26,8 +26,9 @@ export function TakeLane({ t, px, top }: { t: Track; px: number; top: number }) 
 }
 /** The numbers of the takes at the left edge. */
 export const TakeNumbers = ({ n }: { n: number }) => <div className="tk-nums" style={{ height: n * TAKE }}>{Array.from({ length: n }, (_, i) => <b key={i} style={{ top: i * TAKE + 8 }}>{i + 1}</b>)}</div>
-/** The bar under the takes. Rows that fill more than half of the screen push that place out of sight. Then the bar stays above the round button, so a person sees what the numbers are and how they go away (report 5dd4c773). */
-export const TakesBar = ({ id, top, n }: { id: string; top: number; n: number }) => <div className="tk-foot" style={{ top, height: n * TAKE + 31 }}><div className={n * TAKE > innerHeight / 2 ? 'tk-bar stay' : 'tk-bar'}>
+/** The bar under the takes. Rows that fill more than half of the screen push that place out of sight. Then the bar stays above the round button, so a person sees what the numbers are and how they go away (report 5dd4c773). A phone on its side has room for one or two rows, so there it always stays.
+ *  `inside`: in the open mixer. There the takes have empty rows, and under them is the next card, so the bar is in the last row. */
+export const TakesBar = ({ id, top, n, wide, inside }: { id: string; top: number; n: number; wide?: boolean; inside?: boolean }) => <div className={inside ? 'tk-foot in' : 'tk-foot'} style={{ top, height: n * TAKE + (inside ? -4 : 31) }}><div className={wide || inside || n * TAKE > innerHeight / 2 ? 'tk-bar stay' : 'tk-bar'}>
   <button onClick={e => { e.stopPropagation(); ui.set({ slot: 'takes' }) }}><Icon name="lines" size={16} /><span className="t">Takes</span><Icon name="info" size={15} /></button>
   <button aria-label="Hide Takes" onClick={e => { e.stopPropagation(); showTakes(id, false) }}><Icon name="close" size={16} /></button></div></div>
 

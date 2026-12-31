@@ -222,8 +222,9 @@ await check('a long name in the Splitter leaves room for the trash', () => {
 
 // Report 5dd4c773: 16 takes filled the screen, and the bar that says "Takes" and puts them away was below it.
 await check('the bar of many takes stays on the screen', async () => {
-  const { TakesBar } = await vite.ssrLoadModule('/screens/Takes.tsx'), bar = (n: number) => all(TakesBar({ id: 'a', top: 84, n })).map(e => e.props.className).find(c => /^tk-bar/.test(c))
+  const { TakesBar } = await vite.ssrLoadModule('/screens/Takes.tsx'), bar = (n: number, more = {}) => all(TakesBar({ id: 'a', top: 84, n, ...more })).map(e => e.props.className).find(c => /^tk-bar/.test(c))
   is.deepEqual([bar(2), bar(17)], ['tk-bar', 'tk-bar stay'], 'a few takes have it under their rows, as in BandLab')
+  is.deepEqual([bar(4, { wide: true }), bar(4, { inside: true })], ['tk-bar stay', 'tk-bar stay'], 'a phone on its side has no room for 4 takes; the open mixer has the bar too')
   is.match(readFileSync(`${import.meta.dirname}/screens/screens.css`, 'utf8'), /\.tk-bar\.stay \{ position: sticky; bottom: \d+px; \}/)
 })
 
@@ -247,6 +248,9 @@ await check('the note editor: box, velocity, zoom and Snap', async () => {
   get().list.find(e => e.props['aria-label'] === 'Velocity').props.onClick()
   const slide = get().list.find(e => e.props.label === 'Velocity').props.onChange; slide(.7); slide(.5); slide(.3)
   is.deepEqual([notes().map((n: number[]) => n[3]), get().chosen.length], [[.8, .3, .3, .8], 2])
+  for (let i = 0; i < 3; i++) undo()
+  is.deepEqual([notes().map((n: number[]) => n[3]), get().chosen.length], [[.8, .8, .8, .8], 2], 'after Undo the notes are still chosen')
+  slide(.3); is.deepEqual([notes().map((n: number[]) => n[3]), get().chosen.length], [[.8, .3, .3, .8], 2], 'and the slider still moves them')
   const tap = (px: number, py: number) => get().field.props.onClick({ clientX: px, clientY: py })
   tap(x(3), top); tap(x(2.6), y(74)); is.deepEqual(notes().at(-1), [2.5, .25, 74, .3], 'a new note has the last velocity')
   // The middle of the two fingers is at beat 0, so beat 0 stays there.
@@ -256,12 +260,13 @@ await check('the note editor: box, velocity, zoom and Snap', async () => {
   pinch(900, 34); fresh([0, 60]); tap(34 + 32 * 2.8, y(70)); is.deepEqual(notes().at(-1).slice(0, 2), [2, .5], 'at the smallest zoom it is one beat')
   // This note is 8 px wide. A finger up to 14 px after its end still has the end, as in BandLab. A tap there makes a new note.
   const after = 34 + 32 * 1.25, pull = (px: number) => { fresh([1, 70]); down(1, px, y(70)); for (const by of [16, 32]) go('move', 1, px + by, y(70)); go('up', 1, px + 32, y(70)); return notes()[0].slice(0, 2) }
-  is.deepEqual([pull(after + 12), pull(after + 16)], [[1, 1], [1, .25]], 'the end of a short note'); tap(after + 12, y(70)); is.equal(notes().length, 2)
+  is.deepEqual([pull(after + 12), pull(after + 16)], [[1, 1], [1, .25]], 'the end of a short note')
+  is.deepEqual([pull(after - 4), pull(after - 12)], [[2, .25], [2, .25]], 'a finger on a short note, or just before it, moves it'); fresh([1, 70]); tap(after + 12, y(70)); is.equal(notes().length, 2)
   // Many short notes on this wide grid: a drag up keeps their lengths, and a drag to the side keeps their distances.
   const many = async (...n: number[][]) => { fresh(...n); down(3, x(3), y(75)); await wait(430); go('up', 3, x(3), y(75)); get().list.find(e => e.props['aria-label'] === 'Select All').props.onClick(); is.equal(get().chosen.length, n.length) }
   const move = (px: number, m: number, dx: number, dy: number) => { down(1, px, y(m)); for (const k of [.5, 1]) go('move', 1, px + dx * k, y(m) + dy * k); go('up', 1, px + dx, y(m) + dy); return notes().map((n: number[]) => n.slice(0, 3)) }
   await many([0, 60], [.25, 61], [.5, 62])
-  is.deepEqual(move(34 + 32 * .3, 61, 0, -32).map((n: number[]) => n[1]), [.25, .25, .25]); is.deepEqual(move(34 + 32 * .3, 61, 36, 0).map((n: number[]) => n[1]), [1.75, 1.75, 1.75])
+  is.deepEqual(move(34 + 32 * .3, 61, 0, -32).map((n: number[]) => n[1]), [.25, .25, .25]); is.deepEqual(move(34 + 32 * .6, 62, 36, 0).map((n: number[]) => n[1]), [1.75, 1.75, 1.75])
   pinch(100, 200); await many([0, 60], [.25, 61], [1 / 3, 62]) // a beat is 64 px, the grid is half a beat
   is.deepEqual(move(34 + 1, 60, 0, -32), [[0, .25, 61], [.25, .25, 62], [1 / 3, .25, 63]]); is.deepEqual(move(34 + 1, 61, 40, 0), [[.5, .25, 61], [.75, .25, 62], [.5 + 1 / 3, .25, 63]])
   c.close()
