@@ -8,7 +8,7 @@ import { engine } from '../../engine'
 import { say } from '../../device'
 import type { SlotProps } from '../../routes'
 import { Panel, closePanel, low } from '../../screens/Panel'
-import { ALL, current, tuneTo, vx } from './state'
+import { ALL, current, pickKey, tuneTo, vx } from './state'
 import { B, Choices, I, T, TrackHead, at, clamp } from './parts'
 import { useWide } from '../../wide'
 
@@ -146,7 +146,7 @@ export function AutoPitch(_: SlotProps) {
       </> : <>
         <div className={wide ? 'vx-scroll-x vx-keyrow' : 'contents'}>
         <div className="vx-scroll-x" style={at({ x: 0, r: 0, y: 5, h: 48 })}><div style={{ position: 'relative', width: 585, height: 1 }}>
-          {ROOTS.map((n, i) => <B key={n} x={ROOT_BOX[i][0] - 4} y={0} w={ROOT_BOX[i][1]} h={47} off={!free} cls={`vx-root ${!free ? 'dim' : v.keyRoot === n ? 'sel' : ''}`} onClick={() => vx.set({ keyRoot: n })}>{n}</B>)}
+          {ROOTS.map((n, i) => <B key={n} x={ROOT_BOX[i][0] - 4} y={0} w={ROOT_BOX[i][1]} h={47} off={own} cls={`vx-root ${own ? 'dim' : free && v.keyRoot === n ? 'sel' : ''}`} onClick={() => pickKey(n)}>{n}</B>)}
         </div></div>
         <div className="vx-scroll-x" style={at({ x: 0, r: 0, y: 52, h: 48 })}><div style={{ position: 'relative', width: 612, height: 1 }}>
           {SCALES.map(([n, x, w]) => <B key={n} x={x - 8} y={5} w={w} h={43} cls={`vx-root ${v.scale === n ? 'sel' : ''}`} onClick={() => vx.set({ scale: n })}>{n}</B>)}

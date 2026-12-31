@@ -267,6 +267,21 @@ await check('the note editor: box, velocity, zoom and Snap', async () => {
   c.close()
 })
 
+// Report db988ff2: with the scale Chromatic a tap on a key did nothing. Now the scale becomes Major with that key.
+await check('AutoPitch: a key while the scale is Chromatic', async () => {
+  const [{ AutoPitch }, { vx }] = await Promise.all(['/packs/voice/autopitch.tsx', '/packs/voice/state.ts'].map(f => vite.ssrLoadModule(f)))
+  start(); vx.set({ keyRoot: 'C', scale: 'Chromatic' })
+  const c = open(() => AutoPitch({})); c.draw(); vx.set({ keyMenu: true }); project.set({ past: [] })
+  const key = (n: string) => { const p = all(c.draw()).find(e => /vx-root/.test(e.props.cls) && e.props.children === n).props; return { ...p, look: p.cls.replace('vx-root', '').trim() } }, tap = (n: string) => { const k = key(n); if (!k.off) k.onClick() }, now = () => [vx.get().keyRoot, vx.get().scale]
+  is.deepEqual([key('C').look, key('G').look], ['', ''], 'no key is chosen and none is dim')
+  tap('G'); is.deepEqual([now(), key('G').look, key('Major').look], [['G', 'Major'], 'sel', 'sel'])
+  undo(); is.deepEqual(now(), ['C', 'Chromatic'], 'one step back'); tap('G')
+  tap('Minor'); tap('A'); is.deepEqual(now(), ['A', 'Minor'], 'another scale stays')
+  tap('Chromatic'); is.deepEqual([now(), key('A').look], [['A', 'Chromatic'], '']); tap('Major'); is.deepEqual(now(), ['A', 'Major'], 'the key is still there')
+  tap('Custom'); tap('D'); is.deepEqual([now(), key('D').look], [['A', 'Custom'], 'dim'], 'an own scale has no key')
+  c.close(); vx.set({ keyMenu: false })
+})
+
 // Report bf332a5d: the zoom of the note editor jumped. The notes got their new place one picture before their new width, and at the end the first finger put them back to the place from before the zoom.
 await check('two fingers zoom: what is between them stays there, and nothing jumps at the end', async () => {
   const [{ NoteEditor }, { timeline }] = await Promise.all(['/packs/beats/notes.tsx', '/screens/Timeline.tsx'].map(f => vite.ssrLoadModule(f))), wait = (ms: number) => new Promise(r => setTimeout(r, ms)), { clock } = store
