@@ -9,10 +9,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -117,14 +118,18 @@ class ImportTest {
         val folder = File(studio.projectDir, "import").apply { mkdirs() }
         fun files() = folder.list().orEmpty().filter { it.endsWith(".mp3") }.size
         val send = Intent(Intent.ACTION_SEND).setClass(context, MainActivity::class.java).setType("audio/mpeg").putExtra(Intent.EXTRA_STREAM, uri("file", "ok.mp3"))
+        // Not with ActivityScenario: it loses the window, because LabBand gives the window another intent after it took the files.
+        val test = InstrumentationRegistry.getInstrumentation()
         try {
-            ActivityScenario.launch<MainActivity>(send).use {
-                for (i in 0 until 100) { if (files() > 0) break; Thread.sleep(100) }
-                assertEquals("the file comes in", 1, files())
-                it.recreate()
-                Thread.sleep(3_000)
-                assertEquals("the file comes in again", 1, files())
-            }
+            val first = test.startActivitySync(send.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            for (i in 0 until 100) { if (files() > 0) break; Thread.sleep(100) }
+            assertEquals("the file comes in", 1, files())
+            test.runOnMainSync { first.recreate() }
+            Thread.sleep(3_000)
+            assertTrue("a new window", first.isDestroyed)
+            assertEquals("the file comes in again", 1, files())
+            test.runOnMainSync { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).toList().forEach { it.finishAndRemoveTask() } }
+            Thread.sleep(1_000)
         } finally { folder.listFiles()?.forEach { it.delete() } }
     }
 
