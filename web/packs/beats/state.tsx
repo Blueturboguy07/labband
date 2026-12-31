@@ -28,7 +28,7 @@ export const toggle = <T,>(a: T[], v: T) => a.includes(v) ? a.filter(x => x !== 
 export const pop = (id: string) => bx.set({ pop: bx.get().pop === id ? '' : id })
 
 const P: Record<string, string> = {
-  drumm: 'M4 4h16v16H4zM4 9h16M8 13h1M12 13h1M16 13h1M8 16h1M12 16h1M16 16h1',
+  mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4', drumm: 'M4 4h16v16H4zM4 9h16M8 13h1M12 13h1M16 13h1M8 16h1M12 16h1M16 16h1',
   speaker: 'M4 10v4h3l5 4V6l-5 4zM16 9v6M19 7v10', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', right: 'M9 5l7 7-7 7', left: 'M15 5l-7 7 7 7',
   back: 'M20 12H5M11 5l-7 7 7 7', close: 'M6 6l12 12M18 6L6 18', search: 'M10.5 4a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM15.5 15.5L20 20',
   dots: 'M12 5v.1M12 12v.1M12 19v.1', check: 'M4 12.5l5 5L20 7', plus: 'M12 5v14M5 12h14', star: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z',

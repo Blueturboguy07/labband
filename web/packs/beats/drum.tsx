@@ -3,6 +3,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
 import { Icon, Menu, Pop, Sheet, Slider } from '../../ui'
 import { drag } from '../../feel'
 import { editRegion, gesture, project, shelf, ui, type Track } from '../../store'
+import { real } from '../../device'
 import { engine } from '../../engine'
 import { Panel } from '../../screens/Panel'
 import { colorVar } from '../../screens/Timeline'
@@ -117,13 +118,13 @@ function Strip({ d, n, page, step, go }: { d: Drums; n: number; page: number; st
 function Inner({ t }: { t: Track }) {
   const s = bx.use(s => ({ pop: s.pop, rowSel: s.rowSel, page: s.page, vel: s.vel, tip: s.tip })), n = drumView.use(v => v.letter[t.id] ?? 0), copied = drumView.use(v => v.copied), looping = drumView.use(v => v.loop?.track === t.id)
   const playing = project.use(p => p.transport !== 'stopped'), wide = useWide()
-  const d = drums(t), pat = d.patterns[n], page = Math.min(s.page, pat.bars - 1), empty = isEmpty(pat), vel = s.vel && !empty, step = useStep(t, pat.bars * STEPS)
+  const d = drums(t), pat = d.patterns[n], page = Math.min(s.page, pat.bars - 1), empty = isEmpty(pat), vel = s.vel && !empty, step = useStep(t, pat.bars * STEPS), loading = real.use(s => s.loading) && /^Real /.test(d.kit)
   const close = () => bx.set({ pop: '' })
   useEffect(() => { if (playing) loopPattern(null) }, [playing])
   useEffect(() => () => loopPattern(null), [])
   const swing = d.swing ? `Swing: ${d.swing}%` : 'No Swing'
   return <>
-    <Head t={t} sub={d.kit} onSub={playing ? undefined : () => bx.set({ view: 'kits', pop: '' })} />
+    <Head t={t} sub={loading ? 'Loading' : d.kit} onSub={playing ? undefined : () => bx.set({ view: 'kits', pop: '' })} />
     <div className="bx-drumpills">
     <button className={vel ? 'bx-pill on' : 'bx-pill'} style={{ ...at(8, 155, 39, 31), opacity: empty ? .4 : 1 }} disabled={empty} aria-label="Velocity" aria-pressed={vel} onClick={() => bx.set({ vel: !vel })}><Icon name="speaker" size={20} /></button>
     <button className={s.pop === 'swing' ? 'bx-pill on' : 'bx-pill'} style={{ ...at(55, 155, undefined, 31), padding: '0 14px 0 16px' }} onClick={() => pop('swing')}><span className="t">{swing}</span><Icon name={s.pop === 'swing' ? 'up' : 'down'} size={16} /></button>

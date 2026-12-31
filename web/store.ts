@@ -50,7 +50,7 @@ export type UI = {
   mixer: boolean; trackView: string | null
   /** The mixer card inside an open editor. */
   mini: boolean
-  sheet: null | 'new' | 'color' | 'timesig' | 'key' | 'countin' | 'language' | 'appearance'
+  sheet: null | 'new' | 'color' | 'timesig' | 'key' | 'countin' | 'language' | 'appearance' | 'sounds'
   rename: string | null; menu: string | null; menuAt?: { left: number; top: number } | null; target: string | null
   slot: string | null; toast: string | { text: string; label: string; run: () => void } | { text: string; good: true } | null; warning: boolean
   settingsScroll: number; zoom: number; createFilter: string

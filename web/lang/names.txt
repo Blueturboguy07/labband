@@ -152,7 +152,6 @@ Chicago House
 Chill
 Chillwave
 Chip
-Choir
 Chop 1
 Chop 2
 Chop 3
@@ -441,7 +440,6 @@ Open D
 Open G
 Open Hat
 Open Road
-Organ
 Original
 Overdrive
 PICK
@@ -668,6 +666,11 @@ SOUND ON
 *Hz
 *, notes of an instrument, no microphone
 *, no sound file
+China
+Crash
+Crash 2
+High Tom
+High Tom 2
 peak * dB
 only zeros
 peak unknown
@@ -679,4 +682,12 @@ another track solo
 track volume 0
 play line after it
 Last take: *
+Low Tom 2
+Mid Tom 2
 Midi
+Pedal Hat
+Ride
+Ride 2
+Ride Bell
+Splash
+Tambourine

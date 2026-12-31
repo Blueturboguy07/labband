@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Ask, BugButton, Dialog, DialogButtons, Field, Menu, Sheet } from '../../ui'
-import { say } from '../../device'
+import { real, say } from '../../device'
 import { similar, type Like } from './similar'
 import { useBack } from '../../feel'
 import { engine } from '../../engine'
@@ -13,7 +13,7 @@ import { BEATS, DRUMS, GROUPS, KINDS, KIT_LIST, PACK_LIST, barsOf, exampleOf, li
 import { CHARACTERS, GENRES as SOUND_GENRES, INSTRUMENTS, KEYS, SAMPLES } from './samples'
 import { BEAT_PACKS, PACKS, count, madeFor, order, packOf, shuffle, topBeats, type Pack } from './packs'
 import type { MyKit } from './pads'
-import type { Pad } from './song'
+import { REAL, type Pad } from './song'
 import { own, t as shown } from '../../lang'
 
 const Page = ({ children, bar, light, back }: { children: ReactNode; bar?: boolean; light?: boolean; back: () => void }) => { useBack(back); return <div className={['page', bar && 'bar24', light && 'light'].filter(Boolean).join(' ')}>{children}</div> }
@@ -39,17 +39,20 @@ const remember = (key: string, id: string) => shelf.set({ extra: { ...shelf.get(
 
 
 
-const CHIPS: [string, string, number][] = [['808s', 'drumm', 99], ['Brass', 'note', 92], ['Drum Kits', 'k4', 119], ['Drum Pads', 'grid', 139], ['Piano', 'piano', 100], ['Strings', 'guitar', 105], ['Synth', 'wave', 100]]
+const REALS = 'Real Instruments', CHIPS: [string, string, number][] = [[REALS, 'mic', 180], ['808s', 'drumm', 99], ['Brass', 'note', 92], ['Drum Kits', 'k4', 119], ['Drum Pads', 'grid', 139], ['Piano', 'piano', 100], ['Strings', 'guitar', 105], ['Synth', 'wave', 100]]
 
 
-const COVER: Record<string, string> = { '808s': 'art', Piano: 'red', 'Synth Basses': 'blue', 'Synth Lead': 'art', Strings: 'red', Brass: 'blue', 'Drum Pads': 'gold', 'Drum Kit': 'gold' }
+const COVER: Record<string, string> = { '808s': 'art', Piano: 'red', 'Synth Basses': 'blue', 'Synth Lead': 'art', Strings: 'red', Brass: 'blue', 'Drum Pads': 'gold', 'Drum Kit': 'gold', Organ: 'red', Bass: 'blue', Guitar: 'gold', Woodwinds: 'blue', Choir: 'violet' }
 const TYPES: Record<string, string> = { 'Drum Kits': 'Drum Kit', 'Drum Pads': 'Drum Pads' }, ofType = (t: string, type: string) => type === 'Synth' ? t === 'Synths' || t === 'Synth Lead' : t === (TYPES[type] ?? type)
 /** Instruments, or the drum kits of the drum machine. */
 export function KitList({ drum, close, pick }: { drum?: boolean; close: () => void; pick: (name: string) => void }) {
   const [type, setType] = useState(''), [got, setGot] = useState(false), [find, setFind] = useState<string | null>(null), used = recent('instruments')
-  const chips = drum ? CHIPS.filter(c => TYPES[c[0]]) : CHIPS, q = find ?? ''
-  const all = drum ? DRUMS : GROUPS.flatMap(([, names, t]) => names.map(n => [n, KINDS[n] ?? t] as [string, string])).concat(DRUMS)
-  const list = all.filter(([n, t]) => (!type || ofType(t, type)) && (!got || used.includes(n)) && has(q, n, t)), flat = drum || type || got || q
+  const have = real.use(s => s.list), reals = REAL.filter(([n, t]) => have.some(x => x.name === n) && (!drum || t === 'Drum Kit')), rows = GROUPS.map(([g, names, t]) => [g, names.map(n => [n, KINDS[n] ?? t]), t] as [string, [string, string][], string])
+  // The real ones stand below the first group.
+  if (reals.length) rows.splice(1, 0, [REALS, reals, ''])
+  const chips = CHIPS.filter(c => drum ? TYPES[c[0]] : c[0] !== REALS || reals.length), q = find ?? ''
+  const all = drum ? [...reals, ...DRUMS] : rows.flatMap(r => r[1]).concat(DRUMS)
+  const list = all.filter(([n, t]) => (!type || (type === REALS ? reals.some(r => r[0] === n) : ofType(t, type))) && (!got || used.includes(n)) && has(q, n, t)), flat = drum || type || got || q
   const Row = ([name, t]: [string, string]) => <div key={name} className={`bx-kit ${KINDS[name] ? 'art' : COVER[t] ?? 'art'}`} role="button" aria-label={name} onClick={() => { remember('instruments', name); pick(name) }}>
     <Play id={name} style={at(12, 16)} /><T x={56} y={11} h={23} s={16}>{name}</T><T x={56} y={36} h={15} s={12}>{used.includes(name) && <span style={{ display: 'inline-block', verticalAlign: -3, marginRight: 4, height: 15 }}><I n="history" s={15} w={2} /></span>}{t}</T><Fav id={name} style={{ position: 'absolute', right: 10, top: 18, width: 28, height: 28 }} /></div>
   return <Page back={close}>
@@ -58,8 +61,8 @@ export function KitList({ drum, close, pick }: { drum?: boolean; close: () => vo
     <button className={got ? 'bx-pill bx-got on' : 'bx-pill bx-got'} style={at(20, 64, 52, 40)} aria-label="Recently used" aria-pressed={got} onClick={() => setGot(!got)}><I n="history" s={22} /></button>
     <div className="bx-hscroll bx-kinds" style={{ position: 'absolute', left: 80, right: 0, top: 64, height: 40 }}><div className="bx-chips">{chips.map(([l, ic, w]) => <button key={l} style={{ width: drum && l === 'Drum Kits' ? 132 : w }} aria-pressed={type === l} className={type === l ? 'on' : ''} onClick={() => setType(type === l ? '' : l)}><I n={ic} s={22} />{l}</button>)}</div></div>
     <div className="bx-scroll bx-mid" style={{ position: 'absolute', left: 0, right: 0, top: 112, bottom: 0 }}>
-      {flat ? list.length ? list.map(Row) : <Nothing text="No instruments found" /> : GROUPS.map(([g, names, t]) => <section key={g}>
-        <h3>{g}<button className="bx-viewall" onClick={() => setType(CHIPS.find(c => c[0] === g || c[0] === t)?.[0] ?? '')}>View All</button></h3>{names.map(n => Row([n, KINDS[n] ?? t]))}</section>)}
+      {flat ? list.length ? list.map(Row) : <Nothing text="No instruments found" /> : rows.map(([g, list, t]) => <section key={g}>
+        <h3>{g}<button className="bx-viewall" onClick={() => setType(CHIPS.find(c => c[0] === g || c[0] === t)?.[0] ?? '')}>View All</button></h3>{list.map(Row)}</section>)}
     </div>
   </Page>
 }

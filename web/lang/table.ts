@@ -1728,4 +1728,32 @@ Crown | Corona | Coroa
 Eyes | Ojos | Olhos
 Arrow | Flecha | Seta
 # Packs | # packs | # packs
+Real Instruments | Instrumentos reales | Instrumentos reais
+Loading real instruments | Cargando instrumentos reales | Carregando instrumentos reais
+A real instrument did not load, so it is silent. Try again, or update LabBand | Un instrumento real no cargó y no suena. Inténtalo de nuevo o actualiza LabBand | Um instrumento real não carregou e está sem som. Tente de novo ou atualize o LabBand
+The phone is too full to load a real instrument. Free some space and try again | El teléfono está demasiado lleno para cargar un instrumento real. Libera espacio e inténtalo de nuevo | O celular está cheio demais para carregar um instrumento real. Libere espaço e tente de novo
+These people recorded the real instruments. | Estas personas grabaron los instrumentos reales. | Estas pessoas gravaram os instrumentos reais.
+Woodwinds | Viento madera | Madeiras
+Organ | Órgano | Órgão
+Choir | Coro | Coral
+Real Grand Piano | Piano de cola | Piano de cauda
+Real Upright Piano | Piano vertical | Piano vertical
+Real Electric Piano | Piano eléctrico | Piano elétrico
+Real Organ | Órgano | Órgão
+Real Electric Bass | Bajo eléctrico | Baixo elétrico
+Real Nylon Guitar | Guitarra de nailon | Violão de nylon
+Real Steel Guitar | Guitarra acústica | Violão de aço
+Real Electric Guitar | Guitarra eléctrica | Guitarra elétrica
+Real Violins | Violines | Violinos
+Real Cellos | Violonchelos | Violoncelos
+Real Solo Violin | Violín solista | Violino solo
+Real Pizzicato | Violines pizzicato | Violinos pizzicato
+Real Harp | Arpa | Harpa
+Real Trumpet | Trompeta | Trompete
+Real French Horn | Corno francés | Trompa
+Real Trombone | Trombón | Trombone
+Real Flute | Flauta | Flauta
+Real Saxophone | Saxofón | Saxofone
+Real Choir | Coro | Coral
+Real Drum Kit | Batería acústica | Bateria acústica
 `

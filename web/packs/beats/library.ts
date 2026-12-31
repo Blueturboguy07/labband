@@ -1,6 +1,6 @@
 // The library of sounds: names, tempos and keys, and the clip names that the sound core makes them from (native/core/src/loops.rs).
 import { project } from '../../store'
-import { DIALS } from './song'
+import { DIALS, REAL, REAL_KIT } from './song'
 
 export const DRUMS: [string, string][] = [['606', 'Drum Pads'], ['8 Bit Arcade', 'Drum Pads'], ['808', 'Drum Pads'], ['909', 'Drum Pads'], ['Abstract Hip Hop', 'Drum Pads'], ['Afro Latin Percussion', 'Drum Kit'], ['Memphis Hip Hop', 'Drum Pads'], ['Ballad', 'Drum Kit'], ['Bedroom', 'Drum Pads'], ['Blues', 'Drum Kit'], ['Boom Bap', 'Drum Pads'], ['Brush Jazz', 'Drum Kit'], ['Chicago House', 'Drum Pads'], ['Garage', 'Drum Kit']]
 export const GROUPS: [string, string[], string][] = [['Featured', ['Glass 808', 'Radio Code', 'Suspended 5th', 'Rewind Bass'], '808s'], ['Essential Keyboards', ['Studio Grand', 'Grand Piano', 'Dark Grand', 'Bright Piano'], 'Piano'], ['Bass Stabs', ['Acid Bass', 'Round Bass', 'Grit Bass', 'Sub Drop'], 'Synth Basses'], ['Synth', ['Sine', 'Triangle', 'Square', 'Saw', 'Neon Saw', 'Soft Square', 'Night Lead', 'Glide Lead'], 'Synth Lead'], ['Strings', ['Warm Section', 'Solo Violin', 'Pizzicato', 'Cello Bed'], 'Strings'], ['Brass', ['Horn Stack', 'Muted Trumpet', 'Low Brass', 'Sax Lead'], 'Brass']]
@@ -30,8 +30,8 @@ export function exampleOf(id: string): string {
   if (beat) return libClip(beat[0], 8, { tempo: beat[2] })
   const pack = PACK_LIST.find(p => p[0] === id), kit = KIT_LIST.find(p => p[0] === id)
   if (pack || kit) { const i = packInfo(id); return `play:${pack ? 'pack' : 'kit'}|${id}|${i.tempo}|${i.key}|${i.genre}` }
-  if (DRUMS.some(d => d[0] === id)) return `play:drums|${id}`
-  if (GROUPS.some(g => g[1].includes(id))) return `play:keys|${id}|||${DIALS[id]?.map(d => d[1]) ?? ''}`
+  if (id === REAL_KIT || DRUMS.some(d => d[0] === id)) return `play:drums|${id}`
+  if (REAL.some(r => r[0] === id) || GROUPS.some(g => g[1].includes(id))) return `play:keys|${id}|||${DIALS[id]?.map(d => d[1]) ?? ''}`
   return libClip(id, barsOf(id) || (/_|\d/.test(id) ? 0 : 4))
 }
 

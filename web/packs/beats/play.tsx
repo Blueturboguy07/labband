@@ -4,10 +4,11 @@ import { createPortal } from 'react-dom'
 import { Icon, Pop } from '../../ui'
 import { drag } from '../../feel'
 import { gesture, project, type Track } from '../../store'
+import { real } from '../../device'
 import { Panel } from '../../screens/Panel'
 import { colorVar } from '../../screens/Timeline'
 import { useTrack } from '../../screens/tracks'
-import { DIALS, HIGH, LOW, NAMES, SCALES, instData, keys, noteName, setData, touchNote } from './song'
+import { DIALS, HIGH, LOW, NAMES, REAL_KIT, REAL_PADS, SCALES, instData, keys, noteName, setData, touchNote } from './song'
 import { Head, I, at, bx, pop } from './state'
 import { NoteEditor } from './notes'
 import { KitList } from './browse'
@@ -86,9 +87,9 @@ function Keyboard({ t }: { t: Track }) {
 /** The next notes of the scale from the octave's root. */
 const steps = (t: Track, n: number, from = 0) => { const k = keys(t), s = SCALES[k.scale], base = (k.oct + 1) * 12 + NAMES.indexOf(k.key); return Array.from({ length: n }, (_, i) => base + Math.floor((i + from) / s.length) * 12 + s[(i + from) % s.length]) }
 function SmartGrid({ t }: { t: Track }) {
-  const wide = useWide(), [rows, cols] = wide ? [2, 6] : [6, 4], all = steps(t, rows * cols), root = NAMES.indexOf(keys(t).key), dots = keys(t).scale !== 'Chromatic'
-  return <Fingers t={t} className="bx-smart" style={{ ...place(t, wide, 10, 151, 11), gridTemplate: `repeat(${rows}, 1fr) / repeat(${cols}, 1fr)` }}>{Array.from({ length: rows }, (_, i) => rows - 1 - i).flatMap(r => Array.from({ length: cols }, (_, c) => { const m = all[r * cols + c]
-    return <i key={m} data-m={ok(m) ? m : undefined} aria-label={noteName(m)} className={['bx-gpad', dots && m % 12 === root && 'root', !dots && NAMES[m % 12].length > 1 && 'black'].filter(Boolean).join(' ')}>{noteName(m)}</i> }))}</Fingers>
+  const wide = useWide(), [rows, cols] = wide ? [2, 6] : [6, 4], all = steps(t, rows * cols), root = NAMES.indexOf(keys(t).key), dots = keys(t).scale !== 'Chromatic', kit = keys(t).inst === REAL_KIT, name = (m: number) => kit ? REAL_PADS[m - 36] ?? noteName(m) : noteName(m)
+  return <Fingers t={t} className={kit ? 'bx-smart bx-kitpads' : 'bx-smart'} style={{ ...place(t, wide, 10, 151, 11), gridTemplate: `repeat(${rows}, 1fr) / repeat(${cols}, 1fr)` }}>{Array.from({ length: rows }, (_, i) => rows - 1 - i).flatMap(r => Array.from({ length: cols }, (_, c) => { const m = all[r * cols + c]
+    return <i key={m} data-m={ok(m) && name(m) ? m : undefined} aria-label={name(m)} className={['bx-gpad', dots && m % 12 === root && 'root', !dots && !kit && NAMES[m % 12].length > 1 && 'black'].filter(Boolean).join(' ')}>{name(m)}</i> }))}</Fingers>
 }
 function SmartKeys({ t }: { t: Track }) {
   const n = SCALES[keys(t).scale].length, wide = useWide(), rows = wide ? [0] : [2, 1, 0]
@@ -108,13 +109,13 @@ export function LayoutButton({ t }: { t: Track }) {
 }
 
 export function Instruments() {
-  const t = useTrack('instrument'), s = bx.use(s => ({ pop: s.pop, mode: s.mode, view: s.view, dials: s.dials })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin')
+  const t = useTrack('instrument'), s = bx.use(s => ({ pop: s.pop, mode: s.mode, view: s.view, dials: s.dials })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin'), loading = real.use(s => s.loading) && !!t && /^Real /.test(keys(t).inst)
   if (!t) return null
   const k = keys(t), label = k.scale === 'Major' ? `${k.key} maj` : k.scale === 'Minor' ? `${k.key} min` : k.key, Play = { keys: Keyboard, grid: SmartGrid, smart: SmartKeys }[k.mode]
   const oct = (by: number) => setData(t.id, { oct: Math.max(0, Math.min(7, k.oct + by)) }, true)
   return <>
     <Panel><div className="bx-inst" style={colorVar(t)}>
-      <Head t={t} y={96} sub={k.inst} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>
+      <Head t={t} y={96} sub={loading ? 'Loading' : k.inst} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>
         <div className="bx-headpills">
           <div className="bx-pill bx-oct"><button aria-label="Previous Octave" disabled={k.oct <= 0} onClick={() => oct(-1)}><I n="left" s={14} /></button><span className="t">Oct {k.oct}</span><button aria-label="Next Octave" disabled={k.oct >= 7} onClick={() => oct(1)}><I n="right" s={14} /></button></div>
           <button className={s.pop === 'key' ? 'bx-pill on' : 'bx-pill'} style={{ padding: '0 14px 0 16px' }} aria-label={`Key ${label}`} onClick={() => pop('key')}><span className="t">{label}</span><Icon name={s.pop === 'key' ? 'up' : 'down'} size={16} /></button>
@@ -125,6 +126,6 @@ export function Instruments() {
         {[NAMES, Object.keys(SCALES)].map((list, i) => <div key={i}>{list.map(n => <button key={n} className={(i ? k.scale : k.key) === n ? 'bx-sel' : ''} style={i ? { padding: '0 12px' } : undefined} onClick={() => setData(t.id, i ? { scale: n } : { key: n })}>{n}</button>)}</div>)}
       </Pop>}
     </div></Panel>
-    {s.view === 'kits' && <KitList pick={inst => { setData(t.id, instData(inst)); bx.set({ view: '' }) }} close={() => bx.set({ view: '' })} />}
+    {s.view === 'kits' && <KitList pick={inst => { setData(t.id, instData(inst, k.inst)); bx.set({ view: '' }) }} close={() => bx.set({ view: '' })} />}
   </>
 }

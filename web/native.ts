@@ -6,7 +6,7 @@ import { lineAfter } from './rules'
 import { patternHits } from './midi'
 import { specOf } from './spec'
 import { flush } from './keep'
-import { device, ear, inputs, lookInputs, noMic, say } from './device'
+import { device, ear, inputs, lookInputs, noMic, real, say } from './device'
 import { back, during, isIphone, plugin, read, run, shareOut, type Incoming, type Live, type State } from './studio'
 
 const swing = (text: string) => Float32Array.from(atob(text), c => (c.charCodeAt(0) - 128) / 127)
@@ -263,7 +263,19 @@ class Phone implements Sound {
     this.field = text
     plugin.command({ json: text }).catch(() => {})
   }
-  async preview(clip: string | null) { return (await run<{ seconds: number | null }>('live.preview', { clip })).result.seconds ?? undefined }
+  private turn = 0
+  async preview(clip: string | null) {
+    // The core waits for a real instrument, and each other command behind it. So the page waits first, and Pause ends that.
+    const turn = ++this.turn, name = /^play:\w+\|(Real [^|]+)/.exec(clip ?? '')?.[1]
+    for (let again = true; name; again = false) {
+      const { ready, fault } = (await run<{ ready: boolean; fault?: string }>('sounds.load', { name, again })).result
+      if (turn !== this.turn) return
+      if (ready) break
+      if (fault) throw new Error(fault) // `heard` says why
+      await new Promise(r => setTimeout(r, 60))
+    }
+    return (await run<{ seconds: number | null }>('live.preview', { clip })).result.seconds ?? undefined
+  }
   hand(at: number, file?: { clip: string; semis: number }) { plugin.command({ json: JSON.stringify(file ? { cmd: 'live.preview', ...file, at } : { cmd: 'live.hand', at }) }).catch(() => {}) }
   async tones(clip: string, at: number, semis: number) { return (await run<number[]>('clip.tones', { clip, at, semis })).result }
   async notes(track: string, audio?: object[]) { await this.push(); return (await run<[number, number, number, number][]>('clip.notes', { track, audio })).result ?? [] }
@@ -361,8 +373,15 @@ class Phone implements Sound {
   /** The person froze a track, and nobody said yet that it got no room. A song that opens says nothing. */
   private froze = false
   private refused = 0
+  /** When a real instrument began to load (ms), and how many times one was missing. The first report only gives the number: a page that starts again finds an old one. */
+  private loads = 0
+  private missing = -1
   heard(l: Live) {
-    const now = performance.now()
+    const now = performance.now(), { loading = 0, missing = 0 } = l
+    if (!loading) this.loads = 0; else this.loads ||= now
+    const long = !!loading && now - this.loads > 300
+    if (long !== real.get().loading) { real.set({ loading: long }); if (long) ui.set({ toast: 'Loading real instruments' }) }
+    if (missing !== this.missing) { if (this.missing >= 0) tell(l.full ? 'sound_full' : 'sound_broken'); this.missing = missing }
     if ((l.refused ?? 0) !== this.refused) { this.refused = l.refused ?? 0; if (this.froze) { this.froze = false; tell(l.tight ? 'disk_full' : 'freeze_full') } }
     // The core is ahead of the loudspeaker: the master level and the picture of an effect wait until the person hears it. A report comes each 33 ms.
     this.loud.push([now + device.get().latency.outMs - 16, l])
@@ -416,6 +435,7 @@ export async function open() {
   engineOn = plugin.start({ mic: false, safe: calm }).then(r => { const { state } = read(r.reply); phone.state(state); device.set({ on: true, ...(r.mic ? { mic: true } : {}), fault: r.fault ?? '' }) }).catch(tell)
   project.on(() => phone.sync())
   phone.sync()
+  run<{ name: string; credit: string }[]>('sounds.list').then(({ result: list }) => real.set({ list }), () => {})
   // The detector of the tuner costs more than a page with pads. It runs only while the tuner or VoiceTrainer shows.
   let tuner: boolean | null = null
   const tune = () => { const on = /^(tuner|voiceTrainer)$/.test(ui.get().slot ?? ''); if (on !== tuner) { tuner = on; run('ear.set', { on }).catch(() => {}) } }
