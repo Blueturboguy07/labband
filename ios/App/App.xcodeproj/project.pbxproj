@@ -15,6 +15,7 @@
 		1AB1A0012F00000000000001 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 1AB1A0012F00000000000002 /* InfoPlist.strings */; };
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
+		5D0B00702F00000000000001 /* sounds in Resources */ = {isa = PBXBuildFile; fileRef = 5D0A00702F00000000000001 /* sounds */; };
 		9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E846302683BC004C1ED7 /* CapacitorView.swift */; };
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
 		5D0B00002F00000000000001 /* StudioIO.c in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A00002F00000000000001 /* StudioIO.c */; };
@@ -44,6 +45,7 @@
 		504EC3111FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
+		5D0A00702F00000000000001 /* sounds */ = {isa = PBXFileReference; lastKnownFileType = folder; name = sounds; path = ../../native/sounds; sourceTree = SOURCE_ROOT; };
 		9575E846302683BC004C1ED7 /* CapacitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapacitorView.swift; sourceTree = "<group>"; };
 		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		5D0A00002F00000000000001 /* StudioIO.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = StudioIO.c; sourceTree = "<group>"; };
@@ -109,6 +111,7 @@
 				504EC3131FED79650016851F /* Info.plist */,
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
+				5D0A00702F00000000000001 /* sounds */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -211,6 +214,7 @@
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
 				1AB1A0012F00000000000001 /* InfoPlist.strings in Resources */,
 				50B271D11FEDC1A000F3C39B /* public in Resources */,
+				5D0B00702F00000000000001 /* sounds in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				2FAD9763203C412B000D30F8 /* config.xml in Resources */,

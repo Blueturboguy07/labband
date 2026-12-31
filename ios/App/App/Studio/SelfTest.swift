@@ -123,6 +123,7 @@ final class SelfTest {
                 }
             }
         }
+        StudioAudio.instruments(engine)
         let raw = try BeatDecoder.decode(beat)
         var r = await send(["cmd": "clip.import", "path": raw.url.path, "rate": raw.rate, "channels": raw.channels, "name": "Tone"])
         try? FileManager.default.removeItem(at: raw.url)
@@ -187,6 +188,20 @@ final class SelfTest {
             }
         }
         check("autotune moves 226 Hz to the note 220 Hz", abs(tuned - 220) < 1.5, String(format: "%.1f Hz", tuned))
+        // The real instruments of the app: each one loads out of the app and sounds.
+        r = await send(["cmd": "sounds.list"])
+        let packs = (try? FileManager.default.contentsOfDirectory(atPath: Bundle.main.bundleURL.appendingPathComponent("sounds").path))?.filter { $0.hasSuffix(".pack") } ?? []
+        let real = (r["result"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        check("the real instruments are in the app", real.count == packs.count, "\(real.count) of \(packs.count)")
+        for name in real {
+            let drums = name == "Real Drum Kit", hits: [[Any]] = [[0, 1.5, drums ? 0 : 48, 0.9]]
+            let sound: [String: Any] = drums ? ["k": "drums", "kit": name] : ["k": "keys", "inst": name]
+            _ = await send(["cmd": "session.set", "song": Self.song([Self.track("a", ["sound": sound, "hits": hits])], 2)])
+            let began = Date()
+            r = await send(["cmd": "export.render", "name": "real"])
+            let peak = (r["result"] as? [String: Any])?["peak"] as? Double ?? 0
+            check(name, Self.ok(r) && peak > 0.01, String(format: "peak %.3f in %.2f s %@", peak, -began.timeIntervalSinceNow, Self.error(r)))
+        }
     }
 
     // MARK: 3. JavaScript, the plugin, the queues and a real output-only RemoteIO unit (silent)

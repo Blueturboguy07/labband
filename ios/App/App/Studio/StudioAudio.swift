@@ -262,8 +262,15 @@ final class StudioAudio {
             var prints = projectURL.appendingPathComponent("prints", isDirectory: true), values = URLResourceValues()
             values.isExcludedFromBackup = true
             try? prints.setResourceValues(values)
+            if let coreEngine { Self.instruments(coreEngine) }
         }
         return coreEngine
+    }
+
+    /// Tells the core where the real instruments are (native/sounds, in the app as the folder `sounds`), and where it keeps the opened ones.
+    static func instruments(_ engine: OpaquePointer) {
+        let packs = Bundle.main.bundleURL.appendingPathComponent("sounds"), cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("sounds")
+        if let text = sc_command(engine, json(["cmd": "sounds.set", "dir": packs.path, "cache": cache.path])) { sc_string_free(text) }
     }
 
     private func run(_ json: String) -> String {
