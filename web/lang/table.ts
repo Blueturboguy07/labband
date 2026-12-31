@@ -622,6 +622,7 @@ Skip | Omitir | Pular
 Copying your files... | Copiando tus archivos... | Copiando seus arquivos...
 Only one track is here. Add the other tracks of this song, or send the next one from BandLab. | Solo hay una pista. Agrega las otras de esta canción o envía la siguiente desde BandLab. | Só há uma faixa. Adicione as outras desta música ou envie a próxima pelo BandLab.
 Add Files | Agregar archivos | Adicionar arquivos
+Add to Project | Agregar al proyecto | Adicionar ao projeto
 Save # Projects | Guardar # proyectos | Salvar # projetos
 Save Project | Guardar proyecto | Salvar projeto
 Stop the import? | ¿Detener la importación? | Parar a importação?

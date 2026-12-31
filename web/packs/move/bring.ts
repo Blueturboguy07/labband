@@ -1,6 +1,6 @@
 // Brings songs from BandLab (or another app): ZIP files, stems and MIDI files become projects that sound the same.
 // The heavy work is in native/core/src/bring.rs. This file reads the names, puts each track in its place and checks the levels.
-import { beatSeconds, freshId, makeStore, project, shelf, stop, track, ui, VOL0, type Note, type Region, type Track } from '../../store'
+import { beatSeconds, edit, emptyProject, freshId, makeStore, nextColor, project, shelf, stop, takeTempo, track, ui, VOL0, type Note, type Region, type Track } from '../../store'
 import { changed, deleteForever, importProject, load, openSaved, saveProject } from '../../keep'
 import { engine, levels, type Clip } from '../../engine'
 import { plugin, run, type Incoming } from '../../studio'
@@ -48,6 +48,9 @@ async function clear(o: Own) {
   if (files.length + of.length + drop.length) await run('bring.end', { files, of, drop }).catch(() => {})
   for (const id of o.whole.splice(0)) await deleteForever(id).catch(() => {})
 }
+
+/** Files of an import that the person stopped before it began. */
+export const forget = (files: Incoming[]) => { void clear({ ...own(() => true), files: files.map(f => f.file) }) }
 
 type Job = { song: string; row: string; get: () => Promise<string> }
 let queue: Promise<void> = Promise.resolve(), stopped = 0
@@ -239,11 +242,12 @@ export const lengthOf = (s: Song) => Math.max(0, ...s.rows.map(r => r.seconds))
 const PAD: Record<number, number> = { 35: 0, 36: 0, 37: 1, 38: 2, 40: 2, 39: 3, 42: 8, 44: 8, 46: 9, 49: 10, 51: 10, 52: 10, 55: 10, 57: 10, 59: 10 }
 /** Our instrument that comes closest, by the name of the track or by the General MIDI number. */
 const INST: [RegExp, number, number, string][] = [[/bass|808/i, 32, 39, 'Round Bass'], [/violin/i, 40, 41, 'Solo Violin'], [/cello/i, 42, 43, 'Cello Bed'], [/pizz/i, 45, 46, 'Pizzicato'], [/string|pad|choir/i, 44, 55, 'Warm Section'], [/trumpet/i, 56, 56, 'Muted Trumpet'], [/sax/i, 64, 71, 'Sax Lead'], [/brass|horn/i, 57, 63, 'Horn Stack'], [/lead|synth/i, 80, 87, 'Neon Saw']]
-function tracksOf(s: Song): Track[] {
-  const time = { tempo: s.tempo || 120, beats: s.beats, note: s.note }, beat = beatSeconds(time), quarter = 60 / time.tempo, bar = beat * s.beats, out: Track[] = []
+/** `into`: the open song. The notes get its beats, and they keep their place in seconds, so they stay with the sounds. */
+function tracksOf(s: Song, into?: Pick<Song, 'tempo' | 'beats' | 'note'>): Track[] {
+  const time = into ?? { tempo: s.tempo || 120, beats: s.beats, note: s.note }, beat = beatSeconds(time), quarter = 60 / (s.tempo || 120), bar = beat * time.beats, out: Track[] = []
   let colors = 0
   const name = (r: Row) => r.title.slice(0, 60)
-  const make = (r: Row, title: string, regions: Region[], extra: Partial<Track> = {}, color = colors++ % 7 + 1) => track(freshId(), title, color, regions, { muted: r.muted, vol: r.vol, pan: r.pan, ...extra })
+  const make = (r: Row, title: string, regions: Region[], extra: Partial<Track> = {}, color = into ? nextColor() : colors++ % 7 + 1) => track(freshId(), title, color, regions, { muted: r.muted, vol: r.vol, pan: r.pan, ...extra })
   const lines = (r: Row, near?: Track) => r.lines.map(l => {
     const drums = l.channel === 9 || DRUMS.test(name(r)) && l.notes.every(n => n[2] >= 27 && n[2] <= 87), title = r.lines.length > 1 && l.name ? l.name : name(r)
     const start = Math.floor(l.notes[0][0] * quarter / bar + 1e-6) * bar, end = Math.max(...l.notes.map(n => n[0] + n[1])) * quarter
@@ -275,11 +279,19 @@ async function arrived(o: Own) {
   if (ids.length > 1) ui.set({ screen: 'create', slot: 'library', panel: null, toast: `${ids.length} projects imported` }); else await openSaved(ids[0])
   await clear(o)
 }
-/** Makes the projects and saves them. One song opens in the Studio. */
+/** The open song has no sound and no tempo of its own yet: it takes the tempo of the ZIP. */
+export const plainSong = (p = project.get()) => p.tracks.every(t => !t.regions.length) && p.tempo === emptyProject.tempo && !p.metronome
+/** The tracks of one ZIP, for the open song. One Undo takes them out. */
+function addTo(s: Song) {
+  const p = project.get(), own = plainSong(p) && s.tempo ? { tempo: s.tempo, beats: s.beats, note: s.note } : null, made = tracksOf(s, own ?? p), tracks = [...p.tracks, ...made]
+  if (own && own.tempo !== p.tempo) { takeTempo(own.tempo, tracks); project.set({ beats: own.beats, note: own.note }) } else edit({ tracks, ...own })
+  project.set({ selectedTrack: made[0].id, selectedRegion: null })
+}
+/** Makes the projects and saves them. One song opens in the Studio. From the Studio, one song comes into the open project. */
 export async function finish() {
-  const o = page, songs = ready(move.get().songs), used = new Set(songs.flatMap(s => s.rows.filter(r => r.state === 'ok').flatMap(r => r.parts.map(p => p.clip))))
-  await putAway()
-  for (const s of songs) {
+  const o = page, songs = ready(move.get().songs), into = ui.get().panel === 'into' && songs.length === 1, used = new Set(songs.flatMap(s => s.rows.filter(r => r.state === 'ok').flatMap(r => r.parts.map(p => p.clip))))
+  if (into) { await stop(); addTo(songs[0]) } else await putAway()
+  for (const s of into ? [] : songs) {
     load({ tempo: s.tempo || 120, beats: s.beats, note: s.note, tracks: tracksOf(s) })
     await saveProject(s.name.trim() || 'Imported Song')
   }

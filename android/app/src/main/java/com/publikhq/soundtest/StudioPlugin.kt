@@ -166,6 +166,10 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     /** Android opens the sound of all these. WhatsApp calls an MP3 file .mpeg, and a file without an ending is an octet-stream. */
     private val SOUNDS = arrayOf("audio/*", "application/ogg", "video/mp4", "video/quicktime", "video/3gpp", "video/webm", "video/x-matroska", "video/mpeg", "application/octet-stream")
 
+    private val ZIPS = arrayOf("application/zip", "application/x-zip-compressed")
+    /** A ZIP or a project file for the open song goes to the import page, not to the decoder. */
+    private val archive = Regex("\\.(zip|labband)$", RegexOption.IGNORE_CASE)
+
     /** The file for a track, when Android closed the app behind the file window. The page opens the song again and then asks for it. */
     @Volatile private var late: Uri? = null
 
@@ -173,7 +177,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     fun pickAudio(call: PluginCall) {
         if (call.getBoolean("late") == true) return late.let { late = null; if (it == null) call.resolve(JSObject().put("cancelled", true)) else soundIn(call, it) }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, SOUNDS)
+            .putExtra(Intent.EXTRA_MIME_TYPES, if (call.getBoolean("track") == true) SOUNDS + ZIPS else SOUNDS)
         window(call, intent, "audioPicked")
     }
 
@@ -201,6 +205,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     }
 
     private fun soundIn(call: PluginCall, uri: Uri) {
+        if ((call.getBoolean("track") == true || call.getBoolean("late") == true) && archive.containsMatchIn(studio.fileName(uri))) return filesIn(call, listOf(uri))
         notifyListeners("picked", JSObject())
         thread(name = "studio-import") {
             studio.importAudio(uri, { notifyListeners("decoding", JSObject().put("file", "").put("part", it)) }) { answer ->
@@ -218,7 +223,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             // Some file apps know no type for a ZIP or a MIDI file and call it octet-stream.
-            .putExtra(Intent.EXTRA_MIME_TYPES, SOUNDS + arrayOf("application/zip", "application/x-zip-compressed", "application/x-midi"))
+            .putExtra(Intent.EXTRA_MIME_TYPES, SOUNDS + ZIPS + "application/x-midi")
         window(call, intent, "filesPicked")
     }
 
@@ -231,6 +236,10 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
         if (result.resultCode != Activity.RESULT_OK || uris.isEmpty()) return call.resolve(JSObject().put("cancelled", true))
         // Android closed the app behind the file window and started it again for the answer. The page that asked is gone.
         if (call.callbackId == PluginCall.CALLBACK_ID_DANGLING) return incoming(uris)
+        filesIn(call, uris)
+    }
+
+    private fun filesIn(call: PluginCall, uris: List<Uri>) {
         notifyListeners("picked", JSObject())
         thread(name = "studio-files") {
             val files = JSArray()

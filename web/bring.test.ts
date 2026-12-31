@@ -7,7 +7,7 @@ const none = () => {}, events = { addEventListener: none, removeEventListener: n
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), GONE = 'No such file or directory (os error 2)'
 const files = new Set<string>(), clips = new Set<string>(), ends: number[][] = [], took = { copy: 5, decode: 40, sound: 20 }
 /** The number of the core stays at 100 until its next work. */
-let done = 0, made = 0, broken = '', picked = 'song.mp3', now = '', last: Promise<unknown> = Promise.resolve()
+let done = 0, made = 0, speed = 120, broken = '', picked = 'song.mp3', now = '', last: Promise<unknown> = Promise.resolve()
 const zips: Record<string, string[]> = {}
 const there = (file: string) => { if (!files.has(file)) throw GONE }
 const core: Record<string, (v: any) => unknown> = {
@@ -19,7 +19,7 @@ const core: Record<string, (v: any) => unknown> = {
     if (!rate && !file.endsWith('.wav')) throw 'not_wav'
     done = 0; await wait(took.sound / 2); done = 50; await wait(took.sound / 2); done = 100
     files.delete(file); clips.add(`file-${++made}`)
-    return { n: whole ? null : made, seconds: 180, stereo: true, tempo: 120, parts: [{ clip: `file-${made}`, at: 0, seconds: 180 }] }
+    return { n: whole ? null : made, seconds: 180, stereo: true, tempo: speed, parts: [{ clip: `file-${made}`, at: 0, seconds: 180 }] }
   },
   'bring.end': v => { if (v.files) v.files.forEach((f: string) => files.delete(f)); else files.clear(); v.drop?.forEach((c: string) => clips.delete(c)); ends.push(v.of ?? []) },
 }
@@ -162,6 +162,33 @@ await check('a project file is the same song on another phone', async () => {
   const bad = async (what: string, say: RegExp, text: string) => { ui.set({ toast: null }); await send(text); is.match(String(ui.get().toast), say, what); is.deepEqual([plain(), clips.size, library.get().length, ui.get().slot], before, what) }
   await bad('a newer song', /newer LabBand/, text.replace('"verbs":6', '"verbs":7')); await bad('no tracks', /damaged/, text.replace('"tracks"', '"trucks"')); await bad('a place that is no number', /damaged/, text.replace('"start":0.1', '"start":"x"'))
   broken = 'import/Año.labband'; await bad('half a file', /damaged/, text); broken = ''
+})
+cancel(); await wait(50); clips.clear()
+// A ZIP that is chosen in an open song: its tracks come into this song.
+Object.assign(core, { 'bring.notes': ({ file }: { file: string }) => { there(file); return { tempo: 60, beats: 4, note: 4, tracks: [{ name: '', channel: 0, program: 0, notes: [[0, 1, 60, 100], [6, 2, 64, 100]] }] } } } satisfies typeof core)
+const into = async (name: string, names: string[], button = true) => { zips[`import/${name}`] = names; files.add(`import/${name}`); ui.set({ screen: 'studio', slot: 'move', panel: 'into' }); await add([{ file: `import/${name}`, name }]); if (button) { await finish(); await calm(name) } }
+await check('a ZIP in an open song', async () => {
+  load({ tempo: 90, beats: 3, tracks: [track('a', 'Voz', 1, [{ id: 'r', start: 0, dur: 2, wave: 'silent', clip: 'take-ab-1' }])], file: 'mine', name: 'Mía' })
+  const many = library.get().length, was = project.get().tracks[0]
+  await into('Rain.zip', ['Rain - Vocals.wav', 'Rain - Bass.mid'])
+  const p = project.get(), notes = p.tracks[2].regions[0]
+  is.deepEqual([p.tempo, p.beats, p.file, p.name, library.get().length, ui.get().slot, ui.get().panel], [90, 3, 'mine', 'Mía', many, null, null])
+  is.deepEqual(p.tracks.map((t: { name: string }) => t.name), ['Voz', 'Vocals', 'Bass']); is.equal(p.tracks[0], was); is.equal(p.tracks[1].regions[0].start, 0)
+  // 60 BPM in the file: the second note comes after 6 seconds, that is beat 9 of a song with 90 BPM.
+  is.deepEqual(notes.notes.map((n: { t: number; d: number }) => [n.t + notes.start * 1.5, n.d]), [[0, 1.5], [9, 3]])
+  is.equal(p.selectedTrack, p.tracks[1].id); is.equal(p.past.length, 1, 'one Undo takes them out')
+})
+await check('a ZIP in a song without a sound brings its tempo', async () => {
+  load({ tracks: [track('a', 'Voz', 1, [])] }); speed = 95; await into('Rain.zip', ['Vocals.wav', 'Bass.wav']); speed = 120
+  const p = project.get(); is.deepEqual([p.tempo, p.tracks.length, p.tracks[1].regions[0].start, p.tracks[1].regions[0].dur], [95, 3, 0, 180]); is.equal(p.past.length, 1)
+})
+await check('a ZIP with two songs makes two projects', async () => {
+  load({ tracks: [track('a', 'Voz', 1, [{ id: 'r', start: 0, dur: 2, wave: 'silent', clip: 'take-ab-1' }])], name: 'Mía' })
+  const many = library.get().length; await into('BandLab.zip', ['Rain/Vocals.wav', 'Rain/Bass.wav', 'Bus/Vocals.wav', 'Bus/Beat.wav']); is.equal(library.get().length, many + 3, 'both songs, and the open one'); is.equal(ui.get().slot, 'library')
+})
+await check('a ZIP that does not open leaves the open song', async () => {
+  load({ tracks: [track('a', 'Voz', 1, [])], name: 'Mía' }); const p = project.get(); delete core['bring.list']; core['bring.list'] = () => { throw 'zip_damaged' }
+  await into('x.zip', [], false); is.match(String(ui.get().toast), /damaged/); cancel(); await calm('x.zip'); is.equal(project.get(), p)
 })
 cancel(); await wait(50)
 clearInterval(live)

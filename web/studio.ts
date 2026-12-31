@@ -29,8 +29,8 @@ export interface StudioPlugin {
   /** `mic: false` = only listen, no question for the microphone. `safe` = Audio Safe Mode. `fault` = why the microphone did not start; the song plays then too. */
   start(options: { mic: boolean; safe: boolean }): Promise<{ reply: string; mic?: boolean; fault?: string }>
   command(options: { json: string }): Promise<{ reply: string }>
-  /** `track`: the sound becomes a track of the open song. `late`: no window, but the file of the event `late`. */
-  pickAudio(options?: { track?: true; late?: true }): Promise<{ reply?: string; cancelled?: boolean }>
+  /** `track`: the sound becomes a track of the open song. The person can also choose a ZIP or a project file: then `files`, like `pickFiles`. `late`: no window, but the file of the event `late`. */
+  pickAudio(options?: { track?: true; late?: true }): Promise<{ reply?: string; files?: Incoming[]; cancelled?: boolean }>
   /** Many files at once (sound, MIDI, ZIP). They are now in the folder `import` of the core. */
   pickFiles(): Promise<{ files?: Incoming[]; cancelled?: boolean }>
   /** A file of the folder `import` that the core does not read: raw numbers next to it. */

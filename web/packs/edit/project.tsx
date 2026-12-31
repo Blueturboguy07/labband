@@ -12,7 +12,7 @@ import { channelName, chooseChannel, chooseInput, device, inputs, say } from '..
 import { showInputs } from '../../native'
 import { edit, emptyProject, freshId, loopSeconds, nextColor, project, songEnd, stop, takeTempo, track, ui } from '../../store'
 import { isPhone } from '../../studio'
-import { importFile, tempoOfBeat } from '../move/bring'
+import { add, forget, importFile, tempoOfBeat } from '../move/bring'
 import { Ic, tx } from '../tools/parts'
 import { Range, T, at, pc } from './common'
 import { locale, own, t } from '../../lang'
@@ -143,8 +143,11 @@ export function Import({ close }: SlotProps) {
     const late = ui.get().panel === 'late'
     // A new project can also start from a ZIP or from many tracks.
     const work = (v: number) => { if (live) setPart(v) }
-    ;(isPhone && !late && !project.get().tracks.length ? importFile(work, () => live) : engine.pick(work, late ? { late } : { track: true }).then(c => c && [c])).then(list => {
+    let zip = false
+    ;(isPhone && !late && !project.get().tracks.length ? importFile(work, () => live) : engine.pick(work, late ? { late } : { track: true }, files => { zip = live; if (live) void add(files); else forget(files) }).then(c => zip ? 'many' : c && [c])).then(list => {
       if (!live) return
+      // The tracks of a ZIP come into the open song.
+      if (list === 'many' && project.get().tracks.length) return ui.set({ slot: 'move', panel: 'into' })
       if (list === 'many') { leaveStudio(); ui.set({ screen: 'create', slot: 'move', panel: null }); return }
       close()
       if (!list) return

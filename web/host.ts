@@ -26,7 +26,7 @@ class Host extends WebPlugin {
     return { reply: await ask('{"cmd":"state.get"}'), mic }
   }
   async command({ json }: { json: string }) { return { reply: await ask(json) } }
-  async pickAudio() { this.notifyListeners('picked', {}); return { reply: await ask('PICK') } }
+  async pickAudio(o?: { track?: true }) { const files = o?.track ? JSON.parse(await ask('FILES')) : []; this.notifyListeners('picked', {}); return files.length ? { files } : { reply: await ask('PICK') } }
   async pickFiles() { const files = JSON.parse(await ask('FILES')); this.notifyListeners('picked', {}); return files.length ? { files } : { cancelled: true } }
   async decode({ file }: { file: string }) { const r = JSON.parse(await ask('DECODE ' + file)); if (r.error) throw new Error(r.error); return r }
   async share({ path, m4a }: { path: string; m4a?: boolean }) {
