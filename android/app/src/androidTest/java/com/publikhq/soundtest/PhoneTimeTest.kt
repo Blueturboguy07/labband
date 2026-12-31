@@ -133,15 +133,17 @@ class PhoneTimeTest {
                 val new = x[from + lag + probe.size]; val old = x[from + lag]
                 energy += (new * new - old * old).toDouble()
             }
-            // As in calibrate.rs: an echo can be louder than the direct sound, so the first top near the highest one counts.
+            // Much as in calibrate.rs: an echo can be louder than the direct sound, so the first top near the highest one counts.
             var high = 0
             for (i in score.indices) if (score[i] > score[high]) high = i
             val usual = sqrt(score.sumOf { (it * it).toDouble() } / score.size)
             var at = max(0, high - 480)
             while (score[at] < score[high] * 0.7f) at++
+            // A click has side tops of 0.7 and more up to 2.3 ms before its true top (a sweep has none): look 3.3 ms far.
             var best = at
-            for (i in at until minOf(at + 48, score.size)) if (score[i] > score[best]) best = i
-            if (usual > 0 && score[high] / usual >= 6) found.add(beat to (from + best - beat * 48_000) / 48.0)
+            for (i in at until minOf(at + 160, score.size)) if (score[i] > score[best]) best = i
+            // The top itself must look like a click too: the faint hum of an emulator microphone (0.26) stood out by the ratio alone.
+            if (usual > 0 && score[high] / usual >= 6 && score[high] >= 0.35f) found.add(beat to (from + best - beat * 48_000) / 48.0)
             beat++
         }
         return found
@@ -166,8 +168,8 @@ class PhoneTimeTest {
             click(beat).forEachIndexed { i, s -> if (at + i < x.size) x[at + i] += s * 0.05f }
         }
         val found = offsets(x)
-        say("meter", found, 10)
-        assertEquals("$found", 10, found.size)
+        say("meter", found, 11)
+        assertEquals("$found", 11, found.size)
         for ((beat, ms) in found) assertEquals("beat $beat", if (beat > 6) 132.0 else 137.0, ms, 0.5)
         assertTrue("noise is no click", offsets(FloatArray(5 * 48_000) { x[it % 900 + 30_000] }).isEmpty())
     }
