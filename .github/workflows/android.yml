@@ -96,8 +96,8 @@ jobs:
       matrix:
         include:
           - { name: x86, api: 34, target: default, abi: '' }
-          - { name: arm32, api: 30, target: google_apis, abi: armeabi-v7a }
-          - { name: arm64, api: 30, target: google_apis, abi: arm64-v8a }
+          - { name: arm64-34, api: 34, target: google_apis, abi: arm64-v8a }
+          - { name: arm64-36, api: 36, target: google_apis, abi: arm64-v8a }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

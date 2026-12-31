@@ -18,7 +18,7 @@ async function run() {
   adb(['install', '-r', '-t', apk])
   sh('content delete --uri content://media/external/images/media; mkdir -p /sdcard/Pictures/Screenshots')
   for (const p of pictures) { adb(['push', p, `/sdcard/Pictures/Screenshots/${basename(p)}`]); sh(`content call --uri content://media --method scan_file --arg /sdcard/Pictures/Screenshots/${basename(p)}`); await sleep(1500) }
-  sh(`pm clear ${APP}; svc wifi disable; svc data disable; cmd connectivity airplane-mode enable; input keyevent 82`)
+  sh(`pm clear ${APP}; pm grant ${APP} android.permission.RECORD_AUDIO; svc wifi disable; svc data disable; cmd connectivity airplane-mode enable; input keyevent 82`)
   put('no_backup/publik/install', JSON.stringify({ key: 'pk_offline_test', installId: 'test', embedUrl: null, claimed: true }))
   put('files/project/files/shelf.json', JSON.stringify({ favs: [], presets: [], recentFx: [], favFx: [], extra: { warned: 1, moved: 1, feedback: 1 }, verbs: 4 }))
   sh(`am start -W -n ${APP}/.MainActivity`)
