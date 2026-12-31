@@ -24,7 +24,7 @@ is.deepEqual(all({ tunes, dur: 5.5, offset: 4.5 }).map((x: any) => x.wide), [[4,
 
 // The notes that the core finds: a long take comes in pieces, the one near the playhead first, and no note comes twice.
 const asked: any[] = [], voice = Array.from({ length: 80 }, (_, i) => [i, .9, 57 + i % 3 - .23])
-sound.engine.notes = async (_: string, [x]: any[]) => { asked.push(x); return voice.filter(n => n[0] + n[1] > x.from && n[0] < x.from + x.dur).map(([at, len, m]) => { const a = Math.max(at, x.from); return [a - x.from, Math.min(at + len, x.from + x.dur) - a, m, 1] }) }
+sound.engine.notes = async (_: string, [x]: any[]) => { asked.push(x); return voice.filter(n => n[0] + n[1] > x.from && n[0] < x.from + x.dur).map(([at, len, m]) => { const a = Math.max(at, x.from); return [a - x.from + x.at, Math.min(at + len, x.from + x.dur) - a, m, 1] }) }
 const long = region({ dur: 80, len: 80, transpose: 2, gain: -9, tunes: [[1, 2, 5]] }) as any
 let found: any, near60: any, told = 0
 await sung.notesOf('t', [long], 65, (f: any, first: boolean) => { if (first) near60 = f.get('r'); found = f.get('r'); told++ }, () => true)
@@ -41,6 +41,11 @@ is.deepEqual([one.tunes, sung.known(one, found).length], [[[1, 2, 5], [62, 63, -
 is.deepEqual(sung.withCuts(one, [1, 1.5, 5], ([a, b]: number[]) => [[a, b, 0]]), [[1, 2, 0], [62, 63, -1]], 'a region that has only a part of the note')
 const back = { ...long, reversed: true }
 is.deepEqual([sung.inFile(back, 10), sung.inSong(back, 70), sung.part(back, 0, 5).offset], [70, 10, 75])
+
+// A take that begins 2 s after its region: its notes stand where they sound.
+const late = region({ dur: 8, offset: -2, len: 5, takes: [{}, {}], used: 0 })
+await sung.notesOf('t', [late], 0, (f: any) => { found = f.get('r') }, () => true)
+is.deepEqual([found.notes.map((n: number[]) => near(n[0])), sung.known(late, found).map((c: number[]) => c.slice(0, 2).map(near))], [[2, 3, 4, 5, 6], [[-2, 1], [1, 2], [2, 3], [3, 4], [4, 6]]])
 
 // To the key: the nearest note that the key has, from the place where the note is now.
 const minor = sung.keyOf({ pitch: { on: true, scale: 'Minor', keyRoot: 'A' } }, 'C Major')
