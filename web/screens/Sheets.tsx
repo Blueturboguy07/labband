@@ -1,7 +1,7 @@
 // New Track, Track Color, Time Signature, Project Key, Count In.
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Badge, Icon, Sheet, Stepper, type IconName } from '../ui'
-import { edit, editTrack, project, shelf, ui } from '../store'
+import { edit, editTrack, project, shelf, TRACK_COLORS, ui } from '../store'
 import { LANGS, own } from '../lang'
 import { newDrums, newSampler } from '../packs/beats/song'
 import { bx } from '../packs/beats/state'
@@ -59,10 +59,10 @@ function TrackColor() {
   const p = project.use(), { target } = ui.use()
   const t = p.tracks.find(t => t.id === target) ?? p.tracks[0], wide = useWide()
   if (!t) return null
-  return <Sheet top={725} onClose={close}>
+  return <Sheet top={629} onClose={close}>
     <Title top={36} width={370}>Track Color</Title>
     <span className="t" style={at(60, wide ? 0 : 16, { width: wide ? '100%' : 370, textAlign: 'center', color: 'var(--muted)' })}>{own(t.name)}</span>
-    {[1, 2, 3, 4, 5, 6, 7].map(c => <button key={c} aria-label={`Color ${c}`} aria-pressed={c === t.color} style={{ position: 'absolute', top: 77, left: `calc(50% - 150px + ${(c - 1) * 42}px)`, width: 42, height: 48 }} onClick={() => editTrack(t.id, { color: c })}>
+    {TRACK_COLORS.map(c => <button key={c} aria-label={`Color ${c}`} aria-pressed={c === t.color} style={{ position: 'absolute', top: 77 + Math.floor((c - 1) / 7) * 48, left: `calc(50% - 150px + ${(c - 1) % 7 * 42}px)`, width: 42, height: 48 }} onClick={() => editTrack(t.id, { color: c })}>
       <span style={{ width: 18, height: 18, borderRadius: 9, background: `var(--track-${c})`, boxShadow: c === t.color ? '0 0 0 2px var(--surface-1), 0 0 0 3.5px var(--text)' : 'none' }} /></button>)}
   </Sheet>
 }

@@ -238,6 +238,8 @@ export function addTrack(name: string, kind: string, extra: Partial<Track> = {})
   project.set({ selectedTrack: id, selectedRegion: null })
   return id
 }
+/** The colors of web/theme.css that a person can choose: the seven of BandLab, and ours after them. A new track takes one of the seven. */
+export const TRACK_COLORS = Array.from({ length: 21 }, (_, i) => i + 1)
 /** Colors go on over all projects of one app run: 1, 1, 2, 3, 4, 5, 6, 7, 1... like the reference. */
 let made = 0
 export const nextColor = () => (Math.max(1, made++) - 1) % 7 + 1

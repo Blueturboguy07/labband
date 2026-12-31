@@ -35,6 +35,9 @@
   --track-5: #ffaf13;
   --track-6: #00c6d1;
   --track-7: #ff6a10;
+  /* 8 to 21 are ours: two more times around the color wheel. White text on each has 3.2 : 1 or more, and a wave shows on its region as well as with the colors above (web/look.test.ts). */
+  --track-8: #e5203a; --track-9: #ae643c; --track-10: #668405; --track-11: #4f9f77; --track-12: #5e77bc; --track-13: #d15fea; --track-14: #f91a9f;
+  --track-15: #e06984; --track-16: #ac8c0e; --track-17: #0fa626; --track-18: #1a8390; --track-19: #957ee5; --track-20: #cd10bf; --track-21: #a65fa4;
   /* The same colors for a track without sound: 2 % of the color is left. */
   --mute-1: #3e3d43;
   --mute-2: #3d4043;
@@ -43,6 +46,8 @@
   --mute-5: #43413d;
   --mute-6: #3d4343;
   --mute-7: #433f3d;
+  --mute-8: #433d3e; --mute-9: #433f3d; --mute-10: #42433d; --mute-11: #3d4340; --mute-12: #3d3f43; --mute-13: #423d43; --mute-14: #433d41;
+  --mute-15: #433d3e; --mute-16: #43423d; --mute-17: #3d433e; --mute-18: #3d4243; --mute-19: #3e3d43; --mute-20: #433d43; --mute-21: #433d43;
   --pink: #fa42c4;
 
   /* The pages that have a light and a dark theme: Create, Library and the pages behind them. The Studio is always dark.

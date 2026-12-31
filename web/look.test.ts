@@ -21,6 +21,22 @@ assert.deepEqual(moves.filter((n, i) => moves.indexOf(n) < i), [], 'each animati
 // A tab with a fixed place lies over its neighbour when the words are long and the text of the phone is large ("Explorar" over "Packs").
 assert.doesNotMatch(read('packs/beats/browse.tsx'), /`bx-tab [^>]*style=\{/, 'tabs stand in a row')
 
+// Report 4daf7a85: more colors for tracks. The seven of BandLab stay as they are. On each of ours white text is easy to read, its wave shows on its region as well as with those seven, and no two of all look the same.
+const colorsOf = (kind: string) => [...theme.matchAll(new RegExp(`--${kind}-(\\d+): #([0-9a-f]{6});`, 'g'))].map(m => [+m[1], m[2].match(/../g)!.map(x => parseInt(x, 16) / 255)] as const), tracks = colorsOf('track')
+const line = (v: number) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, shine = (c: number[]) => .05 + .2126 * line(c[0]) + .7152 * line(c[1]) + .0722 * line(c[2])
+const eye = (c: number[]) => { const [r, g, b] = c.map(line), [l, m, s] = [.4122 * r + .5363 * g + .0514 * b, .2119 * r + .6807 * g + .1074 * b, .0883 * r + .2817 * g + .63 * b].map(Math.cbrt); return [.2105 * l + .7936 * m - .0041 * s, 1.978 * l - 2.4286 * m + .4506 * s, .0259 * l + .7828 * m - .8087 * s] }
+const apart = (a: number[], b: number[]) => { const x = eye(a), y = eye(b); return Math.hypot(...x.map((v, i) => v - y[i])) }, wave = (c: number[]) => shine(c) / shine(c.map(v => v / 2))
+const choice = Array.from({ length: +/TRACK_COLORS = Array\.from\(\{ length: (\d+) \}/.exec(read('store.ts'))![1] }, (_, i) => i + 1)
+assert.ok(choice.length >= 19)
+for (const kind of ['track', 'mute']) assert.deepEqual(colorsOf(kind).map(c => c[0]), choice, `each color that a person can choose is in theme.css: --${kind}`)
+assert.equal(tracks.slice(0, 7).map(c => c[1].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')).join(), '6c5cff,2f93f6,b300ff,00c67a,ffaf13,00c6d1,ff6a10', 'an old song keeps its colors')
+const least = Math.min(...tracks.slice(0, 7).map(c => wave(c[1])))
+for (const [n, c] of tracks.slice(7)) {
+  assert.ok(1.05 / shine(c) >= 3, `white text on color ${n}`)
+  assert.ok(wave(c) >= least - .02, `the wave of color ${n}`)
+  for (const [k, other] of tracks) if (k !== n) assert.ok(apart(c, other) > .1, `colors ${n} and ${k} look different: ${apart(c, other)}`)
+}
+
 const { isDark } = await import('./look.ts')
 assert.deepEqual([undefined, '', 'dark', 'light'].map(c => [isDark(c, false), isDark(c, true)]), [[false, true], [false, true], [true, true], [false, false]])
 console.log('look: ok')
