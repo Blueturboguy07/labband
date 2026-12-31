@@ -188,6 +188,21 @@ await check('the list of the real instruments', async () => {
   is.deepEqual(look(true)[0], [REAL_KIT, ...kits]); real.set({ list: [{ name: 'Real Harp', credit: '' }] }); is.deepEqual([look()[0].length, look(true)[0]], [was.length + 1, kits]); real.set({ list: [] })
 })
 
+// Over note 59 all pads and keys of the real kit played the ride.
+await check('the real kit has only pads and keys with a drum', async () => {
+  const { Instruments } = await vite.ssrLoadModule('/packs/beats/play.tsx'), { REAL_KIT, setData } = song
+  /** The notes of the page, and its two buttons for the octave: may they go on? */
+  const notes = (inst: string, mode: string, oct: number) => {
+    song.newKeys(inst); setData(track().id, { mode, oct }, true); const page = all(open(Instruments).draw()), play = page.find(e => /^(Keyboard|Smart(Grid|Keys))$/.test(e.type?.name))
+    return { on: [...new Set(all(open(() => play.type(play.props)).draw()).flatMap(e => e.props['data-m'] ?? []))].sort((a: any, b: any) => a - b), next: !page.find(e => e.props['aria-label'] === 'Next Octave').props.disabled }
+  }
+  const drums = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i).filter(m => m !== 58)
+  // The pad of note 58 has the second kick, 35.
+  for (const [mode, kick] of [['keys', []], ['grid', [35]], ['smart', []]] as const) is.deepEqual(notes(REAL_KIT, mode, 3), { on: [...kick, ...drums(48, 59)], next: false }, mode)
+  is.deepEqual(notes(REAL_KIT, 'grid', 2), { on: [35, ...drums(36, 59)], next: true }); is.deepEqual(notes(REAL_KIT, 'grid', 1).on, drums(35, 47)); is.deepEqual(notes(REAL_KIT, 'keys', 5).on, [])
+  is.deepEqual(notes('Real Harp', 'keys', 5), { on: Array.from({ length: 24 }, (_, i) => 72 + i), next: true })
+})
+
 // The computed drum kits play only in the drum machine. An instrument track played Electric Keys for them.
 await check('an instrument track gets no kit that it cannot play', async () => {
   const { KitList } = await vite.ssrLoadModule('/packs/beats/browse.tsx'), { DRUMS } = await vite.ssrLoadModule('/packs/beats/library.ts'), { real } = await vite.ssrLoadModule('/device.ts'), { REAL_KIT } = song
