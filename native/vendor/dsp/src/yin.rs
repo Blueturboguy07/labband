@@ -6,6 +6,20 @@ pub const KEEP: f64 = 0.3;
 const TRUER: f64 = 0.25;
 /// Periods with less difference than this belong to the same note (one semitone).
 pub const SAME: f64 = 0.06;
+/// In a creaky voice each second period is louder, so two periods fit better than one. One period then fits as well with its high tones and
+/// with its low ones. When only one strong partial fits, one of them does not: `edges` is more than this times the dip.
+const CREAK: f64 = 1.4;
+/// So much a new frame counts for it.
+const CREAK_STEP: f64 = 0.3;
+/// `stay`: a dip at most this far from the last period (three semitones) ...
+const NEAR: f64 = 0.84;
+/// ... and under this can hold the note, for so many frames (160 ms).
+const HOLD: f64 = 0.6;
+const HOLD_FRAMES: usize = 30;
+/// It has to be deeper than this times the dip of a shorter period, because the double period of a real higher note fits as well as the note.
+const HIGHER: f64 = 0.4;
+/// For a longer period it can be less deep.
+const LOWER: f64 = 2.0;
 
 pub struct Yin<const LAGS: usize> {
     difference: [f64; LAGS],
@@ -13,6 +27,8 @@ pub struct Yin<const LAGS: usize> {
     index: usize,
     accumulated: f64,
     running: f64,
+    creak: f64,
+    stayed: usize,
 }
 
 impl<const LAGS: usize> Yin<LAGS> {
@@ -23,6 +39,13 @@ impl<const LAGS: usize> Yin<LAGS> {
         self.index = 0;
         self.accumulated = 0.0;
         self.running = 0.0;
+    }
+
+    /// LabBand: `reset` for a new voice.
+    pub fn forget(&mut self) {
+        self.reset();
+        self.creak = 0.0;
+        self.stayed = 0;
     }
 
     /// Evaluates at most `budget` sample pairs; returns the number evaluated.
@@ -56,8 +79,8 @@ impl<const LAGS: usize> Yin<LAGS> {
 
     /// The same as `advance` over all lags and `estimate` up to `max_lag - 1`, but it stops at the first dip that is deep,
     /// or takes the deepest one up to half a period after a dip that is not. `known` = the period of a note that goes on, 0 = none,
-    /// and `sure` = it was very clear once.
-    pub fn find(&mut self, samples: &[f32], window: usize, min: usize, max_lag: usize, threshold: f64, known: f64, sure: bool) -> (f64, f64) {
+    /// and `sure` = it was very clear once. `last` = the period of the frame before, 0 = none.
+    pub fn find(&mut self, samples: &[f32], window: usize, min: usize, max_lag: usize, threshold: f64, known: f64, sure: bool, mut last: f64) -> (f64, f64) {
         self.reset();
         for lag in 1..=max_lag {
             let sum = distance(&samples[..window], &samples[lag..lag + window]);
@@ -80,17 +103,50 @@ impl<const LAGS: usize> Yin<LAGS> {
                     self.difference[lag] = sum * lag as f64 / self.running;
                     let (d, at) = (&self.difference, lag - 1);
                     if d[at] < if at < half {d[best]} else {bottom(d, best) * TRUER} && d[at] <= d[at - 1] && d[at] <= d[lag] {
+                        if at >= half {
+                            self.creak += ((edges(samples, window, best) / d[best]).min(4.0) - self.creak) * CREAK_STEP;
+                            if self.creak < CREAK {last = 0.0; break;}
+                        }
                         best = at;
                         if at >= half {end = (at + at / 4).min(max_lag);}
                     }
                     if lag == half && (old && sure || bottom(d, best) < DEEP) {break;}
                     lag += 1;
                 }
+                let best = self.stay(samples, window, min, max_lag, best, lag.min(end), last);
                 return self.exact(samples, window, best);
             }
         }
         let best = self.pick(min, max_lag - 1, threshold);
+        let best = self.stay(samples, window, min, max_lag, best, max_lag, last);
         self.exact(samples, window, best)
+    }
+
+    /// LabBand: in a room with an echo the end of the last syllable sounds into the next one. Then a half, a third or two of the periods fit
+    /// better for a moment, and the ear jumped by an octave and more, once in a second. A voice does not: so the dip near the `last` period wins,
+    /// when it is good enough. `done` = the last lag that `find` looked at.
+    fn stay(&mut self, samples: &[f32], window: usize, min: usize, max_lag: usize, best: usize, done: usize, last: f64) -> usize {
+        let (from, to) = (((last * NEAR) as usize).max(min + 1), ((last / NEAR) as usize + 1).min(max_lag - 1));
+        if last <= 0.0 || (from..=to).contains(&best) || self.stayed >= HOLD_FRAMES {
+            self.stayed = 0;
+            return best;
+        }
+        for lag in done + 1..=to + 1 {
+            let sum = distance(&samples[..window], &samples[lag..lag + window]);
+            self.running += sum;
+            self.difference[lag] = if self.running > 0.0 { sum * lag as f64 / self.running } else { 1.0 };
+        }
+        let d = &self.difference;
+        let mut near = 0;
+        for at in from..=to {
+            if d[at] < HOLD && d[at] <= d[at - 1] && d[at] <= d[at + 1] && (near == 0 || d[at] < d[near]) {near = at;}
+        }
+        if near == 0 || bottom(d, near) > bottom(d, best) * if best < near {HIGHER} else {LOWER} {
+            self.stayed = 0;
+            return best;
+        }
+        self.stayed += 1;
+        near
     }
 
     /// LabBand: `find` looks at all lags with short numbers. The place between the lags needs the long ones.
@@ -149,6 +205,23 @@ impl<const LAGS: usize> Yin<LAGS> {
     }
 }
 
+/// How much the sound differs from itself one `lag` later, 0 = the same, 1 = nothing in common: once with the high tones louder and once with
+/// the low ones, the larger number of the two.
+fn edges(samples: &[f32], window: usize, lag: usize) -> f64 {
+    let (mut high, mut highs, mut low, mut lows) = (0.0f32, 1.0e-20f32, 0.0f32, 1.0e-20f32);
+    let (mut slow_a, mut slow_b) = (0.0f32, 0.0f32);
+    for (a, b) in samples[..window + 1].windows(2).zip(samples[lag..lag + window + 1].windows(2)) {
+        slow_a = slow_a * 0.95 + a[0];
+        slow_b = slow_b * 0.95 + b[0];
+        low += (slow_a - slow_b) * (slow_a - slow_b);
+        lows += slow_a * slow_a + slow_b * slow_b;
+        let (a, b) = (a[0] - a[1], b[0] - b[1]);
+        high += (a - b) * (a - b);
+        highs += a * a + b * b;
+    }
+    (high / highs).max(low / lows) as f64
+}
+
 /// How deep a dip is between the lags. The period of a high note is short, and half a lag beside it the dip looks much less deep.
 fn bottom(d: &[f64], at: usize) -> f64 {
     let (below, above) = (d[at - 1], d[at + 1]);
@@ -185,7 +258,7 @@ mod tests {
             let mut quick: Yin<131> = unsafe { core::mem::zeroed() };
             full.reset();
             full.advance(&samples, 70, 130, usize::MAX);
-            let (a, b) = (full.estimate(6, 129, 0.15), quick.find(&samples, 70, 6, 130, 0.15, 0.0, false));
+            let (a, b) = (full.estimate(6, 129, 0.15), quick.find(&samples, 70, 6, 130, 0.15, 0.0, false, 0.0));
             assert!((a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-5, "{step}: {a:?} {b:?}");
         }
     }

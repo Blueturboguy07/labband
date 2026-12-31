@@ -252,7 +252,7 @@ impl Autotune {
     pub fn reset(&mut self) {
         self.ring.fill(0.0);
         self.scratch.fill(0.0);
-        self.detector.reset();
+        self.detector.forget();
         self.write = 0;
         self.filled = false;
         self.hop_count = 0;
@@ -441,7 +441,7 @@ impl Autotune {
         // below the floor the frame is unvoiced whatever YIN would find: skip the O(WINDOW × TAU_MAX) pass
         let mut period = 0.0;
         let (in_band, clarity, f0) = if rms > RMS_FLOOR {
-            let (found, clarity) = self.detector.find(&self.scratch, WINDOW, self.tau_min, TAU_MAX, YIN_THRESHOLD, self.known, self.sure);
+            let (found, clarity) = self.detector.find(&self.scratch, WINDOW, self.tau_min, TAU_MAX, YIN_THRESHOLD, self.known, self.sure, if self.engaged {self.last_period} else {0.0});
             period = found;
             let f0 = self.detect_rate / period;
             self.last_f0 = f0;
@@ -477,8 +477,9 @@ impl Autotune {
                 // How much nearer the pitch is to another note.
                 let away = |target: i32| libm::fabs(folded - target as f64) - libm::fabs(folded - self.nearest_allowed(folded) as f64);
                 // LabBand: the voice went on to another note while its pitch was not clear. The old note pulls it back no more (it did, by up to
-                // 2 semitones for 10 to 20 ms), and the new one comes as soon as the pitch stands.
-                self.gone = !fresh && away(self.prev_target) > LEFT_SEMITONES && (self.gone || libm::fabs(folded - self.heard) > if gap {LEFT_SEMITONES} else {JUMP_SEMITONES});
+                // 2 semitones for 10 to 20 ms), and the new one comes as soon as the pitch stands. So it is too when the voice glides a whole
+                // semitone past the old note: in a room with an echo a new syllable begins with such a glide and not with a jump.
+                self.gone = !fresh && away(self.prev_target) > LEFT_SEMITONES && (self.gone || away(self.prev_target) > JUMP_SEMITONES || libm::fabs(folded - self.heard) > if gap {LEFT_SEMITONES} else {JUMP_SEMITONES});
                 let target = if self.gone && libm::fabs(folded - self.last_pitch) < SETTLED_SEMITONES {self.gone = false; self.take(folded)} else {self.decide(m)};
                 let folded = self.fold(m);
                 // The note path carries ONLY the note offset (target vs the sung centre); it is glided by
@@ -731,6 +732,86 @@ mod tests {
         assert!(settled > 0.8, "sanity: a ~1 st correction engaged (got {settled})");
         assert!(max_delta < 0.8 * settled,
             "no single frame may step most of the correction (max {max_delta}, settled {settled})");
+    }
+
+    /// The notes `steps` of `seconds` each, sung by a voice of pulses with the formants `vowel`. `creak` = how much louder each second pulse is,
+    /// `room` = how loud the echo is. Gives how often the ear jumps, and the part of the time in percent in which it is far beside the voice.
+    fn ear(base: f32, steps: &[i32], seconds: f32, vowel: [f32; 3], creak: f32, room: f32) -> (i32, f32) {
+        let (mut dry, mut sung) = (vec![], vec![]);
+        let (mut phase, mut pulse, mut state) = (0.0f32, 1.0f32, [[0.0f32; 2]; 3]);
+        let frames = (seconds * 48_000.0) as usize;
+        for &step in steps {
+            for at in 0..frames + 480 {
+                let hertz = base * libm::powf(2.0, step as f32 / 12.0) * (0.985 + 0.035 * at as f32 / frames as f32);
+                phase += hertz / 48_000.0;
+                let mut x = 0.0;
+                if phase >= 1.0 {
+                    phase -= 1.0;
+                    pulse = -pulse;
+                    x = if at < frames {1.0 + pulse * creak} else {0.0};
+                }
+                let mut sum = 0.0;
+                for (last, (hz, wide, loud)) in state.iter_mut().zip([(vowel[0], 90.0, 1.0), (vowel[1], 110.0, 0.7), (vowel[2], 160.0, 0.4)]) {
+                    let r = libm::expf(-PI * wide / 48_000.0);
+                    *last = [x * loud + 2.0 * r * libm::cosf(2.0 * PI * hz / 48_000.0) * last[0] - r * r * last[1], last[0]];
+                    sum += last[0];
+                }
+                dry.push(sum * 0.05);
+                sung.push(if at < frames {hertz} else {0.0});
+            }
+        }
+        // Four echoes that run round, and two filters that make them dense.
+        let mut late = vec![0.0f32; dry.len()];
+        for delay in [1687, 1601, 2053, 2251] {
+            let mut ring = dry.clone();
+            for at in 0..dry.len() {
+                if at >= delay {ring[at] += ring[at - delay] * 0.8;}
+                late[at] += ring[at] * 0.25;
+            }
+        }
+        for delay in [347, 113] {
+            let mut ring = vec![0.0f32; dry.len()];
+            for at in 0..dry.len() {
+                let back = if at < delay {0.0} else {ring[at - delay]};
+                ring[at] = late[at] + back * 0.7;
+                late[at] = back - ring[at] * 0.7;
+            }
+        }
+        let wet: Vec<f32> = dry.iter().zip(&late).map(|(dry, late)| dry + late * room).collect();
+        let mut core = make(48_000.0);
+        let (mut jumps, mut all, mut wrong, mut before) = (0, 0, 0, 0.0f32);
+        for at in (0..wet.len() - 64).step_by(64) {
+            core.feed(&wet[at..], &wet[at..], 0, 64);
+            // The ear hears the middle of its window, 10 ms ago.
+            let hertz = sung[at.saturating_sub(480)];
+            if at < 9600 || hertz == 0.0 || !core.is_tuning() {before = 0.0; continue;}
+            let period = core.current_period_samples();
+            all += 1;
+            wrong += (libm::fabsf(libm::log2f(48_000.0 / period / hertz)) > 0.25) as i32;
+            jumps += (before > 0.0 && libm::fabsf(libm::log2f(period / before)) > 0.4) as i32;
+            before = period;
+        }
+        assert!(all > 1000, "the ear finds a voice");
+        (jumps, 100.0 * wrong as f32 / all as f32)
+    }
+
+    #[test]
+    fn a_creaky_voice_and_a_high_voice_keep_their_octave() {
+        for (base, creak) in [(135.0, 0.1), (170.0, 0.1), (210.0, 0.1), (260.0, 0.1), (210.0, 0.0), (260.0, 0.0)] {
+            let (_, wrong) = ear(base, &[0, 2, 4, 5, 7, 5, 4, 2], 0.4, [650.0, 1100.0, 2600.0], creak, 0.0);
+            assert!(wrong < 4.0, "{base} Hz with creak {creak}: an octave beside the voice for {wrong} % of the time");
+        }
+    }
+
+    #[test]
+    fn the_ear_does_not_jump_in_a_room() {
+        let mut all = 0;
+        for room in [0.6, 0.8] {
+            for base in 0..14 {
+                all += ear(80.0 * libm::powf(2.0, base as f32 / 6.0), &[0, 2, 4, 5, 7, 9, 11, 12, 7, 3], 0.2, [480.0, 850.0, 2500.0], 0.0, room).0;
+            }
+        }
+        assert!(all < 80, "{all} jumps");
     }
 
     #[test]
