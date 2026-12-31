@@ -29,6 +29,9 @@ is.deepEqual([await ask(140), await ask(95)], [140, 95])
 is.deepEqual([await ask(120), await ask(0, 'Dark 60 bpm.wav')], [null, null], 'the grid fits already')
 is.equal(await ask(0, 'Dark Trap 148bpm.wav'), 148, 'the name tells it')
 is.equal(await ask(140, 'beat.mp3', [track('v', 'voice', 2, [region('s')])]), null, 'a new tempo stretches the other sounds')
+// The person has a tempo or the click already, or the sound is one hit: no question.
+const chose = async (what: object, seconds = 30) => { hits = beat(140); ui.set({ slot: null, panel: null, screen: 'studio' }); project.set({ tempo: 120, metronome: false, tracks: [track('t', 'beat', 1, [region('r')])], past: [], future: [], transport: 'stopped', ...what }); await askTempo([{ clip: 'file-1', name: 'Beat 140 bpm.mp3', seconds }], ['r']); project.set({ metronome: false }); return ui.get().slot }
+is.deepEqual([await chose({}), await chose({ tempo: 95 }), await chose({ metronome: true }), await chose({ past: [{ tempo: 95 }] }), await chose({}, 2)], ['beatTempo', null, null, null, null], 'free, a tempo, the click, 120 again by hand, a short sound')
 let seed = 7, at = 0
 hits = Array.from({ length: 60 }, () => { seed = seed * 16807 % 2147483647; at += .2 + seed / 2147483647 * .6; return [at, 1] }); is.equal(await ask(0), null, 'no beat')
 // The song takes the tempo, the beat stays as it is, and one Undo brings the old tempo back.

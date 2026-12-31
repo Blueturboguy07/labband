@@ -9,7 +9,7 @@ import { canSave, keepPicture, leaveStudio, library, mayLeave, newProject, saveP
 import { PickCover } from '../../screens/Crop'
 import { channelName, chooseChannel, chooseInput, device, inputs, say } from '../../device'
 import { showInputs } from '../../native'
-import { edit, freshId, nextColor, project, stop, takeTempo, track, ui } from '../../store'
+import { edit, emptyProject, freshId, nextColor, project, stop, takeTempo, track, ui } from '../../store'
 import { isPhone } from '../../studio'
 import { importFile, tempoOfBeat } from '../move/bring'
 import { tx } from '../tools/parts'
@@ -151,6 +151,7 @@ export function Import({ close }: SlotProps) {
       edit({ tracks: [...p.tracks, ...made] })
       project.set({ selectedTrack: made[0].id, selectedRegion: made.length > 1 ? null : regions[0] })
       ui.set({ screen: 'studio', mixer: false, trackView: null })
+      void askTempo(list, regions)
     }, e => { const toast = say(e); if (live) { close(); ui.set({ toast }) } })
     return () => { live = false }
   }, [])
@@ -161,9 +162,9 @@ export function Import({ close }: SlotProps) {
 }
 
 /** A beat starts a song: with its tempo the grid, the metronome and the drums fit to it. LabBand asks only when it is sure, when the grid does not fit already, and when no other sound is in the song.
- *  BandLab does not ask, so the import does not call this until the owner says yes: one line at the end of `Import`, `void askTempo(c, region)`. */
+ *  It never asks a person who has set a tempo or switched the click on. BandLab does not ask: a planned difference (the owner's yes, Dec 30 2026). */
 export async function askTempo(list: Clip[], regions: string[]) {
-  const was = project.get().tempo, alone = () => { const p = project.get(), all = p.tracks.flatMap(t => t.regions); return all.length === regions.length && all.every(r => regions.includes(r.id)) && p.tempo === was && p.transport === 'stopped' }
+  const was = emptyProject.tempo, alone = () => { const p = project.get(), all = p.tracks.flatMap(t => t.regions); return all.length === regions.length && all.every(r => regions.includes(r.id)) && p.tempo === was && !p.metronome && p.past.every(d => d.tempo === was) && p.transport === 'stopped' }
   if (!list.every(c => c.clip) || !alone()) return
   const tempo = await tempoOfBeat(list).catch(() => 0), u = ui.get()
   if (!tempo || [.5, 1, 2].some(k => tempo * k === was) || !alone() || u.screen !== 'studio' || u.slot || u.sheet || u.trackView || u.mixer) return
