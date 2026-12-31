@@ -347,21 +347,25 @@ fn the_plain_numbers_come_again() {
 
 #[test]
 fn eight_tracks_of_real_instruments_are_in_time() {
-    let p = Phone::new("eight");
-    let names: Vec<(&str, &str)> = REAL[..8].to_vec();
-    for (_, id) in &names { pack(&p.dir.join("packs"), id, "", &tones(36, 84)); }
-    p.sounds();
+    let real: Vec<&str> = REAL[..8].iter().map(|r| r.0).collect();
+    let computed = ["Studio Grand", "Warm Section", "Pizzicato", "Glass Sim", "Saw", "Grand Piano", "Round Bass", "Horn Stack"];
     let hits = |k: i32| json!((0..64).flat_map(|i| (0..4).map(move |c| json!([i as f64 * 0.25, 1.2, 40 + k + c * 5 + i % 7, 0.8]))).collect::<Vec<_>>());
-    p.set(&song(names.iter().enumerate().map(|(k, (n, _))| track(n, json!({"k": "keys", "inst": n}), hits(k as i32))).collect(), 16.0));
-    for (n, _) in &names { assert_eq!(p.load(n)["ready"], true) }
-    p.hear(0.1);
-    p.cmd(json!({"cmd": "transport.play", "at": 0.0}));
-    let (mic, mut out, mut all) = ([0.0f32; 128], [0.0f32; 256], vec![]);
-    for _ in 0..15 * 375 { let t = Instant::now(); p.engine.process(Some(&mic), &mut out); all.push(t.elapsed().as_secs_f64() * 1e6) }
-    all.sort_by(f64::total_cmp);
-    let mean = all.iter().sum::<f64>() / all.len() as f64;
-    println!("8 tracks, 160 voices: a block of 2667 us needs {mean:.0} us, 99 of 100 at most {:.0} us, the longest {:.0} us", all[all.len() * 99 / 100], all[all.len() - 1]);
-    if !cfg!(debug_assertions) { assert!(mean < 270.0, "{mean} us of 2667") }
+    let phone = |dir: &str, names: &[&str]| {
+        let p = Phone::new(dir);
+        for (_, id) in &REAL[..8] { pack(&p.dir.join("packs"), id, "", &tones(36, 84)); }
+        p.sounds();
+        p.set(&song(names.iter().enumerate().map(|(k, n)| track(n, json!({"k": "keys", "inst": n}), hits(k as i32))).collect(), 16.0));
+        for n in names { if real.contains(n) { assert_eq!(p.load(n)["ready"], true) } }
+        p.hear(0.1);
+        p.cmd(json!({"cmd": "transport.play", "at": 0.0}));
+        p
+    };
+    // The same song with computed instruments, in turns: a slow or a busy computer is slow for both. 1.8 = the old limit of 270 us on the Mac of the first test.
+    let (phones, mic, mut out, mut all) = ([phone("eight", &real), phone("eight-computed", &computed)], [0.0f32; 128], [0.0f32; 256], [vec![], vec![]]);
+    for _ in 0..15 * 375 { for (p, all) in phones.iter().zip(&mut all) { let t = Instant::now(); p.engine.process(Some(&mic), &mut out); all.push(t.elapsed().as_secs_f64() * 1e6) } }
+    let [own, usual] = all.map(|mut a| { a.sort_by(f64::total_cmp); [a.iter().sum::<f64>() / a.len() as f64, a[a.len() * 99 / 100], a[a.len() - 1]] });
+    println!("8 tracks, 160 voices: a block of 2667 us needs {:.0} us, 99 of 100 at most {:.0} us, the longest {:.0} us; computed ones {:.0}, {:.0} and {:.0} us; {:.2} x", own[0], own[1], own[2], usual[0], usual[1], usual[2], own[0] / usual[0]);
+    if !cfg!(debug_assertions) { assert!(own[0] < 1.8 * usual[0], "{} us, computed instruments {}", own[0], usual[0]) }
 }
 
 /// The packs that go into the app. A checkout without them has nothing to test here. `SOUNDS` = another folder with packs.
