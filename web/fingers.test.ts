@@ -206,6 +206,13 @@ await check('the note editor: box, velocity, zoom and Snap', async () => {
   // This note is 8 px wide. A finger up to 14 px after its end still has the end, as in BandLab. A tap there makes a new note.
   const after = 34 + 32 * 1.25, pull = (px: number) => { fresh([1, 70]); down(1, px, y(70)); for (const by of [16, 32]) go('move', 1, px + by, y(70)); go('up', 1, px + 32, y(70)); return notes()[0].slice(0, 2) }
   is.deepEqual([pull(after + 12), pull(after + 16)], [[1, 1], [1, .25]], 'the end of a short note'); tap(after + 12, y(70)); is.equal(notes().length, 2)
+  // Many short notes on this wide grid: a drag up keeps their lengths, and a drag to the side keeps their distances.
+  const many = async (...n: number[][]) => { fresh(...n); down(3, x(3), y(75)); await wait(430); go('up', 3, x(3), y(75)); get().list.find(e => e.props['aria-label'] === 'Select All').props.onClick(); is.equal(get().chosen.length, n.length) }
+  const move = (px: number, m: number, dx: number, dy: number) => { down(1, px, y(m)); for (const k of [.5, 1]) go('move', 1, px + dx * k, y(m) + dy * k); go('up', 1, px + dx, y(m) + dy); return notes().map((n: number[]) => n.slice(0, 3)) }
+  await many([0, 60], [.25, 61], [.5, 62])
+  is.deepEqual(move(34 + 32 * .3, 61, 0, -32).map((n: number[]) => n[1]), [.25, .25, .25]); is.deepEqual(move(34 + 32 * .3, 61, 36, 0).map((n: number[]) => n[1]), [1.75, 1.75, 1.75])
+  pinch(100, 200); await many([0, 60], [.25, 61], [1 / 3, 62]) // a beat is 64 px, the grid is half a beat
+  is.deepEqual(move(34 + 1, 60, 0, -32), [[0, .25, 61], [.25, .25, 62], [1 / 3, .25, 63]]); is.deepEqual(move(34 + 1, 61, 40, 0), [[.5, .25, 61], [.75, .25, 62], [.5 + 1 / 3, .25, 63]])
   c.close()
 })
 

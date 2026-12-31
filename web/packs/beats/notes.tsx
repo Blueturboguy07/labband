@@ -178,12 +178,14 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
     }
     const end = (hit.r.start / beat + hit.n.t + hit.n.d) * v.wide - v.x + SIDE, size = at.x > end - END, from = new Set(sel.has(hit.n) ? sel : [hit.n]), first = new Map([...from].map(n => [n, n]))
     let now = from, pitch = hit.n.m
+    /** All chosen notes go by the way of the one under the finger. Each on its own line, short notes fell together on one beat when the grid is wide. Less than half a step is no way: a drag up or down keeps the time. */
+    const grab = hit.r.start / beat + hit.n.t + (size ? hit.n.d : 0), way = (b: number) => !p.snap ? b : Math.abs(b) < step / 2 ? 0 : snap(grab + b) - grab
     drag(e, {
       start: () => { gesture.start(); setBox(null); setTool(null) },
       move: (dx, dy) => {
-        const db = dx / v.wide, dm = -Math.round(dy / ROW), old = first, next = new Map<Note, Note>()
-        now = change(now, (n, r) => {
-          const o = old.get(n)!, z = r.start / beat, m = size ? { ...o, d: Math.max(least, snap(z + o.t + o.d + db) - z - o.t) } : { ...o, t: Math.max(0, snap(z + o.t + db) - z), m: Math.max(low, Math.min(high, o.m + dm)) }
+        const db = way(dx / v.wide), dm = -Math.round(dy / ROW), old = first, next = new Map<Note, Note>()
+        now = change(now, n => {
+          const o = old.get(n)!, m = size ? { ...o, d: Math.max(Math.min(o.d, least), o.d + db) } : { ...o, t: Math.max(0, o.t + db), m: Math.max(low, Math.min(high, o.m + dm)) }
           next.set(m, o); return m
         })
         first.clear(); next.forEach((o, n) => first.set(n, o))
