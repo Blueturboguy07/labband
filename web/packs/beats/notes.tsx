@@ -1,5 +1,6 @@
 // The note editor. A tap adds or deletes a note, a drag moves it, its end changes the length. A hold opens the tools; a drag after the hold opens a box that chooses all notes it touches.
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointer } from 'react'
+import { flushSync } from 'react-dom'
 import { Icon, Slider, type IconName } from '../../ui'
 import { drag, fling, hold, letGo, SLOP, useBack } from '../../feel'
 import { barSeconds, beatSeconds, clock, editTrack, freshId, gesture, makeStore, project, type Note, type Region, type Track } from '../../store'
@@ -26,17 +27,19 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
   const onSide = useWide(), p = project.use(p => ({ tempo: p.tempo, beats: p.beats, note: p.note, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo, snap: p.snap })), beat = beatSeconds(p), bar = barSeconds(p)
   const [wide, setWide] = useState<number>(NOTE_WIDE[1]), [sel, setSel] = useState<Set<Note>>(new Set()), [tool, setTool] = useState<null | 'velocity' | 'quantize'>(null), [box, setBox] = useState<null | { x: number; y: number; on: 'note' | 'grid' }>(null), [page, setPage] = useState(0)
   const root = useRef<HTMLDivElement>(null), layer = useRef<HTMLDivElement>(null), shade = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null), rows = useRef<HTMLDivElement>(null), side = useRef<HTMLDivElement>(null), ruler = useRef<HTMLDivElement>(null), ticks = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null), ring = useRef<HTMLElement>(null)
-  const view = useRef({ x: 0, y: 0, wide }), stopFling = useRef(() => {}), scale = beat ? wide / beat : 1, step = noteGrid(wide)
+  const view = useRef({ x: 0, y: 0, wide }), fingers = useRef(new Map<number, { x: number; y: number }>()), pinch = useRef({ d: 0, wide: 0, at: 0 }), frame = useRef(0), stopFling = useRef(() => {}), letDrag = useRef(() => {}), scale = beat ? wide / beat : 1, step = noteGrid(wide)
   view.current.wide = wide
   const notes: Hit[] = t.regions.flatMap(r => (r.notes ?? []).filter(n => n.t > -.01 && n.t * beat < r.dur).map(n => ({ r, n })))
   const size = () => { const b = root.current!; return { w: b.clientWidth - SIDE, h: b.clientHeight } }
   const paint = () => {
+    if (!root.current) return
     const v = view.current, { w, h } = size(), all = (high - low + 1) * ROW
     v.x = Math.max(0, v.x); v.y = Math.max(0, Math.min(Math.max(0, all - h), v.y))
-    const go = (e: HTMLElement | null, x: number, y: number) => { if (e) e.style.transform = `translate3d(${Math.round(x * 2) / 2}px,${Math.round(y * 2) / 2}px,0)` }
-    go(layer.current, -v.x, -v.y); go(shade.current, -v.x, 0); go(ruler.current, -v.x, 0); go(side.current, 0, -v.y); go(rows.current, 0, -v.y)
-    go(lines.current, -(v.x % v.wide), 0); go(ticks.current, -(v.x % v.wide), 0)
-    go(head.current, clock.get() / beat * v.wide - v.x, 0)
+    // Rounded one time for all: the lines stay exactly at the notes.
+    const x = Math.round(v.x * 2) / 2, y = Math.round(v.y * 2) / 2, go = (e: HTMLElement | null, x: number, y: number) => { if (e) e.style.transform = `translate3d(${x}px,${y}px,0)` }
+    go(layer.current, -x, -y); go(shade.current, -x, 0); go(ruler.current, -x, 0); go(side.current, 0, -y); go(rows.current, 0, -y)
+    go(lines.current, -(x % v.wide), 0); go(ticks.current, -(x % v.wide), 0)
+    go(head.current, clock.get() / beat * v.wide - x, 0)
     if (head.current) head.current.style.opacity = clock.get() / beat * v.wide - v.x < -8 ? '0' : ''
     setPage(Math.floor(v.x / Math.max(1, w)))
   }
@@ -58,7 +61,7 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
   }, [])
   useTurned(() => setBox(null))
   const stopBox = useRef<false | (() => void)>(false)
-  useLayoutEffect(() => () => { stopFling.current(); if (stopBox.current) stopBox.current() }, [])
+  useLayoutEffect(() => () => { stopFling.current(); if (stopBox.current) stopBox.current(); cancelAnimationFrame(frame.current); fingers.current.clear() }, [])
   // On its side the row of a tool hides the lowest notes. The chosen notes come up.
   useLayoutEffect(() => {
     if (!onSide || !tool || !sel.size) return
@@ -153,34 +156,52 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
     stopBox.current = stop
     frame = requestAnimationFrame(roll)
   }
-  const fingers = useRef(new Map<number, number>()), pinch = useRef({ d: 0, wide: 0, mid: 0 })
+  const two = () => { const [a, b] = [...fingers.current.values()]; return { d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), mid: (a.x + b.x) / 2 - root.current!.getBoundingClientRect().left - SIDE } }
+  const grip = () => { const { d, mid } = two(), v = view.current; pinch.current = { d, wide: v.wide, at: (v.x + mid) / v.wide } }
+  /** The beat between two fingers stays between them. The width and the place of the notes come in one picture: with a plain `setWide` the place came one picture earlier, and all notes jumped. While the song plays, the play line stays in the middle. */
+  const zoom = () => {
+    const v = view.current, { d, mid } = two(), from = pinch.current
+    frame.current = 0
+    v.wide = Math.max(NOTE_WIDE[0], Math.min(NOTE_WIDE[2], from.wide * d / from.d))
+    if (project.get().transport === 'stopped') v.x = from.at * v.wide - mid; else center()
+    flushSync(() => { setWide(v.wide); paint() })
+  }
+  /** One finger moves the notes. `rest`: the finger that stays after a pinch. It goes on from its place, and the notes do not slide on. */
+  const pan = (e: Parameters<typeof drag>[0], rest = false) => {
+    const v = view.current, { x, y } = v
+    letDrag.current = drag(e, { slop: rest ? 0 : SLOP, start: () => setBox(null), move: (dx, dy) => { v.x = x - dx; v.y = y - dy; paint() },
+      end: ({ vx, vy }) => { if (rest) return; const k = Math.abs(vx) > Math.abs(vy) ? 'x' : 'y', speed = k === 'x' ? vx : vy; stopFling.current = fling(speed, d => { const was = v[k]; v[k] -= d; paint(); return v[k] !== was }, () => {}) } })
+  }
   const down = (e: ReactPointer) => {
     if (e.button || stopBox.current) return
     stopFling.current()
     const at = spot(e), v = view.current, f = fingers.current
-    f.set(e.pointerId, e.clientX)
+    f.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const track = (m: PointerEvent) => {
-      if (!f.has(m.pointerId)) return
-      f.set(m.pointerId, m.clientX)
-      if (f.size !== 2) return
-      const [a, b] = [...f.values()], w = Math.max(NOTE_WIDE[0], Math.min(NOTE_WIDE[2], pinch.current.wide * Math.max(20, Math.abs(a - b)) / pinch.current.d)), keep = (v.x + pinch.current.mid) / v.wide
-      v.wide = w; v.x = keep * w - pinch.current.mid; setWide(w); paint()
+      if (m.pointerId !== e.pointerId || !f.has(e.pointerId)) return
+      f.set(e.pointerId, { x: m.clientX, y: m.clientY })
+      // Both fingers move before a picture: one step for both.
+      if (f.size > 1) frame.current ||= requestAnimationFrame(zoom)
     }
-    const gone = (m: PointerEvent) => { if (m.pointerId !== e.pointerId) return; f.delete(e.pointerId); window.removeEventListener('pointermove', track); window.removeEventListener('pointerup', gone); window.removeEventListener('pointercancel', gone) }
+    const gone = (m: PointerEvent) => {
+      if (m.pointerId !== e.pointerId) return
+      window.removeEventListener('pointermove', track); window.removeEventListener('pointerup', gone); window.removeEventListener('pointercancel', gone)
+      if (!f.has(e.pointerId)) return
+      if (frame.current) { cancelAnimationFrame(frame.current); zoom() }
+      f.delete(e.pointerId)
+      if (f.size > 1) return grip()
+      for (const [pointerId, { x, y }] of f) pan({ pointerId, clientX: x, clientY: y }, true)
+    }
     window.addEventListener('pointermove', track); window.addEventListener('pointerup', gone); window.addEventListener('pointercancel', gone)
-    if (f.size === 2) { const [a, b] = [...f.values()]; pinch.current = { d: Math.max(20, Math.abs(a - b)), wide: v.wide, mid: (a + b) / 2 - root.current!.getBoundingClientRect().left - SIDE }; return }
+    if (f.size > 1) { letDrag.current(); return grip() }
     const hit = at.x < SIDE ? undefined : under(at, true)
     hold(e, () => { if (at.x >= SIDE && f.size < 2) choose(e, hit) }, true)
-    if (!hit) {
-      const x = v.x, y = v.y
-      return drag(e, { start: () => setBox(null), move: (dx, dy) => { if (f.size > 1) return; v.x = x - dx; v.y = y - dy; paint() },
-        end: ({ vx, vy }) => { const k = Math.abs(vx) > Math.abs(vy) ? 'x' : 'y', speed = k === 'x' ? vx : vy; stopFling.current = fling(speed, d => { const was = v[k]; v[k] -= d; paint(); return v[k] !== was }, () => {}) } })
-    }
+    if (!hit) return pan(e)
     const end = (hit.r.start / beat + hit.n.t + hit.n.d) * v.wide - v.x + SIDE, size = at.x > end - END, from = new Set(sel.has(hit.n) ? sel : [hit.n]), first = new Map([...from].map(n => [n, n]))
     let now = from, pitch = hit.n.m
     /** All chosen notes go by the way of the one under the finger. Each on its own line, short notes fell together on one beat when the grid is wide. Less than half a step is no way: a drag up or down keeps the time. */
     const grab = hit.r.start / beat + hit.n.t + (size ? hit.n.d : 0), way = (b: number) => !p.snap ? b : Math.abs(b) < step / 2 ? 0 : snap(grab + b) - grab
-    drag(e, {
+    const off = drag(e, {
       start: () => { gesture.start(); setBox(null); setTool(null) },
       move: (dx, dy) => {
         const db = way(dx / v.wide), dm = -Math.round(dy / ROW), old = first, next = new Map<Note, Note>()
@@ -194,6 +215,8 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
       },
       end: () => { gesture.end(); if (size) kept.set({ length: [...now][0]?.d ?? .25 }) },
     })
+    // A second finger zooms. It puts the note back.
+    letDrag.current = () => { off(); if (now !== from) { gesture.drop(); setSel(sel) } }
   }
 
   const span = root.current?.clientWidth ?? window.innerWidth, left = page * (span - SIDE) / scale, right = left + 2.2 * span / scale, firstBeat = Math.floor(left / beat), list = [...sel]
