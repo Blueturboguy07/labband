@@ -215,6 +215,10 @@ await check('the real kit has only pads and keys with a drum', async () => {
   // The pad of note 58 has the second kick, 35.
   for (const [mode, kick] of [['keys', []], ['grid', [35]], ['smart', []]] as const) is.deepEqual(notes(REAL_KIT, mode, 3), { on: [...kick, ...drums(48, 59)], next: false }, mode)
   is.deepEqual(notes(REAL_KIT, 'grid', 2), { on: [35, ...drums(36, 59)], next: true }); is.deepEqual(notes(REAL_KIT, 'grid', 1).on, drums(35, 47)); is.deepEqual(notes(REAL_KIT, 'keys', 5).on, [])
+  // The note editor too. Notes of an old song beside the drums keep their rows, also after the last of them is gone.
+  const editor = (inst: string, notes: number[]) => { song.newKeys(inst); bx.set({ mode: 'midi' }); const put = (l: number[]) => project.set({ tracks: [{ ...track(), regions: [{ id: 'r', start: 0, dur: 4, wave: 'silent', notes: l.map(m => ({ t: 0, d: 1, m, v: 1 })) }] }] }); put(notes)
+    const e = all(open(Instruments).draw()).find(e => /^(KitNotes|NoteEditor)$/.test(e.type?.name)), rows = open(() => e.type.name === 'KitNotes' ? e.type({ t: track() }) : e), look = () => { const { low, high } = rows.draw().props; return [low, high] }, first = look(); put([]); return [first, look()] }
+  is.deepEqual([editor(REAL_KIT, [36, 42]), editor(REAL_KIT, [30, 72]), editor('Real Harp', [60])], [[[35, 59], [35, 59]], [[30, 72], [30, 72]], [[21, 108], [21, 108]]]); bx.reset()
   is.deepEqual(notes('Real Harp', 'keys', 5), { on: Array.from({ length: 24 }, (_, i) => 72 + i), next: true })
 })
 
