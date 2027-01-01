@@ -381,6 +381,8 @@ MIDI Overdub | Overdub MIDI | Overdub MIDI
 Enabling this will merge new MIDI recordings with existing regions | Une las grabaciones MIDI nuevas con las regiones que ya existen | Junta as novas gravações MIDI com as regiões que já existem
 Quantize MIDI recordings | Cuantizar grabaciones MIDI | Quantizar gravações MIDI
 With this enabled, notes in MIDI recordings will be adjusted to the nearest 1/16th | Ajusta las notas de las grabaciones MIDI a la semicorchea (1/16) más cercana | Ajusta as notas das gravações MIDI para a semicolcheia (1/16) mais próxima
+Velocity slider | Control de intensidad | Controle de intensidade
+A slider above the keys and the pads makes the next notes softer | Un control sobre las teclas y los pads hace más suaves las próximas notas | Um controle acima das teclas e dos pads deixa as próximas notas mais suaves
 Tempo of This Sound | Tempo de este sonido | Andamento deste som
 Measured | Medido | Medido
 Half | La mitad | Metade

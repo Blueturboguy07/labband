@@ -550,6 +550,46 @@ await check('AudioStretch: a finger that is still down when the page closes, and
   Object.assign(engine, was)
 })
 
+// Report ce91582d: a slider to play softer by hand, with a switch in the settings. BandLab has none on a phone.
+await check('the Velocity slider: softer notes, and nothing changes while it is off', async () => {
+  const [{ Fingers, Instruments }, { Settings }, { Slider }, { view: turned }, midi] = await Promise.all(['/packs/beats/play.tsx', '/screens/Settings.tsx', '/ui/index.tsx', '/wide.ts', '/midi-in.ts'].map(f => vite.ssrLoadModule(f))), { levels } = await vite.ssrLoadModule('/engine.ts')
+  const doc = (globalThis as any).document, was = { ...engine }, found = doc.elementFromPoint, { lastTake } = store, sent: [number, number][] = []
+  const put = (velocity: boolean, hard: number) => project.set({ hard, settings: { ...project.get().settings, velocity } }), round = (l: number[][]) => l.map(n => n.map(x => +x.toFixed(3)))
+  Object.assign(engine, { touch: (_: string, m: number, v: number) => { if (v) sent.push([m, v]) }, heardAt: (when: number) => when / 1000 }); levels.round = 0
+  // The switch: off at the start, and it is the one in Studio Settings.
+  is.deepEqual([store.emptyProject.settings.velocity, store.emptyProject.hard], [false, 1])
+  const key = { dataset: { m: '60' }, getBoundingClientRect: () => ({ top: 0, height: 100 }) }
+  doc.elementFromPoint = () => ({ closest: (s: string) => s === '[data-m]' ? key : null })
+  start(); song.newKeys('Saw'); let t = track(); Object.assign(lastTake, { start: 0, track: t.id, notes: [] }); project.set({ transport: 'recording' })
+  const keysOf = () => open(() => Fingers({ t, style: {}, children: null }), { contains: () => true, querySelectorAll: () => [] }).draw(), play = (time: number) => { keysOf().props.onPointerDown(finger('pointerdown', 1, 5, time, { clientY: 50, target: {} })); send('up', 1, 5, time + 100) }
+  put(false, 0); play(0); put(true, 1); play(500); put(true, .5); play(1000); put(true, 0); play(1500)
+  is.deepEqual(round(sent.splice(0)), [[60, .75], [60, .75], [60, .45], [60, .15]], 'off and full are the sound from before; the left end still sounds')
+  is.deepEqual(round(lastTake.notes.map((n: any) => [n.t, n.v])), [[0, .75], [1, .75], [2, .45], [3, .15]], 'the take has the same notes')
+  // A MIDI keyboard tells how hard its keys go down.
+  midi.keyboards.set({ list: [{ id: 'usb', name: 'K' }] }); ui.set({ screen: 'studio' }); midi.play('usb', [0x90, 62, 127, 62, 0]); is.deepEqual(sent.splice(0), [[62, 1]])
+  // The pads, and the pads of the editor, which has no slider.
+  project.set({ transport: 'stopped' }); doc.elementFromPoint = found; start(song.newPad('One')); t = track(); put(true, .5)
+  for (const small of [false, true]) { press(open(() => pads.PadButton({ t, i: 0, pad: padsNow()[0], small, sel: false })).draw(), 1, 50); send('up', 1, 50) }
+  is.deepEqual(round(sent.splice(0)), [[36, .48], [36, .8]])
+  // Where it stands: over the keys (under the knobs) and the pads; on a phone on its side in the head, and the keys stay as they are.
+  const look = (Page: any) => { const page = all(open(Page).draw()), p = page.find(e => /^(Keyboard|Pads)$/.test(e.type?.name)), grid = all(open(() => p.type(p.props)).draw())[0]; return [page.find(e => e.type?.name === 'Velocity')?.props.top ?? (page.some(e => e.type?.name === 'Velocity') ? 'head' : 'none'), p.props.style?.top ?? grid.props.style?.top ?? 'css'] }
+  const both = (velocity: boolean) => { put(velocity, 1); return [['Studio Grand', Instruments], ['Saw', Instruments], ['', pads.Sampler]].map(([inst, Page]: any) => { start(song.newPad('One')); if (inst) song.newKeys(inst); return look(Page) }) }
+  is.deepEqual(both(false), [['none', 149], ['none', 248], ['none', 167]]); is.deepEqual(both(true), [[145, 185], [244, 284], [163, 203]])
+  turned.set({ wide: true }); is.deepEqual([both(false), both(true)], [[['none', 149], ['none', 149], ['none', 'css']], [['head', 149], ['head', 149], ['head', 'css']]]); turned.set({ wide: false })
+  for (const how of [{ mode: 'midi' }, { editing: true }]) { bx.set(how); is.ok(!all(open(pads.Sampler).draw()).some(e => e.type?.name === 'Velocity'), 'not over the notes, not in the editor') } bx.reset()
+  // The line: a finger that first goes down moves it too, and a screen reader moves it with the arrow keys.
+  const { Velocity } = view, line = () => { const e = all(open(() => Velocity({})).draw()).find(e => e.type === Slider); return open(() => Slider(e.props)).draw() }, node = { getBoundingClientRect: () => ({ left: 0, width: 200 }) }
+  line().props.onPointerDown(finger('pointerdown', 1, 190, 0, { stopPropagation: none, currentTarget: node })); page.dispatchEvent(finger('pointermove', 1, 190, 10, { clientY: 12 })); send('move', 1, 100, 20); send('up', 1, 100, 30); is.equal(project.get().hard, .5)
+  // The phone turns, or the page of the notes opens, while a finger is on the line: the line is gone, and its value stays.
+  const box = { left: 0, width: 200 }, gone = { getBoundingClientRect: () => box }
+  line().props.onPointerDown(finger('pointerdown', 1, 190, 2000, { stopPropagation: none, currentTarget: gone })); send('move', 1, 100, 2010); box.width = 0; send('move', 1, 120, 2020); send('up', 1, 120, 2030); is.equal(project.get().hard, .5)
+  const arrow = (key: string) => line().props.onKeyDown({ key, preventDefault: none }); arrow('ArrowLeft'); is.equal(project.get().hard, .4); arrow('ArrowRight'); arrow('ArrowUp'); is.equal(project.get().hard, .6); is.deepEqual([line().props.tabIndex, line().props['aria-valuenow'], line().props['aria-label']], [0, 60, 'Velocity'])
+  is.equal(open(() => Slider({ label: 'x', value: 1, onChange: none })).draw().props.tabIndex, undefined, 'the other sliders stay as they are')
+  const css = readFileSync(`${import.meta.dirname}/packs/beats/beats.css`, 'utf8'); is.match(css, /\.bx-hard \.slider \{ flex: 1; touch-action: none; \}/)
+  const px = (r: RegExp) => +(css.match(r)?.[1] ?? NaN); is.ok(px(/\.wide \.bx-hard \.slider::after \{ right: -(\d+)px/) <= px(/\.wide \.bx-hard \{[^}]*margin-right: (\d+)px/) + px(/\.wide \.bx-headpills \{[^}]*gap: (\d+)px/), 'on its side: the touch area of the line ends before the octave button')
+  Object.assign(engine, was); put(false, 1); project.set({ transport: 'stopped' })
+})
+
 await vite.close()
 is.equal(red, 0, `${red} red`)
 console.log('fingers: ok')

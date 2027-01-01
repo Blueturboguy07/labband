@@ -41,9 +41,9 @@ export type Project = Doc & {
   lyrics?: string; savedTracks?: Track[]; /** The words, the tempo, the key and the master volume of the last save (keep.ts). */ savedRest?: string; name?: string; mastering?: string; masterMix?: { eq: [number, number, number] | null; level: number; gain?: number; /** The style sounds as in version 0.1.15 (master-sound.ts). */ old?: true }; file?: string
   /** The song of a tool: the core changes speed and pitch while it plays. */
   live?: boolean
-  countInBars: number; metronome: boolean; metVol: number; snap: boolean; cycle: boolean; cycleFrom: number; cycleTo: number
+  countInBars: number; metronome: boolean; metVol: number; /** The place of the Velocity slider 0..1. 1 = the fingers play as hard as without it. */ hard: number; snap: boolean; cycle: boolean; cycleFrom: number; cycleTo: number
   selectedTrack: string | null; selectedRegion: string | null; master: number
-  settings: { sounds: boolean; overdub: boolean; quantize: boolean; safeMode: boolean }
+  settings: { sounds: boolean; overdub: boolean; quantize: boolean; /** The keys and the pads have the Velocity slider. */ velocity: boolean; safeMode: boolean }
 }
 export type UI = {
   screen: 'studio' | 'settings' | 'lyrics' | 'create'
@@ -95,10 +95,10 @@ export function makeStore<T extends object>(initial: T) {
 export const VOL0 = 10 ** (-6 / 40)
 export const emptyProject: Project = {
   tracks: [], tempo: 120, beats: 4, note: 4, key: '-', past: [], future: [],
-  transport: 'stopped', countInBars: 0, metronome: false, metVol: .5, snap: true, cycle: false, cycleFrom: 0, cycleTo: 1,
+  transport: 'stopped', countInBars: 0, metronome: false, metVol: .5, hard: 1, snap: true, cycle: false, cycleFrom: 0, cycleTo: 1,
   lyrics: undefined, savedTracks: undefined, savedRest: undefined, name: undefined, mastering: undefined, masterMix: undefined, file: undefined,
   selectedTrack: null, selectedRegion: null, master: VOL0,
-  settings: { sounds: true, overdub: true, quantize: false, safeMode: false },
+  settings: { sounds: true, overdub: true, quantize: false, velocity: false, safeMode: false },
 }
 export const emptyUI: UI = { screen: 'studio', mixer: false, mini: false, trackView: null, sheet: null, rename: null, menu: null, menuAt: null, target: null, slot: null, panel: null, clip: null, clips: null, also: [], pasteAt: null, tip: null, toast: null, warning: false, settingsScroll: 0, zoom: 1, createFilter: 'All', full: false, from: null }
 /** Things of the user that belong to no project: favorites, own presets, what was used last. Kept on the phone. */

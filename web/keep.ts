@@ -33,7 +33,7 @@ const SIGN = 7
 const REAL_SIGN = 7.5
 const hasReal = (s: Song) => s.tracks.some(t => REAL.some(([n]) => n === (t.kind === 'instrument' ? t.data?.inst : t.kind === 'drums' ? t.data?.kit : '')))
 type Session = { song: Song; changed: boolean; older?: boolean; open: boolean; position: number; zoom: number; selected: string | null }
-type Prefs = Pick<Project, 'countInBars' | 'metronome' | 'metVol' | 'snap' | 'settings'>
+type Prefs = Pick<Project, 'countInBars' | 'metronome' | 'metVol' | 'hard' | 'snap' | 'settings'>
 const songOf = (p: Project): Song => ({ verbs: SIGN, tracks: p.tracks, tempo: p.tempo, beats: p.beats, note: p.note, key: p.key, lyrics: p.lyrics, name: p.name, mastering: p.mastering, masterMix: p.masterMix, master: p.master, file: p.file, cycle: p.cycle, cycleFrom: p.cycleFrom, cycleTo: p.cycleTo })
 const PRESSED = ['DIGI Comp', 'GTR Squeeze', 'BL 1176'], LIMITED = ['Clean Limiter', 'FBK Compressor', 'TecLab BA-2A', 'Vintage Limiter', 'Compander', 'Multi-Band Comp', 'Leveller', 'Punchy']
 /** Does this effect of a file with that sign keep the sound that it had? The reverbs without a sign do, three compressors up to 3, the other eight up to 4. */
@@ -54,7 +54,7 @@ const kitsApart = (s: Shelf): Shelf => {
   const all = s.extra?.kits, used = Array.isArray(all) ? all.filter(k => typeof k === 'string') : []
   return used.length ? { ...s, extra: { ...s.extra, kits: (all as unknown[]).filter(k => typeof k !== 'string'), instruments: used } } : s
 }
-const prefsOf = (p: Project): Prefs => ({ countInBars: p.countInBars, metronome: p.metronome, metVol: p.metVol, snap: p.snap, settings: p.settings })
+const prefsOf = (p: Project): Prefs => ({ countInBars: p.countInBars, metronome: p.metronome, metVol: p.metVol, hard: p.hard, snap: p.snap, settings: p.settings })
 
 let saved: Saved[] = []
 const watchers = new Set<() => void>()
@@ -268,7 +268,9 @@ export async function start(): Promise<boolean> {
   sort()
   await openFolders()
   for (const s of bin) if (Date.now() - s.gone! > DAYS30) deleteForever(s.id).catch(() => {})
-  project.set(parse<Prefs>(prefs) ?? {})
+  const was = parse<Prefs>(prefs)
+  // A switch that is new in this version is not in the file.
+  project.set({ ...was, settings: { ...project.get().settings, ...was?.settings } })
   const s = parse<Session>(session), again = !!s?.open && !!s.song
   if (s && again) {
     load(songFrom(s.song))

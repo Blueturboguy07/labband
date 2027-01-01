@@ -8,8 +8,8 @@ import { real } from '../../device'
 import { Panel } from '../../screens/Panel'
 import { colorVar } from '../../screens/Timeline'
 import { useTrack } from '../../screens/tracks'
-import { DIALS, HIGH, LOW, NAMES, REAL_KIT, REAL_PADS, SCALES, instData, isDrum, keys, noteName, padNote, setData, touchNote } from './song'
-import { Head, I, at, bx, pop } from './state'
+import { DIALS, HIGH, LOW, NAMES, REAL_KIT, REAL_PADS, SCALES, instData, isDrum, byHand, keys, noteName, padNote, setData, touchNote } from './song'
+import { Head, I, Velocity, at, bx, pop, room, slider } from './state'
 import { NoteEditor } from './notes'
 import { KitList } from './browse'
 import { useWide } from '../../wide'
@@ -28,7 +28,7 @@ export function Fingers({ t, style, className, children }: { t: Track; style: CS
     if (m === undefined) return
     const b = key!.getBoundingClientRect()
     live.current.set(id, m); show(m, true)
-    touchNote(track.current, m, .55 + .4 * Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)), e.timeStamp) // lower on the key = harder
+    touchNote(track.current, m, byHand(.55 + .4 * Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))), e.timeStamp) // lower on the key = harder
   }
   useEffect(() => () => { for (const id of [...live.current.keys()]) off(id) }, [])
   const down = (e: ReactPointer) => {
@@ -42,10 +42,10 @@ export function Fingers({ t, style, className, children }: { t: Track; style: CS
   return <div ref={box} className={className} style={{ position: 'absolute', touchAction: 'none', ...style }} onPointerDown={down}>{children}</div>
 }
 
-/** Place of the keys, `x` px from both sides, y `top` and `bottom` px from the end. The knob row needs 99 px of the height, or 248 px (five knobs: 288) at the left of a phone on its side. */
+/** Place of the keys, `x` px from both sides, y `top` and `bottom` px from the end. The knob row needs 99 px of the height, or 248 px (five knobs: 288) at the left of a phone on its side. The Velocity slider stands over the keys; on its side, in the head. */
 function place(t: Track, wide: boolean, x: number, top: number, bottom: number): CSSProperties {
   const knobs = bx.get().dials && DIALS[keys(t).inst]
-  return { left: x + (wide && knobs ? knobs.length > 4 ? 288 : 248 : 0), right: x, top: top + (knobs && !wide ? 99 : 0), bottom }
+  return { left: x + (wide && knobs ? knobs.length > 4 ? 288 : 248 : 0), right: x, top: top + (wide ? 0 : (knobs ? 99 : 0) + slider()), bottom }
 }
 /** One knob of an instrument: 13 dots, the value in a white box while the finger is down. A drag of 222 px goes from 0 to 100. */
 function Dial({ label, value, set }: { label: string; value: number; set: (v: number) => void }) {
@@ -108,15 +108,8 @@ export function LayoutButton({ t }: { t: Track }) {
   </>
 }
 
-/** The name of the track ends where these buttons begin. */
-const room = (e: HTMLElement | null) => {
-  if (!e) return
-  const o = new ResizeObserver(() => e.parentElement?.style.setProperty('--taken', `${e.offsetWidth + parseFloat(getComputedStyle(e).right) + 6}px`))
-  o.observe(e)
-  return () => o.disconnect()
-}
 export function Instruments() {
-  const t = useTrack('instrument'), s = bx.use(s => ({ pop: s.pop, mode: s.mode, view: s.view, dials: s.dials })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin'), loading = real.use(s => s.loading) && !!t && /^Real /.test(keys(t).inst)
+  const t = useTrack('instrument'), s = bx.use(s => ({ pop: s.pop, mode: s.mode, view: s.view, dials: s.dials })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin'), loading = real.use(s => s.loading) && !!t && /^Real /.test(keys(t).inst), wide = useWide(), soft = project.use(slider) > 0 && s.mode === 'keys'
   if (!t) return null
   const k = keys(t), label = k.scale === 'Major' ? `${k.key} maj` : k.scale === 'Minor' ? `${k.key} min` : k.key, Play = { keys: Keyboard, grid: SmartGrid, smart: SmartKeys }[k.mode]
   // The drums of the real kit end in octave 3.
@@ -125,11 +118,12 @@ export function Instruments() {
     <Panel><div className="bx-inst" style={colorVar(t)}>
       <Head t={t} y={96} sub={loading ? 'Loading' : k.inst} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>
         <div className="bx-headpills" ref={room}>
+          {soft && wide && <Velocity />}
           <div className="bx-pill bx-oct"><button aria-label="Previous Octave" disabled={k.oct <= 0} onClick={() => oct(-1)}><I n="left" s={14} /></button><span className="t">Oct {k.oct}</span><button aria-label="Next Octave" disabled={k.oct >= top} onClick={() => oct(1)}><I n="right" s={14} /></button></div>
           <button className={s.pop === 'key' ? 'bx-pill on' : 'bx-pill'} style={{ padding: '0 14px 0 16px' }} aria-label={`Key ${label}`} onClick={() => pop('key')}><span className="t">{label}</span><Icon name={s.pop === 'key' ? 'up' : 'down'} size={16} /></button>
         </div>
       </Head>
-      {s.mode === 'midi' ? <NoteEditor key={t.id} t={t} low={LOW} high={HIGH} /> : <>{s.dials && DIALS[k.inst] && <Dials t={t} />}<Play t={t} /></>}
+      {s.mode === 'midi' ? <NoteEditor key={t.id} t={t} low={LOW} high={HIGH} /> : <>{s.dials && DIALS[k.inst] && <Dials t={t} />}{soft && !wide && <Velocity top={145 + (s.dials && DIALS[k.inst] ? 99 : 0)} />}<Play t={t} /></>}
       {s.pop === 'key' && <Pop onClose={() => bx.set({ pop: '' })} className="bx-pop bx-keys" style={{ ...at(8, 142), right: 8, height: 104 }}>
         {[NAMES, Object.keys(SCALES)].map((list, i) => <div key={i}>{list.map(n => <button key={n} className={(i ? k.scale : k.key) === n ? 'bx-sel' : ''} style={i ? { padding: '0 12px' } : undefined} onClick={() => setData(t.id, i ? { scale: n } : { key: n })}>{n}</button>)}</div>)}
       </Pop>}
