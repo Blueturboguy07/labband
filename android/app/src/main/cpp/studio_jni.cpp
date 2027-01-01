@@ -837,9 +837,10 @@ STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic, jint way,
     }
     return nullptr;
 }
-/// Before the song that plays gets another stream. `rest`: the one behind another app.
+/// Ends the stream, and the song that plays goes on in the next one. `rest`: the one behind another app.
 STUDIO(void, soft)(JNIEnv *, jclass, jboolean rest) {
     if (auto duplex = current()) duplex->soften();
+    close_current();
     g_rise.store(true);
     g_rest.store(rest);
 }
@@ -864,7 +865,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_publikhq_soundtest_Faults_late(JNIEnv
     g_ghosts.store(ghosts);
 }
 #endif
-STUDIO(void, close)(JNIEnv *, jclass) { close_current(); }
+STUDIO(void, close)(JNIEnv *, jclass) {
+    close_current();
+    g_rise.store(false);
+    g_rest.store(false);
+}
 
 /// The number of callbacks of the current stream, or -1 when the stream is dead or closed.
 STUDIO(jlong, health)(JNIEnv *, jclass) {

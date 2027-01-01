@@ -16,7 +16,7 @@ class LabBand : Application() {
     override fun onCreate() {
         super.onCreate()
         PublikUpdate.late = true
-        PublikUpdate.busy = BooleanSupplier { !UpdatePlugin.free || Studio.copies }
+        PublikUpdate.busy = BooleanSupplier { !UpdatePlugin.free || Studio.copies || Studio.plays }
         // The Studio holds its sound open from the start, also in silence. What must not stop is in `busy`.
         PublikUpdate.ownSound = BooleanSupplier { Studio.sounds }
         PublikUpdate.start(this, "labband")

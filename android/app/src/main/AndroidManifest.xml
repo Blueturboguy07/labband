@@ -65,6 +65,9 @@
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- A song plays on behind another app and behind a dark screen (Card.kt). -->
+        <service android:name=".CardService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+
         <!-- Android's answer to an update (PublikUpdate.java). -->
         <receiver android:name=".PublikUpdate$Answer" android:exported="false" />
 
@@ -97,6 +100,9 @@
     <!-- Bluetooth keyboards. LabBand asks for it when the person opens their list. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- A song plays on behind another app and behind a dark screen. Android does not ask the person for these two. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Updates from publikhq.com. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

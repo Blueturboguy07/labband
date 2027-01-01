@@ -2,7 +2,10 @@ package com.publikhq.soundtest
 
 import android.Manifest
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.AssetFileDescriptor
 import android.media.AudioAttributes
@@ -48,6 +51,8 @@ internal class Studio private constructor(private val context: Context) {
         fun state(reply: String)
         /** `mic`: the microphone is open too. */
         fun stream(running: Boolean, reason: String, mic: Boolean)
+        /** The song began or ended without the page: on the card of the phone, with a headset, or behind another app. `at`: its place in seconds. */
+        fun card(playing: Boolean, at: Double)
     }
 
     companion object {
@@ -62,6 +67,8 @@ internal class Studio private constructor(private val context: Context) {
             instance ?: synchronized(this) { instance ?: Studio(context.applicationContext).also { instance = it } }
         /** The stream of LabBand is open, perhaps in silence. */
         val sounds get() = instance?.running == true
+        /** A song plays, perhaps behind another app. */
+        val plays get() = instance?.shown == true
         /** Files of another app come in now. The page does not know them yet. */
         val copies get() = instance?.let { File(it.projectDir, "import").list()?.isNotEmpty() } == true
     }
@@ -79,7 +86,12 @@ internal class Studio private constructor(private val context: Context) {
     // Only `queue` uses these.
     private var wanted = false      // `start` ran
     private var mic = false         // the user allowed the microphone, and the Studio needs it
-    private var front = true
+    @Volatile private var front = true
+    @Volatile private var behind = false // the song plays on behind another app or a dark screen
+    private var plain = false       // it has another stream there, without the microphone
+    /** The song that may play on there, from the page before each Play. null = the sound of a tool: it ends with the page. */
+    @Volatile var song: CardText? = null
+    @Volatile private var shown = false // the card of the phone is there
     private var interrupted = false // another app or a call has the sound
     private var hasFocus = false
     private var recording = false
@@ -109,6 +121,8 @@ internal class Studio private constructor(private val context: Context) {
     private var lastCallbacks = -1L
     private var lastGrowth = 0L
     private var ticks = 0
+    private var still = 0           // reports since the song stood still
+    private var over = 0            // and since its last sound
 
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(
@@ -124,6 +138,10 @@ internal class Studio private constructor(private val context: Context) {
             override fun onAudioDevicesAdded(devices: Array<AudioDeviceInfo>) = devicesChanged()
             override fun onAudioDevicesRemoved(devices: Array<AudioDeviceInfo>) = devicesChanged()
         }, Handler(Looper.getMainLooper()))
+        // It comes before the sound goes to the loudspeaker.
+        context.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = post { if (behind) quit("route_change") }
+        }, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
     }
 
     /** Runs `work` on the queue. An error in it must not end the app or the queue. */
@@ -287,13 +305,98 @@ internal class Studio private constructor(private val context: Context) {
         if (!wanted) return@post
         if (value) {
             interrupted = false
-            if (!running) startStream("foreground")
+            if (!shown) Card.hide(context) // the song stands still, and the page has the button Play
+            if (behind) {
+                behind = false
+                if (plain) { Native.soft(false); running = false; startStream("microphone") } // the page knows this reason: the same song plays on
+                plain = false
+            } else if (!running) startStream("foreground")
         } else {
-            // Android takes the mic away from an app in the background, so a take cannot go on.
-            stopStream("background")
-            if (hasFocus) { audio.abandonAudioFocusRequest(focus); hasFocus = false }
+            // Android takes the mic away from an app in the background, so a take cannot go on. A song plays on.
+            if (running && shown && Card.holds && plays(poll())) {
+                behind = true
+                if (!mic || openPlain()) return@post
+            }
+            quit("background")
         }
     }
+
+    // ---- the song behind another app ----
+
+    /** A song sounds, and not a take or a tool. */
+    private fun plays(live: String) = song != null && "\"playing\":true" in live && "\"recording\":false" in live && "\"counting\":false" in live
+    private fun place() = JSONObject(poll()).optDouble("position", 0.0)
+
+    /** The song goes on from its place in a stream without the microphone. Large blocks: the phone can sleep between them, and nobody plays keys there. [way] stays: it belongs to the front. */
+    private fun openPlain(): Boolean {
+        Native.soft(true)
+        plain = true
+        running = Native.open(core, false, 1, 0, 1, 1) == null || Native.open(core, false, 2, 0, 1, 1) == null
+        return running
+    }
+
+    /** The sound ends, and the phone keeps nothing of it: no stream, no card. The page hears it, with the place of the song. */
+    private fun quit(reason: String) {
+        if (behind) listener?.card(false, place())
+        if (behind && !running) { send("""{"cmd":"transport.stop"}"""); listener?.stream(false, reason, false) } else stopStream(reason)
+        behind = false
+        plain = false
+        turned(false)
+        if (hasFocus) { audio.abandonAudioFocusRequest(focus); hasFocus = false }
+    }
+
+    /** A song began or ended, in the page or by itself. */
+    private fun turned(plays: Boolean) {
+        if (shown == plays) return
+        shown = plays
+        val text = song
+        if (plays && text != null) Card.show(context, text) else Card.hide(context)
+    }
+
+    /** A button of the card or of a headset. */
+    fun outside(action: String) = post {
+        val plays = running && plays(poll())
+        when (action) {
+            Card.PLAY -> if (!plays) {
+                if (wake()) {
+                    val at = place()
+                    send(JSONObject().put("cmd", "transport.play").put("at", at).toString())
+                    shown = true
+                    song?.let { Card.show(context, it) }
+                    listener?.card(true, at)
+                } else Card.hide(context)
+            }
+            Card.PAUSE -> if (plays) {
+                shown = false
+                Card.pause(context)
+                if (front) halt() else quit("background")
+            }
+            Card.CLOSE -> {
+                if (behind) quit("background") else if (plays) halt()
+                turned(false)
+                Card.hide(context)
+            }
+        }
+    }
+    /** Pause on the card while LabBand is in the front: the stream stays open. */
+    private fun halt() {
+        listener?.card(false, place())
+        send("""{"cmd":"transport.stop"}""")
+        Thread.sleep(100) // the audio thread takes the message, also with the large blocks of Bluetooth
+    }
+    /** The stream for Play on the card. False: LabBand started new and has no song, or another app keeps the sound. */
+    private fun wake(): Boolean {
+        if (core == 0L || !wanted || song == null || recording) return false
+        if (running) return true
+        if (front) return startStream("play") == null
+        hasFocus = hasFocus || audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        behind = hasFocus && openPlain()
+        if (behind) { listener?.stream(true, "play", mic); tick() }
+        return behind
+    }
+
+    /** The page is gone, and with it the song. */
+    fun pageGone() = outside(Card.CLOSE)
 
     /** Decodes on the thread of the caller. Returns the reply of `clip.import`. */
     fun importAudio(uri: Uri, tell: (Double) -> Unit = {}, done: (Result<String>) -> Unit) {
@@ -537,7 +640,7 @@ internal class Studio private constructor(private val context: Context) {
      */
     private fun care() {
         // A take of notes makes no file, so only the core knows that it runs.
-        if (!running || recording || JSONObject(poll()).optBoolean("recording")) return
+        if (!running || behind || recording || JSONObject(poll()).optBoolean("recording")) return
         val news = Native.news()
         if (news and 2 != 0 && (way == 0 || way == 3)) {
             val now = JSONObject(describe())
@@ -594,12 +697,18 @@ internal class Studio private constructor(private val context: Context) {
                 interrupted = true
                 // After a full loss Android sends no gain. The next sound, start or return to the app asks again.
                 if (change == AudioManager.AUDIOFOCUS_LOSS) hasFocus = false
-                stopStream("interruption")
+                if (behind) quit("interruption") else stopStream("interruption")
             }
         }
     }
 
     private fun devicesChanged() = post {
+        if (behind) {
+            val now = Route.headsets(audio)
+            // Without headphones the song must not go on over the loudspeaker. With new ones it goes on in them.
+            if ((headsets - now).isNotEmpty()) quit("route_change") else if (now != headsets) { headsets = now; if (!openPlain()) quit("background") }
+            return@post
+        }
         if (wanted && front && !interrupted && Route.headsets(audio) != headsets) reopenSoon("route_change")
     }
 
@@ -610,6 +719,13 @@ internal class Studio private constructor(private val context: Context) {
     }
 
     private fun reopenNow(reason: String) {
+        if (behind) {
+            val now = System.nanoTime()
+            ends.removeAll { now - it > 60_000_000_000 }
+            ends += now
+            if ((headsets - Route.headsets(audio)).isNotEmpty() || ends.size > 3 || !openPlain()) quit("background")
+            return
+        }
         if (!wanted || !front || interrupted) return
         // The same headsets, and the stream ended by itself. After the third time in a minute the next way gets its turn.
         // A user who moves the sound to other headphones and back also ends a stream each time. Then the streams had different outputs.
@@ -639,11 +755,21 @@ internal class Studio private constructor(private val context: Context) {
     }
 
     private fun live() {
-        if (!running) { lastCallbacks = -1; return }
-        listener?.live(poll())
+        if (!running) { lastCallbacks = -1; if (shown) post { if (!running) turned(false) }; return }
+        val now = poll()
+        // Nobody looks at the page behind another app, and each report wakes it.
+        if (!behind) listener?.live(now)
+        // 3 s after the last sound the echoes are over too.
+        over = if ("\"over\":true" in now) over + 1 else 0
+        still = if (plays(now)) 0 else still + 1
+        if (!shown) { if (still == 0 && over == 0) post { if (!shown && running && !behind && plays(poll())) turned(true) } }
+        // Play needs a moment until the core says it, and a quick Pause and Play keeps the card.
+        else if (still > 10 || over > 90) post { if (shown && (over > 90 || !plays(poll()))) { if (behind) quit("background") else turned(false) } }
         if (++ticks % 15 == 0) post { care() }
         val callbacks = Native.health()
-        val now = System.nanoTime()
+        watch(callbacks, System.nanoTime())
+    }
+    private fun watch(callbacks: Long, now: Long) {
         if (callbacks >= 0 && callbacks != lastCallbacks) {
             lastCallbacks = callbacks
             lastGrowth = now

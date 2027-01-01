@@ -1,0 +1,4 @@
+<!-- The sign of LabBand in the notification bar: the wave of a sound. Android takes only its shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFF" android:pathData="M4 10h2.4v4H4z M8.4 6h2.4v12H8.4z M12.8 8.5h2.4v7h-2.4z M17.2 4h2.4v16h-2.4z" />
+</vector>

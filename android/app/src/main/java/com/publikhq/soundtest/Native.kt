@@ -17,7 +17,7 @@ internal object Native {
      */
     @JvmStatic external fun open(core: Long, mic: Boolean, way: Int, input: Int, channels: Int, channel: Int): String?
     @JvmStatic external fun close()
-    /** Before [close], when the song goes on in the next stream: it goes down to silence and waits at that place, and comes up in the next one. `rest`: that one plays behind another app. */
+    /** Like [close], and the song goes on in the next stream: it goes down to silence and waits at that place, and comes up in the next one. `rest`: that one plays behind another app. */
     @JvmStatic external fun soft(rest: Boolean)
     /** The callback count of the stream, or -1 when the stream is dead or closed. */
     @JvmStatic external fun health(): Long
