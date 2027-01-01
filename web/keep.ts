@@ -295,10 +295,18 @@ export async function tidy() {
     const { result: take } = await run<{ clip: string; track: string } | null>('take.recovered')
     if (take?.track === 'video-mix' && ui.get().slot !== 'videoMix' && !JSON.stringify(source().tracks).includes(take.clip)) await engine.forget([take.clip])
   }
-  const texts = await Promise.all(['session.json', 'shelf.json', ...saved.flatMap(s => s.revs.map(r => `song-${r.id}.json`))].map(k => read(k)))
-  // A file that does not open could name sounds that we do not know: then nothing is deleted.
-  if (texts.slice(2).some(t => t === null)) return
-  await run('clip.clean', { keep: [...new Set(texts.flatMap(t => clipsIn(t ?? '')).concat(clipsIn(JSON.stringify([project.get().tracks, source().tracks]))))] })
+  const named = new Set<string>(), done = new Set<string>(), note = (text: string) => { for (const c of clipsIn(text)) named.add(c) }
+  note(await read('session.json') ?? '')
+  note(await read('shelf.json') ?? '')
+  // One file after the other. All of them at once filled the line of the core: with 600 saved versions Play waited 13 s on a slow phone. A song that is saved in this time is in the list too.
+  for (let id; (id = saved.flatMap(s => s.revs).find(r => !done.has(r.id))?.id); done.add(id)) {
+    const text = await read(`song-${id}.json`)
+    // A file that does not open could name sounds that we do not know: then nothing is deleted.
+    if (text === null) return
+    note(text)
+  }
+  note(JSON.stringify([project.get().tracks, source().tracks]))
+  await run('clip.clean', { keep: [...named] })
 }
 /** For tests: forget everything. */
 export function wipe() {

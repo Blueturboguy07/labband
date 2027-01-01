@@ -285,6 +285,22 @@ fn other_commands_do_not_wait_for_an_import() {
     assert!(clips[0].len() > 40 * 48_000 * 8 && clips[0] == clips[1], "16 bits in half the room are the same sound");
 }
 
+/// Report 67390d0a: "why your app freeze". After an import the page looks for the tempo of the beat, and every other command waited for that.
+#[test]
+fn other_commands_do_not_wait_for_the_tempo_of_a_song() {
+    let d = Desk::new();
+    let whole: Sound = (0..44_100 * 90).map(|i| [if i % 22_050 < 2_000 { (i as f32 * 0.2).sin() * 0.5 } else { 0.0 }; 2]).collect();
+    let made = d.sound("a.wav", &wav16(&whole, 44_100));
+    let (ask, mut came) = (json!({"cmd": "clip.hits", "clip": made["parts"][0]["clip"], "from": 0, "to": 90}), 0);
+    let hits = std::thread::scope(|s| {
+        let work = s.spawn(|| (0..3).map(|_| d.cmd(ask.clone())).last().unwrap());
+        while !work.is_finished() { let t = std::time::Instant::now(); d.cmd(json!({"cmd": "state.get"})); if t.elapsed().as_millis() < 20 { came += 1 } std::thread::sleep(std::time::Duration::from_millis(1)) }
+        work.join().unwrap()
+    });
+    assert!(came > 20, "{came} commands came through");
+    assert!((170..=190).contains(&hits.as_array().unwrap().len()), "{} hits", hits.as_array().unwrap().len());
+}
+
 /// Some programs write names and a picture behind the sound. They came in as a loud noise at the end of the track.
 #[test]
 fn nothing_behind_the_sound_comes_in() {

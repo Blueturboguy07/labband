@@ -32,6 +32,9 @@ import java.io.File
 import java.util.UUID
 import kotlin.concurrent.thread
 
+/** Commands with a thread of their own (`Studio.bring`). The core does not hold its lock in their long part. */
+private val APART = listOf("bring.sound\"", "clip.hits\"", "project.").map { """{"cmd":"$it""" }
+
 /** The plugin of contracts/CONNECTOR.md. The work is in [Studio]. */
 @CapacitorPlugin(name = "Studio", permissions = [
     Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "mic"),
@@ -131,8 +134,8 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     @PluginMethod
     fun command(call: PluginCall) {
         val json = call.getString("json") ?: return call.reject("json is missing")
-        // The other commands do not wait for a song that comes in or goes out.
-        if (json.startsWith("""{"cmd":"bring.sound"""") || json.startsWith("""{"cmd":"project.""")) thread(name = "studio-bring") { call.resolve(reply(studio.bring(json))) }
+        // The other commands do not wait for a song that comes in or goes out, or for the search of its tempo.
+        if (APART.any(json::startsWith)) thread(name = "studio-bring") { call.resolve(reply(studio.bring(json))) }
         else studio.post { call.resolve(reply(studio.command(json))) }
     }
 

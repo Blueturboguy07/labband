@@ -257,7 +257,7 @@ internal class Studio private constructor(private val context: Context) {
     )
 
     /**
-     * `clip.import`, `bring.sound` and `project.*`: a song needs seconds on a slow phone. They run on the thread of the caller, so Play, the save of the song and all other work of `queue` do not wait.
+     * `clip.import`, `bring.sound`, `clip.hits` and `project.*`: a song needs seconds on a slow phone. They run on the thread of the caller, so Play, the save of the song and all other work of `queue` do not wait.
      * The core uses many threads for it, and they get the priority of the caller: the page comes first.
      */
     fun bring(json: String): String {

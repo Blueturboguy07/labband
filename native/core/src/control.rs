@@ -187,6 +187,7 @@ impl Engine {
             // A song needs seconds on a slow phone. The other commands do not wait for it, when the connector gives it a thread of its own.
             if matches!(v["cmd"].as_str(), Some("clip.import" | "bring.sound")) { return self.bring(&v) }
             if matches!(v["cmd"].as_str(), Some("project.pack" | "project.open")) { return self.project(v) }
+            if v["cmd"] == "clip.hits" { return self.hits(&v) }
             let mut c = hold(&self.control);
             if self.shared.panicked.load(Acquire) { self.revive(&mut c) }
             c.collect();
@@ -230,6 +231,17 @@ impl Engine {
         let n = (v["whole"] != true).then(|| { c.sketches.push(Some(made.sketch)); c.sketches.len() - 1 });
         Ok((json!({"n": n, "seconds": made.seconds, "stereo": made.stereo, "peak": made.peak, "rate": pcm.rate, "tempo": pcm.tempo,
             "parts": made.parts.iter().map(|(c, at, s)| json!({"clip": c, "at": at, "seconds": s})).collect::<Vec<_>>()}), c.state()))
+    }
+
+    /// The hits in a part of a sound, in seconds of the sound file. An import looks for its tempo with them: only the sound itself needs the lock.
+    fn hits(&self, v: &Value) -> Res<(Value, Value)> {
+        let c = hold(&self.control).clip(text(v, "clip")?)?;
+        let (from, to) = (samples(or(v, "from", 0.0)).clamp(0, c.frames() as i64) as usize, samples(or(v, "to", 1e6)).clamp(0, c.frames() as i64) as usize);
+        let ch = if c.stereo { 2 } else { 1 };
+        let part = Clip { audio: c.audio[from * ch..to.max(from) * ch].to_vec().into(), stereo: c.stereo };
+        let all = lab::hits(&part).iter().map(|h| ((h.0 + from) as f64 / SR as f64, h.1)).collect::<Vec<_>>();
+        drop(c);
+        Ok((json!(all), hold(&self.control).state()))
     }
 
     /// "Export Project" and its way back (pack.rs). Large sounds need seconds, so the other commands do not wait here either.
@@ -955,14 +967,6 @@ impl Control {
             }
             "split.stop" => if v["id"].as_u64().is_none_or(|id| self.split.as_ref().is_some_and(|j| j.id == id)) { self.split = None },
             "clip.measure" => { let c = self.clip(text(&v, "clip")?)?; return Ok(look(&lab::measure(&c))) }
-            // The hits in a part of a sound, in seconds of the sound file.
-            "clip.hits" => {
-                let c = self.clip(text(&v, "clip")?)?;
-                let (from, to) = (samples(or(&v, "from", 0.0)).clamp(0, c.frames() as i64) as usize, samples(or(&v, "to", 1e6)).clamp(0, c.frames() as i64) as usize);
-                let ch = if c.stereo { 2 } else { 1 };
-                let part = Clip { audio: c.audio[from * ch..to.max(from) * ch].to_vec().into(), stereo: c.stereo };
-                return Ok(json!(lab::hits(&part).iter().map(|h| ((h.0 + from) as f64 / SR as f64, h.1)).collect::<Vec<_>>()));
-            }
             // Loudness and color of every track by itself, and of all tracks together without the master effects.
             "mix.measure" => {
                 self.whole(None)?;

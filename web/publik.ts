@@ -73,6 +73,20 @@ async function provision(): Promise<Stored> {
   throw new Unreachable(UNREACHABLE)
 }
 
+const refuses = (status: number, body: Json) => (status === 401 || status === 403) && !!body.error
+/** A phone that signed in before waits only this long (ms) for publik. With a weak connection the app showed the waiting circle for up to some minutes. */
+const PATIENCE = 2_000
+const inTime = (asked: Promise<unknown>) => new Promise<boolean>(r => { setTimeout(r, PATIENCE, false); asked.then(() => r(true), () => r(true)) })
+/** The app is open and the answer comes now. When the sign-in does not count any more, the next start asks for it. */
+function later(s: Stored, asked: ReturnType<typeof call>) {
+  asked.then(async ({ status, body }) => {
+    // The person signed out, or signed in again.
+    if ((await load())?.key !== s.key) return
+    if (refuses(status, body)) await set(INSTALL, null)
+    else if (status === 200 && typeof body.claim_state === 'string' && body.claim_state !== 'claimed') await save({ ...s, claimed: false })
+  }).catch(() => {})
+}
+
 /** Ends when the person is signed in. A phone that signed in before also opens without a connection. */
 export async function ensureSignedIn(show: Show): Promise<void> {
   let note: string | null = null, refused = 0
@@ -80,8 +94,10 @@ export async function ensureSignedIn(show: Show): Promise<void> {
     let s = await load()
     try {
       s ??= await provision()
-      const { status, body } = await call('GET', '/api/v1/wallet', s.key)
-      if ((status === 401 || status === 403) && body.error) {
+      const asked = call('GET', '/api/v1/wallet', s.key)
+      if (s.claimed && !await inTime(asked)) { later(s, asked); return startTelemetry() }
+      const { status, body } = await asked
+      if (refuses(status, body)) {
         await set(INSTALL, null)
         if (++refused < 2) continue
         refused = 0
