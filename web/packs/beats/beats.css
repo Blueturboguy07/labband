@@ -78,7 +78,8 @@
 .bx-headpills { position: absolute; right: 47px; top: 101px; display: flex; gap: 8px; } .bx-headpills .bx-pill { height: 31px; font-weight: 620; } .bx-headpills .bx-oct { font-weight: 450; }
 @media (max-width: 359px) { .bx-headpills { gap: 4px; } .bx-headpills .bx-oct button { width: 24px; } .bx-headpills .bx-pill:not(.bx-oct) { padding: 0 8px 0 10px !important; gap: 3px; } }
 .bx-hard { position: absolute; left: 20px; right: 24px; height: 36px; display: flex; align-items: center; gap: 16px; font-size: 12px; color: var(--muted); } .bx-hard .slider { flex: 1; touch-action: none; } .bx-hard .slider::after { inset: -6px -14px; }
-.wide .bx-hard { position: static; width: clamp(150px, 28vw, 260px); height: 31px; }
+/* On its side the button of the octave is the neighbor: the thumb at full and the touch area of the line end before it. */
+.wide .bx-hard { position: static; width: clamp(150px, 28vw, 260px); height: 31px; margin-right: 8px; } .wide .bx-hard .slider::after { right: -12px; }
 /* A small phone with the knobs and the slider: low keys keep their name free of the black keys, and the last row of pads stays on the page. */
 .bx-hard ~ div .bx-white small { bottom: min(25px, 50% - 20px); } .bx-hard ~ .bx-smart .bx-gpad { min-height: 0; }
 .bx-oct { gap: 0; } .bx-oct button { width: 28px; height: 31px; } .bx-oct button:disabled { opacity: .3; } .bx-oct .t { min-width: 34px; text-align: center; }

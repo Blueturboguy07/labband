@@ -586,6 +586,7 @@ await check('the Velocity slider: softer notes, and nothing changes while it is 
   const arrow = (key: string) => line().props.onKeyDown({ key, preventDefault: none }); arrow('ArrowLeft'); is.equal(project.get().hard, .4); arrow('ArrowRight'); arrow('ArrowUp'); is.equal(project.get().hard, .6); is.deepEqual([line().props.tabIndex, line().props['aria-valuenow'], line().props['aria-label']], [0, 60, 'Velocity'])
   is.equal(open(() => Slider({ label: 'x', value: 1, onChange: none })).draw().props.tabIndex, undefined, 'the other sliders stay as they are')
   const css = readFileSync(`${import.meta.dirname}/packs/beats/beats.css`, 'utf8'); is.match(css, /\.bx-hard \.slider \{ flex: 1; touch-action: none; \}/)
+  const px = (r: RegExp) => +(css.match(r)?.[1] ?? NaN); is.ok(px(/\.wide \.bx-hard \.slider::after \{ right: -(\d+)px/) <= px(/\.wide \.bx-hard \{[^}]*margin-right: (\d+)px/) + px(/\.wide \.bx-headpills \{[^}]*gap: (\d+)px/), 'on its side: the touch area of the line ends before the octave button')
   Object.assign(engine, was); put(false, 1); project.set({ transport: 'stopped' })
 })
 
