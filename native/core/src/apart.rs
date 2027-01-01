@@ -9,7 +9,8 @@ use crate::sampler::Source;
 use crate::split::{stems, Splitter};
 use crate::synth::Clip;
 use crate::unet::{Hands, Net, Waves, TONES};
-use crate::{wav::Pcm16Writer, SR};
+use crate::wav::{FloatWriter, Pcm16Writer};
+use crate::SR;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
@@ -88,9 +89,22 @@ fn open(names: &[String]) -> Option<(usize, Vec<&str>)> {
     None
 }
 
-struct Files { all: Vec<Pcm16Writer> }
+/// 16 bits end at the full level. The stems of a song that goes over it are floats, or they lose its highest peaks.
+enum Stem { Short(Pcm16Writer), Float(FloatWriter) }
+impl Stem {
+    fn write(&mut self, x: &[f32]) -> std::io::Result<()> { match self { Stem::Short(w) => w.write(x), Stem::Float(w) => w.write(x) } }
+    fn commit(&mut self) -> std::io::Result<()> { match self { Stem::Short(w) => w.commit(), Stem::Float(w) => w.commit() } }
+}
+struct Files { all: Vec<Stem> }
 impl Files {
-    fn new(o: &Order) -> Res<Self> { Ok(Self { all: o.files.iter().map(|f| Pcm16Writer::create(&half(f), if o.clip.stereo { 2 } else { 1 })).collect::<Result<_, _>>().map_err(err)? }) }
+    fn new(o: &Order) -> Res<Self> {
+        let ch = if o.clip.stereo { 2 } else { 1 };
+        // `Job::start` counted two bytes for each number of a stem. These have four: a full phone gets 16 bits.
+        let room = || o.files.first().and_then(|f| disk::free(f.parent()?)).is_none_or(|free| free > (o.frames * ch * (4 * o.names.len() + 4)) as u64 + SPARE);
+        let float = (o.from..o.from + o.frames as i64).any(|i| { let s = o.clip.at(i); s[0].abs().max(s[1].abs()) > 1.0 }) && room();
+        let one = |f: &PathBuf| Ok(if float { Stem::Float(FloatWriter::create(&half(f), ch as u16)?) } else { Stem::Short(Pcm16Writer::create(&half(f), ch as u16)?) });
+        Ok(Self { all: o.files.iter().map(one).collect::<std::io::Result<_>>().map_err(err)? })
+    }
     fn finish(mut self, o: &Order) -> Res<()> { for w in &mut self.all { w.commit().map_err(err)? } drop(self); for f in &o.files { fs::rename(half(f), f).map_err(err)? } Ok(()) }
 }
 /// The steps of the work and their time: this makes the progress bar and "About 2 minutes remaining".
