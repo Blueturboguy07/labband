@@ -46,10 +46,13 @@ impl Lab {
         }).collect()
     }
     pub(crate) fn back(&self, re: &mut [f32], im: &mut [f32]) { self.fft(im, re) }
-    pub(crate) fn count(c: &Clip) -> usize { (c.frames() + N - HOP).div_ceil(HOP) }
-    pub(crate) fn load(&self, c: &Clip, i: usize, re: &mut [f32], im: &mut [f32]) {
+    pub(crate) fn count(c: &Clip) -> usize { Self::windows(c.frames()) }
+    pub(crate) fn windows(frames: usize) -> usize { (frames + N - HOP).div_ceil(HOP) }
+    fn load(&self, c: &Clip, i: usize, re: &mut [f32], im: &mut [f32]) { self.hear(c.stereo, |k| c.at(k), i, re, im) }
+    /// Window `i` of the sound that `at` gives.
+    pub(crate) fn hear(&self, stereo: bool, at: impl Fn(i64) -> [f32; 2], i: usize, re: &mut [f32], im: &mut [f32]) {
         let from = i as i64 * HOP as i64 - (N - HOP) as i64;
-        for k in 0..N { let s = c.at(from + k as i64); re[k] = s[0] * self.fade[k]; im[k] = if c.stereo { s[1] * self.fade[k] } else { 0.0 } }
+        for k in 0..N { let s = at(from + k as i64); re[k] = s[0] * self.fade[k]; im[k] = if stereo { s[1] * self.fade[k] } else { 0.0 } }
         self.fft(re, im);
     }
     /// Strength of every tone, both channels together.

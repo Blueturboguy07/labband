@@ -1,4 +1,5 @@
 //! Studio core: many tracks of sound, notes and drums with effects, recording, live playing and export. Shared by the iPhone and the Android app.
+pub mod apart;
 pub mod audio;
 pub mod bits;
 pub mod bring;
@@ -21,6 +22,7 @@ pub mod sampler;
 pub mod song;
 pub mod split;
 pub mod synth;
+pub mod unet;
 pub mod wav;
 
 pub use control::Engine;

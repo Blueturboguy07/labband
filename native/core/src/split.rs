@@ -1,8 +1,10 @@
 //! Takes a song apart: voice, drums, bass and instruments. It runs on the phone and needs no trained model.
+//! Since the trained nets are in the app (unet.rs, apart.rs), this engine makes the small parts inside of their stems. It makes all parts when the nets cannot work.
 //! It listens for what repeats (the band), what holds a tone, what hits, what stands in the middle, and follows the melody of the singer.
 //! All stems together are the song again, sample by sample.
 use crate::lab::{scale, Lab, BIN, HALF, HOP, N};
 use crate::synth::Clip;
+use std::sync::Arc;
 
 const BINS: usize = HALF + 1;
 /// Windows of one step (16 s) and what it hears before and after them.
@@ -55,17 +57,19 @@ fn below(f: f32, edge: f32, steep: i32) -> f32 { 1.0 / (1.0 + (f / edge).powi(st
 #[derive(Clone, Copy, Debug)]
 pub struct Tune(pub [f32; 16]);
 impl Default for Tune { fn default() -> Self { Self([0.48, 0.19, 0.66, 0.87, 0.3, 0.1, 0.73, 1.73, 0.47, 0.71, 1.82, 216.0, 310.0, 0.44, 1.0, 0.27]) } }
-pub struct Splitter { pub tune: Tune, lab: Lab, c: Clip, stems: Vec<Vec<Part>>, tails: Vec<Vec<f32>>, at: usize, count: usize, sent: usize, mono: bool, sung: Vec<f32> }
+pub struct Splitter { pub tune: Tune, lab: Lab, c: Arc<Clip>, /** The part of the sound that it takes apart: first sample and length. */ from: i64, frames: usize, stems: Vec<Vec<Part>>, tails: Vec<Vec<f32>>, at: usize, count: usize, sent: usize, mono: bool, sung: Vec<f32> }
 impl Splitter {
-    pub fn new(c: Clip, stems: Vec<Vec<Part>>) -> Self {
-        let count = Lab::count(&c);
+    pub fn new(c: Clip, stems: Vec<Vec<Part>>) -> Self { let n = c.frames(); Self::part_of(c.into(), 0, n, stems) }
+    pub fn part_of(c: Arc<Clip>, from: i64, frames: usize, stems: Vec<Vec<Part>>) -> Self {
+        let count = Lab::windows(frames);
         // A stereo file with the same sound on both sides says nothing about the middle.
         let (mut s, mut m) = (0.0f64, 1e-9f64);
-        if c.stereo { for f in c.audio.chunks_exact(2).step_by(7) { s += ((f[0] - f[1]) as f64).powi(2); m += ((f[0] + f[1]) as f64).powi(2) } }
+        if c.stereo { for i in (0..frames).step_by(7) { let f = c.at(from + i as i64); s += ((f[0] - f[1]) as f64).powi(2); m += ((f[0] + f[1]) as f64).powi(2) } }
         let tails = vec![vec![]; stems.len()];
-        Self { tune: Tune::default(), lab: Lab::new(), mono: s / m < 0.002, count, stems, tails, at: 0, sent: 0, c,
+        Self { tune: Tune::default(), lab: Lab::new(), mono: s / m < 0.002, count, stems, tails, at: 0, sent: 0, c, from, frames,
             sung: (0..BINS).map(|k| (1.0 - below(hz(k), 130.0, 8)) * below(hz(k), 13_000.0, 6)).collect() }
     }
+    fn sound(&self, i: i64) -> [f32; 2] { if (0..self.frames as i64).contains(&i) { self.c.at(self.from + i) } else { [0.0; 2] } }
     pub fn part(&self) -> f32 { self.at as f32 / self.count.max(1) as f32 }
     pub fn done(&self) -> bool { self.at >= self.count }
     /// Works on the next 16 s. Gives the new samples of every stem.
@@ -79,7 +83,7 @@ impl Splitter {
         let mut mid = vec![1.0f32; if self.mono { 0 } else { n * BINS }];
         for f in 0..n {
             let (r, i) = (&mut re[f * N..][..N], &mut im[f * N..][..N]);
-            self.lab.load(&self.c, a + f, r, i);
+            self.lab.hear(self.c.stereo, |k| self.sound(k), a + f, r, i);
             Lab::power(r, i, &mut m[f * BINS..][..BINS]);
             if !self.mono { for k in 0..BINS {
                 let j = (N - k) % N;
@@ -110,9 +114,9 @@ impl Splitter {
         // Window t starts at t * HOP - (N - HOP), so a step has finished this many samples of the song.
         let skip = if from == 0 { N - HOP } else { 0 };
         let whole = (to - from) * HOP;
-        let end = if to == self.count { self.c.frames() - self.sent } else { whole - skip };
+        let end = if to == self.count { self.frames - self.sent } else { whole - skip };
         let mut song = vec![];
-        for i in 0..end { let s = self.c.at((self.sent + i) as i64); song.push(s[0]); if ch == 2 { song.push(s[1]) } }
+        for i in 0..end { let s = self.sound((self.sent + i) as i64); song.push(s[0]); if ch == 2 { song.push(s[1]) } }
         for (s, buf) in out.iter_mut().enumerate() {
             self.tails[s] = buf[whole * ch..].to_vec();
             let part = buf[skip * ch..(skip + end) * ch].to_vec();
