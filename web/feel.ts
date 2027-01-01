@@ -93,6 +93,21 @@ export function useTwice() {
   }
 }
 
+/** Only the first finger on the screen makes a click. A tap of another finger (the first one holds a key) runs this. */
+export function otherTap(e: Down & { isPrimary?: boolean }, run: (m: PointerEvent) => void) {
+  if (e.isPrimary !== false) return
+  const { clientX: x, clientY: y, pointerId } = e
+  let still = true
+  const near = (m: PointerEvent) => { if (m.pointerId === pointerId && Math.hypot(m.clientX - x, m.clientY - y) >= SLOP) still = false }
+  const up = (m: PointerEvent) => {
+    if (m.pointerId !== pointerId) return
+    near(m)
+    window.removeEventListener('pointermove', near); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up)
+    if (still && m.type === 'pointerup') run(m)
+  }
+  window.addEventListener('pointermove', near); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
+}
+
 /** Runs after a still finger of 400 ms. A hold that opens a menu gives the strong click; `quiet` gives none. */
 export function hold(e: Down, run: () => void, quiet = false) {
   const { clientX: x, clientY: y, pointerId } = e

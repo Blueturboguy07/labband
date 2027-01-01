@@ -590,6 +590,22 @@ await check('the Velocity slider: softer notes, and nothing changes while it is 
   Object.assign(engine, was); put(false, 1); project.set({ transport: 'stopped' })
 })
 
+// One hand turns a knob and the other one moves a slider: the slider ended the undo step of the knob, and each move after it was a step of its own.
+await check('two hands on two controls are one undo step, and a second finger can tap two times', async () => {
+  const { Knob, Slider } = await vite.ssrLoadModule('/ui/index.tsx'), { gesture } = store, steps = () => project.get().past.length, node = { getBoundingClientRect: () => ({ left: 0, width: 200 }) }
+  start(); project.set({ past: [] }); let value = .5
+  const turn = (v: number) => song.setData(track().id, { cut: v }), slide = (v: number) => { value = v; song.setData(track().id, { amount: v }) }
+  const knob = all(open(() => Knob({ label: 'Cut', value: .5, onChange: turn })).draw()).find(e => e.type === 'svg'), line = open(() => Slider({ label: 'Amount', value, start: 1, onChange: slide })).draw()
+  const down = (e: any, id: number, x: number, time: number) => e.props.onPointerDown(finger('pointerdown', id, x, time, { stopPropagation: none, currentTarget: node, isPrimary: id === 1 })), up = (id: number, y: number) => page.dispatchEvent(finger('pointermove', id, 0, 0, { clientY: y }))
+  down(knob, 1, 0, 0); up(1, -20); up(1, -30); down(line, 2, 20, 10); send('move', 2, 60, 20); send('move', 2, 100, 30); send('up', 2, 100, 40); up(1, -40); up(1, -50); up(1, -60); send('up', 1, 0, 60)
+  is.deepEqual([steps(), value, (track().data as any).cut], [1, .5, 1]); undo(); is.deepEqual([(track().data as any).cut, (track().data as any).amount], [undefined, undefined])
+  // The next turn is a step of its own, also when the phone lost the end of a finger before.
+  gesture.start(); gesture.clear(); for (const id of [3, 4]) { down(knob, id, 0, 0); up(id, -20); up(id, -40); send('up', id, 0, 50) } is.equal(steps(), 2)
+  // The first finger holds a key. The browser makes no click for the second one.
+  const before = steps(); for (const time of [1000, 1120]) { down(line, 2, 90, time); send('up', 2, 90, time + 40) } is.deepEqual([value, steps()], [1, before + 1])
+  for (const time of [3000, 3120]) { down(line, 1, 90, time); send('up', 1, 90, time + 40) } is.equal(steps(), before + 1, 'the first finger has its click')
+})
+
 await vite.close()
 is.equal(red, 0, `${red} red`)
 console.log('fingers: ok')

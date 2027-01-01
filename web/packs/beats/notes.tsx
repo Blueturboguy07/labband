@@ -227,11 +227,11 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
     hold(e, () => { if (at.x >= SIDE && f.size < 2) choose(e, hit) }, true)
     if (!hit) return pan(e)
     const end = (hit.r.start / beat + hit.n.t + hit.n.d) * v.wide - v.x + SIDE, size = at.x > end - Math.max(0, Math.min(END, hit.n.d * v.wide - END)), from = new Set(sel.has(hit.n) ? sel : [hit.n]), first = new Map([...from].map(n => [n, n]))
-    let now = from, pitch = hit.n.m
+    let now = from, pitch = hit.n.m, live = false
     /** All chosen notes go by the way of the one under the finger. Each on its own line, short notes fell together on one beat when the grid is wide. Less than half a step is no way: a drag up or down keeps the time. */
     const grab = hit.r.start / beat + hit.n.t + (size ? hit.n.d : 0), way = (b: number) => !p.snap ? b : Math.abs(b) < step / 2 ? 0 : snap(grab + b) - grab
     const off = drag(e, {
-      start: () => { gesture.start(); setBox(null); setTool(null) },
+      start: () => { live = true; gesture.start(); setBox(null); setTool(null) },
       move: (dx, dy) => {
         const db = way(dx / v.wide), dm = -Math.round(dy / ROW), old = first, next = new Map<Note, Note>()
         now = change(now, n => {
@@ -242,10 +242,10 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
         if (sel.has(hit.n)) setSel(now)
         const m = Math.max(low, Math.min(high, hit.n.m + dm)); if (!size && m !== pitch) hear(pitch = m)
       },
-      end: () => { const all = settle(now); gesture.end(); if (all !== now && sel.has(hit.n)) setSel(all); if (size) kept.set({ length: [...all][0]?.d ?? .25 }) },
+      end: () => { const all = settle(now); gesture.end(); live = false; if (all !== now && sel.has(hit.n)) setSel(all); if (size) kept.set({ length: [...all][0]?.d ?? .25 }) },
     })
     // A second finger zooms. It puts the note back.
-    letDrag.current = () => { off(); if (now !== from) { gesture.drop(); setSel(sel) } }
+    letDrag.current = () => { off(); if (live) gesture.drop(); live = false; if (now !== from) setSel(sel) }
   }
 
   const span = root.current?.clientWidth ?? window.innerWidth, left = page * (span - SIDE) / scale, right = left + 2.2 * span / scale, firstBeat = Math.floor(left / beat), list = [...sel]

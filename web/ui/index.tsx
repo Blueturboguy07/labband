@@ -3,13 +3,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { createPortal } from 'react-dom'
 import { Capacitor } from '@capacitor/core'
 import { Icon, type IconName } from './icons'
-import { IN, OUT, SLOP, drag, haptic, hold, lastTap, letGo, muteClick, repeat, still, useBack, useMotion, useTwice } from '../feel'
+import { IN, OUT, SLOP, drag, haptic, hold, lastTap, letGo, muteClick, otherTap, repeat, still, useBack, useMotion, useTwice } from '../feel'
 import { gesture } from '../store'
 import { openReport } from '../report'
 import './ui.css'
 import { t } from '../lang'
 import { useTurned, useWide, view } from '../wide'
 export { Icon, Solid, type IconName } from './icons'
+
+window.addEventListener('pointerdown', e => { if (e.isPrimary) gesture.clear() }, true)
 
 export function TopBar({ tabs, tab, onTab, onExit, onSave }: { tabs: { id: string; label: string; icon: IconName }[]; tab: string; onTab: (id: string) => void; onExit: () => void; onSave: () => void }) {
   return <header className="topbar">
@@ -83,7 +85,7 @@ export function Toggle({ label, checked, disabled, small, onChange }: { label: s
 export function Repeat({ run, children, ...rest }: { run: () => void; children: ReactNode } & Omit<React.ComponentProps<'button'>, 'onClick'>) {
   const now = useRef(run)
   now.current = run
-  return <button {...rest} onPointerDown={e => { if (e.button) return; gesture.start(); repeat(() => now.current()); window.addEventListener('pointerup', gesture.end, { once: true }) }}
+  return <button {...rest} onPointerDown={e => { if (e.button) return; gesture.start(); repeat(() => now.current()); const end = () => { gesture.end(); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end) }; window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end) }}
     onClick={e => { if (!e.detail) run() }}>{children}</button>
 }
 
@@ -107,19 +109,23 @@ export function Slider({ label, value, onChange, style, tip, showTip, tap, start
     e.stopPropagation()
     const node = e.currentTarget
     twice.down(e)
+    otherTap(e, m => tapped(node, m))
     drag(e, {
       axis: free ? undefined : 'x', start: () => { gesture.start(); setHeld(true) },
       move: (_, __, m) => to(node, m.clientX),
       end: () => { gesture.end(); setHeld(false) },
     })
   }
-  return <div className={`slider ${held ? 'held' : ''} ${className}`} role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuetext={tip} style={style} tabIndex={step && 0} onKeyDown={step ? e => { const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (by) { e.preventDefault(); onChange(Math.min(1, Math.max(0, +(value + by * step).toFixed(3)))) } } : undefined} onPointerDown={down} onClick={e => {
-    if (tap) e.stopPropagation()
+  const tapped = (node: HTMLElement, e: { timeStamp: number; clientX: number }) => {
     if (twice.tap(e) && start !== undefined) {
       if (tap) gesture.join() // the first tap made a step already
       onChange(start)
       gesture.end()
-    } else if (tap) to(e.currentTarget, e.clientX)
+    } else if (tap) to(node, e.clientX)
+  }
+  return <div className={`slider ${held ? 'held' : ''} ${className}`} role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuetext={tip} style={style} tabIndex={step && 0} onKeyDown={step ? e => { const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (by) { e.preventDefault(); onChange(Math.min(1, Math.max(0, +(value + by * step).toFixed(3)))) } } : undefined} onPointerDown={down} onClick={e => {
+    if (tap) e.stopPropagation()
+    tapped(e.currentTarget, e)
   }}>
     {tip && (held || showTip) && <span className="tip" style={{ left: `${value * 100}%` }}>{tip}</span>}
     <i style={{ width: `${value * 100}%` }} /><b style={{ left: `${value * 100}%` }} />
@@ -136,6 +142,7 @@ export function Knob({ label, value, start = .5, size = 24, ticks = 0, arc, dots
     const from = value, y = e.clientY, id = e.pointerId
     let lost = 0
     twice.down(e)
+    otherTap(e, m => { if (twice.tap(m)) onChange(start) })
     if (onHold) hold(e, () => { letGo(id); onHold() })
     drag(e, {
       axis: 'y', slop: way && 10, start: m => { if (way) lost = m.clientY - y; gesture.start(); setHeld(true) },
