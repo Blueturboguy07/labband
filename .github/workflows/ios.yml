@@ -22,7 +22,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: IPA, target: aarch64-apple-ios, run: scripts/ios-ipa.sh --release, artifact: release-ipa, files: 'build/LabBand-*.ipa' }
           - { name: Simulator test, target: aarch64-apple-ios-sim, run: scripts/ios-simulator-test.sh, artifact: ios-simulator, files: 'build/simulator' }
     steps:
       - uses: actions/checkout@v7
