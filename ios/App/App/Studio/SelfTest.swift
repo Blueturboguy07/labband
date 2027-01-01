@@ -14,7 +14,7 @@ final class SelfTestController: CAPBridgeViewController {
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-\(UUID().uuidString)")
     private lazy var plugin: StudioPlugin = {
         let audio = StudioAudio(projectURL: folder.appendingPathComponent("project"))
-        audio.outputOnly = true
+        audio.outputOnly = Probe.mode != "mic" // ci only
         return StudioPlugin(audio: audio)
     }()
 
@@ -41,7 +41,7 @@ final class SelfTestController: CAPBridgeViewController {
         CAPLog.enableLogging = false
         Task {
             let test = SelfTest(folder: folder, plugin: plugin, web: webView!)
-            await test.run(midi, shots)
+            if let mode = Probe.mode { await test.probe(mode) } else { await test.run(midi, shots) }
             try? FileManager.default.removeItem(at: folder)
             print("SELFTEST \(test.failed == 0 ? "PASS" : "FAIL"): \(test.passed) passed, \(test.failed) failed")
             fflush(stdout)
@@ -324,6 +324,57 @@ final class SelfTest {
         try await sheets(beat)
         print("     state: \(Self.object(restarted)["state"] ?? "")")
         print("     streams: \(try await js("return JSON.stringify(window.log.stream)"))")
+    }
+
+    /// ci only: two trips behind another app. Every thread writes when it lives.
+    func probe(_ mode: String) async {
+        do {
+            for _ in 0..<240 {
+                if (try? await js("return window.Capacitor ? 'yes' : ''")) == "yes" { break }
+                try await Task.sleep(nanoseconds: 500_000_000)
+            }
+            _ = try await js("window.cmd = async c => JSON.parse((await Capacitor.Plugins.Studio.command({json: JSON.stringify(c)})).reply); window.card = []; await Capacitor.Plugins.Studio.addListener('card', d => card.push(d)); return ''")
+            print("PROBE start: \(String(try await js("return JSON.stringify(await Capacitor.Plugins.Studio.start({mic: true}))").prefix(90)))")
+            print("PROBE facts: \(try await js("return (await Capacitor.Plugins.Studio.facts()).text"))")
+            let long = StudioAudio.json(["cmd": "session.set", "song": Self.song([Self.track("a", [:])], 600)])
+            _ = try await js("await cmd(\(long)); await Capacitor.Plugins.Studio.card({title: 'My song'}); return JSON.stringify(await cmd({cmd: 'transport.play', at: 0}))")
+            final class Beats { let lock = NSLock(); var main = 0.0, mainGap = 0.0, mainBeats = 0, queue = 0.0, queueGap = 0.0, log = 0.0, logGap = 0.0, text = "", state = "", left = 0.0, place = 0.0, asked = false, stop = false }
+            let b = Beats(), app = UIApplication.shared, audio = plugin.audio
+            func now() -> Double { ProcessInfo.processInfo.systemUptime }
+            func beat() {
+                let t = now()
+                b.lock.withLock { if b.main > 0 { b.mainGap = max(b.mainGap, t - b.main) }; b.main = t; b.mainBeats += 1; b.state = ["active", "inactive", "background"][app.applicationState.rawValue]; b.left = app.applicationState == .background ? min(app.backgroundTimeRemaining, 9999) : -1 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { if !b.lock.withLock({ b.stop }) { beat() } }
+            }
+            beat()
+            Thread {
+                while !b.lock.withLock({ b.stop }) {
+                    let t = ProcessInfo.processInfo.systemUptime, calls = studio_io_probe(false)
+                    if !b.lock.withLock({ let asked = b.asked; b.asked = true; return asked }) {
+                        audio.probe { text, place in b.lock.withLock { let t = ProcessInfo.processInfo.systemUptime; if b.queue > 0 { b.queueGap = max(b.queueGap, t - b.queue) }; (b.queue, b.text, b.place, b.asked) = (t, text, place, false) } }
+                    }
+                    Probe.write(b.lock.withLock { if b.log > 0 { b.logGap = max(b.logGap, t - b.log) }; b.log = t; return String(format: "place %.2f calls %d callAgo %.2f queueAgo %.2f mainAgo %.2f %@ left %.1f %@", b.place, Int(calls.calls), t - calls.last, t - b.queue, t - b.main, b.state, b.left, b.text) })
+                    Thread.sleep(forTimeInterval: 0.1)
+                }
+            }.start()
+            for trip in 1...2 {
+                try await Task.sleep(nanoseconds: 3_000_000_000)
+                print("AWAY"); fflush(stdout)
+                for _ in 0..<2400 where app.applicationState != .background { try await Task.sleep(nanoseconds: 50_000_000) }
+                _ = studio_io_probe(true)
+                let went = now(), from = b.lock.withLock { b.mainGap = 0; b.queueGap = 0; b.logGap = 0; return (b.place, b.mainBeats) }
+                while app.applicationState == .background { try await Task.sleep(nanoseconds: 50_000_000) }
+                let calls = studio_io_probe(false)
+                print(b.lock.withLock { String(format: "TRIP LabBand %@ %d: away %.1f s, sound moved %.1f s, longest quiet time: log thread %.2f, main thread %.2f, sound thread %.2f, sound queue %.2f, main beats %d, %@", mode, trip, now() - went, b.place - from.0, b.logGap, b.mainGap, calls.gap, b.queueGap, b.mainBeats - from.1, b.text) })
+                fflush(stdout)
+            }
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            print("PROBE card: \(try await js("return JSON.stringify(card)")), \(audio.nowPlaying.prefix(80))")
+            print("PROBE facts: \(try await js("return (await Capacitor.Plugins.Studio.facts()).text"))")
+            b.lock.withLock { b.stop = true }
+        } catch { print("PROBE error \(error)") }
+        print("END")
+        fflush(stdout)
     }
 
     /// Report b60a4c58: a song plays on behind another app. scripts/ios-simulator-test.sh opens one at the line AWAY, for 8 s. Nothing that plays = nothing stays.

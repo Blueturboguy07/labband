@@ -41,12 +41,28 @@ static int64_t heard(const StudioIO *io, const AudioTimeStamp *time, UInt32 fram
     return io->input ? now - (int64_t)frames * 1000000000 / 48000 - atomic_load_explicit(&io->input_latency, memory_order_relaxed) : now;
 }
 
+/* ci only */
+static _Atomic uint64_t probe_calls;
+static _Atomic double probe_last, probe_gap;
+static void probe(const StudioIO *io) {
+    double t = (double)mach_absolute_time() * io->ticks.numer / io->ticks.denom / 1e9, before = atomic_load(&probe_last);
+    if (before > 0 && t - before > atomic_load(&probe_gap)) atomic_store(&probe_gap, t - before);
+    atomic_store(&probe_last, t);
+    atomic_fetch_add(&probe_calls, 1);
+}
+StudioProbe studio_io_probe(bool reset) {
+    StudioProbe p = { atomic_load(&probe_calls), atomic_load(&probe_last), atomic_load(&probe_gap) };
+    if (reset) atomic_store(&probe_gap, 0.0);
+    return p;
+}
+
 /* Real-time thread: no lock, no allocation, no log. */
 static OSStatus render(void *context, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *time,
                        UInt32 bus, UInt32 frames, AudioBufferList *out) {
     (void)bus;
     (void)flags;
     StudioIO *io = context;
+    probe(io);
     float *output = out->mBuffers[0].mData;
     if (output == NULL) return noErr;
     if (frames > MAX_FRAMES || out->mBuffers[0].mDataByteSize < frames * 2 * sizeof(float)) {

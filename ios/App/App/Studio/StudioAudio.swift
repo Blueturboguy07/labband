@@ -2,6 +2,27 @@ import AVFoundation
 import MediaPlayer
 import UIKit
 
+/// ci only: the log of the trips behind another app.
+enum Probe {
+    static var mode: String? = CommandLine.arguments.firstIndex(of: "-probe").map { CommandLine.arguments[$0 + 1] }
+    private static let lock = NSLock()
+    private static let file: FileHandle? = {
+        guard let mode, let folder = ProcessInfo.processInfo.environment["PICTURES"] else { return nil }
+        let path = folder + "/probe-\(mode).txt"
+        FileManager.default.createFile(atPath: path, contents: nil)
+        return FileHandle(forWritingAtPath: path)
+    }()
+    static func write(_ text: String) {
+        guard mode != nil else { return }
+        lock.withLock { file?.write(Data(String(format: "%.3f ", Date().timeIntervalSince1970).appending(text + "\n").utf8)) }
+    }
+    static func time<T>(_ name: String, _ body: () throws -> T) rethrows -> T {
+        let began = Date()
+        do { let value = try body(); write("\(name) took \(Int(Date().timeIntervalSince(began) * 1000)) ms"); return value }
+        catch { write("\(name) FAILED after \(Int(Date().timeIntervalSince(began) * 1000)) ms: \(error)"); throw error }
+    }
+}
+
 /// Owns the sound core, the audio session and the audio unit.
 ///
 /// Two serial queues:
@@ -148,6 +169,8 @@ final class StudioAudio {
     #if DEBUG
     /// What the core says now, for the self test.
     var nowPlaying: String { audioQueue.sync { live } }
+    /// ci only: what the sound queue says, when it has time.
+    func probe(_ done: @escaping (String, Double) -> Void) { audioQueue.async { done("behind \(self.behind) unit \(self.io != nil) mic \(self.mic) timer \(self.timer != nil)", self.place) } }
     /// Play on a headset.
     func pressPlay() { audioQueue.sync { outside(true) } }
     #endif
@@ -155,10 +178,11 @@ final class StudioAudio {
 
     /// The app leaves the front. A song goes on, without the microphone. False: nothing plays.
     private func rest() -> Bool {
-        guard io != nil, plays(live), over < 90 else { return false }
+        guard io != nil, plays(live), over < 90 else { Probe.write("rest: nothing plays"); return false }
         behind = true
         hadMic = mic
-        if mic, !change(mic: false) { quit("background") }
+        if mic, !Probe.time("change(mic: false)", { change(mic: false) }) { quit("background") }
+        Probe.write("rest: the song goes on")
         return true
     }
 
@@ -177,6 +201,7 @@ final class StudioAudio {
 
     /// The sound behind another app ends, and the phone keeps nothing of it. `card`: it waits on the lock screen for Play.
     private func quit(_ reason: String, card: Bool = false) {
+        Probe.write("QUIT \(reason), fault \(fault)")
         onCard?(false, place)
         if let io { studio_io_soften(io) }
         if io == nil { runOwn(#"{"cmd":"transport.stop"}"#); onStream?(false, reason) } else { close(reason: reason) }
@@ -413,6 +438,7 @@ final class StudioAudio {
             try prepareSession()
         } catch {
             NSLog("Studio: session failed: %@", "\(error)")
+            Probe.write("SESSION FAILED \(error)")
             fault = "session \((error as NSError).code)"
             return false
         }
@@ -421,13 +447,15 @@ final class StudioAudio {
         let count = channel == 1 ? 1 : channels
         guard let unit = studio_io_create(engine, mic, UInt32(count), Int32(channel), &status) else {
             NSLog("Studio: audio unit failed: %d", status)
+            Probe.write("UNIT FAILED \(status)")
             fault = "unit \(status)"
             return false
         }
         if rise { studio_io_rise(unit) }
-        status = studio_io_start(unit)
+        status = Probe.time("unit start") { studio_io_start(unit) }
         guard status == noErr else {
             NSLog("Studio: audio unit did not start: %d", status)
+            Probe.write("START FAILED \(status)")
             fault = "start \(status)"
             studio_io_destroy(unit)
             return false
@@ -472,29 +500,32 @@ final class StudioAudio {
         let session = AVAudioSession.sharedInstance()
         #if DEBUG
         if outputOnly {
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try session.setActive(true)
-            return
+            // ci only: "play" and "mic" use the session of the product.
+            if Probe.mode == nil || Probe.mode == "mix" {
+                try Probe.time("setCategory mix") { try session.setCategory(.playback, mode: .default, options: [.mixWithOthers]) }
+                try Probe.time("setActive mix") { try session.setActive(true) }
+                return
+            }
         }
         #endif
         if !mic {
             // Only listening: other apps go quiet, and the silent switch does not stop the music.
-            try session.setCategory(.playback, mode: .default)
+            try Probe.time("setCategory playback") { try session.setCategory(.playback, mode: .default) }
             try session.setPreferredSampleRate(48_000)
             try session.setPreferredIOBufferDuration((safe ? 1024.0 : 256.0) / 48_000)
-            try session.setActive(true)
+            try Probe.time("setActive playback") { try session.setActive(true) }
             return
         }
         // Not `measurement`: that mode has no mic gain and no speaker boost, so takes and playback are far too quiet.
         // RemoteIO in the default mode has no echo cancel, so music that plays along stays clean.
         // No Bluetooth mic (HFP): it is telephone quality and has a long delay. Bluetooth output (A2DP) stays possible.
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+        try Probe.time("setCategory playAndRecord") { try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP]) }
         try session.setPreferredSampleRate(48_000)
         try session.setPreferredIOBufferDuration((safe ? 1024.0 : 128.0) / 48_000)
         // These are wishes. The stream also works without them.
         try? session.setPrefersNoInterruptionsFromSystemAlerts(true)
         if #available(iOS 17.0, *) { try? session.setPrefersInterruptionOnRouteDisconnect(false) }
-        try session.setActive(true)
+        try Probe.time("setActive playAndRecord") { try session.setActive(true) }
         try? session.setPreferredInput(Self.chosenInput)
         // Only for a person who chose stereo, or who goes back to mono. For all others the phone chooses its microphone, as always.
         if let used, let sides, channel < 0 {
@@ -570,6 +601,7 @@ final class StudioAudio {
         stillTicks += 1
         guard stillTicks >= 45 else { return } // 1.5 s without a callback: the stream is dead
         NSLog("Studio: the stream is dead")
+        Probe.write("DEAD STREAM")
         fault = "dead stream"
         deadRestarts += 1
         if behind { stillTicks = 0; if deadRestarts > 3 || !change(mic: false) { quit("background") }; return }
@@ -595,6 +627,11 @@ final class StudioAudio {
                 self.audioQueue.async { body(self, note) }
             }
         }
+        if Probe.mode != nil {
+            for name in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification, UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification, AVAudioSession.interruptionNotification, AVAudioSession.routeChangeNotification, AVAudioSession.mediaServicesWereLostNotification, AVAudioSession.mediaServicesWereResetNotification] {
+                center.addObserver(forName: name, object: nil, queue: nil) { Probe.write("NOTICE \($0.name.rawValue) \($0.userInfo ?? [:])".replacingOccurrences(of: "\n", with: " ")) }
+            }
+        }
         on(AVAudioSession.interruptionNotification) { $0.interruption($1) }
         on(AVAudioSession.routeChangeNotification) { $0.routeChange($1) }
         on(AVAudioSession.mediaServicesWereLostNotification) { audio, _ in if audio.behind { audio.quit("media_services_lost") } else { audio.close(reason: "media_services_lost") } }
@@ -604,7 +641,7 @@ final class StudioAudio {
             if !audio.shown { audio.show(playing: nil) } // the song stands still, and the page has the button Play
             if audio.behind {
                 audio.behind = false
-                if audio.hadMic { audio.hadMic = false; _ = audio.change(mic: true) }
+                if audio.hadMic { audio.hadMic = false; Probe.write("back in the front: \(Probe.time("change(mic: true)", { audio.change(mic: true) }))") }
             }
             // Also covers an interruption whose end the system never reported.
             audio.restart(reason: "foreground")
@@ -651,11 +688,13 @@ final class StudioAudio {
         var task = UIBackgroundTaskIdentifier.invalid
         let finish = {
             DispatchQueue.main.async {
+                Probe.write("endBackgroundTask, left \(min(app.backgroundTimeRemaining, 9999))")
                 if task != .invalid { app.endBackgroundTask(task) }
                 task = .invalid
             }
         }
-        task = app.beginBackgroundTask(withName: "studio.stop") { finish() }
+        task = app.beginBackgroundTask(withName: "studio.stop") { Probe.write("the background task expires"); finish() }
+        Probe.write("beginBackgroundTask \(task.rawValue)")
         audioQueue.async {
             self.inBackground = true
             if self.rest() { return finish() }

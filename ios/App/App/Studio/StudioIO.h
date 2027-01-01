@@ -29,4 +29,7 @@ UInt32 studio_io_channels(const StudioIO * _Nonnull io);
 uint64_t studio_io_callbacks(const StudioIO * _Nonnull io);
 /* The last error of the input pull, 0 when the input is good. */
 OSStatus studio_io_input_error(const StudioIO * _Nonnull io);
+/* ci only: numbers of the callback over all units */
+typedef struct { uint64_t calls; double last, gap; } StudioProbe;
+StudioProbe studio_io_probe(bool reset);
 #endif
