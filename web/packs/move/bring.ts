@@ -186,6 +186,8 @@ function rename(id: string) {
   })
 }
 
+/** A name without the words for the kind of file: "Loop MIDI.mid" has the notes of "Loop.wav". */
+const of = (title: string) => plain(title.replace(/\b(midi|notes?|audio|wave?|stem)\b/gi, ' '))
 /** Finds the finished song among the files, the level of each track in it, and the tempo. */
 async function check(id: string) {
   const s = find(id)!, ok = s.rows.filter(r => r.state === 'ok'), sounds = ok.filter(r => r.kind === 'sound' && r.parts.length)
@@ -202,8 +204,12 @@ async function check(id: string) {
       } else state = 'other'
     }
   }
-  if (!mix && sounds.length > 1) { mix = sounds.find(r => doneSong(r.name) || MIX.test(r.title) || s.name && plain(bare(r.name)) === plain(s.name)); if (mix) state = 'other' }
-  patch(id, s => ({ ...s, mix: mix?.id ?? null, check: state, rows: s.rows.map(r => ({ ...r, muted: r.id === mix?.id || r.kind === 'notes' && sounds.length > 0 })) }))
+  const song = (r: Row) => !!doneSong(r.name) || MIX.test(r.title) || !!s.name && plain(bare(r.name)) === plain(s.name)
+  if (!mix && sounds.length > 1) { mix = sounds.find(song); if (mix) state = 'other' }
+  // Notes are silent when a sound here plays them already: a track with their name, the whole song in one sound, or tracks that make the whole mix.
+  const heard = sounds.filter(r => r !== mix), names = new Set(heard.map(r => of(r.title)).filter(Boolean)), whole = state === 'same' || state === 'levels' || heard.some(song)
+  const here = (r: Row) => heard.length > 0 && (whole || heard.length === 1 && !of(r.title) || [r.title, ...r.lines.map(l => l.name)].some(n => names.has(of(n))))
+  patch(id, s => ({ ...s, mix: mix?.id ?? null, check: state, rows: s.rows.map(r => ({ ...r, muted: r.id === mix?.id || r.kind === 'notes' && here(r) })) }))
   if (s.from !== 'hand') {
     const midi = ok.find(r => r.kind === 'notes' && r.bpm), acid = ok.find(r => r.bpm), named = [s.name, ...s.rows.map(r => r.name)].map(tempoIn).find(Boolean)
     const known = midi ?? acid, beat = midi ? { beats: midi.beats!, note: midi.note! } : {}
