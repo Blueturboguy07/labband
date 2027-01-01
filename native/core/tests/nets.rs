@@ -33,3 +33,16 @@ fn each_net_says_the_same_as_the_script() {
         assert!(worst < 2e-5 && one == 0.0 && plain < 1e-4);
     }
 }
+/// `cargo test --release --test nets -- --ignored --nocapture times`: one part of 5.5 s in one net.
+#[test]
+#[ignore]
+fn times() {
+    let (x, stop) = (example().repeat(4), AtomicBool::new(false)); // the order of the windows says nothing about the time
+    let begin = std::time::Instant::now();
+    let net = Net::open(&source("voice")).unwrap();
+    println!("a net opens in {:.0} ms", begin.elapsed().as_secs_f64() * 1000.0);
+    for (threads, plain) in [(1, false), (2, false), (4, false), (1, true), (4, true)] {
+        let best = (0..5).map(|_| { let t = std::time::Instant::now(); net.run(&x, &Hands { threads, stop: &stop, plain }); t.elapsed().as_secs_f64() }).fold(f64::MAX, f64::min);
+        println!("{threads} threads{}: {:.0} ms for 5.5 s; 3 minutes in 4 nets: {:.1} s", if plain { ", plain loop" } else { "" }, best * 1000.0, best * 4.0 * 33.0);
+    }
+}

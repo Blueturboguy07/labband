@@ -57,7 +57,7 @@ fn below(f: f32, edge: f32, steep: i32) -> f32 { 1.0 / (1.0 + (f / edge).powi(st
 #[derive(Clone, Copy, Debug)]
 pub struct Tune(pub [f32; 16]);
 impl Default for Tune { fn default() -> Self { Self([0.48, 0.19, 0.66, 0.87, 0.3, 0.1, 0.73, 1.73, 0.47, 0.71, 1.82, 216.0, 310.0, 0.44, 1.0, 0.27]) } }
-pub struct Splitter { pub tune: Tune, lab: Lab, c: Arc<Clip>, /** The part of the sound that it takes apart: first sample and length. */ from: i64, frames: usize, stems: Vec<Vec<Part>>, tails: Vec<Vec<f32>>, at: usize, count: usize, sent: usize, mono: bool, sung: Vec<f32> }
+pub struct Splitter { pub tune: Tune, /** The sound has only instruments that play tones: no voice, no drums and no bass. */ pub played: bool, lab: Lab, c: Arc<Clip>, /** The part of the sound that it takes apart: first sample and length. */ from: i64, frames: usize, stems: Vec<Vec<Part>>, tails: Vec<Vec<f32>>, at: usize, count: usize, sent: usize, mono: bool, sung: Vec<f32> }
 impl Splitter {
     pub fn new(c: Clip, stems: Vec<Vec<Part>>) -> Self { let n = c.frames(); Self::part_of(c.into(), 0, n, stems) }
     pub fn part_of(c: Arc<Clip>, from: i64, frames: usize, stems: Vec<Vec<Part>>) -> Self {
@@ -66,7 +66,7 @@ impl Splitter {
         let (mut s, mut m) = (0.0f64, 1e-9f64);
         if c.stereo { for i in (0..frames).step_by(7) { let f = c.at(from + i as i64); s += ((f[0] - f[1]) as f64).powi(2); m += ((f[0] + f[1]) as f64).powi(2) } }
         let tails = vec![vec![]; stems.len()];
-        Self { tune: Tune::default(), lab: Lab::new(), mono: s / m < 0.002, count, stems, tails, at: 0, sent: 0, c, from, frames,
+        Self { tune: Tune::default(), played: false, lab: Lab::new(), mono: s / m < 0.002, count, stems, tails, at: 0, sent: 0, c, from, frames,
             sung: (0..BINS).map(|k| (1.0 - below(hz(k), 130.0, 8)) * below(hz(k), 13_000.0, 6)).collect() }
     }
     fn sound(&self, i: i64) -> [f32; 2] { if (0..self.frames as i64).contains(&i) { self.c.at(self.from + i) } else { [0.0; 2] } }
@@ -183,11 +183,12 @@ impl Splitter {
                 let hiss = new * (1.0 - comb[k]) * if hz(k) > 4500.0 { p[4] } else { p[5] } * (1.0 - p[6] * hit[i]);
                 let voice = (p[10] * self.sung[k] * c2 * sure[f] * tone.max(hiss)).clamp(0.0, 1.0);
                 let voice = voice.powf(p[7]);
+                let (voice, hit, low) = if self.played { (0.0, 0.0, 0.0) } else { (voice, hit[i], low[k]) };
                 let lead = if self.mono { comb[k] * 0.7 + 0.3 } else { ((c - 0.55) / 0.35).clamp(0.0, 1.0) };
                 out[Lead as usize][i] = voice * lead;
                 out[Back as usize][i] = voice * (1.0 - lead);
                 let rest = 1.0 - voice;
-                let d = rest * hit[i];
+                let d = rest * hit;
                 let (kick, cym) = (below(hz(k), 125.0, 6), 1.0 - below(hz(k), 5500.0 + 3500.0 * snare, 6));
                 let toms = (1.0 - kick - cym).max(0.0) * tom * below(hz(k), 420.0, 6);
                 let left = (1.0 - kick - cym - toms).max(0.0);
@@ -197,8 +198,8 @@ impl Splitter {
                 out[Snare as usize][i] = d * left * snare;
                 out[Hits as usize][i] = d * left * (1.0 - snare);
                 let t = rest - d;
-                out[Bass as usize][i] = t * low[k];
-                let t = t * (1.0 - low[k]);
+                out[Bass as usize][i] = t * low;
+                let t = t * (1.0 - low);
                 let held = { let s = (long[i] / x).min(1.0); s * s };
                 let side = if self.mono { 0.5 } else { ((1.0 - c) * 2.2).clamp(0.0, 1.0) };
                 out[Strings as usize][i] = t * held * 0.85;

@@ -14,7 +14,7 @@ pub const GRID: usize = 64;
 const MR: usize = if cfg!(target_arch = "aarch64") { 8 } else { 4 };
 const NR: usize = if cfg!(target_arch = "aarch64") { 12 } else if cfg!(target_arch = "x86_64") { 8 } else { 4 };
 /// So much of the depth stays in the fastest memory.
-const DEEP: usize = 384;
+const DEEP: usize = 256;
 
 /// Who works, and the sign to stop: a stopped net gives back numbers without a meaning.
 pub struct Hands<'a> { pub threads: usize, pub stop: &'a AtomicBool, /** For a test: the loop of the phones without NEON. */ pub plain: bool }
@@ -163,9 +163,10 @@ fn grid(p: &Map, weights: &[f32], l: &Layer, places: &[(usize, usize)], step: us
             for i in 0..l.inp { for (t, (ty, tx)) in places.iter().enumerate() {
                 let row = &p.v[(i * p.h + y * step + ty) * p.w + x * step + tx..];
                 let b = &mut b[(i * n + t) * NR..][..NR];
-                if step == 1 { b[..many].copy_from_slice(&row[..many]) }
-                else if many == NR { let row = &row[..NR * 2 - 1]; for j in 0..NR { b[j] = row[j * 2] } }
-                else { for j in 0..many { b[j] = row[j * 2] } }
+                // A whole group has a fixed length: then this is a few loads and no call.
+                if many < NR { for j in 0..many { b[j] = row[j * step] } }
+                else if step == 1 { let row = &row[..NR]; for j in 0..NR { b[j] = row[j] } }
+                else { let row = &row[..NR * 2 - 1]; for j in 0..NR { b[j] = row[j * 2] } }
             } }
             for (g, a) in acc.iter_mut().enumerate() { for (r, a) in a.iter_mut().enumerate() { *a = [l.bias.get(g * MR + r).copied().unwrap_or(0.0); NR] } }
             for d in (0..k).step_by(DEEP) { let e = DEEP.min(k - d); for (g, a) in acc.iter_mut().enumerate() {

@@ -82,7 +82,7 @@ fn half(f: &Path) -> PathBuf { f.with_extension("half") }
 fn open(names: &[String]) -> Option<(usize, Vec<&str>)> {
     let some = |of: &[&'static str]| -> Vec<&str> { of.iter().copied().filter(|n| names.iter().any(|m| m == n)).collect() };
     if !some(&["Lead Vocals", "Backing Vocals"]).is_empty() { return Some((VOICE, some(&["Backing Vocals", "Lead Vocals"]))) }
-    if !some(&["Kick", "Snare"]).is_empty() { return Some((DRUMS, some(&["Kick", "Snare", "Cymbals", "Toms", "Other Drums"]))) }
+    if !some(&["Kick", "Snare"]).is_empty() { return Some((DRUMS, some(&["Kick", "Snare", "Cymbals", "Toms", "Other Drums", "Others"]))) }
     if !some(&["Guitar", "Piano", "Strings"]).is_empty() { return Some((REST, some(&["Guitar", "Piano", "Strings", "Others"]))) }
     None
 }
@@ -206,8 +206,8 @@ fn with_nets(o: &Order, from: &[Source; 4], engine: Engine, guess: f32, desk: &D
         Some((net, _)) if *net != REST => vec![(*net, None)],
         _ => ["Vocals", "Drums", "Bass"].iter().enumerate().filter_map(|(net, name)| Some((net, Some(file(name)?)))).collect(),
     };
-    // And the stem that is the song without them.
-    let rest = if inside.as_ref().is_some_and(|i| i.0 == REST) { None } else { Some(file("Others").ok_or("no_split")?) };
+    let stem = inside.as_ref().map(|i| i.0);
+    let others = file("Others").ok_or("no_split")?;
     // The second engine needs for a part as long as one net on one thread.
     let mut clock = Clock { desk, begin: Instant::now(), done: 0.0, all: list.len() as f32 * (used as f32 + 0.3 + if inside.is_some() { hands.powf(0.8) * 0.8 } else { 0.0 }), guess };
     let (ear, ch) = (Ear::new(o), if o.clip.stereo { 2 } else { 1 });
@@ -249,22 +249,36 @@ fn with_nets(o: &Order, from: &[Source; 4], engine: Engine, guess: f32, desk: &D
             for (i, to) in song.chunks_exact_mut(ch).enumerate() { to.copy_from_slice(&o.clip.at(o.from + (sent + i) as i64)[..ch]) }
             let mut write = |w: Option<usize>, x: &[f32]| match w { Some(f) => files.all[f].write(x), None => put(x) };
             for (s, (_, to)) in sound.iter().zip(&made) { let s = &s[skip * ch..][..many * ch]; for (a, b) in song.iter_mut().zip(s) { *a -= b } write(*to, s)? }
-            write(rest, &song)?;
+            // What is left: the last stem, or the sound for the second engine. With single drums it is not complete yet.
+            if stem != Some(DRUMS) { write((stem != Some(REST)).then_some(others), &song)? }
             sent += many;
             clock.step(0.3 * block.len() as f32);
         }
         Ok(())
     };
-    let between = match &inside { None => nets(&mut |_| Ok(())).map(|_| None), Some(_) => { let mut why = Ok(()); Samples::nameless(&o.room, o.clip.stereo, |put| { why = nets(put); why.as_ref().map(|_| ()).map_err(|_| std::io::Error::other("")) }).ok_or(()).map(Some).map_err(|_| why.err().unwrap_or(std::io::ErrorKind::StorageFull.into())) } };
+    let between = if inside.is_none() { nets(&mut |_| Ok(())).map(|_| None) } else {
+        let mut why = Ok(());
+        let sound = Samples::nameless(&o.room, o.clip.stereo, |put| { why = nets(put); if why.is_ok() { Ok(()) } else { Err(std::io::Error::other("")) } });
+        // No sound and no reason: the disk did not take the end of the file.
+        why.and_then(|_| sound.ok_or(std::io::ErrorKind::StorageFull.into())).map(Some)
+    };
     if desk.stop.load(Relaxed) { return Ok(Some(())) }
     let between = match between { Ok(b) => b, Err(_) if lost => return Ok(None), Err(e) => return Err(err(e)) };
-    if let (Some(audio), Some((_, names))) = (between, inside) {
+    if let (Some(audio), Some((net, names))) = (between, inside) {
         let to: Vec<usize> = names.iter().filter_map(|n| file(n)).collect();
         let mut s = Splitter::part_of(Arc::new(Clip { audio, stereo: o.clip.stereo }), 0, o.frames, stems(&names));
-        let (start, mut before) = (clock.all - clock.done, 0.0);
+        s.played = net == REST;
+        let (start, mut before, mut sent) = (clock.all - clock.done, 0.0, 0);
         while !s.done() {
             if desk.stop.load(Relaxed) { return Ok(Some(())) }
-            for (new, f) in s.step().iter().zip(&to) { files.all[*f].write(new).map_err(err)? }
+            let mut new = s.step();
+            // What the drums do not take goes back to the other instruments.
+            if let (DRUMS, Some((left, drums))) = (net, new.split_last_mut()) {
+                for (i, to) in left.chunks_exact_mut(ch).enumerate() { to.copy_from_slice(&o.clip.at(o.from + (sent + i) as i64)[..ch]) }
+                for d in drums { for (a, b) in left.iter_mut().zip(d.iter()) { *a -= b } }
+                sent += left.len() / ch;
+            }
+            for (new, f) in new.iter().zip(&to) { files.all[*f].write(new).map_err(err)? }
             clock.step((s.part() - before) * start);
             before = s.part();
         }
