@@ -7,7 +7,7 @@ import { Line, type Loop } from './line'
 import { patternHits } from './midi'
 import { specOf } from './spec'
 import { flush } from './keep'
-import { device, ear, inputs, lookInputs, noMic, real, say } from './device'
+import { device, ear, inputs, lastSplit, lookInputs, noMic, real, say } from './device'
 import { back, during, isIphone, plugin, read, run, shareOut, type Incoming, type Live, type State } from './studio'
 
 const swing = (text: string) => Float32Array.from(atob(text), c => (c.charCodeAt(0) - 128) / 127)
@@ -303,14 +303,19 @@ class Phone implements Sound {
   merge(audio: object[], from: number, to: number, progress?: (part: number) => void) { return this.slow(run<{ clip: string; seconds: number; fadeIn: number; fadeOut: number }>('clip.merge', { audio, from, to }), progress) }
   /** The Splitter works on a thread of its own in the core (native/core/src/apart.rs). `id`: a split that is over cannot stop the next one. */
   async split(clip: string, how: { from: number; to: number; quiet?: boolean }, names: string[], progress: (part: number, left?: number) => void, alive: () => boolean) {
-    const { id } = (await run<{ id: number }>('split.start', { clip, ...how, stems: names })).result
-    for (;;) {
-      if (!alive()) { await run('split.stop', { id }); throw new Error('stopped') }
-      const now = (await run<{ part: number; left?: number | null; clips?: string[]; seconds?: number }>('split.step', { id })).result
-      progress(now.part, now.left ?? undefined)
-      if (now.clips) return { clips: now.clips, seconds: now.seconds! }
-      await new Promise(r => setTimeout(r, 100))
-    }
+    const began = Date.now()
+    let by = 'no engine', end = 'failed after'
+    try {
+      const { id } = (await run<{ id: number }>('split.start', { clip, ...how, stems: names })).result
+      for (;;) {
+        if (!alive()) { end = 'stopped after'; await run('split.stop', { id }); throw new Error('stopped') }
+        const now = (await run<{ part: number; left?: number | null; engine?: string; clips?: string[]; seconds?: number }>('split.step', { id })).result
+        by = now.engine || by
+        progress(now.part, now.left ?? undefined)
+        if (now.clips) { end = `${Math.round(now.seconds!)} s of sound in`; return { clips: now.clips, seconds: now.seconds! } }
+        await new Promise(r => setTimeout(r, 100))
+      }
+    } finally { lastSplit.text = `${by}, ${names.length} tracks, ${end} ${Math.round((Date.now() - began) / 1000)} s` }
   }
   async measure(clip: string) { return (await run<Look>('clip.measure', { clip })).result }
   mix(whole: true): Promise<Look>

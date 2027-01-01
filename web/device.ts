@@ -98,6 +98,8 @@ export const say = (e: unknown) => {
 }
 /** The newest problems by their code, for a bug report. */
 export const faults: string[] = []
+/** The last split: its engine, its time and its end, for a bug report. */
+export const lastSplit = { text: '' }
 /** Why there is no microphone. */
 export const noMic = () => new Error(device.get().fault ? 'mic_failed' : 'mic_denied')
 /** The headphones buttons and the switch in the settings. */
