@@ -10,7 +10,7 @@ const none = () => {}, page = new EventTarget(), box = new Map<string, string>()
 const padAt = (x: number) => ({ closest: (s: string) => s === '[data-pad]' && x >= 0 ? { dataset: { pad: String(Math.floor(x / 100)) } } : null })
 const on = { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), dispatchEvent: page.dispatchEvent.bind(page) }
 class Pointer extends Event { pointerId: number; constructor(type: string, how: { pointerId: number }) { super(type); this.pointerId = how.pointerId } }
-Object.assign(globalThis, on, { ResizeObserver: class { observe() {} disconnect() {} }, PointerEvent: Pointer, window: globalThis, devicePixelRatio: 2, innerWidth: 411, innerHeight: 800, location: { hash: '' }, document: { ...on, hidden: false, elementFromPoint: padAt, querySelector: () => ({ nodeType: 1, getBoundingClientRect: () => ({ width: 411 }) }) }, matchMedia: () => ({ matches: false, ...on }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
+Object.assign(globalThis, on, { ResizeObserver: class { observe() {} disconnect() {} }, PointerEvent: Pointer, window: globalThis, devicePixelRatio: 2, innerWidth: 411, innerHeight: 800, location: { hash: '' }, document: { ...on, hidden: false, elementFromPoint: padAt, querySelector: () => ({ nodeType: 1, getBoundingClientRect: () => ({ width: 411, top: 0, bottom: 800 }) }) }, matchMedia: () => ({ matches: false, ...on }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
 const [store, { engine }, song, view, pads] = await Promise.all(['/store.ts', '/engine.ts', '/packs/beats/song.ts', '/packs/beats/state.tsx', '/packs/beats/pads.tsx'].map(f => vite.ssrLoadModule(f))), { project, ui, shelf, undo } = store, { bx } = view
@@ -461,6 +461,26 @@ await check('a chosen region goes straight up to another track, and the list sta
   is.deepEqual(up(false), [true, true, true, 0], 'a region that is not chosen: the list scrolls')
   is.deepEqual(up(true, ['q']), [true, true, true, 0], 'many regions move only in time: the list scrolls')
   ui.set({ also: [] })
+})
+
+// A track below the screen needed a second drag, and a drag that began at the left edge moved the song (8.00 to 5.99 s).
+await check('a region that moves scrolls the list at its edges, and the song only when the finger goes to the side', async () => {
+  const { dragRegion } = await vite.ssrLoadModule('/screens/Timeline.tsx'), { clock } = store, doc = (globalThis as any).document, was = { querySelector: doc.querySelector, raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame, rect: (globalThis as any).DOMRect }
+  let frame: any = null, now = 0
+  const list = { scrollTop: 0, getBoundingClientRect: () => ({ top: 50, bottom: 450 }) }, frames = (n: number) => { for (let i = 0; i < n; i++) frame?.(now += 16) }
+  Object.assign(globalThis, { requestAnimationFrame: (f: any) => { frame = f; return 1 }, cancelAnimationFrame: () => { frame = null }, DOMRect: class { left = 0; right = 411; width = 411 } }); doc.querySelector = (s: string) => s === '.lanes' ? list : null
+  const go = (x0: number, y0: number, x: number, y: number, n = 60) => {
+    start(); for (let i = 0; i < 12; i++) store.addTrack(`T${i}`, 'voice'); const all = project.get().tracks.slice(-12); store.editTrack(all[2].id, { regions: [{ id: 'r', start: 8, dur: 4, wave: 'loud' }] })
+    project.set({ selectedRegion: 'r', past: [], snap: false }); ui.set({ also: [], zoom: 1 }); clock.set(12); list.scrollTop = 0; now = performance.now()
+    const at = Object.assign(new EventTarget(), { isConnected: true, closest: () => null })
+    dragRegion(finger('pointerdown', 1, x0, 0, { clientY: y0, isPrimary: true, target: at, stopPropagation: none }) as any, 'r', 'move', (y: number) => all[Math.floor((y - 50 + list.scrollTop) / 84)]?.id)
+    for (const part of [.5, 1]) page.dispatchEvent(finger('pointermove', 1, x0 + (x - x0) * part, 0, { clientY: y0 + (y - y0) * part })); frames(n); page.dispatchEvent(finger('pointerup', 1, x, 0, { clientY: y })); at.dispatchEvent(new Event('touchend'))
+    const i = all.findIndex(t => project.get().tracks.find((q: any) => q.id === t.id).regions.length); return [i, project.get().tracks.at(i - 12).regions[0].start, Math.round(list.scrollTop), clock.get(), project.get().past.length]
+  }
+  const far = go(300, 260, 300, 700); is.ok(far[2] > 150 && far[0] === Math.floor((399 + far[2]) / 84), `the lowest track on the screen: ${far}`); is.deepEqual([far[1], far[3], far[4]], [8, 12, 1])
+  is.deepEqual(go(300, 260, 300, 340), [3, 8, 0, 12, 1], 'not at an edge'); is.deepEqual(go(70, 260, 70, 150), [1, 8, 0, 12, 1], 'up at the left edge: the song stands still')
+  const side = go(70, 260, 50, 260); is.ok(side[3] < 12 && side[1] < 8, 'to the side: it still goes')
+  Object.assign(globalThis, { requestAnimationFrame: was.raf, cancelAnimationFrame: was.caf, DOMRect: was.rect }); doc.querySelector = was.querySelector
 })
 
 // Report 4f533c6d: a double tap on a region opens its big page. Report 1881c4bc: Save without a change.
