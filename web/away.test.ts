@@ -10,10 +10,11 @@ const state = { recording: false, monitor: false, notice: null, route: { name: '
 const said: string[] = []
 const calls: Record<string, (o: any) => Promise<unknown>> = { card: async o => { said.push(`card ${o.title} ${o.play}`) }, command: async ({ json }: { json: string }) => { const { cmd, name, text } = JSON.parse(json); if (/^transport/.test(cmd)) said.push(cmd); if (cmd === 'record.stop') await order.shift()?.(); if (name === 'session.json') session = text; return { reply: reply(cmd === 'take.recovered' ? back : null) } }, start: async () => ({ reply: reply(null), mic: true }), volume: async () => ({ volume: 1 }) }
 const order: (() => unknown)[] = []
+const frames: ((t: number) => void)[] = []
 let back: unknown = null, session = ''
 Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform: { name: 'android', plugins: {} }, Capacitor: {
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }] }],
-  nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: (_: string, _name: string, o: { eventName: string }, cb: (d: unknown) => void) => { hears[o.eventName] = cb; return '1' } }, document: { ...events, hidden: false, documentElement: {} }, requestAnimationFrame: () => 0, cancelAnimationFrame: none, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) }, sessionStorage: { getItem: () => null, setItem: none } })
+  nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: (_: string, _name: string, o: { eventName: string }, cb: (d: unknown) => void) => { hears[o.eventName] = cb; return '1' } }, document: { ...events, hidden: false, documentElement: {} }, requestAnimationFrame: (f: (t: number) => void) => { frames.push(f); return 0 }, cancelAnimationFrame: none, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) }, sessionStorage: { getItem: () => null, setItem: none } })
 console.warn = none
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 const [store, native, sound] = await Promise.all(['/store.ts', '/native.ts', '/engine.ts'].map(f => vite.ssrLoadModule(f))), { project, record, addTrack } = store
@@ -71,10 +72,16 @@ hears.card({ playing: false, at: 50 }); await wait(20)
 // Another language: the words change, the name of the song does not.
 const { speak } = await vite.ssrLoadModule('/lang/index.ts'); speak('es'); said.length = 0
 store.play(); await wait(50); is.equal(said[0], 'card Play Reproducir'); await store.stop(); speak('en')
-// The sound of a tool ends with the page, as before.
+// The sound of a tool ends with the page, as before. The button of a headset has no song while a tool is open.
 const deck = await vite.ssrLoadModule('/packs/tools/deck.ts'); said.length = 0
-await deck.enter(); deck.put(deck.fileSong({ clip: 'x', name: 'x', seconds: 5 })); deck.toggle(); await wait(50)
-is.equal(said[0], 'card undefined Play'); deck.leave()
+await deck.enter(); is.deepEqual(said, ['card undefined Play'])
+deck.put(deck.fileSong({ clip: 'x', name: 'x', seconds: 5 })); deck.toggle(); await wait(50)
+is.deepEqual(said, ['card undefined Play', 'card undefined Play', 'transport.play'])
+// The phone ends it (Home, a call). The line of the tool must not run on in the Studio.
+await wait(300)
+hears.live({ json: JSON.stringify({ position: 1, playing: false, recording: false, counting: 0, rounds: 0, input: 0, left: 0, right: 0, tuner: {}, progress: 0 }) })
+is.equal(deck.deck.get().playing, false); deck.leave()
+store.clock.set(3); frames.splice(0).forEach(f => f(performance.now() + 1000)); is.equal(store.clock.get(), 3, 'the line of the Studio stands')
 await vite.close()
 console.log('takes ok')
 process.exit(0)

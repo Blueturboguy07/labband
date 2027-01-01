@@ -132,8 +132,7 @@ class Phone implements Sound {
       if (this.changed()) await this.push()
       await this.loaded(wanted)
       if (!wanted()) return
-      const name = source() === project.get() ? t(own(project.get().name ?? 'Untitled')) : undefined
-      plugin.card({ title: name, play: t('Play'), pause: t('Pause'), close: t('Close'), song: t('Song') }).catch(() => {})
+      this.card(source() === project.get() ? t(own(project.get().name ?? 'Untitled')) : undefined)
       await run('transport.play', { at: due.at })
       if (!wanted()) return
       this.due = null
@@ -142,6 +141,9 @@ class Phone implements Sound {
     }
     start().catch(e => { if (wanted()) { this.due = null; tell(e); engine.tell().stopped() } })
   }
+  private card(title?: string) { plugin.card({ title, play: t('Play'), pause: t('Pause'), close: t('Close'), song: t('Song') }).catch(() => {}) }
+  /** Play on a headset means the song, and under a tool nobody sees it. So the phone has no song until the next Play of the page. */
+  guest() { this.card() }
   /** The song began or ended without the page: on the card of the phone, with a headset, or behind another app. The core did it already. */
   outside(playing: boolean, at: number) {
     const { transport } = project.get()
