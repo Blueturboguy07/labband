@@ -72,7 +72,7 @@ function Line({ song, r }: { song: Song; r: Row }) {
 /** `open`: the song that the tracks go into has its own tempo. */
 function Found({ song, open }: { song: Song; open: boolean }) {
   const [edit, setEdit] = useState<'' | 'name' | 'tempo'>(''), [name, setText] = useState(song.name), done = !song.rows.some(r => r.state === 'wait' || r.state === 'work')
-  const tracks = song.rows.filter(r => r.id !== song.mix && r.kind === 'sound').length || song.rows.length, mb = room(song) / 1e6
+  const tracks = song.rows.filter(r => r.id !== song.mix && r.kind === 'sound').length || song.rows.reduce((n, r) => n + (r.lines.length || 1), 0), mb = room(song) / 1e6
   // A MIDI track with no sound of its own plays on an instrument of LabBand, so it sounds different.
   const titles = (kind: Row['kind']) => song.rows.filter(r => r.kind === kind && r.state !== 'bad').map(r => r.title), notesOnly = done && pairs(titles('sound'), titles('notes')).includes(-1)
   const save = () => { if (name.trim()) setName(song.id, name.trim()); setEdit('') }
