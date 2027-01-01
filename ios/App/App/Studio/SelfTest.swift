@@ -1,5 +1,6 @@
 #if DEBUG
 import AVFoundation
+import MediaPlayer
 import Capacitor
 import CoreMIDI
 import PhotosUI
@@ -314,6 +315,7 @@ final class SelfTest {
         let restarted = try await js("return (await Capacitor.Plugins.Studio.start({mic: true})).reply")
         check("start again restarts a stopped stream", try await last("stream") == #"{"running":true,"reason":"start"}"# && Self.ok(Self.object(restarted)))
         try await post(UIApplication.didBecomeActiveNotification)
+        try await behind()
 
         let export = try await js("return JSON.stringify(await cmd({cmd: 'export.render', name: 'song'}))")
         check("export through JavaScript", Self.ok(Self.object(export)), "\(Self.object(export)["result"] ?? "")")
@@ -322,6 +324,45 @@ final class SelfTest {
         try await sheets(beat)
         print("     state: \(Self.object(restarted)["state"] ?? "")")
         print("     streams: \(try await js("return JSON.stringify(window.log.stream)"))")
+    }
+
+    /// Report b60a4c58: a song plays on behind another app. scripts/ios-simulator-test.sh opens one at the line AWAY, for 8 s. Nothing that plays = nothing stays.
+    private func behind() async throws {
+        func place() -> Double { Self.object(plugin.audio.nowPlaying)["position"] as? Double ?? -1 }
+        func play(_ title: String?) async throws {
+            _ = try await js("await Capacitor.Plugins.Studio.card({title: \(title.map { "'\($0)'" } ?? "undefined")}); return JSON.stringify(await cmd({cmd: 'transport.play', at: 0}))")
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        _ = try await js("window.log.card = []; await Capacitor.Plugins.Studio.addListener('card', d => log.card.push(d)); return ''")
+        let long = StudioAudio.json(["cmd": "session.set", "song": Self.song([Self.track("a", [:])], 600)])
+        _ = try await js("return JSON.stringify(await cmd(\(long)))")
+        try await play(nil)
+        try await post(UIApplication.didEnterBackgroundNotification)
+        check("the sound of a tool ends with the page", try await last("stream") == #"{"running":false,"reason":"background"}"#)
+        try await post(UIApplication.didBecomeActiveNotification)
+
+        try await play("My song")
+        check("the lock screen has the name of the song", MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == "My song")
+        let app = UIApplication.shared, from = place(), began = Date()
+        print("AWAY")
+        fflush(stdout)
+        for _ in 0..<240 where app.applicationState != .background { try await Task.sleep(nanoseconds: 250_000_000) }
+        let went = Date()
+        var steps = 0 // a suspended app counts nothing
+        while app.applicationState == .background, steps < 400 { try await Task.sleep(nanoseconds: 100_000_000); steps += 1 }
+        let away = Date().timeIntervalSince(went), moved = place() - from, time = Date().timeIntervalSince(began)
+        check("the song plays on behind another app", away > 4 && moved > time - 1.5 && moved < time + 0.5, String(format: "%.1f s away, %d steps, the song moved %.1f s in %.1f s", away, steps, moved, time))
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let there = place()
+        check("it plays on in the front", there > from + moved, String(format: "%.1f", there))
+
+        try await post(UIApplication.didEnterBackgroundNotification)
+        _ = try await js("return JSON.stringify(await cmd({cmd: 'transport.stop'}))")
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        check("when nothing plays, the stream and the lock screen are empty", try await last("stream") == #"{"running":false,"reason":"background"}"# && MPNowPlayingInfoCenter.default().nowPlayingInfo == nil, try await js("return JSON.stringify(log.card)"))
+        try await post(UIApplication.didBecomeActiveNotification)
+        check("and the sound is back in the front", try await last("stream") == #"{"running":true,"reason":"foreground"}"#)
+        _ = try await js("return JSON.stringify(await cmd({cmd: 'session.set', song: \(StudioAudio.json(Self.song([Self.track("a", [:])], 4)))}))")
     }
 
     /// The bytes of a MIDI keyboard go to the page. The packets are as CoreMIDI makes them. A source of our own needs a right that this app does not have, so it only shows what the system says.

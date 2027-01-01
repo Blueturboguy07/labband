@@ -13,6 +13,10 @@ typedef struct StudioIO StudioIO;
    Returns NULL on failure and writes the reason to `error`. Does not own `engine`. */
 StudioIO * _Nullable studio_io_create(ScEngine * _Nonnull engine, bool input, UInt32 channels, int32_t channel, OSStatus * _Nonnull error);
 OSStatus studio_io_start(StudioIO * _Nonnull io);
+/* The song that plays goes on in the next unit: it goes down to silence here in 4 ms and stands still at that place. Comes back when it is there.
+   `studio_io_rise` before the start of the next unit: the song comes up from silence. A hard edge cracks. */
+void studio_io_soften(StudioIO * _Nonnull io);
+void studio_io_rise(StudioIO * _Nonnull io);
 /* Stops the unit, waits for the last callback and frees all memory. The engine stays. */
 void studio_io_destroy(StudioIO * _Nonnull io);
 /* The time from the microphone to a block (`AVAudioSession.inputLatency`). The time of the first sample of a take needs it. */

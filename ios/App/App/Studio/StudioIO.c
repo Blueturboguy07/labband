@@ -10,9 +10,10 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* The system asks for up to 4096 frames per cycle when the screen locks. */
-enum { MAX_FRAMES = 4096, SPEAKER = 0, MIC = 1 };
+enum { MAX_FRAMES = 4096, SPEAKER = 0, MIC = 1, FADE = 192 };
 
 struct StudioIO {
     AudioUnit unit;
@@ -23,6 +24,8 @@ struct StudioIO {
     _Atomic int32_t channel; /* the choice of the person: see input_channel.h */
     double next_time; /* the sample time that the next callback must have; audio thread only */
     _Atomic uint64_t callbacks;
+    _Atomic bool down, gone; /* `studio_io_soften`: the song goes to silence, and it is there */
+    UInt32 rise;             /* so many frames until the song is up; audio thread only */
     _Atomic int32_t input_error;
     _Atomic int64_t input_latency; /* ns from the microphone to the block, says the session */
     mach_timebase_info_data_t ticks;
@@ -57,6 +60,10 @@ static OSStatus render(void *context, AudioUnitRenderActionFlags *flags, const A
         if (io->next_time > 0 && (jump > 1.0 || jump < -1.0)) sc_add_xruns(io->engine, 1);
         io->next_time = time->mSampleTime + frames;
     }
+    if (atomic_load_explicit(&io->gone, memory_order_relaxed)) {
+        memset(output, 0, frames * 2 * sizeof(float));
+        return noErr;
+    }
     const int64_t first = heard(io, time, frames);
     const float *input = NULL;
     if (io->input) {
@@ -83,6 +90,12 @@ static OSStatus render(void *context, AudioUnitRenderActionFlags *flags, const A
     }
     sc_input_time(io->engine, first);
     sc_process(io->engine, input, output, frames);
+    for (UInt32 i = 0; i < frames && io->rise > 0; i++, io->rise--) for (int side = 0; side < 2; side++) output[i * 2 + side] *= 1 - (float)io->rise / FADE;
+    if (atomic_load_explicit(&io->down, memory_order_relaxed)) {
+        const UInt32 n = frames < FADE ? frames : FADE;
+        for (UInt32 i = 1; i <= n; i++) for (int side = 0; side < 2; side++) output[(frames - i) * 2 + side] *= (float)(i - 1) / n;
+        atomic_store_explicit(&io->gone, true, memory_order_relaxed);
+    }
     atomic_fetch_add_explicit(&io->callbacks, 1, memory_order_relaxed);
     return noErr;
 }
@@ -158,6 +171,14 @@ StudioIO *studio_io_create(ScEngine *engine, bool input, UInt32 channels, int32_
 }
 
 OSStatus studio_io_start(StudioIO *io) { return AudioOutputUnitStart(io->unit); }
+
+void studio_io_rise(StudioIO *io) { io->rise = FADE; }
+void studio_io_soften(StudioIO *io) {
+    atomic_store_explicit(&io->down, true, memory_order_relaxed);
+    /* The block with the end of the song must also reach the loudspeaker. A dead unit has no next block. */
+    for (int i = 0; i < 40 && !atomic_load_explicit(&io->gone, memory_order_relaxed); i++) usleep(5000);
+    usleep(30000);
+}
 
 void studio_io_destroy(StudioIO *io) {
     dispose(io);
