@@ -90,8 +90,14 @@ for (const cut of [-.3, -.12, .12, .3]) await check(`the sound moves by ${cut} s
 await check('a new place far away', async () => { song(); await go(); run(2); blocks(); core.pos += 9; run(.2); is.ok(Math.abs(clock.get() - core.pos) < .04, `${clock.get()}, not ${core.pos}`) })
 await check('drift of 1 percent for 5 minutes', async () => { song(); Object.assign(core, { jitter: 20, drift: .01 }); const ideal = await go(), rows = run(300), b = behind(rows.slice(-120), ideal) - behind(rows.slice(60, 180), ideal); is.equal(steps(rows).back, 0); is.ok(Math.abs(b) < 4, `after 5 minutes ${b.toFixed(1)} ms more`) })
 for (const [name, from, to, at] of [['a bar', 1, 2, 2], ['half a bar', 1, 1.5, 2], ['a bar, from before it', 1, 2, .5]] as const) for (const jitter of [0, 20, 60]) await check(`the cycle of ${name}, jitter ${jitter}`, async () => {
-  song({ cycle: true, cycleFrom: from, cycleTo: to }); await wait(60); core.jitter = jitter; await go(at); const rows = run(9), long = (to - from) * 2, s = even(rows, jitter ? 5 : 2, long)
+  song({ cycle: true, cycleFrom: from, cycleTo: to }); await wait(60); core.jitter = jitter; await go(at); const rows = run(60), long = (to - from) * 2, s = even(rows, jitter ? 5 : 2, long)
   is.ok(Math.abs(s.rounds - core.rounds) <= 1, `${s.rounds} rounds, not ${core.rounds}`); is.ok(rows.every(r => r.song < to * 2 && r.song >= Math.min(at, from * 2)), 'inside of the cycle')
+})
+// The core goes round only when it reaches the end from before it. A song that is at the end or behind it goes on, and the line goes with it: it does not stay in the cycle.
+await check('Play a hair before the end of the cycle', async () => { song({ cycle: true, cycleFrom: 1, cycleTo: 2 }); await wait(60); await go(4 - 1e-9); core.pos = 4; const rows = run(3); even(rows, 2); is.ok(Math.abs(clock.get() - core.pos) < .05, `${clock.get()}, not ${core.pos}`) })
+await check('a finger pulls the end of the cycle over the line', async () => {
+  song({ cycle: true, cycleFrom: 0, cycleTo: 4 }); await wait(60); await go(); run(1); const to = clock.get() + .01; project.set({ cycleTo: to / 2 }); run(.05); is.ok(core.pos > to); core.cycle = [0, to]
+  run(3); is.ok(Math.abs(clock.get() - core.pos) < .05, `${clock.get()}, not ${core.pos}`)
 })
 for (const to of [20, 2.2, 3.3, 3.9]) await check(`a seek to ${to} s while it plays`, async () => {
   song(); core.jitter = 20; await go(); even(run(1.5), 2); seek(to); await wait(); const t0 = time, rows = run(3); is.ok(Math.abs(rows[0].song - to) < .02, `it begins at ${rows[0].song}`)
