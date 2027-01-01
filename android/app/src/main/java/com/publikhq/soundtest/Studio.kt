@@ -138,6 +138,8 @@ internal class Studio private constructor(private val context: Context) {
             override fun onAudioDevicesAdded(devices: Array<AudioDeviceInfo>) = devicesChanged()
             override fun onAudioDevicesRemoved(devices: Array<AudioDeviceInfo>) = devicesChanged()
         }, Handler(Looper.getMainLooper()))
+        // The card of the last run stays when Android ended the app, and nothing hears its buttons.
+        Card.hide(context)
         // It comes before the sound goes to the loudspeaker.
         context.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = post { if (behind) quit("route_change") }
