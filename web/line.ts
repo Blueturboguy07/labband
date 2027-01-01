@@ -17,9 +17,9 @@ export class Line {
   /** Of each report: song time minus the time of the page (s). */
   private offs: number[] = []
   private came = 0
-  private far = 0
+  private far = false
   /** The line begins here: Play, a seek, a new tempo. */
-  set(at: number, now: number) { this.at = at; this.when = now; this.offs = Array(REPORTS).fill(at - now / 1000); this.came = this.far = 0 }
+  set(at: number, now: number) { this.at = at; this.when = now; this.offs = Array(REPORTS).fill(at - now / 1000); this.came = 0; this.far = false }
   /** The place at another moment near this one. It moves nothing. */
   place(when: number, loop: Loop) {
     const t = this.at + (when - this.when) / 1000
@@ -41,19 +41,19 @@ export class Line {
   }
   /** The phone says: the song is at `at`. */
   hear(at: number, now: number, loop: Loop) {
-    const here = this.at + (now - this.when) / 1000
+    const here = this.at + (now - this.when) / 1000, fresh = now - this.came >= BURST
+    this.came = now
     // The sound is behind the end: it missed the end (the person pulled it over the line, or Play began there) and goes on without a cycle.
     const past = !!loop && this.at < loop[1] && at >= loop[1]
     // Near the end of the cycle the line and the sound are in different rounds for a moment.
     if (loop && !past && this.at < loop[1] && at >= loop[0] && here >= loop[0]) { const long = Math.max(.01, loop[1] - loop[0]); at += long * Math.round((here - at) / long) }
     if (past || Math.abs(at - here) > FAR) {
-      if (this.far && now - this.far >= BURST) return this.set(at, now)
-      this.far ||= now
+      if (this.far && fresh) return this.set(at, now)
+      this.far = true
       return
     }
-    this.far = 0
-    if (now - this.came >= BURST) this.offs.shift(); else this.offs.pop()
+    this.far = false
+    if (fresh) this.offs.shift(); else this.offs.pop()
     this.offs.push(at - now / 1000)
-    this.came = now
   }
 }
