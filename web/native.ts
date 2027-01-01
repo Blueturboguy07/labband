@@ -227,8 +227,8 @@ class Phone implements Sound {
     try { const r = await during(plugin.pickAudio(how)); if (r.files) archive?.(r.files); return r.cancelled || !r.reply ? null : read<Clip>(r.reply).result } finally { clearInterval(timer); heard.forEach(h => h.remove()) }
   }
   async peaks(clip: string) {
-    const { result } = await run<{ rate: number; base64: string }>('clip.peaks', { clip, rate: 50 })
-    return { rate: result.rate, values: Uint8Array.from(atob(result.base64), c => c.charCodeAt(0)) }
+    const { result } = await run<{ rate: number; seconds?: number; base64: string }>('clip.peaks', { clip, rate: 50 })
+    return { rate: result.rate, seconds: result.seconds, values: Uint8Array.from(atob(result.base64), c => c.charCodeAt(0)) }
   }
   async ends(clip: string, from: number, to: number, count: number) { return swing((await run<string>('clip.ends', { clip, from, to, count })).result) }
   private asking = 0

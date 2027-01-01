@@ -33,8 +33,8 @@ export interface Sound {
   /** Opens the system file picker. null = the user closed it. */
   /** `archive`: with `track` the person can also choose a ZIP or a project file. */
   pick(progress: (part: number) => void, how?: { track?: true; late?: true }, archive?: (files: Incoming[]) => void): Promise<Clip | null>
-  /** Loudness curve of a sound file: `rate` values each second, 0..1. */
-  peaks(clip: string): Promise<{ rate: number; values: Uint8Array } | null>
+  /** Loudness curve of a sound file: `rate` values each second, 0..1. `seconds`: its exact length, because the last value can be of a shorter part. */
+  peaks(clip: string): Promise<{ rate: number; values: Uint8Array; seconds?: number } | null>
   /** The real top and bottom (-1..1) of `count` equal parts between two places (s) of a sound file: top, bottom, top, ... null = only `peaks` knows it. */
   ends(clip: string, from: number, to: number, count: number): Promise<Float32Array | null>
   /** A finger plays a drum, a key or a pad: `v` 0..1 = how hard, 0 = up. */

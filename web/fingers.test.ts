@@ -10,7 +10,7 @@ const none = () => {}, page = new EventTarget(), box = new Map<string, string>()
 const padAt = (x: number) => ({ closest: (s: string) => s === '[data-pad]' && x >= 0 ? { dataset: { pad: String(Math.floor(x / 100)) } } : null })
 const on = { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), dispatchEvent: page.dispatchEvent.bind(page) }
 class Pointer extends Event { pointerId: number; constructor(type: string, how: { pointerId: number }) { super(type); this.pointerId = how.pointerId } }
-Object.assign(globalThis, on, { PointerEvent: Pointer, window: globalThis, innerWidth: 411, innerHeight: 800, location: { hash: '' }, document: { ...on, hidden: false, elementFromPoint: padAt, querySelector: () => ({ nodeType: 1, getBoundingClientRect: () => ({ width: 411 }) }) }, matchMedia: () => ({ matches: false, ...on }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
+Object.assign(globalThis, on, { ResizeObserver: class { observe() {} disconnect() {} }, PointerEvent: Pointer, window: globalThis, innerWidth: 411, innerHeight: 800, location: { hash: '' }, document: { ...on, hidden: false, elementFromPoint: padAt, querySelector: () => ({ nodeType: 1, getBoundingClientRect: () => ({ width: 411 }) }) }, matchMedia: () => ({ matches: false, ...on }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
 const [store, { engine }, song, view, pads] = await Promise.all(['/store.ts', '/engine.ts', '/packs/beats/song.ts', '/packs/beats/state.tsx', '/packs/beats/pads.tsx'].map(f => vite.ssrLoadModule(f))), { project, ui, shelf, undo } = store, { bx } = view
@@ -88,6 +88,21 @@ await check('two fingers on the waveform', () => {
   is.deepEqual(now(), [.1389, .75], 'the zoom works')
 })
 
+// Report 7be9085e: 20 ms of a long sound fill the box. A tap and the markers are right there, and they can come as near as on the whole sound.
+await check('a large zoom of a long sound', async () => {
+  const { peaks } = engine
+  engine.peaks = async () => ({ rate: 50, seconds: 14.01, values: new Uint8Array(701) })
+  start(song.newPad('Long', { clip: 'long' }))
+  const c = open(() => pads.WaveBox({ i: 0, pad: padsNow()[0] })), draw = () => { const el = c.draw(); el.props.ref.current = { clientWidth: 360, getBoundingClientRect: () => ({ left: 0, width: 360 }) }; const m = all(el).filter(e => e.props.role === 'slider'); return { el, z: m[1], share: 100 / parseFloat(all(el).find(e => e.props.className === 'all').props.style.width) } }
+  draw(); await new Promise(r => setTimeout(r, 5))
+  for (let i = 0; i < 6; i++) { const d = draw(); press(d.el, 1, 170); press(d.el, 2, 190); send('move', 1, 0); send('move', 2, 360); send('up', 2, 360); send('up', 1, 0) }
+  let d = draw(); is.equal((d.share * 14.01).toFixed(4), '0.0200', 'seconds in the box')
+  press(d.el, 1, 90); send('up', 1, 90); const { start: a } = padsNow()[0]; d = draw()
+  press(d.el, 1, 270); send('up', 1, 270); is.equal(((padsNow()[0].start - a) * 14.01).toFixed(4), '0.0100', 'half a box is 10 ms')
+  song.setPad(track(), 0, { ...padsNow()[0], end: .6 }); d = draw(); press(d.z, 1, 300); send('move', 1, -9e6); send('up', 1, -9e6)
+  is.equal((padsNow()[0].end - padsNow()[0].start).toFixed(5), '0.00100', 'the shortest part that the core plays')
+  engine.peaks = peaks
+})
 await check('Back while a pad is on the finger', () => {
   for (const how of ['stays open', 'closes during the drag', 'closes before the drag']) {
     start(song.newPad('One')); bx.set({ editing: true })
