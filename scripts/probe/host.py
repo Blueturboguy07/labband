@@ -44,6 +44,7 @@ def run(title, target, args, trips_sampled=()):
         lines.put(None)
     def watch():
         while child.poll() is None:
+            if not state["pid"] and (m := re.search(r"^(\d+)\s.*" + re.escape(target), sh("xcrun", "simctl", "spawn", phone, "launchctl", "list"), re.M)): state["pid"] = m[1]
             if pid := state["pid"]:
                 ps = sh("ps", "-o", "state=,time=,%cpu=", "-p", pid)
                 info = re.findall(r"suspend count[^\n]*|[^\n]*role[^\n]*", sh("sudo", "-n", "taskinfo", pid), re.I)
@@ -55,7 +56,6 @@ def run(title, target, args, trips_sampled=()):
         try: line = lines.get(timeout=1)
         except queue.Empty: continue
         if line is None: break
-        if m := re.match(re.escape(target) + r": (\d+)", line): state["pid"] = m[1]
         if re.match("TRIP|PROBE|FAIL", line): say(f"{title}: {line}")
         if line.startswith("AWAY"):
             trip += 1
@@ -63,7 +63,7 @@ def run(title, target, args, trips_sampled=()):
             r = subprocess.run(["xcrun", "simctl", "launch", phone, "com.apple.Preferences"], capture_output=True, text=True)
             note(f"Settings start took {time.time() - t:.1f} s {r.stdout.strip()} {r.stderr.strip()}")
             t = time.time()
-            if trip in trips_sampled: subprocess.run(["sudo", "-n", "sample", state["pid"], "2", "10", "-file", f"{out}/sample-{title}-{trip}.txt"], capture_output=True)
+            if trip in trips_sampled and state["pid"]: subprocess.run(["sudo", "-n", "sample", state["pid"], "2", "10", "-file", f"{out}/sample-{title}-{trip}.txt"], capture_output=True)
             time.sleep(max(0, AWAY - (time.time() - t)))
             t = time.time()
             subprocess.run(["xcrun", "simctl", "launch", phone, target], capture_output=True)
