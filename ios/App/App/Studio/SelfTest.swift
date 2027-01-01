@@ -205,6 +205,37 @@ final class SelfTest {
             let peak = (r["result"] as? [String: Any])?["peak"] as? Double ?? 0
             check(name, Self.ok(r) && peak > 0.01, String(format: "peak %.3f in %.2f s %@", peak, -began.timeIntervalSinceNow, Self.error(r)))
         }
+        // The Splitter finds its nets in the app. The stems together are the song again, and Cancel ends the work (report ea4c1b6f).
+        let tune = folder.appendingPathComponent("split.raw"), x = Self.band(10)
+        try x.withUnsafeBytes { Data($0) }.write(to: tune)
+        r = await send(["cmd": "clip.import", "path": tune.path, "rate": 48_000, "channels": 2, "name": "Band"])
+        let band = Self.clip(r) ?? ""
+        for stems in [["Vocals", "Others"], ["Vocals", "Drums", "Bass", "Others"]] {
+            let began = Date(), before = Self.memory()
+            r = await send(["cmd": "split.start", "clip": band, "stems": stems])
+            let id = (r["result"] as? [String: Any])?["id"] as? Int ?? -1
+            var most = 0, guess = "", end: [String: Any] = [:]
+            while Self.ok(r), end["clips"] == nil, began.timeIntervalSinceNow > -240 {
+                try await Task.sleep(nanoseconds: 20_000_000)
+                r = await send(["cmd": "split.step", "id": id])
+                end = r["result"] as? [String: Any] ?? [:]
+                if guess.isEmpty, let left = end["left"] as? Double { guess = String(format: "%.1f s left at %.1f s", left, -began.timeIntervalSinceNow) }
+                most = max(most, Self.memory() - before)
+            }
+            let took = -began.timeIntervalSinceNow, way = end["engine"] as? String ?? Self.error(r)
+            let parts = (end["clips"] as? [String] ?? []).map { Self.shorts(project.appendingPathComponent("clips/\($0).wav")) }
+            let whole = parts.count == stems.count && parts.allSatisfy { $0.count == x.count }
+            let far = whole ? x.indices.reduce(Float(0)) { far, i in max(far, abs(parts.reduce(Float(0)) { $0 + Float($1[i]) / 32_768 } - x[i])) } : 9
+            check("Splitter, 10 s, \(stems.count) tracks", ["nets", "voice"].contains(way) && far < 0.001,
+                  String(format: "%@ in %.2f s, %@, %d MB, %d processors, %.5f away from the song", way, took, guess, most / 1_000_000, ProcessInfo.processInfo.activeProcessorCount, far))
+        }
+        r = await send(["cmd": "split.start", "clip": band, "stems": ["Vocals", "Others"]])
+        let id = (r["result"] as? [String: Any])?["id"] as? Int ?? -1
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let stopped = Date()
+        _ = await send(["cmd": "split.stop", "id": id])
+        r = await send(["cmd": "split.step", "id": id])
+        check("Splitter, Cancel", Self.error(r) == "no_split", String(format: "%@ in %.0f ms", Self.error(r), -stopped.timeIntervalSinceNow * 1_000))
     }
 
     // MARK: 3. JavaScript, the plugin, the queues and a real output-only RemoteIO unit (silent)
@@ -497,6 +528,36 @@ final class SelfTest {
     }
     nonisolated private static func floats(_ url: URL) throws -> [Float] {
         try Data(contentsOf: url).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    }
+    /// The 16-bit numbers of a sound of the core.
+    nonisolated private static func shorts(_ url: URL) -> [Int16] {
+        guard let data = try? Data(contentsOf: url), data.count > 44 else { return [] }
+        return data.dropFirst(44).withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+    }
+    /// The memory of the app in bytes, as the iPhone counts it.
+    nonisolated private static func memory() -> Int {
+        var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let code = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+        return code == KERN_SUCCESS ? Int(info.phys_footprint) : 0
+    }
+    /// A song with a held voice, drums and bass, 48 kHz, stereo.
+    nonisolated private static func band(_ seconds: Int) -> [Float] {
+        var x = [Float](repeating: 0, count: seconds * 96_000), seed: UInt32 = 7
+        // How loud each overtone of the voice is: two formants.
+        let voice = (1...12).map { k in let f = 196 * Double(k), a = (f - 700) / 250, b = (f - 1_150) / 300; return 0.1 * (exp(-a * a) + 0.6 * exp(-b * b) + 0.1) }
+        for i in 0..<(x.count / 2) {
+            let t = Double(i) / 48_000, beat = t.truncatingRemainder(dividingBy: 0.5), off = (t + 0.25).truncatingRemainder(dividingBy: 0.5)
+            let tone = 2 * Double.pi * 196 * (t + 0.0008 * sin(2 * Double.pi * 5.5 * t))
+            var sung = 0.0
+            if t.truncatingRemainder(dividingBy: 4) < 3 { for k in 0..<12 { sung += voice[k] * sin(tone * Double(k + 1)) } }
+            let kick = sin(2 * Double.pi * (50 * beat + 4 * (1 - exp(-beat * 30)))) * exp(-beat * 12) * 0.4
+            let bass = sin(2 * Double.pi * (t.truncatingRemainder(dividingBy: 2) < 1 ? 55 : 65.4) * t) * 0.2
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            let hat = (Double(seed) / Double(UInt32.max) - 0.5) * exp(-off * 40) * 0.3
+            x[2 * i] = Float(sung + kick + bass + hat * 1.3)
+            x[2 * i + 1] = Float(sung + kick + bass + hat * 0.7)
+        }
+        return x
     }
     /// Pitch from the best autocorrelation between 100 and 500 Hz, with a parabola between the samples.
     nonisolated private static func pitch(_ x: [Float], _ rate: Double) -> Double {

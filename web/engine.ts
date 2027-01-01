@@ -67,7 +67,7 @@ export interface Sound {
   print(clip: string, how: Print, progress?: (part: number) => void): Promise<{ clip: string; seconds: number; /** There is only silence, so there is no new file. */ silent?: boolean }>
   /** How a sound file sounds. */
   /** Takes a part of a sound apart. One new sound for each name; together they are the part again. `alive` false stops the work. */
-  split(clip: string, how: { from: number; to: number; quiet?: boolean }, names: string[], progress: (part: number) => void, alive: () => boolean): Promise<{ clips: string[]; seconds: number }>
+  split(clip: string, how: { from: number; to: number; quiet?: boolean }, names: string[], progress: (part: number, left?: number) => void, alive: () => boolean): Promise<{ clips: string[]; seconds: number }>
   measure(clip: string): Promise<Look>
   /** Writes what the parts with `mine` sound like between two places of the song into one new file. `parts` = all sound of the track (spec.ts). A fade at an outer end is not in the file. */
   merge(parts: object[], from: number, to: number, progress?: (part: number) => void): Promise<{ clip: string; seconds: number; fadeIn: number; fadeOut: number }>
@@ -161,7 +161,7 @@ class Silent implements Sound {
   async midi() { return { kind: 'voice' as const, notes: await this.notes() } }
   async print(clip: string, how: Print, progress?: (part: number) => void) { for (let i = 1; i <= 10; i++) { await new Promise(r => setTimeout(r, 90)); progress?.(i / 10) } return { clip, seconds: how.to - how.from } }
   async merge(parts: object[], from: number, to: number, progress?: (part: number) => void) { const all = parts as { mine?: boolean; clip: string }[]; return { ...await this.print(all.find(x => x.mine)!.clip, { from, to }, progress), fadeIn: 0, fadeOut: 0 } }
-  async split(clip: string, how: { from: number; to: number }, names: string[], progress: (part: number) => void, alive: () => boolean) { for (let i = 1; i <= 20; i++) { await new Promise(r => setTimeout(r, 90)); if (!alive()) throw new Error('stopped'); progress(i / 20) } return { clips: names.map(() => clip), seconds: how.to - how.from } }
+  async split(clip: string, how: { from: number; to: number }, names: string[], progress: (part: number, left?: number) => void, alive: () => boolean) { for (let i = 1; i <= 20; i++) { await new Promise(r => setTimeout(r, 90)); if (!alive()) throw new Error('stopped'); progress(i / 20, (20 - i) * .09) } return { clips: names.map(() => clip), seconds: how.to - how.from } }
   async measure() { return { loud: -14, low: -20, mid: -18, high: -30, punch: 10, wide: .1, peak: -3 } }
   mix(whole: true): Promise<Look>
   mix(whole?: false): Promise<(Look & { track: string })[]>

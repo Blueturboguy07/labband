@@ -301,13 +301,15 @@ class Phone implements Sound {
   }
   print(clip: string, how: Print, progress?: (part: number) => void) { return this.slow(run<{ clip: string; seconds: number; silent?: boolean }>('clip.print', { clip, ...how }), progress) }
   merge(audio: object[], from: number, to: number, progress?: (part: number) => void) { return this.slow(run<{ clip: string; seconds: number; fadeIn: number; fadeOut: number }>('clip.merge', { audio, from, to }), progress) }
-  async split(clip: string, how: { from: number; to: number; quiet?: boolean }, names: string[], progress: (part: number) => void, alive: () => boolean) {
-    await run('split.start', { clip, ...how, stems: names })
+  /** The Splitter works on a thread of its own in the core (native/core/src/apart.rs). `id`: a split that is over cannot stop the next one. */
+  async split(clip: string, how: { from: number; to: number; quiet?: boolean }, names: string[], progress: (part: number, left?: number) => void, alive: () => boolean) {
+    const { id } = (await run<{ id: number }>('split.start', { clip, ...how, stems: names })).result
     for (;;) {
-      if (!alive()) { await run('split.stop'); throw new Error('stopped') }
-      const now = (await run<{ part: number; clips?: string[]; seconds?: number }>('split.step')).result
-      progress(now.part)
+      if (!alive()) { await run('split.stop', { id }); throw new Error('stopped') }
+      const now = (await run<{ part: number; left?: number | null; clips?: string[]; seconds?: number }>('split.step', { id })).result
+      progress(now.part, now.left ?? undefined)
       if (now.clips) return { clips: now.clips, seconds: now.seconds! }
+      await new Promise(r => setTimeout(r, 100))
     }
   }
   async measure(clip: string) { return (await run<Look>('clip.measure', { clip })).result }

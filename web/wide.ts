@@ -72,8 +72,8 @@ export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unk
     free = mayTurn({ ...pages, more })
     const now = view.get(), wide = side && free, low = wide && page.clientHeight - keys < LOW
     if (now.width !== width || now.side !== side || now.wide !== wide || now.low !== low) view.set({ width, side, wide, low })
-    // The screen of the phone does not go off in the Studio, like BandLab: a screen that goes off ends a take. Also in Video Mix and in an exercise of VoiceTrainer.
-    awake = pages.screen === 'studio' || pages.slot === 'videoMix' || pages.slot === 'voiceTrainer'
+    // The screen of the phone does not go off in the Studio, like BandLab: a screen that goes off ends a take. Also in Video Mix, in an exercise of VoiceTrainer and in the Splitter: an iPhone stops its work when the screen is off.
+    awake = pages.screen === 'studio' || pages.slot === 'videoMix' || pages.slot === 'voiceTrainer' || pages.slot === 'splitter'
     wish = `${free} ${awake}`
     if (wish === told || !isPhone) return
     // One page closes and the next one opens: only the last word counts.

@@ -4,13 +4,23 @@ import android.Manifest
 import android.media.AudioManager
 import android.media.audiofx.Visualizer
 import android.os.Build
+import android.os.Debug
 import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,6 +69,60 @@ class SoundTest {
             log("$name: peak $peak in ${(System.nanoTime() - began) / 1_000_000} ms")
             assertTrue("$name: $peak", peak > 0.01)
         }
+    }
+
+    /** 10 s of a song: a held voice, drums and bass. 32-bit floats, 48 kHz, stereo. */
+    private fun song(seconds: Int): File {
+        val noise = Random(7)
+        val x = FloatArray(seconds * 96_000)
+        for (i in 0 until x.size / 2) {
+            val t = i / 48_000.0
+            val beat = t % 0.5
+            val tone = 2 * Math.PI * 196 * (t + 0.0008 * sin(2 * Math.PI * 5.5 * t))
+            val voice = (1..12).sumOf { k -> sin(tone * k) * (exp(-((196 * k - 700) / 250.0).pow(2)) + 0.6 * exp(-((196 * k - 1150) / 300.0).pow(2)) + 0.1) } * (if (t % 4 < 3) 0.1 else 0.0)
+            val kick = sin(2 * Math.PI * (50 * beat + 4 * (1 - exp(-beat * 30)))) * exp(-beat * 12) * 0.4
+            val hat = (noise.nextDouble() - 0.5) * exp(-((t + 0.25) % 0.5) * 40) * 0.3
+            val bass = sin(2 * Math.PI * (if (t % 2 < 1) 55.0 else 65.4) * t) * 0.2
+            x[2 * i] = (voice + kick + bass + hat * 1.3).toFloat()
+            x[2 * i + 1] = (voice + kick + bass + hat * 0.7).toFloat()
+        }
+        return File(context.cacheDir, "split.raw").apply { writeBytes(ByteBuffer.allocate(x.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put(x) }.array()) }
+    }
+
+    /** Report ea4c1b6f: the Splitter finds its nets in the APK. The stems together are the song again, and Cancel ends the work. */
+    @Test fun splitterTakesASongApart() {
+        val raw = song(10)
+        val clip = command("""{"cmd":"clip.import","path":"${raw.path}","rate":48000,"channels":2,"name":"song"}""").getJSONObject("result").getString("clip")
+        fun sound(name: String) = File(studio.projectDir, "clips/$name.wav").readBytes().let { ByteBuffer.wrap(it, 44, it.size - 44).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer() }.let { b -> ShortArray(b.remaining()).also { all -> b.get(all) } }
+        fun start(stems: String) = command("""{"cmd":"split.start","clip":"$clip","stems":$stems}""").getJSONObject("result").getLong("id")
+        for (stems in listOf("""["Vocals","Others"]""", """["Vocals","Drums","Bass","Others"]""")) {
+            val (before, began) = Debug.getNativeHeapAllocatedSize() to System.nanoTime()
+            val id = start(stems)
+            var (peak, guess) = 0L to ""
+            var end = JSONObject()
+            while (!end.has("clips")) {
+                end = command("""{"cmd":"split.step","id":$id}""").getJSONObject("result")
+                if (guess.isEmpty() && !end.isNull("left")) guess = "${end.getDouble("left").roundToInt()} s left at ${(System.nanoTime() - began) / 1_000_000} ms"
+                peak = maxOf(peak, Debug.getNativeHeapAllocatedSize() - before)
+                assertTrue("too slow: $end", System.nanoTime() - began < 240e9)
+                Thread.sleep(20)
+            }
+            log("Splitter, 10 s, $stems: ${end.getString("engine")} in ${(System.nanoTime() - began) / 1_000_000} ms, $guess, ${peak / 1_000_000} MB, ${Runtime.getRuntime().availableProcessors()} processors")
+            assertTrue("$end", end.getString("engine") in listOf("nets", "voice"))
+            val parts = end.getJSONArray("clips").let { c -> List(c.length()) { sound(c.getString(it)) } }
+            val x = raw.readBytes().let { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer() }
+            assertTrue("${parts.map { it.size }}", parts.all { it.size == 960_000 })
+            val far = (0 until 960_000).maxOf { i -> abs(parts.sumOf { it[i].toInt() } / 32768f - x[i]) }
+            assertTrue("the stems together are not the song: $far", far < 0.001)
+        }
+        raw.delete()
+        val id = start("""["Vocals","Others"]""")
+        Thread.sleep(300)
+        val began = System.nanoTime()
+        command("""{"cmd":"split.stop","id":$id}""")
+        val after = JSONObject(on { studio.command("""{"cmd":"split.step","id":$id}""") })
+        log("Splitter, Cancel: ${(System.nanoTime() - began) / 1_000_000} ms")
+        assertTrue("$after", !after.getBoolean("ok") && after.getString("error") == "no_split")
     }
 
     @Test fun everySoundLeavesThePhone() = ActivityScenario.launch(MainActivity::class.java).use {

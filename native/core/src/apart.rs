@@ -3,6 +3,7 @@
 //! All stems together are the song again: the last one is what the others leave.
 use crate::audio::Shared;
 use crate::disk::{self, Samples};
+#[cfg(not(target_vendor = "apple"))]
 use crate::print::step_back;
 use crate::sampler::Source;
 use crate::split::{stems, Splitter};
@@ -93,13 +94,14 @@ impl Files {
     fn finish(mut self, o: &Order) -> Res<()> { for w in &mut self.all { w.commit().map_err(err)? } drop(self); for f in &o.files { fs::rename(half(f), f).map_err(err)? } Ok(()) }
 }
 /// The steps of the work and their time: this makes the progress bar and "About 2 minutes remaining".
-struct Clock<'a> { desk: &'a Desk, begin: Instant, done: f32, all: f32, /** Seconds for one step, from the first measurement. */ guess: f32 }
+struct Clock<'a> { desk: &'a Desk, last: Instant, run: f32, done: f32, all: f32, /** Seconds for one step, from the first measurement. */ guess: f32 }
 impl Clock<'_> {
     fn step(&mut self, n: f32) {
+        // The first steps say little: the measurement counts like 8 steps. A phone that stopped the app in the background says nothing about the next steps.
+        let one = (self.run + self.guess * 8.0) / (self.done + 8.0);
+        self.run += std::mem::replace(&mut self.last, Instant::now()).elapsed().as_secs_f32().min(one * n * 8.0);
         self.done += n;
-        let (part, run) = (self.done / self.all, self.begin.elapsed().as_secs_f32());
-        // The first steps say little: the measurement counts like 8 steps.
-        let one = (run + self.guess * 8.0) / (self.done + 8.0);
+        let (part, one) = (self.done / self.all, (self.run + self.guess * 8.0) / (self.done + 8.0));
         self.desk.part.store(part.min(0.999).to_bits(), Relaxed);
         self.desk.left.store(((self.all - self.done).max(0.0) * one).max(0.1).to_bits(), Relaxed);
     }
@@ -148,9 +150,11 @@ fn choose(o: &Order, from: &[Source; 4], desk: &Desk, shared: &Shared) -> Option
     let one = begin.elapsed().as_secs_f32() * 2.0;
     let (seconds, full) = (o.frames as f32 / SR as f32, one * many * 4.0);
     if let Some(e) = o.engine { return Some((e, one)) }
-    // Only the voice: nearly as good, and four times faster.
+    // Nobody waits longer than the song lasts, and not over 10 minutes: then the engine without a model is the better one.
+    let patience = seconds.clamp(60.0, 600.0);
+    // Only the net of the voice is nearly as good (4.7 and not 4.9 dB) and four times faster.
     let voice = match open(&o.names) { None => o.names.len() == 2, Some((stem, _)) => stem == VOICE };
-    Some((if full < (seconds / 2.0).max(60.0) { Engine::Nets } else if voice && full / 4.0 < seconds.max(60.0) { Engine::Voice } else if full < seconds.max(60.0) { Engine::Nets } else { Engine::Plain }, one))
+    Some((if full < if voice { (seconds / 4.0).max(30.0) } else { patience } { Engine::Nets } else if voice && full / 4.0 < patience { Engine::Voice } else { Engine::Plain }, one))
 }
 
 /// Reads the song in windows of 85 ms.
@@ -209,7 +213,7 @@ fn with_nets(o: &Order, from: &[Source; 4], engine: Engine, guess: f32, desk: &D
     let stem = inside.as_ref().map(|i| i.0);
     let others = file("Others").ok_or("no_split")?;
     // The second engine needs for a part as long as one net on one thread.
-    let mut clock = Clock { desk, begin: Instant::now(), done: 0.0, all: list.len() as f32 * (used as f32 + 0.3 + if inside.is_some() { hands.powf(0.8) * 0.8 } else { 0.0 }), guess };
+    let mut clock = Clock { desk, last: Instant::now(), run: 0.0, done: 0.0, all: list.len() as f32 * (used as f32 + 0.3 + if inside.is_some() { hands.powf(0.8) * 0.8 } else { 0.0 }), guess };
     let (ear, ch) = (Ear::new(o), if o.clip.stereo { 2 } else { 1 });
     let mut lost = false; // a net did not open
     let mut nets = |put: &mut dyn FnMut(&[f32]) -> std::io::Result<()>| -> std::io::Result<()> {
