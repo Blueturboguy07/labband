@@ -10,6 +10,7 @@ import { edgeWay } from '../../rules'
 import { NAMES, noteName } from './song'
 import { t as say } from '../../lang'
 import { useTurned, useWide } from '../../wide'
+import { sharp } from '../../screens/Timeline'
 
 const ROW = 32, SIDE = 34, TOP = 164
 /** While the box is at an edge, the notes scroll this many px in a second. */
@@ -53,14 +54,15 @@ export function NoteEditor({ t, low, high, names = m => m % 12 ? NAMES[m % 12] :
     const v = view.current, { w, h } = size(), all = (high - low + 1) * ROW
     v.x = Math.max(0, v.x); v.y = Math.max(0, Math.min(Math.max(0, all - h), v.y))
     // Rounded one time for all: the lines stay exactly at the notes.
-    const x = Math.round(v.x * 2) / 2, y = Math.round(v.y * 2) / 2, go = (e: HTMLElement | null, x: number, y: number) => { if (e) e.style.transform = `translate3d(${x}px,${y}px,0)` }
+    const x = sharp(v.x), y = sharp(v.y), line = clock.get() / beat * v.wide, go = (e: HTMLElement | null, x: number, y: number) => { if (e) e.style.transform = `translate3d(${x}px,${y}px,0)` }
     go(layer.current, -x, -y); go(shade.current, -x, 0); go(ruler.current, -x, 0); go(side.current, 0, -y); go(rows.current, 0, -y)
-    go(lines.current, -(x % v.wide), 0); go(ticks.current, -(x % v.wide), 0)
-    go(head.current, clock.get() / beat * v.wide - x, 0)
-    if (head.current) head.current.style.opacity = clock.get() / beat * v.wide - v.x < -8 ? '0' : ''
+    go(lines.current, -sharp(x % v.wide), 0); go(ticks.current, -sharp(x % v.wide), 0)
+    go(head.current, sharp(line) - x, 0)
+    if (head.current) head.current.style.opacity = line - v.x < -8 ? '0' : ''
     setPage(Math.floor(v.x / Math.max(1, w)))
   }
-  const center = () => { view.current.x = clock.get() / beat * view.current.wide - size().w / 2 }
+  /** The line and the notes take their steps together: the line stands still in the middle. Before, the two had their own rounding, and the line shook by one point of the screen (report 23d032c7). */
+  const center = () => { view.current.x = sharp(clock.get() / beat * view.current.wide) - sharp(size().w / 2) }
   useLayoutEffect(() => {
     const near = notes.map(({ n }) => n.m), mid = near.length ? near.reduce((a, b) => a + b, 0) / near.length : null, { h } = size()
     const base = mid ?? 60
