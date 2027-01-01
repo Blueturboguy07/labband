@@ -261,6 +261,8 @@ const INST: [RegExp, number, number, string][] = [[/bass|808/i, 32, 39, 'Round B
 const known = (title: string, program: number) => (INST.find(([x]) => x.test(title)) ?? INST.find(([, a, b]) => program >= a && program <= b))?.[3] ?? 'Studio Grand'
 const isDrums = (r: Row, l: Line) => l.channel === 9 || DRUMS.test(r.title) && l.notes.every(n => n[2] >= 27 && n[2] <= 87)
 const titleOf = (r: Row, l: Line) => r.lines.length > 1 && l.name ? l.name : r.title.slice(0, 60)
+/** A file with many lines and one name (format 0) has the name of the song, not of its tracks. */
+const oneName = (r: Row) => r.lines.length > 1 && r.lines.every(l => l.name === r.lines[0].name)
 /** The sound of a line of notes. `have`: the real instruments that this phone can play. `inst` null = drums on the pads of our `kit`. */
 function soundOf(r: Row, l: Line, have: Set<string>): { inst: string | null; gm?: number; kit?: string } {
   const keys = l.notes.map(n => n[2]), title = titleOf(r, l)
@@ -283,8 +285,9 @@ function tracksOf(s: Song, have: Set<string>, into?: Pick<Song, 'tempo' | 'beats
   let colors = 0
   const name = (r: Row) => r.title.slice(0, 60)
   const make = (r: Row, title: string, regions: Region[], extra: Partial<Track> = {}, color = into ? nextColor() : colors++ % 7 + 1) => track(freshId(), title, color, regions, { muted: r.muted, vol: r.vol, pan: r.pan, ...extra })
-  const lines = (r: Row, near?: Track) => r.lines.map(l => {
-    const { inst, gm, kit } = soundOf(r, l, have), title = titleOf(r, l)
+  const lines = (r: Row, near?: Track) => { const same: Record<string, number> = {}; return r.lines.map(l => {
+    const { inst, gm, kit } = soundOf(r, l, have), kind = inst?.replace(/^Real /, '') ?? 'Drums', n = same[kind] = (same[kind] ?? 0) + 1
+    const title = !oneName(r) ? titleOf(r, l) : n > 1 ? `${kind} ${n}` : kind
     const start = Math.floor(l.notes[0][0] * quarter / bar + 1e-6) * bar, end = Math.max(...l.notes.map(n => n[0] + n[1])) * quarter
     const list: Note[] = l.notes.map(([at, len, m, v]) => ({ t: (at * quarter - start) / beat, d: len * quarter / beat, m: inst ? m : 36 + (PAD[m] ?? 11), v: v / 127 }))
     const region: Region = { id: freshId(), start, dur: Math.max(bar, Math.ceil((end - start) / bar - 1e-6) * bar), wave: 'silent', notes: list }

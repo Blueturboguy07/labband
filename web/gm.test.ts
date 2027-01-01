@@ -67,6 +67,10 @@ is.deepEqual(await loud({}, { volume: 50, pan: 0 }, { volume: 100, expression: 6
 is.deepEqual(await loud({ volume: 127, pan: 64 }, { volume: 63.5, pan: 32 }), [[1, .5], [.5, .25]], 'no track is louder than 0 dB')
 const sixteen = await loud(...Array(16).fill({})); is.ok(sixteen.every((x: number[]) => x[0] ** 2 < .45 && x[0] ** 2 > .4), `each of 16 has 7 dB less: ${sixteen[0]}`)
 is.deepEqual((await loud({ channel: 9, program: 25, notes: [[0, 1, 36, 100]] }))[0], [.6, .5], 'the computed drums are louder than the real ones')
+// One name for all lines is the name of the song: each track has the name of its instrument.
+await bring(line(0, [72], 'Night'), line(33, [40], 'Night'), line(4, [72], 'Night'), line(4, [72], 'Night'), line(0, [36, 38], 'Night', 9)); const named = () => project.get().tracks.map((t: { name: string }) => t.name)
+is.deepEqual(named(), ['Grand Piano', 'Electric Bass', 'Electric Piano', 'Electric Piano 2', 'Drum Kit'])
+await bring(line(0), line(33, [40])); is.deepEqual(named(), ['Grand Piano', 'Electric Bass'], 'and without any name'); await bring(line(0, [72], 'Night'), line(33, [40], 'Low')); is.deepEqual(named(), ['Night', 'Low']); await bring(line(0, [72], 'Night')); is.deepEqual(named(), ['song'])
 // Notes beside their sound are muted and play alone: they keep their level.
 core['bring.sound'] = () => ({ n: 0, seconds: 8, stereo: false, tempo: 120, parts: [{ clip: 'c', at: 0, seconds: 8 }] })
 lines = Array(8).fill(line(0)); await add([{ file: 'import/1-song.wav', name: 'song.wav' }, { file: 'import/2-song.mid', name: 'song.mid' }]); await finish()
