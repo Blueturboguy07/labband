@@ -12,6 +12,7 @@ import { PlayRound, Shut, Title, useDeck } from './ai'
 import { runJob } from './job'
 import { copyOf, printed, target, withPrint } from './print'
 import { CHOIR, Face } from './singers'
+import { keyNamed } from './sung'
 import { useWide } from '../../wide'
 
 /** From the top of the slider to its bottom: name, semitones, steps of the scale, track color. */
@@ -88,8 +89,8 @@ export function Harmonizer({ close }: SlotProps) {
   const make = async (list: Slot3, tell?: (part: number) => void): Promise<Track[]> => {
     const some = list.filter(p => !!p), out: Track[] = []
     if (!known.current) {
-      const p = project.get(), [root, scale] = p.key.split(' '), found = p.key === '-' ? await engine.key(t!.id).catch(() => null) : null
-      const at = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'].indexOf(root), key = found ? { root: found.root, scale: SCALES[found.minor ? 'Minor' : 'Major'] } : at >= 0 && SCALES[scale]?.length === 7 ? { root: at, scale: SCALES[scale] } : null
+      const p = project.get(), found = p.key === '-' ? await engine.key(t!.id).catch(() => null) : null
+      const named = keyNamed(p.key), key = found ? { root: found.root, scale: SCALES[found.minor ? 'Minor' : 'Major'] } : named?.scale.length === 7 ? named : null
       known.current = { key, notes: key ? await engine.notes(t!.id).catch(() => []) : [] }
     }
     const { key, notes } = known.current

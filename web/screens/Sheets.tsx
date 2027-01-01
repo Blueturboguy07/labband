@@ -86,7 +86,7 @@ function TimeSig() {
   </Sheet>
 }
 
-const KEYS = [...['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'].map(k => `${k} Major`),
+export const KEYS = [...['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'].map(k => `${k} Major`),
   ...['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'].map(k => `${k} Minor`),
   'G♭ Major', 'D♭ Major', 'C♭ Major', 'A♯ Minor', 'A♭ Minor', 'E♭ Minor', '-']
 
