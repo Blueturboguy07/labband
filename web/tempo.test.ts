@@ -52,8 +52,12 @@ let done = none; hold = new Promise(r => { done = r })
 edit({ tempo: 100 }); await wait(400)
 is.deepEqual(names(), ['session.set x1.2'], 'one command with the song and the place')
 report(10.4); near(12.4, 'until the core has the new song, its reports count in the old time')
-done(); hold = null; await wait(300); report(13); near(13, 'then they count again')
-undo(); await wait(100); is.deepEqual(names(), ['session.set x0.833']); near(13.1 / 1.2, 'Undo')
+done(); hold = null; await wait(300)
+// The line goes to the sound in half a second.
+const from = performance.now(), truth = () => 13 + (performance.now() - from) / 1000
+for (let i = 0; i < 16; i++) { report(truth()); await wait(33) }
+report(truth()); is.ok(Math.abs(clock.get() - truth()) < .05, `then they count again: ${clock.get()}, not ${truth()}`)
+undo(); await wait(100); is.deepEqual(names(), ['session.set x0.833']); near(truth() / 1.2, 'Undo')
 await stop(); names()
 // It stands still: a held + gives the core one song, when the finger has stopped. Play does not wait for that.
 clock.set(10); await wait(100); names()
