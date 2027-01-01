@@ -47,4 +47,6 @@ is.equal(await first, 'stopped'); is.deepEqual((await second).clips, ['file-3-Vo
 is.ok(asked.includes('split.stop2') && !asked.includes('split.stop3'))
 broken = true
 is.equal(await split(none, () => true).catch(say), 'The split did not work. Try again')
+// The phone got full at the end of a file: the core has no number for it then, only these words.
+for (const full of ['disk_full', 'No space left on device (os error 28)', 'no storage space']) is.equal(say(new Error(full)), 'The phone is full. Free some space and try again')
 await vite.close(); console.log('split ok'); process.exit()
