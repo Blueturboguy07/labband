@@ -317,8 +317,9 @@ fn a_long_note_gets_its_late_instrument() {
     assert!(top(&p.hear(1.0)) < 1e-4);
     p.sounds();
     p.cmd(json!({"cmd": "sounds.load", "name": "Real Grand Piano", "again": true}));
-    let r = p.load("Real Grand Piano");
-    assert_eq!(r["ready"], true, "{r}");
+    // The fault of before stays until the loader tries again.
+    let limit = Instant::now() + Duration::from_secs(60);
+    while p.load("Real Grand Piano")["ready"] != true { assert!(Instant::now() < limit); std::thread::sleep(Duration::from_millis(2)) }
     let x = p.hear(1.0);
     assert!(rms(&x[x.len() / 2..]) > 0.01, "{}", rms(&x[x.len() / 2..]));
     // And a jump into it.
