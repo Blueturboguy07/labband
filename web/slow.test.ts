@@ -25,7 +25,7 @@ Object.assign(globalThis, events, { window: globalThis, innerWidth: 360, locatio
   document: { ...events, hidden: false, documentElement: {}, querySelector: () => null }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none } })
 console.warn = none
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
-const [{ ensureSignedIn }, keep] = await Promise.all(['/publik.ts', '/keep.ts'].map(f => vite.ssrLoadModule(f)))
+const [{ ensureSignedIn }, keep, { shelf, ui, project }] = await Promise.all(['/publik.ts', '/keep.ts', '/store.ts'].map(f => vite.ssrLoadModule(f)))
 
 // ---- the sign-in ----
 const me = { key: 'pk_test', installId: 'i', embedUrl: null, claimed: true }, no = { error: { type: 'x', message: 'The key does not count.' } }
@@ -57,6 +57,11 @@ is.ok(most <= 2, `Play waits for one file, not for the Library: ${most} at once`
 // A song that comes in while the files are read keeps its sounds too.
 asked.length = 0; const end = keep.tidy(); await wait(20); await keep.duplicateProject('p3'); await end
 is.equal(new Set(asked.filter(a => a.cmd === 'file.read' && a.name.startsWith('song-')).map(a => a.name)).size, 61, 'the new song is read too'); is.equal(clean().length, 1)
+// A song goes for good while the files are read. An own kit, the copied region and the undo steps still have sounds of it.
+asked.length = 0; const last = keep.tidy(); await wait(5)
+shelf.set({ extra: { kits: [{ pads: [{ clip: take('11x1') }] }] } }); ui.set({ clip: { clip: take('11x2') } })
+project.set({ past: [{ tracks: [{ clip: take('11x3') }] }], future: [{ tracks: [{ clip: take('11x4') }] }] }); await keep.deleteForever('p11'); await last
+is.deepEqual(clean()[0].filter((c: string) => songs[11].revs.some(r => take(r.id) === c)), [1, 2, 3, 4].map(r => take(`11x${r}`)), 'what the person still has stays')
 // A file that does not open: nothing goes.
 files.delete('song-7x3.json'); asked.length = 0; await keep.tidy(); is.deepEqual(clean(), [], 'an unknown file: nothing is deleted')
 await vite.close()

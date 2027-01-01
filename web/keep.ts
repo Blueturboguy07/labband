@@ -305,7 +305,9 @@ export async function tidy() {
     if (text === null) return
     note(text)
   }
-  note(JSON.stringify([project.get().tracks, source().tracks]))
+  // What the person works with now. When a song went away in this time, only an own kit, a copied region or an undo step can still name its sounds.
+  const p = project.get(), u = ui.get()
+  note(JSON.stringify([p.tracks, source().tracks, shelf.get(), u.clip, u.clips, [...new Set([...p.past, ...p.future].flatMap(d => d.tracks))]]))
   await run('clip.clean', { keep: [...named] })
 }
 /** For tests: forget everything. */
