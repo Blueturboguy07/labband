@@ -580,9 +580,12 @@ await check('the Velocity slider: softer notes, and nothing changes while it is 
   // The line: a finger that first goes down moves it too, and a screen reader moves it with the arrow keys.
   const { Velocity } = view, line = () => { const e = all(open(() => Velocity({})).draw()).find(e => e.type === Slider); return open(() => Slider(e.props)).draw() }, node = { getBoundingClientRect: () => ({ left: 0, width: 200 }) }
   line().props.onPointerDown(finger('pointerdown', 1, 190, 0, { stopPropagation: none, currentTarget: node })); page.dispatchEvent(finger('pointermove', 1, 190, 10, { clientY: 12 })); send('move', 1, 100, 20); send('up', 1, 100, 30); is.equal(project.get().hard, .5)
+  // The phone turns, or the page of the notes opens, while a finger is on the line: the line is gone, and its value stays.
+  const box = { left: 0, width: 200 }, gone = { getBoundingClientRect: () => box }
+  line().props.onPointerDown(finger('pointerdown', 1, 190, 2000, { stopPropagation: none, currentTarget: gone })); send('move', 1, 100, 2010); box.width = 0; send('move', 1, 120, 2020); send('up', 1, 120, 2030); is.equal(project.get().hard, .5)
   const arrow = (key: string) => line().props.onKeyDown({ key, preventDefault: none }); arrow('ArrowLeft'); is.equal(project.get().hard, .4); arrow('ArrowRight'); arrow('ArrowUp'); is.equal(project.get().hard, .6); is.deepEqual([line().props.tabIndex, line().props['aria-valuenow'], line().props['aria-label']], [0, 60, 'Velocity'])
   is.equal(open(() => Slider({ label: 'x', value: 1, onChange: none })).draw().props.tabIndex, undefined, 'the other sliders stay as they are')
-  is.match(readFileSync(`${import.meta.dirname}/packs/beats/beats.css`, 'utf8'), /\.bx-hard \.slider \{ flex: 1; touch-action: none; \}/)
+  const css = readFileSync(`${import.meta.dirname}/packs/beats/beats.css`, 'utf8'); is.match(css, /\.bx-hard \.slider \{ flex: 1; touch-action: none; \}/)
   Object.assign(engine, was); put(false, 1); project.set({ transport: 'stopped' })
 })
 

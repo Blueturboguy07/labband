@@ -101,7 +101,8 @@ export function Stepper({ value, min, max, label, onChange }: { value: number; m
  *  `start`: a double tap anywhere on the line goes back to this value. The master volume of the reference does it only on the thumb; people asked for the whole line. */
 export function Slider({ label, value, onChange, style, tip, showTip, tap, start, step, free, className = '' }: { label: string; tap?: boolean; start?: number; step?: number; free?: boolean; value: number; onChange: (v: number) => void; style?: CSSProperties; tip?: string; showTip?: boolean; className?: string }) {
   const [held, setHeld] = useState(false), twice = useTwice()
-  const to = (node: HTMLElement, x: number) => { const box = node.getBoundingClientRect(); onChange(Math.min(1, Math.max(0, (x - box.left) / box.width))) }
+  // The phone turned, or another page opened under the finger: the line is gone and has no width. Its value stays.
+  const to = (node: HTMLElement, x: number) => { const box = node.getBoundingClientRect(); if (box.width) onChange(Math.min(1, Math.max(0, (x - box.left) / box.width))) }
   const down = (e: PointerEvent<HTMLDivElement>) => {
     e.stopPropagation()
     const node = e.currentTarget
