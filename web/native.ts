@@ -11,13 +11,13 @@ import { device, ear, inputs, lastSplit, lookInputs, noMic, real, say } from './
 import { back, during, isIphone, plugin, read, run, shareOut, type Incoming, type Live, type State } from './studio'
 
 const swing = (text: string) => Float32Array.from(atob(text), c => (c.charCodeAt(0) - 128) / 127)
-/** The core tells the place of a pad after each block of sound, and a block has 2 to 85 ms: small differences are its jitter, with a Bluetooth headset up to 0.1 s. Within one sound the reports never go back: a report that does is a new start or the next round, also in a fast roll. */
+/** The core tells the place of a pad after each block of sound, and a block has 2 to 85 ms: small differences are its jitter, with a Bluetooth headset up to 0.1 s. Within one sound the line never jumps for that. The core counts the starts and the rounds, also in a fast roll. */
 export function padAt(was: typeof levels.pad, now: Live['pad'], at: number): typeof levels.pad {
   if (!now) return null
-  const [note, x, pace] = now
-  if (was?.note !== note || was.pace !== pace || x < was.told) return { note, x, pace, at, told: x }
+  const [note, x, pace, start] = now
+  if (was?.note !== note || was.pace !== pace || was.start !== start) return { note, x, pace, at, start }
   const want = was.x + (at - was.at) / 1000 * pace, off = x - want
-  return { note, x: Math.abs(off) > .12 * pace ? x : want + off * .1, pace, at, told: x }
+  return { note, x: Math.abs(off) > .3 * pace ? x : want + off * .1, pace, at, start }
 }
 /** The bar of an import, as in packs/move/bring.ts: `part` of the decoder, then `core`. It moves from the first moment on, in 25 steps: each paint takes time from the decoder. */
 export const importBar = (ms: number, part: number, core: number) => Math.round(25 * (.1 * (1 - Math.exp(-ms / 1000)) + .9 * (.6 * part + .4 * core))) / 25
