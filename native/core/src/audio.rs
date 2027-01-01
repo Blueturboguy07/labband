@@ -20,6 +20,8 @@ pub struct Shared {
     pub deaf: AtomicBool,
     pub position: AtomicI64,
     pub playing: AtomicBool,
+    /// The song plays on behind its last sound. Only a cycle brings it back.
+    pub over: AtomicBool,
     pub recording: AtomicBool,
     pub counting: AtomicBool,
     pub monitor: AtomicBool,
@@ -366,6 +368,7 @@ impl Audio {
         s.level(std::mem::take(&mut self.peak));
         s.position.store(self.pos, Relaxed);
         s.playing.store(self.playing, Relaxed);
+        s.over.store(self.playing && self.pos >= self.plan.end && self.plan.cycle.is_none_or(|(_, b)| self.pos >= b), Relaxed);
         s.recording.store(self.taking.is_some(), Relaxed);
         s.counting.store(self.counting > 0, Relaxed);
         s.callbacks.fetch_add(1, Relaxed);

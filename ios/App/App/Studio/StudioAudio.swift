@@ -1,4 +1,5 @@
 import AVFoundation
+import MediaPlayer
 import UIKit
 
 /// Owns the sound core, the audio session and the audio unit.
@@ -16,6 +17,8 @@ final class StudioAudio {
     var onState: ((String) -> Void)?
     var onStream: ((Bool, String) -> Void)?
     var onInputs: (([String: Any]) -> Void)?
+    /// The song began or ended without the page: on the lock screen, with a headset, or behind another app. The number is its place in seconds.
+    var onCard: ((Bool, Double) -> Void)?
 
     let projectURL: URL
     #if DEBUG
@@ -45,6 +48,14 @@ final class StudioAudio {
     private var seenCallbacks: UInt64 = 0
     private var stillTicks = 0
     private var deadRestarts = 0
+    private var song: String?         // the song that may play on behind another app. Nil = the sound of a tool: it ends with the page
+    private var behind = false        // it does now
+    private var hadMic = false        // and the front had the microphone
+    private var shown = false         // the lock screen shows the song
+    private var buttons = false       // its buttons are connected
+    private var still = 0             // reports since the song stood still
+    private var over = 0              // and since its last sound
+    private var hold = 0              // so many reports can still show the time before Play or Pause
 
     init(projectURL: URL? = nil) {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -120,6 +131,103 @@ final class StudioAudio {
             } catch {
                 done(.failure(error))
             }
+        }
+    }
+
+    // MARK: - The song behind another app
+
+    func setSong(_ name: String?) { audioQueue.async { self.song = name } }
+
+    /// A song sounds, and not a take or a tool.
+    private func plays(_ live: String) -> Bool { song != nil && live.contains(#""playing":true"#) && live.contains(#""counting":false"#) && !Self.records(live) }
+    private var live: String {
+        guard let engine, let text = sc_poll(engine) else { return "" }
+        defer { sc_string_free(text) }
+        return String(cString: text)
+    }
+    #if DEBUG
+    /// What the core says now, for the self test.
+    var nowPlaying: String { audioQueue.sync { live } }
+    #endif
+    private var place: Double { ((try? JSONSerialization.jsonObject(with: Data(live.utf8))) as? [String: Any])?["position"] as? Double ?? 0 }
+
+    /// The app leaves the front. A song goes on, without the microphone. False: nothing plays.
+    private func rest() -> Bool {
+        guard io != nil, plays(live), over < 90 else { return false }
+        behind = true
+        hadMic = mic
+        if mic, !change(mic: false) { quit("background") }
+        return true
+    }
+
+    /// The song that plays goes on from its place in a new unit, with or without the microphone.
+    private func change(mic: Bool) -> Bool {
+        if let unit = io {
+            studio_io_soften(unit)
+            timer?.cancel()
+            timer = nil
+            io = nil
+            studio_io_destroy(unit)
+        }
+        self.mic = mic
+        return open(reason: "microphone", rise: true) // the page knows this reason: the same song plays on
+    }
+
+    /// The sound behind another app ends, and the phone keeps nothing of it. `card`: it waits on the lock screen for Play.
+    private func quit(_ reason: String, card: Bool = false) {
+        onCard?(false, place)
+        if let io { studio_io_soften(io) }
+        if io == nil { runOwn(#"{"cmd":"transport.stop"}"#); onStream?(false, reason) } else { close(reason: reason) }
+        behind = false
+        mic = mic || hadMic
+        hadMic = false
+        if card { shown = false; show(playing: false) } else { turned(false) }
+        try? AVAudioSession.sharedInstance().setActive(false, options: card ? [] : .notifyOthersOnDeactivation)
+    }
+
+    /// A song began or ended, in the page or by itself.
+    private func turned(_ plays: Bool) {
+        shown = plays
+        show(playing: plays ? true : nil)
+    }
+
+    /// The name of the song on the lock screen. Nil = nothing is there.
+    private func show(playing: Bool?) {
+        if !buttons, playing != nil {
+            buttons = true
+            let center = MPRemoteCommandCenter.shared()
+            for (command, wish) in [(center.playCommand, true), (center.pauseCommand, false), (center.stopCommand, false), (center.togglePlayPauseCommand, nil)] as [(MPRemoteCommand, Bool?)] {
+                command.addTarget { [weak self] _ in
+                    guard let self else { return .commandFailed }
+                    self.audioQueue.async { self.outside(wish ?? !self.shown) }
+                    return .success
+                }
+            }
+        }
+        let info = playing.map { [MPMediaItemPropertyTitle: song ?? "LabBand", MPMediaItemPropertyArtist: "LabBand", MPNowPlayingInfoPropertyPlaybackRate: $0 ? 1.0 : 0.0] as [String: Any] }
+        DispatchQueue.main.async { MPNowPlayingInfoCenter.default().nowPlayingInfo = info }
+    }
+
+    /// A button of the lock screen or of a headset.
+    private func outside(_ play: Bool) {
+        let plays = io != nil && self.plays(live)
+        guard play != plays, song != nil, wanted else { return }
+        hold = 10
+        if play {
+            if io == nil {
+                behind = inBackground
+                if behind { hadMic = mic; mic = false }
+                guard open(reason: "play", rise: true) else { return quit("audio_failed") }
+            }
+            let at = place
+            runOwn(Self.json(["cmd": "transport.play", "at": at]))
+            turned(true)
+            onCard?(true, at)
+        } else if behind { quit("background", card: true) } else {
+            onCard?(false, place)
+            runOwn(#"{"cmd":"transport.stop"}"#)
+            shown = false
+            show(playing: false)
         }
     }
 
@@ -295,7 +403,7 @@ final class StudioAudio {
 
     // MARK: - Stream (audioQueue)
 
-    private func open(reason: String) -> Bool {
+    private func open(reason: String, rise: Bool = false) -> Bool {
         if io != nil { return true }
         guard let engine else { return false }
         do {
@@ -313,6 +421,7 @@ final class StudioAudio {
             fault = "unit \(status)"
             return false
         }
+        if rise { studio_io_rise(unit) }
         status = studio_io_start(unit)
         guard status == noErr else {
             NSLog("Studio: audio unit did not start: %d", status)
@@ -398,6 +507,7 @@ final class StudioAudio {
     }
 
     private func sendRoute() {
+        if behind { return } // the delay belongs to the front
         let session = AVAudioSession.sharedInstance()
         let outputs = session.currentRoute.outputs
         let bluetooth = outputs.contains { Self.bluetooth.contains($0.portType) }
@@ -441,7 +551,10 @@ final class StudioAudio {
         if let text = sc_poll(engine) {
             let json = String(cString: text)
             sc_string_free(text)
-            onLive?(json)
+            // Nobody looks at the page behind another app, and it would get all reports at once at the return.
+            if !behind { onLive?(json) }
+            watch(json)
+            if self.io == nil { return }
             if newUnit, !Self.records(json) { return takeChannels() }
         }
         let count = studio_io_callbacks(io)
@@ -456,8 +569,17 @@ final class StudioAudio {
         NSLog("Studio: the stream is dead")
         fault = "dead stream"
         deadRestarts += 1
+        if behind { stillTicks = 0; if deadRestarts > 3 || !change(mic: false) { quit("background") }; return }
         close(reason: "stopped")
         if deadRestarts <= 3 { restart(reason: "restarted") }
+    }
+
+    /// The lock screen follows the song. Behind another app the sound ends with it: 3 s after its last sound the echoes are over too.
+    private func watch(_ json: String) {
+        over = json.contains(#""over":true"#) ? over + 1 : 0
+        still = plays(json) ? 0 : still + 1
+        if hold > 0 { hold -= 1; return }
+        if !shown { if still == 0, over == 0 { turned(true) } } else if still > 10 || over > 90 { if behind { quit("background") } else { turned(false) } }
     }
 
     // MARK: - System events
@@ -471,11 +593,16 @@ final class StudioAudio {
             }
         }
         on(AVAudioSession.interruptionNotification) { $0.interruption($1) }
-        on(AVAudioSession.routeChangeNotification) { audio, _ in audio.routeChange() }
-        on(AVAudioSession.mediaServicesWereLostNotification) { audio, _ in audio.close(reason: "media_services_lost") }
-        on(AVAudioSession.mediaServicesWereResetNotification) { audio, _ in audio.reopen(reason: "media_services_reset") }
+        on(AVAudioSession.routeChangeNotification) { $0.routeChange($1) }
+        on(AVAudioSession.mediaServicesWereLostNotification) { audio, _ in if audio.behind { audio.quit("media_services_lost") } else { audio.close(reason: "media_services_lost") } }
+        on(AVAudioSession.mediaServicesWereResetNotification) { audio, _ in if audio.behind { audio.quit("media_services_reset") } else { audio.reopen(reason: "media_services_reset") } }
         on(UIApplication.didBecomeActiveNotification) { audio, _ in
             audio.inBackground = false
+            if !audio.shown { audio.show(playing: nil) } // the song stands still, and the page has the button Play
+            if audio.behind {
+                audio.behind = false
+                if audio.hadMic { audio.hadMic = false; _ = audio.change(mic: true) }
+            }
             // Also covers an interruption whose end the system never reported.
             audio.restart(reason: "foreground")
         }
@@ -489,6 +616,7 @@ final class StudioAudio {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
+            if behind { return quit("interruption") }
             close(reason: "interruption")
             // Reason 1 (app was suspended) is a late notice about the past. No end follows it.
             if note.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt == 1 { restart(reason: "interruption_ended") }
@@ -497,8 +625,14 @@ final class StudioAudio {
         }
     }
 
-    private func routeChange() {
+    private func routeChange(_ note: Notification) {
         guard io != nil else { return }
+        if behind {
+            // Without headphones the song must not go on over the loudspeaker.
+            if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { quit("route_change") }
+            else if AVAudioSession.sharedInstance().sampleRate != openRate, !change(mic: false) { quit("route_change") }
+            return
+        }
         // A new hardware rate leaves the unit with an old converter. Build a new unit then.
         if AVAudioSession.sharedInstance().sampleRate != openRate { reopen(reason: "route_change") } else {
             takeChannels()
@@ -508,7 +642,7 @@ final class StudioAudio {
         onInputs?(inputs())
     }
 
-    /// The app has no background audio mode, so the system stops the stream here. End the take cleanly first.
+    /// A take ends cleanly here, and the sound with it: LabBand does not record in the back. Only a song goes on (`rest`).
     private func enterBackground() {
         let app = UIApplication.shared
         var task = UIBackgroundTaskIdentifier.invalid
@@ -521,6 +655,7 @@ final class StudioAudio {
         task = app.beginBackgroundTask(withName: "studio.stop") { finish() }
         audioQueue.async {
             self.inBackground = true
+            if self.rest() { return finish() }
             let wasOpen = self.io != nil
             self.close(reason: "background") { finish() }
             if wasOpen { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }

@@ -41,6 +41,7 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         CAPPluginMethod(#selector(decode(_:))),
         CAPPluginMethod(#selector(share(_:))),
         CAPPluginMethod(#selector(haptic(_:))),
+        CAPPluginMethod(#selector(card(_:))),
         CAPPluginMethod(#selector(turn(_:))),
     ]
 
@@ -60,6 +61,7 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
         // Kept for a late listener: a reply can hold a notice, and the core gives each notice only once.
         audio.onState = { [weak self] in self?.emit("state", ["reply": $0], keep: true) }
         audio.onInputs = { [weak self] in self?.emit("inputs", $0) }
+        audio.onCard = { [weak self] in self?.emit("card", ["playing": $0, "at": $1]) }
         audio.onStream = { [weak self] in self?.emit("stream", ["running": $0, "reason": $1], keep: true) }
     }
 
@@ -100,6 +102,9 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
             if let now { call.resolve(now) } else { call.reject("recording", "recording") }
         }
     }
+
+    /// The song that the next Play may take behind other apps. Without `title` it is the sound of a tool. The iPhone has its own words for the buttons.
+    @objc func card(_ call: CAPPluginCall) { audio.setSong(call.getString("title")); call.resolve() }
 
     /// One line about the sound, for a bug report.
     @objc func facts(_ call: CAPPluginCall) { audio.facts { call.resolve(["text": $0]) } }

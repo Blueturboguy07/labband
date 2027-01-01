@@ -1,6 +1,7 @@
 package com.publikhq.soundtest
 
 import android.Manifest
+import android.app.NotificationManager
 import android.media.AudioManager
 import android.media.audiofx.Visualizer
 import android.os.Build
@@ -170,5 +171,62 @@ class SoundTest {
         }
         on { studio.start(true, false) }
         assertTrue("no sound: $quiet", quiet.isEmpty())
+    }
+
+    /** Report b60a4c58: a song plays on behind a dark screen, without the microphone. When nothing plays, the phone keeps nothing of it. */
+    @Test fun theSongPlaysOnBehindADarkScreen() = ActivityScenario.launch(MainActivity::class.java).use {
+        Thread.sleep(2_000)
+        val audio = context.getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+        val ear = Visualizer(0).apply { scalingMode = Visualizer.SCALING_MODE_AS_PLAYED; measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS; enabled = true }
+        fun cards() = context.getSystemService(NotificationManager::class.java).activeNotifications.size
+        fun place() = JSONObject(studio.poll()).getDouble("position")
+        fun stream() = JSONObject(studio.describe()).run { "way ${opt("way")}, microphone ${optJSONObject("input") != null}" }
+        fun front(now: Boolean) { studio.setFront(now); on {} }
+        fun song(end: Int) = command("""{"cmd":"session.set","song":{"beat":0.5,"beats":4,"master":0.7,"end":$end,"tracks":[
+            {"id":"k","vol":0.75,"pan":0.5,"sound":{"k":"keys","inst":"Grand Piano"},"hits":[${(0 until end * 2).joinToString(",") { "[${it / 2.0},0.5,60,0.9]" }}]}]}}""")
+        fun play(name: String?) {
+            studio.song = name?.let { CardText(it, "Play", "Pause", "Close", "Song") }
+            command("""{"cmd":"transport.play","at":0}""")
+            Thread.sleep(1_500)
+        }
+        on { studio.start(true, false) }
+        val before = stream()
+        song(60)
+        play(null)
+        front(false)
+        assertTrue("the sound of a tool ends with the page", Native.health() < 0 && cards() == 0)
+        front(true)
+        play("My song")
+        assertTrue("no card", cards() == 1)
+        val (left, began) = place() to System.nanoTime()
+        front(false)
+        val (loud, core) = heard(ear)
+        Thread.sleep(2_000)
+        val (far, time) = place() - left to (System.nanoTime() - began) / 1e9
+        log("behind a dark screen: ${stream()}, core $core, phone $loud dB, the song moved $far s in $time s")
+        assertTrue("the microphone is open: ${stream()}", stream().endsWith("microphone false"))
+        assertTrue("the song does not go on: $far s, $loud dB", far in time * .7..time + .2 && loud > -50)
+        front(true)
+        val back = place()
+        log("back in front: ${stream()}, before $before, place $left + $far -> $back")
+        assertTrue("another stream: ${stream()}", stream() == before)
+        assertTrue("the song jumped: $back", back >= left + far && back < left + far + 2)
+        front(false)
+        studio.outside(Card.PAUSE)
+        on {}
+        val at = place()
+        Thread.sleep(500)
+        assertTrue("Pause: the stream is open", Native.health() < 0 && cards() == 1 && place() == at)
+        studio.outside(Card.PLAY)
+        on {}
+        Thread.sleep(1_500)
+        assertTrue("Play on the card: $at -> ${place()}", place() > at + .5 && stream().endsWith("microphone false"))
+        song(3)
+        for (i in 0 until 100) if (Native.health() >= 0 || cards() > 0) Thread.sleep(100)
+        log("the song is over at ${place()}: ${cards()} cards, health ${Native.health()}")
+        assertTrue("after the end something stays", Native.health() < 0 && cards() == 0 && !Studio.plays)
+        ear.release()
+        front(true)
     }
 }

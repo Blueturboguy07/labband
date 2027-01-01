@@ -95,6 +95,16 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     override fun state(reply: String) = notifyListeners("state", JSObject().put("reply", reply), true)
     override fun stream(running: Boolean, reason: String, mic: Boolean) = notifyListeners("stream", JSObject().put("running", running).put("reason", reason).put("mic", mic))
 
+    override fun card(playing: Boolean, at: Double) = notifyListeners("card", JSObject().put("playing", playing).put("at", at))
+
+    /** The song that the next Play may take behind other apps, and the words of its card. Without `title` it is the sound of a tool. */
+    @PluginMethod
+    fun card(call: PluginCall) {
+        val word = { name: String -> call.getString(name) ?: "" }
+        studio.song = call.getString("title")?.let { CardText(it, word("play"), word("pause"), word("close"), word("song")) }
+        call.resolve()
+    }
+
     private val canRecord get() = getPermissionState("mic") == PermissionState.GRANTED
 
     /** Without `mic` the stream only plays, and Android asks nothing. When the user says no, the stream plays on. */
@@ -373,7 +383,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     override fun handleOnStart() = studio.setFront(true)
     override fun handleOnStop() = studio.setFront(false)
     override fun handleOnDestroy() {
-        if (studio.listener === this) studio.listener = null
+        if (studio.listener === this) { studio.listener = null; studio.pageGone() }
         if (IconMenu.open === report) IconMenu.open = null
     }
 

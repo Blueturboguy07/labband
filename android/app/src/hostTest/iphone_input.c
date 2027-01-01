@@ -49,7 +49,7 @@ static float got[MAX_FRAMES], right[MAX_FRAMES], out[MAX_FRAMES * 2 + 2];
 static UInt32 got_frames, lost;
 static bool silent, sides, wide;
 void sc_input_right(ScEngine *e, const float *in, uint32_t n) { (void)e; sides = in != NULL; if (in) memcpy(right, in, n * sizeof(float)); }
-void sc_process(ScEngine *e, const float *in, float *o, uint32_t n) { (void)e; silent = in == NULL; got_frames = n; wide = sides; sides = false; if (in) memcpy(got, in, n * sizeof(float)); memset(o, 0, n * 2 * sizeof(float)); }
+void sc_process(ScEngine *e, const float *in, float *o, uint32_t n) { (void)e; silent = in == NULL; got_frames = n; wide = sides; sides = false; if (in) memcpy(got, in, n * sizeof(float)); for (UInt32 i = 0; i < n * 2; i++) o[i] = .5f; }
 void sc_add_xruns(ScEngine *e, uint32_t n) { (void)e; lost += n; }
 void sc_input_time(ScEngine *e, int64_t t) { (void)e, (void)t; }
 
@@ -154,6 +154,19 @@ int main(void) {
     box.refuses = false;
     io = plug(20, 8); block(io, 128);
     check(studio_io_channels(io) == 8 && is_socket(8), "a box with 20 channels gives the first 8");
+    studio_io_destroy(io);
+    // Report b60a4c58: behind a dark screen the song goes on in another unit. It goes down to silence here and comes up there, and nothing of it is lost.
+    io = plug(1, 1); block(io, 512);
+    float was = out[1022], jump = 0;
+    atomic_store(&io->down, true); block(io, 512); // `studio_io_soften`, without its thread
+    for (UInt32 k = 0; k < 512; k++) { jump = fmaxf(jump, fabsf(out[k * 2] - was)); was = out[k * 2]; }
+    got_frames = 0; block(io, 512);
+    check(was == 0 && out[0] == 0 && got_frames == 0, "the song goes to silence and stands still there");
+    studio_io_destroy(io);
+    io = plug(1, 1); studio_io_rise(io); block(io, 128); const float low = out[0];
+    for (int b = 0; b < 2; b++) { for (UInt32 k = 0; k < 128; k++) { jump = fmaxf(jump, fabsf(out[k * 2 + 1] - was)); was = out[k * 2 + 1]; } block(io, 128); }
+    snprintf(name, sizeof name, "and comes up in the next unit: the largest step is %.4f of 0.5", jump);
+    check(low == 0 && was == .5f && jump < .5f / 150, name);
     studio_io_destroy(io);
 #endif
     check(box.alive == 0, "no unit is left");

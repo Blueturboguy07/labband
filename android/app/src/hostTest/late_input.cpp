@@ -587,6 +587,40 @@ int main() {
     r = phone_with("a box, the sound is only in socket 2", 3, 10, [&] { phone.channels = 2; phone.channel = 2; phone.unchosen = true; });
     check(take.sound[48001] - take.sound[48000] == .5f, "the second socket is in the take");
 
+#ifndef BEFORE
+    // Report b60a4c58: the song goes on behind a dark screen. There it has another stream without the microphone, and back in the front the old way again.
+    {
+        phone = {};
+        g_bursts = 5; g_cushion = 192; g_way = kFast;
+        std::vector<float> heard;
+        double core = 0; // frames that the core gave, and nobody heard at full level or in an edge
+        auto play = [&](bool mic, int way, int blocks) {
+            auto d = std::make_shared<Duplex>(nullptr);
+            Duplex::open(d, mic, way, 0);
+            awake = nullptr;
+            std::vector<float> data(960 * 2);
+            auto one = [&] { const double from = place; d->onAudioReady(d->out.get(), data.data(), 960); core += place - from; for (int i = 0; i < 960; i++) heard.push_back(data[i * 2]); phone.now += 960; };
+            for (int i = 0; i < blocks; i++) one();
+            d->down_ = true; // `soften`, without its thread
+            one();
+            const double stood = place;
+            one();
+            check(place == stood, "the song waits at its place until the next stream");
+            for (int i = 0; i < 960; i++) heard.pop_back();
+            g_rise = true; g_rest = mic;
+        };
+        back = 1;
+        g_rise = false; g_rest = false;
+        play(true, kFast, 20); play(false, kSafe, 20); play(true, kFast, 20);
+        float edge = 0, last = .5f, low = 1;
+        for (float x : heard) { edge = std::max(edge, std::abs(x - last)); low = std::min(low, x); last = x; }
+        printf("the song changes its stream two times: the largest step is %.4f, %d bursts, cushion %d\n", edge, g_bursts.load(), g_cushion.load());
+        check(low == 0 && edge <= .5f / 150, "each change goes through silence, without an edge");
+        check(core == heard.size(), "no part of the song is lost");
+        check(g_bursts == 5 && g_cushion == 192 && g_way == kFast, "the front has the same buffers as before");
+        g_rise = g_rest = false;
+    }
+#endif
     // Report 198e9858: the fast way was very quiet on Samsung phones. VoicePerformance has no rule for the level.
     for (int way : {kFast, kSafe, kOld, kShared}) {
         phone = {};

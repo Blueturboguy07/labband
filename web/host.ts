@@ -47,6 +47,7 @@ class Host extends WebPlugin {
   async setChannel({ channel }: { channel: number }) { this.channel = channel; return this.inputs() }
   async volume() { return { volume: (window as { __volume?: number }).__volume ?? 7 } }
   async haptic() {}
+  async card(o: object) { Object.assign(window, { __card: o }) }
   async strip(o: { top: number; high: number }) { Object.assign(window, { __strip: o }) }
   // The hidden browser stays upright while this is false.
   async turn({ free, awake }: { free: boolean; awake: boolean }) { Object.assign(window, { __free: free, __awake: awake }) }

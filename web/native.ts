@@ -7,6 +7,7 @@ import { Line, type Loop } from './line'
 import { patternHits } from './midi'
 import { specOf } from './spec'
 import { flush } from './keep'
+import { own, t } from './lang'
 import { LOADING, device, ear, inputs, lastSplit, lookInputs, noMic, real, say } from './device'
 import { back, during, isIphone, plugin, read, run, shareOut, type Incoming, type Live, type State } from './studio'
 
@@ -131,6 +132,8 @@ class Phone implements Sound {
       if (this.changed()) await this.push()
       await this.loaded(wanted)
       if (!wanted()) return
+      const name = source() === project.get() ? t(own(project.get().name ?? 'Untitled')) : undefined
+      plugin.card({ title: name, play: t('Play'), pause: t('Pause'), close: t('Close'), song: t('Song') }).catch(() => {})
       await run('transport.play', { at: due.at })
       if (!wanted()) return
       this.due = null
@@ -138,6 +141,15 @@ class Phone implements Sound {
       await hush()
     }
     start().catch(e => { if (wanted()) { this.due = null; tell(e); engine.tell().stopped() } })
+  }
+  /** The song began or ended without the page: on the card of the phone, with a headset, or behind another app. The core did it already. */
+  outside(playing: boolean, at: number) {
+    const { transport } = project.get()
+    if (playing && transport === 'stopped' && source() === project.get()) { project.set({ transport: 'playing' }); this.go(at) }
+    if (playing || transport !== 'playing') return
+    this.rescued = null // so `stop` sends no command: a new Play can be on its way
+    engine.tell().time(at)
+    engine.tell().stopped()
   }
   /** The sound came back after another app had it. Its first reports still show the old state. */
   woke() { this.trust = performance.now() + 250 }
@@ -438,6 +450,7 @@ export const phone = new Phone()
 const listen = async () => {
   await plugin.addListener('live', d => phone.heard(JSON.parse(d.json)))
   await plugin.addListener('state', d => { try { const r = read<Take | null>(d.reply); phone.state(r.state); if (r.result && 'clip' in r.result) phone.ended(r.result) } catch { /* the core is not open */ } })
+  await plugin.addListener('card', d => phone.outside(d.playing, d.at))
   await plugin.addListener('inputs', d => inputs.set(d))
   await plugin.addListener('saved', ({ fault }) => { const words = back(); if (fault) tell({ code: fault }); else ui.set({ toast: words }) })
   await plugin.addListener('stream', d => {

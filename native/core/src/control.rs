@@ -275,7 +275,7 @@ impl Engine {
         let level = |cell: &std::sync::atomic::AtomicU32| f32::from_bits(cell.load(Relaxed));
         let mut live = json!({
             "position": s.position.load(Relaxed) as f64 / SR as f64,
-            "playing": s.playing.load(Relaxed), "recording": s.recording.load(Relaxed), "counting": s.counting.load(Relaxed), "monitor": s.monitor.load(Relaxed), "rounds": s.rounds.load(Relaxed),
+            "playing": s.playing.load(Relaxed), "over": s.over.load(Relaxed), "recording": s.recording.load(Relaxed), "counting": s.counting.load(Relaxed), "monitor": s.monitor.load(Relaxed), "rounds": s.rounds.load(Relaxed),
             "input": level(&s.input_peak), "left": level(&s.left), "right": level(&s.right),
             "tuner": {"voiced": s.voiced.load(Relaxed), "sung": f32::from_bits(s.sung.load(Relaxed)), "target": f32::from_bits(s.target.load(Relaxed))},
             "xruns": s.xruns.load(Relaxed), "callbacks": s.callbacks.load(Relaxed), "bufferFrames": s.frames_max.load(Relaxed),

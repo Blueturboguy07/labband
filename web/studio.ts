@@ -48,6 +48,8 @@ export interface StudioPlugin {
   /** Android: the media volume of the phone. 0 = nobody hears the song. */
   volume(): Promise<{ volume: number }>
   haptic(options: { kind: Haptic }): Promise<void>
+  /** The song that the next Play may take behind another app and behind a dark screen, and the words of its card there. No `title` = the sound of a tool: it ends with the page. */
+  card(options: { title?: string; play: string; pause: string; close: string; song: string }): Promise<void>
   /** Android: the back gesture takes no touch in this strip of the page. Parts of the height of the page, 0..1. `high: 0` = no strip. */
   strip(options: { top: number; high: number }): Promise<void>
   /** `free`: the open page has a layout for a phone on its side, so the phone may turn. Else it stays upright. `awake`: the screen of the phone does not go off. */
@@ -56,6 +58,8 @@ export interface StudioPlugin {
   addListener(event: 'state', cb: (data: { reply: string }) => void): Promise<PluginListenerHandle>
   /** `mic: false` = only the sound came back, not the microphone. */
   addListener(event: 'stream', cb: (data: { running: boolean; reason: string; mic?: boolean }) => void): Promise<PluginListenerHandle>
+  /** The song began or ended without the page: on the card of the phone, with a headset, or behind another app. `at`: its place in seconds. */
+  addListener(event: 'card', cb: (data: { playing: boolean; at: number }) => void): Promise<PluginListenerHandle>
   /** iPhone: a microphone came or went. */
   addListener(event: 'inputs', cb: (data: Inputs) => void): Promise<PluginListenerHandle>
   /** Another app sent files to LabBand. */

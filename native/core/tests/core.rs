@@ -334,10 +334,17 @@ fn cycle_goes_round_and_seek_moves() {
     assert!(s["rounds"].as_u64().unwrap() >= 3, "{s}");
     let at = s["position"].as_f64().unwrap();
     assert!((1.0..1.5).contains(&at));
+    assert_eq!(s["over"], false, "the cycle has no end");
     p.cmd(json!({"cmd": "transport.seek", "at": 3.0}));
     std::thread::sleep(std::time::Duration::from_millis(60));
     let s: Value = serde_json::from_str(&p.engine.poll()).unwrap();
-    assert!(s["position"].as_f64().unwrap() >= 3.0 && s["playing"] == true);
+    assert!(s["position"].as_f64().unwrap() >= 3.0 && s["playing"] == true && s["over"] == false);
+    p.cmd(json!({"cmd": "transport.seek", "at": 4.0}));
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    assert_eq!(serde_json::from_str::<Value>(&p.engine.poll()).unwrap()["over"], true, "the song ends at 4 s, and its clock goes on");
+    p.cmd(json!({"cmd": "transport.stop"}));
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    assert_eq!(serde_json::from_str::<Value>(&p.engine.poll()).unwrap()["over"], false, "nothing plays");
     // One kick for each round.
     let heard = p.heard.lock().unwrap();
     assert!(heard.chunks(24_000).filter(|c| rms(c) > 0.03).count() >= 3);
