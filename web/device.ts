@@ -83,9 +83,11 @@ const TEXT: Record<string, string> = {
   song_gone: 'This project does not open',
   phone_full: 'The phone is full. Free some space and try again',
   too_long: 'This song is too long for so many tracks. Choose fewer tracks',
+  split_failed: 'The split did not work. Try again',
+  no_split: 'The split did not work. Try again',
 }
 export const say = (e: unknown) => {
-  const x = e as { code?: string; message?: string; cmd?: string }, k = /os error 28|No space/i.test(x?.message ?? '') ? 'phone_full' : /os error 2\b/.test(x?.message ?? '') ? 'not_found' : x?.code ?? x?.message ?? String(e)
+  const x = e as { code?: string; message?: string; cmd?: string }, k = /os error 28|No (storage )?space/i.test(x?.message ?? '') ? 'phone_full' : /os error 2\b/.test(x?.message ?? '') ? 'not_found' : x?.code ?? x?.message ?? String(e)
   // "No such file" says nothing without the command that looked for it.
   faults.push([/os error/.test(x?.message ?? '') && x.cmd, k, (x?.code || k === 'not_found') && x.message !== k && x.message, k === 'mic_failed' && device.get().fault].filter(Boolean).join(': ').slice(0, 160))
   if (faults.length > 5) faults.shift()

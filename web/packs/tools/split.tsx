@@ -1,4 +1,4 @@
-// Splitter: takes a song apart into voice and instruments. The work runs in the core (native/core/src/split.rs), nothing leaves the phone.
+// Splitter: takes a song apart into voice and instruments. The work runs in the core (native/core/src/apart.rs, and split.rs for the small parts), nothing leaves the phone.
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as Press } from 'react'
 import { Ask, Icon, Sheet } from '../../ui'
 import { hold, useBack } from '../../feel'
@@ -22,14 +22,18 @@ const META: Record<string, [color: number, kind: string, sign: P]> = { Vocals: [
 const ROOM = 30 * 60
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 
-type Work = { step: number; word: string; part: number; left: string }
-const left = (from: number, part: number) => { const s = (performance.now() - from) / 1000 * (1 - part) / Math.max(part, .01); return s < 60 ? 'Less than a minute remaining' : `About ${Math.round(s / 60)} minutes remaining` }
+/** `long`: it takes over a minute. */
+type Work = { step: number; word: string; part: number; left: string; long?: boolean }
+/** The core measures the speed of the phone first. Before that, the page says no time. */
+export const timeLeft = (s?: number) => s === undefined ? '' : s < 60 ? 'Less than a minute remaining' : s < 90 ? 'About 1 minute remaining' : `About ${Math.round(s / 60)} minutes remaining`
+const LONG = 'This takes a while. Keep LabBand open until it is done.', HONEST = 'A voice with a lot of autotune can stay a little in the music.'
 async function takeApart(clip: string, how: { from: number; to: number; quiet?: boolean }, split: number, tell: (w: Work) => void, alive: () => boolean) {
   if ((how.to - how.from) * names(split).length > ROOM) throw new Error('too_long')
-  const start = performance.now(), say = (step: number, word: string, part: number) => tell({ step, word, part, left: left(start, part) })
+  let long = false
+  const say = (step: number, word: string, part: number, left?: number) => { long ||= (left ?? 0) >= 60; tell({ step, word, part, left: timeLeft(left), long }) }
   say(1, 'Importing', .04)
   await wait(250)
-  const made = await engine.split(clip, how, names(split), p => p < 1 ? say(2, 'Separating', .1 + p * .85) : say(3, 'Saving', 1), alive)
+  const made = await engine.split(clip, how, names(split), (p, left) => p < 1 ? say(2, 'Separating', .1 + p * .85, left) : say(3, 'Saving', 1), alive)
   await wait(350)
   if (!alive()) throw new Error('stopped')
   return made
@@ -60,13 +64,13 @@ export function SplitRegion({ close }: SlotProps) {
     <button aria-label="Close" className="tx-x" style={{ top: 17 }} onClick={close}><Icon name="close" size={26} /></button>
     <span className="sheet-title" style={{ top: 28 }}>Splitter</span><p className="tx-p" style={{ left: 0, right: 0, top: 70 }}>Select the number of tracks to split</p>
     <div className="tx-splits plain in">{SPLITS.map(([title, parts], i) => <button key={title} aria-pressed={split === i} onClick={() => setSplit(i)}><span className="t">{title}</span><em>{parts}</em></button>)}</div>
-    <button className="tx-go" onClick={() => { void go() }}>Split</button>
+    <p className="tx-honest">{HONEST}</p><button className="tx-go" onClick={() => { void go() }}>Split</button>
   </Sheet>
 }
-function Working({ step, word, part, left, stop }: Work & { stop: () => void }) {
+function Working({ step, word, part, left, long, stop }: Work & { stop: () => void }) {
   useBack(stop)
   return <div className="ed-work" data-layer="35" role="dialog" aria-label={word}><div className="tx-work">
-    <Ring part={part} r={39} /><small>{step}/3</small><b>{word}...</b><button onClick={stop}>Cancel</button><small className="more">{left}</small>
+    <Ring part={part} r={39} /><small>{step}/3</small><b>{word}...</b><button onClick={stop}>Cancel</button><small className="more">{left}</small>{long && <small className="more">{LONG}</small>}
   </div></div>
 }
 const Ring = ({ part, r }: { part: number; r: number }) => <span className="tx-ring" style={{ width: r * 2 + 4, height: r * 2 + 4 }}><svg width={r * 2 + 4} height={r * 2 + 4} viewBox={`${-r - 2} ${-r - 2} ${r * 2 + 4} ${r * 2 + 4}`}><circle r={r} pathLength="100" /><circle r={r} pathLength="100" className="now" strokeDasharray={`${Math.max(2, part * 100)} 100`} transform="rotate(-90)" /></svg><span className="t">{Math.round(part * 100)}%</span></span>
@@ -177,13 +181,13 @@ export function Splitter({ close }: SlotProps) {
       <div className="tx-mid"><svg width="108" height="108" viewBox="-54 -54 108 108" style={{ position: 'absolute', left: 'calc(50% - 54px)', top: 378 }}><circle r="50" fill="none" stroke={c('text', 20)} strokeWidth="4" /><circle r="50" fill="none" stroke={c('text')} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${work.part * 314} 314`} transform="rotate(-90)" style={{ transition: 'stroke-dasharray .3s linear' }} /></svg>
       <T center y={418} h={27} s={24} w={600}>{Math.round(work.part * 100)}%</T>
       <T center y={498} h={19} s={14} color={c('text', 55)}>{work.step}/3</T><T center y={522} h={27} s={20} w={600}>{work.word}...</T>
-      <button aria-label="Cancel" onClick={cancel} style={{ position: 'absolute', left: 'calc(50% - 42px)', top: 565, width: 84, height: 39, borderRadius: 20, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Cancel</button><T center y={636} h={19} s={14} color={c('text', 55)}>{work.left}</T></div></div>
+      <button aria-label="Cancel" onClick={cancel} style={{ position: 'absolute', left: 'calc(50% - 42px)', top: 565, width: 84, height: 39, borderRadius: 20, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Cancel</button><T center y={636} h={19} s={14} color={c('text', 55)}>{work.left}</T>{work.long && <Para y={662} s={14} h={19} style={{ left: 72, right: 72 }}>{LONG}</Para>}</div></div>
       {s.tip && <button className="tx-tip down" onClick={() => tx.set({ tip: null })} style={{ position: 'absolute', left: 'calc(50% - 125px)', top: 325, width: 250, textAlign: 'left', ['--ax' as string]: '120px' }}>{s.tip}</button>}
     </>}
     {options && <>
       <T center y={84} h={24} s={18}>{own(title)}</T><T center y={112} color={c('muted')}>Select the number of tracks to split</T>
       <div className="tx-splits plain" style={{ ...at(16, 158, 370), bottom: 166 }}>{SPLITS.map(([t, sub], i) => <button key={t} aria-pressed={s.split === i} onClick={() => tx.set({ split: i })}><span className="t">{t}</span><em>{sub}</em></button>)}</div>
-      <div className="tx-low"><B x={28} y={720} w={346} h={46} run={() => { void go() }} style={{ borderRadius: 23, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Split</B></div>
+      <div className="tx-low"><B x={28} y={720} w={346} h={46} run={() => { void go() }} style={{ borderRadius: 23, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Split</B><Para y={778} s={13} h={17} color={c('muted')} style={{ left: 16, right: 16 }}>{HONEST}</Para></div>
     </>}
     {result && <>
       <T center y={104} h={27} s={20} w={600} style={{ maxWidth: '86%', overflow: 'hidden', textOverflow: 'ellipsis' }}>{own(title)}</T>

@@ -7,7 +7,7 @@ use crate::print::{self, Print};
 use crate::song::{Auto, Master, Now, Piece, Plan, Slot, Strip, Swap, Track};
 use crate::sampler::{self, Inst, Source, State, REAL};
 use crate::synth::{dialed, drum, patch, real, Clip, Hit, Pad, Sound, Tint, DRUMS};
-use crate::split::{stems, Splitter};
+use crate::apart::{Job, Order, NETS};
 use crate::disk::Samples;
 use crate::{bring, calibrate, clip, encode, lab, loops, pack, wav, SR};
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -84,10 +84,9 @@ struct Prints {
 /// An edit is over after this time.
 const CALM: Duration = Duration::from_millis(1500);
 
-/// A song that is taken apart: the worker, one file for each stem and the length in s.
-type Split = (Splitter, Vec<(String, wav::Pcm16Writer)>, f64);
 struct Control {
-    split: Option<Box<Split>>,
+    /// The song that the Splitter takes apart now.
+    split: Option<Job>,
     warm: Arc<Warm>, shared: Arc<Shared>,
     /// Small copies of the files that come from another app, for the check against the mix.
     sketches: Vec<Option<bring::Sketch>>,
@@ -104,7 +103,7 @@ struct Control {
     /// Sounds that `ahead` will stretch: name, old sound, speed, pitch and the sound with this pitch. None = it does not collect.
     todo: Option<Vec<(String, Arc<Clip>, f64, f64, Option<Arc<Clip>>)>>,
     sounds: HashMap<u64, (Arc<Sound>, u64)>,
-    /// The packs of the real instruments that came with the app, by their names, and the folder for their plain numbers.
+    /// The packs of the real instruments and the nets of the Splitter that came with the app, by their names, and the folder for the plain numbers of the packs.
     packs: HashMap<String, Source>,
     cache: PathBuf,
     insts: HashMap<&'static str, Arc<Inst>>,
@@ -932,29 +931,29 @@ impl Control {
                 return Ok(json!({"clip": name, "seconds": seconds}));
             }
             "clip.merge" => return self.merge(&v, shared),
-            // The Splitter works in steps of 16 s, so the X can stop it between two steps.
+            // The Splitter has a thread of its own (apart.rs). `split.step` only asks for its state, so the other commands do not wait. `id`: an old page does not stop the work of a new one.
             "split.start" => {
-                let c = self.worked(text(&v, "clip")?, 1.0, 0.0, v["quiet"] == true)?;
-                let (from, to) = (samples(or(&v, "from", 0.0)).clamp(0, c.frames() as i64), samples(or(&v, "to", 1e6)).clamp(0, c.frames() as i64));
-                let names: Vec<&str> = list(&v["stems"]).iter().filter_map(|n| n.as_str()).collect();
+                let clip = self.worked(text(&v, "clip")?, 1.0, 0.0, v["quiet"] == true)?;
+                let (from, to) = (samples(or(&v, "from", 0.0)).clamp(0, clip.frames() as i64), samples(or(&v, "to", 1e6)).clamp(0, clip.frames() as i64));
+                let names: Vec<String> = list(&v["stems"]).iter().filter_map(|n| Some(n.as_str()?.into())).collect();
                 if to - from < 480 || names.len() < 2 { return Err("nothing_to_export".into()) }
-                self.drop_split();
-                let ch = if c.stereo { 2 } else { 1 };
-                let part = Clip { audio: c.audio[from as usize * ch..to as usize * ch].to_vec().into(), stereo: c.stereo };
-                let mut files = vec![];
-                for _ in &names { let name = self.fresh("file"); let w = wav::Pcm16Writer::create(&self.dir.join("clips").join(format!("{name}.wav")), ch as u16).map_err(err)?; files.push((name, w)) }
-                self.split = Some(Box::new((Splitter::new(part, stems(&names)), files, (to - from) as f64 / SR as f64)));
-                return Ok(json!({"part": 0.0}));
+                self.split = None;
+                let clips: Vec<String> = names.iter().map(|_| self.fresh("file")).collect();
+                let files = clips.iter().map(|c| self.dir.join("clips").join(format!("{c}.wav"))).collect();
+                let [a, b, c, d] = NETS.map(|n| self.packs.get(n).cloned());
+                let nets = || Some([a?, b?, c?, d?]);
+                let id = self.serial;
+                self.split = Some(Job::start(Order { clip, from, frames: (to - from) as usize, names, files, room: self.dir.join("prints"), nets: nets(), engine: None, threads: None, plain: false }, clips, id, self.shared.clone())?);
+                return Ok(json!({"part": 0.0, "id": id}));
             }
             "split.step" => {
-                let Some(job) = self.split.as_mut() else { return Err("no_split".into()) };
-                for (new, (_, w)) in job.0.step().iter().zip(&mut job.1) { w.write(new).map_err(err)? }
-                if !job.0.done() { return Ok(json!({"part": job.0.part()})) }
-                let mut job = self.split.take().unwrap();
-                for (_, w) in &mut job.1 { w.commit().map_err(err)? }
-                return Ok(json!({"part": 1.0, "seconds": job.2, "clips": job.1.iter().map(|f| f.0.clone()).collect::<Vec<_>>()}));
+                let job = self.split.as_ref().filter(|j| v["id"].as_u64().is_none_or(|id| id == j.id)).ok_or("no_split")?;
+                let Some(end) = job.end() else { let (part, left) = job.now(); return Ok(json!({"part": part, "left": left, "engine": job.engine()})) };
+                let job = self.split.take().unwrap();
+                end?;
+                return Ok(json!({"part": 1.0, "seconds": job.seconds, "engine": job.engine(), "clips": job.clips}));
             }
-            "split.stop" => self.drop_split(),
+            "split.stop" => if v["id"].as_u64().is_none_or(|id| self.split.as_ref().is_some_and(|j| j.id == id)) { self.split = None },
             "clip.measure" => { let c = self.clip(text(&v, "clip")?)?; return Ok(look(&lab::measure(&c))) }
             // The hits in a part of a sound, in seconds of the sound file.
             "clip.hits" => {
@@ -1133,7 +1132,8 @@ impl Control {
                 sampler::clean(&self.cache);
                 let one = |p: &Value| Some((p["id"].as_str()?.to_string(), Source { path: p["path"].as_str()?.into(), at: p["at"].as_u64()?, size: p["size"].as_u64()? }));
                 self.packs = list(&v["packs"]).iter().filter_map(one).collect();
-                if let Some(d) = v["dir"].as_str() { for (_, id) in REAL { let path = Path::new(d).join(format!("{id}.pack")); if let Ok(m) = fs::metadata(&path) { self.packs.insert(id.into(), Source { path, at: 0, size: m.len() }); } } }
+                // The nets of the Splitter come the same way.
+                if let Some(d) = v["dir"].as_str() { for (id, end) in REAL.iter().map(|r| (r.1, "pack")).chain(NETS.map(|n| (n, "net"))) { let path = Path::new(d).join(format!("{id}.{end}")); if let Ok(m) = fs::metadata(&path) { self.packs.insert(id.into(), Source { path, at: 0, size: m.len() }); } } }
             }
             // The real instruments of this app, and who wants to be named for them.
             "sounds.list" => return Ok(REAL.iter().filter_map(|(name, id)| Some(json!({"name": name, "credit": sampler::credit(self.packs.get(*id)?)?}))).collect()),
@@ -1173,8 +1173,6 @@ impl Control {
         if !name.starts_with("import/") { return Err("bad_name".into()) }
         Ok(self.dir.join(name))
     }
-    /// Forgets a stopped split and its half files.
-    fn drop_split(&mut self) { if let Some(job) = self.split.take() { for (name, w) in job.1 { drop(w); let _ = fs::remove_file(self.dir.join("clips").join(format!("{name}.wav"))); } } }
     fn tidy_after_preview(&mut self) {
         // The song keeps its sounds: they count as used.
         let turn = self.turn;

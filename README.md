@@ -36,7 +36,7 @@ The app opens with Sign in with publik. publik gets the sign-in, the count of ap
 
 This is an early version. Video, collaboration and cloud copies are not in the app. The Android version is tested on an emulator only.
 
-All tools work on the phone with plain signal processing. There is no trained AI model in the app. The Splitter is good with a clear lead voice, drums and bass. Guitar, piano and strings are only a rough guess.
+All tools work on the phone, and no song goes to a server. The Splitter uses four trained nets that are files of the app (Spleeter by Deezer, MIT). All other tools are plain signal processing. The Splitter is good with a lead voice, drums and bass. A voice with a lot of autotune can stay a little in the music. Guitar, piano and strings are only a rough guess. You need the rights for a song that you split and publish.
 
 ## Build
 

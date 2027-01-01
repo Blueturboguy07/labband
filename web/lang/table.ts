@@ -854,7 +854,11 @@ Strings | Cuerdas | Cordas
 # tracks — with * | # pistas, con * | # faixas, com *
 6 tracks – Individual Drums | 6 pistas, batería separada | 6 faixas, bateria separada
 Less than a minute remaining | Falta menos de un minuto | Falta menos de um minuto
+About 1 minute remaining | Falta más o menos 1 minuto | Falta mais ou menos 1 minuto
 About # minutes remaining | Faltan unos # minutos | Faltam uns # minutos
+This takes a while. Keep LabBand open until it is done. | Esto tarda un poco. No cierres LabBand hasta que termine. | Isso demora um pouco. Não feche o LabBand até terminar.
+A voice with a lot of autotune can stay a little in the music. | Una voz con mucho autotune puede quedar un poco en la música. | Uma voz com muito autotune pode ficar um pouco na música.
+The split did not work. Try again | La separación no funcionó. Prueba otra vez | A separação não funcionou. Tente de novo
 Separating | Separando | Separando
 Saving | Guardando | Salvando
 Split complete. Delete the original region? | Listo, ya está separado. ¿Eliminar la región original? | Pronto, já está separado. Excluir a região original?

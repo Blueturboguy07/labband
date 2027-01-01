@@ -145,11 +145,11 @@ internal class Studio private constructor(private val context: Context) {
         instruments()
     }
 
-    /** Tells the core where the real instruments are: native/sounds, in the APK as they are (noCompress), so the core reads them there. */
+    /** Tells the core where the real instruments and the nets of the Splitter are: native/sounds, in the APK as they are (noCompress), so the core reads them there. */
     private fun instruments() {
         val packs = JSONArray()
-        for (name in context.assets.list("").orEmpty()) if (name.endsWith(".pack")) try {
-            context.assets.openFd(name).use { packs.put(JSONObject().put("id", name.removeSuffix(".pack")).put("path", context.applicationInfo.sourceDir).put("at", it.startOffset).put("size", it.length)) }
+        for (name in context.assets.list("").orEmpty()) if (name.endsWith(".pack") || name.endsWith(".net")) try {
+            context.assets.openFd(name).use { packs.put(JSONObject().put("id", name.substringBeforeLast('.')).put("path", context.applicationInfo.sourceDir).put("at", it.startOffset).put("size", it.length)) }
         } catch (e: IOException) { Log.e(TAG, name, e) }
         Native.command(core, JSONObject().put("cmd", "sounds.set").put("cache", File(context.cacheDir, "sounds").path).put("packs", packs).toString().toByteArray())
     }
