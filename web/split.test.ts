@@ -5,8 +5,9 @@ import { createServer } from 'vite'
 /** The Splitter of the core: each split has a number, a part takes one step, and another number has no split. */
 let serial = 0, job: { id: number; part: number; names: string[] } | null = null, broken = false
 const asked: string[] = []
+let awake: boolean | undefined
 const core = (v: any) => {
-  asked.push(v.cmd + (v.id ?? ''))
+  asked.push(v.cmd + (v.id ?? v.clips ?? ''))
   if (v.cmd === 'split.start') { job = { id: ++serial, part: 0, names: v.stems }; return { part: 0, id: serial } }
   if (v.cmd === 'split.stop') { if (job?.id === v.id) job = null; return null }
   if (v.cmd !== 'split.step') return null
@@ -18,9 +19,9 @@ const core = (v: any) => {
 const state = { recording: false, monitor: false, notice: null, route: { name: '', headphones: false, bluetooth: false }, latency: {} }
 const command = async ({ json }: { json: string }) => { try { return { reply: JSON.stringify({ ok: true, result: core(JSON.parse(json)), state }) } } catch (e) { return { reply: JSON.stringify({ ok: false, error: (e as Error).message }) } } }
 const none = () => {}, events = { addEventListener: none, removeEventListener: none }, store = { getItem: () => null, setItem: none, removeItem: none }
-Object.assign(globalThis, events, { CapacitorCustomPlatform: { name: 'android', plugins: {} }, Capacitor: { PluginHeaders: [{ name: 'Studio', methods: [{ name: 'command', rtype: 'promise' }] }], nativePromise: (_: string, __: string, o: { json: string }) => command(o) }, window: globalThis, location: { hash: '' }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: store, sessionStorage: store })
+Object.assign(globalThis, events, { CapacitorCustomPlatform: { name: 'android', plugins: {} }, Capacitor: { PluginHeaders: [{ name: 'Studio', methods: ['command', 'turn'].map(name => ({ name, rtype: 'promise' })) }], nativePromise: async (_: string, name: string, o: any) => name === 'turn' ? void (awake = o.awake) : command(o) }, window: globalThis, location: { hash: '' }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: store, sessionStorage: store })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
-const [{ project, track, undo }, { songOfParts, timeLeft }, { phone }, { say }] = await Promise.all(['/store.ts', '/packs/tools/split.tsx', '/native.ts', '/device.ts'].map(f => vite.ssrLoadModule(f)))
+const [{ project, track, undo }, { songOfParts, takeApart, timeLeft }, { phone }, { say }, { addPage, watchTurn, SPLITTING }, { useSound }] = await Promise.all(['/store.ts', '/packs/tools/split.tsx', '/native.ts', '/device.ts', '/wide.ts', '/engine.ts'].map(f => vite.ssrLoadModule(f)))
 
 /** Two parts of 30 s of the file, played at this speed. */
 const parts = (speed: number) => ['Vocals', 'Others'].map((name, i) => track(`t${i}`, name, i, [{ id: `r${i}`, start: 0, dur: 30 / speed, len: 30, offset: 0, clip: `c${i}`, wave: 'silent', speed }]))
@@ -45,6 +46,17 @@ await new Promise(r => setTimeout(r, 20))
 const second = split(none, () => true)
 is.equal(await first, 'stopped'); is.deepEqual((await second).clips, ['file-3-Vocals', 'file-3-Others'])
 is.ok(asked.includes('split.stop2') && !asked.includes('split.stop3'))
+// Cancel while the page says "Saving": the tracks are ready, and nobody has them. Their files go.
+useSound(phone); let over = false
+is.equal(await takeApart('c', { from: 0, to: 30 }, 0, (w: { step: number }) => { if (w.step === 3) over = true }, () => !over).catch((e: Error) => e.message), 'stopped')
+await new Promise(r => setTimeout(r, 20))
+is.ok(asked.includes('clip.dropfile-4-Vocals,file-4-Others'), 'no files stay')
+// The screen stays on while a split runs, and not for the whole time that its page is open.
+Object.assign(globalThis, { ResizeObserver: class { observe() {} }, innerWidth: 360 }); Object.assign(document, { documentElement: { clientWidth: 360, clientHeight: 740 } })
+const turned = async () => { await new Promise(r => setTimeout(r, 10)); return awake }
+watchTurn(() => ({ screen: 'create', slot: 'splitter', trackView: null, sheet: null }), [])
+is.equal(await turned(), false, 'the page is open')
+const end = addPage(SPLITTING); is.equal(await turned(), true, 'a split runs'); end(); is.equal(await turned(), false, 'the split is over')
 broken = true
 is.equal(await split(none, () => true).catch(say), 'The split did not work. Try again')
 // The phone got full at the end of a file: the core has no number for it then, only these words.
