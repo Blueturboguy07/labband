@@ -30,6 +30,9 @@ assert.match(read('packs/voice/voice.css'), /\.vx-key, \.vx-key \+ \.vx-round \{
 // Latency Fix at 360 x 640: "Start Test" was cut at the bottom and nobody reached "Advanced Settings". In Spanish "Empezar la prueba" was wider than its button.
 assert.match(read('packs/edit/project.tsx'), /minWidth: width, width: 'max-content'/); assert.match(read('packs/edit/project.tsx'), /'ed-flow' : step === 1 \? 'ed-low' : 'ed-low up'/); assert.match(read('packs/edit/pack.css'), /\.ed-low \{[^}]*overflow-y: auto/)
 
+// The Splitter: at 360 px "Kick, Snare, Cymbals, Toms, Other Drums, Others" stood in one row and was cut at both sides. On a phone of 568 x 320 the list showed only its first choice.
+assert.match(read('packs/tools/split.tsx'), /<Para [^\n]*>\{SPLITS\[s\.split\]\[1\]\}<\/Para>/); assert.match(read('packs/tools/tx.css'), /\.wide \.tx-honest \{ height: 26px; \} \.wide \.tx-splits\.in \{ bottom: calc\(var\(--sb\) \+ 97px\); \}/)
+
 // Report 4daf7a85: more colors for tracks. The seven of BandLab stay as they are. On each of ours white text is easy to read, its wave shows on its region as well as with those seven, and no two of all look the same.
 const colorsOf = (kind: string) => [...theme.matchAll(new RegExp(`--${kind}-(\\d+): #([0-9a-f]{6});`, 'g'))].map(m => [+m[1], m[2].match(/../g)!.map(x => parseInt(x, 16) / 255)] as const), tracks = colorsOf('track')
 const line = (v: number) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, shine = (c: number[]) => .05 + .2126 * line(c[0]) + .7152 * line(c[1]) + .0722 * line(c[2])
