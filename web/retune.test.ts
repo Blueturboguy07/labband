@@ -51,6 +51,11 @@ is.deepEqual([found.notes.map((n: number[]) => near(n[0])), sung.known(late, fou
 const minor = sung.keyOf({ pitch: { on: true, scale: 'Minor', keyRoot: 'A' } }, 'C Major')
 is.deepEqual([minor.name, sung.onKey(56.77, 0, minor), sung.onKey(60.9, 0, minor), sung.onKey(60.9, 1.5, minor), sung.onKey(56.77, 0, null)], ['A Minor', .23, -.9, 1.1, .23])
 is.deepEqual(['E♭ Major', 'B♭ Minor', 'F♯ Major', '-'].map(k => sung.keyOf({}, k)?.root), [3, 10, 6, undefined])
+// The Harmonizer reads the key of the project with the same words. It did not know the roots with a flat.
+const { KEYS } = await vite.ssrLoadModule('/screens/Sheets.tsx'), steps: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
+is.equal(KEYS.length, 31)
+for (const k of KEYS.slice(0, -1)) is.deepEqual([sung.keyNamed(k)?.root, sung.keyNamed(k)?.scale.length], [(steps[k[0]] + (k[1] === '♯' ? 1 : k[1] === '♭' ? 11 : 0)) % 12, 7], k)
+is.equal(sung.keyNamed('-'), null)
 is.deepEqual(sung.keyOf({ pitch: { on: true, scale: 'Custom', keyRoot: 'D', notes: '100000010000' } }, '-').scale, [0, 7])
 is.deepEqual([sung.moveBy(1.2, 1), sung.moveBy(11.5, 1), sung.moveBy(.29, .01), sung.moveBy(-12, -1)], [2.2, 12, .3, -12])
 await vite.close()

@@ -17,18 +17,20 @@ export const middle = () => { const b = appBox(); return b.left + b.width / 2 }
 const more: string[] = []
 let look = () => {}
 /** A page with its own state (not a slot, sheet or view) tells its name while it is open. */
-export function usePage(name: string, on = true) {
-  useEffect(() => {
-    if (!on) return
-    more.push(name); look()
-    return () => { more.splice(more.indexOf(name), 1); look() }
-  }, [name, on])
+export function usePage(name: string, on = true) { useEffect(() => on ? addPage(name) : undefined, [name, on]) }
+/** Gives the function that closes it. */
+export function addPage(name: string) {
+  more.push(name); look()
+  return () => { more.splice(more.indexOf(name), 1); look() }
 }
 /** Runs when the phone turns. */
 export function useTurned(run: () => void) {
   const wide = useWide(), was = useRef(wide)
   useEffect(() => { if (was.current !== wide) { was.current = wide; run() } }, [wide])
 }
+
+/** The Splitter works. The screen stays on until the work ends, and not for the whole time that the page is open. */
+export const SPLITTING = 'splitting'
 
 const isTyping = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '')
 
@@ -72,8 +74,8 @@ export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unk
     free = mayTurn({ ...pages, more })
     const now = view.get(), wide = side && free, low = wide && page.clientHeight - keys < LOW
     if (now.width !== width || now.side !== side || now.wide !== wide || now.low !== low) view.set({ width, side, wide, low })
-    // The screen of the phone does not go off in the Studio, like BandLab: a screen that goes off ends a take. Also in Video Mix, in an exercise of VoiceTrainer and in the Splitter: an iPhone stops its work when the screen is off.
-    awake = pages.screen === 'studio' || pages.slot === 'videoMix' || pages.slot === 'voiceTrainer' || pages.slot === 'splitter'
+    // The screen of the phone does not go off in the Studio, like BandLab: a screen that goes off ends a take. Also in Video Mix, in an exercise of VoiceTrainer and while the Splitter works: an iPhone stops its work when the screen is off.
+    awake = pages.screen === 'studio' || pages.slot === 'videoMix' || pages.slot === 'voiceTrainer' || more.includes(SPLITTING)
     wish = `${free} ${awake}`
     if (wish === told || !isPhone) return
     // One page closes and the next one opens: only the last word counts.

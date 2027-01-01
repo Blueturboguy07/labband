@@ -7,7 +7,7 @@ import { ui } from '../../store'
 import { afterVideo } from '../../late'
 import { closeReport } from '../../report'
 import type { SlotProps } from '../../routes'
-import { add, cancel, choose, dropRow, finish, lengthOf, markSeen, move, plainSong, ready, room, setName, setTempo, toggleRow, working, type Row, type Song } from './bring'
+import { add, cancel, choose, dropRow, finish, fromBandLab, lengthOf, markSeen, move, plainSong, ready, room, setName, setTempo, toggleRow, working, type Row, type Song } from './bring'
 import { pairs } from './names'
 import './move.css'
 import { own } from '../../lang'
@@ -55,7 +55,7 @@ const CHECK = {
   levels: 'Checked: every fader and pan knob is set like in your finished song.',
   other: 'Your finished song does not match the sum of the tracks, for example because of mastering. It comes along as a muted track, so you can compare.',
 }
-const FROM: Record<Song['from'], string> = { notes: 'From your MIDI file', file: 'From your files', name: 'From the file name', guess: 'Estimated from the sound. Change it if it is wrong', hand: '', '': 'Not found. Type the tempo from BandLab' }
+const FROM: Record<Song['from'], string> = { notes: 'From your MIDI file', file: 'From your files', name: 'From the file name', guess: 'Estimated from the sound. Change it if it is wrong', hand: '', '': 'Not found. Type the tempo' }
 
 function Line({ song, r }: { song: Song; r: Row }) {
   const [part, setPart] = useState(0), work = r.state === 'work', mix = song.mix === r.id
@@ -79,10 +79,10 @@ function Found({ song, open }: { song: Song; open: boolean }) {
   return <section className="mv-song">
     <button className="name" aria-label="Rename Song" onClick={() => { setText(song.name); setEdit('name') }}><b>{own(song.name || 'Imported Song')}</b><Icon name="pen" size={16} /></button>
     <small>{tracks} {tracks === 1 ? 'track' : 'tracks'}{lengthOf(song) > 0 ? ` · ${time(lengthOf(song))}` : ''}{done && mb > 1 ? ` · ${mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1000).toFixed(1)} GB`}` : ''}</small>
-    {done && song.tempo > 0 && !open && <button className="tempo" onClick={() => setEdit('tempo')}><Icon name="metronome" size={20} /><span><b>{song.tempo} BPM</b>{FROM[song.from] && <small>{FROM[song.from]}</small>}</span><Icon name="pen" size={16} /></button>}
+    {done && song.tempo > 0 && !open && <button className="tempo" onClick={() => setEdit('tempo')}><Icon name="metronome" size={20} /><span><b>{song.tempo} BPM</b>{FROM[song.from] && <small>{!song.from && fromBandLab(song) ? 'Not found. Type the tempo from BandLab' : FROM[song.from]}</small>}</span><Icon name="pen" size={16} /></button>}
     {song.check && <p className="mv-check" data-kind={song.check}><Icon name={song.check === 'other' ? 'info' : 'check'} size={18} /><span>{CHECK[song.check]}</span></p>}
     <div className="mv-rows">{song.rows.map(r => <Line key={r.id} song={song} r={r} />)}</div>
-    {notesOnly && <p className="mv-check" data-kind="other"><Icon name="info" size={18} /><span>MIDI has the notes, not the sound. For the sound of BandLab, add the WAV of this track too.</span></p>}
+    {notesOnly && <p className="mv-check" data-kind="other"><Icon name="info" size={18} /><span>{fromBandLab(song) ? 'MIDI has the notes, not the sound. For the sound of BandLab, add the WAV of this track too.' : 'MIDI has the notes, not the sound. LabBand plays them with its own instruments.'}</span></p>}
     {edit === 'name' && <Dialog title="Song Name" onClose={() => setEdit('')}><Field label="Song name" value={name} onChange={setText} onEnter={save} /><DialogButtons yes="Rename" onYes={save} onNo={() => setEdit('')} /></Dialog>}
     {edit === 'tempo' && <NumberDialog title="Tempo" value={song.tempo} unit="BPM" min={40} max={240} onSave={v => setTempo(song.id, v)} onClose={() => setEdit('')} />}
   </section>

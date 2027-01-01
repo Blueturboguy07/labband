@@ -151,11 +151,14 @@ export function loopSeconds(p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>,
 }
 
 const doc = ({ tracks, tempo, beats, note, key }: Doc): Doc => ({ tracks, tempo, beats, note, key })
-// One drag is one undo step: while a finger is down, only the first change adds a step.
-let held = false, stepped = false
-export const gesture = { start() { held = true; stepped = false }, end() { held = false }, /** The next change belongs to the last step. */ join() { held = stepped = true },
+// One drag is one undo step: while a finger is down, only the first change adds a step. Two hands at the same time make one step together.
+/** How many fingers change something. */
+let held = 0, stepped = false
+const less = () => { held = Math.max(0, held - 1) }
+export const gesture = { start() { if (!held++) stepped = false }, end: less, /** The next change belongs to the last step. */ join() { held++; stepped = true },
   /** Takes back what the finger changed, as if it never came down. */
-  drop() { const { past } = project.get(); if (held && stepped) project.set({ ...past.at(-1), past: past.slice(0, -1) }); held = false } }
+  drop() { const { past } = project.get(); if (held && stepped) project.set({ ...past.at(-1), past: past.slice(0, -1) }); stepped = false; less() },
+  /** The first finger comes down: nothing is held any more, also when the phone lost the end of an old finger. */ clear() { held = 0 } }
 /** The song counts in beats: with a new tempo every region keeps its bars, and sound is stretched to fit. */
 function retime(tracks: Track[], k: number): Track[] {
   const moved = (auto: Record<string, Point[] | undefined>) => Object.fromEntries(Object.entries(auto).map(([n, l]) => [n, l?.map(([t, v]): Point => [t * k, v]) ?? []]))

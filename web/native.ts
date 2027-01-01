@@ -7,7 +7,7 @@ import { Line, type Loop } from './line'
 import { patternHits } from './midi'
 import { specOf } from './spec'
 import { flush } from './keep'
-import { device, ear, inputs, lookInputs, noMic, real, say } from './device'
+import { LOADING, device, ear, inputs, lookInputs, noMic, real, say } from './device'
 import { back, during, isIphone, plugin, read, run, shareOut, type Incoming, type Live, type State } from './studio'
 
 const swing = (text: string) => Float32Array.from(atob(text), c => (c.charCodeAt(0) - 128) / 127)
@@ -30,7 +30,7 @@ const NOTES = new Set(['instrument', 'sampler', 'looper', 'drums'])
 
 const isReal = (t?: Track) => /^Real /.test(String(t?.data?.inst ?? t?.data?.kit))
 /** The page of a real instrument says it below its name. A message would lie on its keys. */
-const sayLoading = () => { const p = source(); if (!(/^(virtualInstruments|drumMachine)$/.test(ui.get().slot ?? '') && isReal(p.tracks.find(t => t.id === p.selectedTrack)))) ui.set({ toast: 'Loading real instruments' }) }
+const sayLoading = () => { const p = source(); if (!(/^(virtualInstruments|drumMachine)$/.test(ui.get().slot ?? '') && isReal(p.tracks.find(t => t.id === p.selectedTrack)))) ui.set({ toast: LOADING }) }
 
 let hushed = isIphone
 /** Once for each start of the app: the user plays, and the phone is silent. VoiceTrainer says it on its own page. */

@@ -108,6 +108,14 @@ export function LayoutButton({ t }: { t: Track }) {
   </>
 }
 
+/** The rows of the real kit are its drums: over note 59 each row played the ride, and under 35 the kick. A note of an old song beside them keeps its row and its sound. */
+function KitNotes({ t }: { t: Track }) {
+  const rows = useRef([35, 59]), all = t.regions.flatMap(r => r.notes?.map(n => n.m) ?? [])
+  rows.current = [Math.min(rows.current[0], ...all), Math.max(rows.current[1], ...all)]
+  const [low, high] = rows.current
+  return <NoteEditor key={`${t.id} ${rows.current}`} t={t} low={low} high={high} />
+}
+
 export function Instruments() {
   const t = useTrack('instrument'), s = bx.use(s => ({ pop: s.pop, mode: s.mode, view: s.view, dials: s.dials })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin'), loading = real.use(s => s.loading) && !!t && /^Real /.test(keys(t).inst), wide = useWide(), soft = project.use(slider) > 0 && s.mode === 'keys'
   if (!t) return null
@@ -123,7 +131,7 @@ export function Instruments() {
           <button className={s.pop === 'key' ? 'bx-pill on' : 'bx-pill'} style={{ padding: '0 14px 0 16px' }} aria-label={`Key ${label}`} onClick={() => pop('key')}><span className="t">{label}</span><Icon name={s.pop === 'key' ? 'up' : 'down'} size={16} /></button>
         </div>
       </Head>
-      {s.mode === 'midi' ? <NoteEditor key={t.id} t={t} low={LOW} high={HIGH} /> : <>{s.dials && DIALS[k.inst] && <Dials t={t} />}{soft && !wide && <Velocity top={145 + (s.dials && DIALS[k.inst] ? 99 : 0)} />}<Play t={t} /></>}
+      {s.mode === 'midi' ? k.inst === REAL_KIT ? <KitNotes t={t} /> : <NoteEditor key={t.id} t={t} low={LOW} high={HIGH} /> : <>{s.dials && DIALS[k.inst] && <Dials t={t} />}{soft && !wide && <Velocity top={145 + (s.dials && DIALS[k.inst] ? 99 : 0)} />}<Play t={t} /></>}
       {s.pop === 'key' && <Pop onClose={() => bx.set({ pop: '' })} className="bx-pop bx-keys" style={{ ...at(8, 142), right: 8, height: 104 }}>
         {[NAMES, Object.keys(SCALES)].map((list, i) => <div key={i}>{list.map(n => <button key={n} className={(i ? k.scale : k.key) === n ? 'bx-sel' : ''} style={i ? { padding: '0 12px' } : undefined} onClick={() => setData(t.id, i ? { scale: n } : { key: n })}>{n}</button>)}</div>)}
       </Pop>}

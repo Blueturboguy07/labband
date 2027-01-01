@@ -13,6 +13,7 @@ import { clockText, deck, fileSong, load as pickFile, pause, put, retime, seek, 
 import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
 import { corners, ImportCard } from './produce'
 import { own } from '../../lang'
+import { SPLITTING, usePage } from '../../wide'
 
 export const SPLITS: [string, string][] = [['2 tracks', 'Vocals, Others'], ['4 tracks', 'Vocals, Drums, Bass, Others'], ['3 tracks', 'Lead Vocals, Backing Vocals, Others'], ['5 tracks – with Guitar', 'Vocals, Drums, Bass, Guitar, Others'], ['5 tracks – with Piano', 'Vocals, Drums, Bass, Piano, Others'], ['5 tracks — with Strings', 'Vocals, Drums, Bass, Strings, Others'], ['6 tracks – Individual Drums', 'Kick, Snare, Cymbals, Toms, Other Drums, Others'], ['6 tracks', 'Vocals, Drums, Bass, Guitar, Piano, Others'], ['7 tracks', 'Vocals, Drums, Bass, Guitar, Piano, Strings, Others']]
 const names = (split: number) => SPLITS[split][1].split(', ')
@@ -27,7 +28,7 @@ type Work = { step: number; word: string; part: number; left: string; long?: boo
 /** The core measures the speed of the phone first. Before that, the page says no time. */
 export const timeLeft = (s?: number) => s === undefined ? '' : s < 60 ? 'Less than a minute remaining' : s < 90 ? 'About 1 minute remaining' : `About ${Math.round(s / 60)} minutes remaining`
 const LONG = 'This takes a while. Keep LabBand open until it is done.', HONEST = 'A voice with a lot of autotune can stay a little in the music.'
-async function takeApart(clip: string, how: { from: number; to: number; quiet?: boolean }, split: number, tell: (w: Work) => void, alive: () => boolean) {
+export async function takeApart(clip: string, how: { from: number; to: number; quiet?: boolean }, split: number, tell: (w: Work) => void, alive: () => boolean) {
   if ((how.to - how.from) * names(split).length > ROOM) throw new Error('too_long')
   let long = false
   const say = (step: number, word: string, part: number, left?: number) => { long ||= (left ?? 0) >= 60; tell({ step, word, part, left: timeLeft(left), long }) }
@@ -35,9 +36,11 @@ async function takeApart(clip: string, how: { from: number; to: number; quiet?: 
   await wait(250)
   const made = await engine.split(clip, how, names(split), (p, left) => p < 1 ? say(2, 'Separating', .1 + p * .85, left) : say(3, 'Saving', 1), alive)
   await wait(350)
-  if (!alive()) throw new Error('stopped')
+  if (!alive()) { drop(made.clips); throw new Error('stopped') }
   return made
 }
+/** Cancel in the last moment: the files of the tracks are ready, and no song has them. */
+const drop = (clips: string[]) => { void engine.forget(clips).catch(() => {}) }
 const quiet = (e: unknown) => { if (!(e instanceof Error && e.message === 'stopped')) ui.set({ toast: say(e) }) }
 
 /** The menu "AI Tools > Splitter" of a region. The stems come as new tracks under it. */
@@ -103,6 +106,7 @@ export function Splitter({ close }: SlotProps) {
   const s = tx.use(), m = mixer.use(), song = m.song, live = useRef(0), [work, setWork] = useState<Work>({ step: 2, word: 'Separating', part: s.progress / 100, left: '' })
   const d = deck.use(x => ({ file: x.file, peaks: x.peaks, playing: x.playing, end: x.end, at: x.at })), file = d.file, result = s.page === 'result', options = s.page === 'options', recent = shelf.use(x => (x.extra.splits ?? []) as Song[])
   const stems = names(song?.split ?? s.split), n = stems.length, title = song?.name ?? file?.name ?? 'Song', seconds = song?.seconds ?? 20, here = d.at * s.speed
+  usePage(SPLITTING, s.page === 'processing')
   useEffect(() => () => { live.current = -1; mixer.set({ song: null, vols: [], loop: null }) }, [])
   // Every change goes to the player at once.
   useEffect(() => {
@@ -126,7 +130,7 @@ export function Splitter({ close }: SlotProps) {
       const next: Song = { id: freshId(), name: from.name, seconds: made.seconds, source: from.clip, split: s.split, clips: made.clips, bpm: song?.source === from.clip ? song.bpm : 0, key: song?.source === from.clip ? song.key : '' }
       if (!next.bpm) next.bpm = Math.round(tempoOf(await engine.hits(from.clip, 0, Math.min(60, from.seconds)).catch(() => [])))
       if (!next.key) { put(fileSong(from)); const k = await engine.key('tool').catch(() => null); if (k) next.key = `${NOTES[k.root]} ${k.minor ? 'min' : 'maj'}` }
-      if (!alive()) return
+      if (!alive()) return drop(next.clips)
       keep([next, ...songs().filter(x => x.source !== next.source || x.split !== next.split)]); show(next)
     } catch (e) { quiet(e); if (alive()) tx.set({ page: 'options' }) }
   }
@@ -166,8 +170,8 @@ export function Splitter({ close }: SlotProps) {
     {s.page === '' && <>
       {/* It grows from its middle: large text of the phone stays between the title and the card. */}
       <Para y={111} s={16} h={23} color={c('muted')} style={{ left: 8, right: 8, transform: 'translateY(-50%)' }}>Split any song into high–quality stems. Adjust speed and pitch, loop and more.</Para>
-      {/* With own songs under it, the card gets lower on a small phone, and what is in it goes up by half of that. */}
-      <div style={recent.length ? { '--up': 'calc(var(--short) / 2)' } as CSSProperties : undefined}>
+      {/* With own songs under it, the card gets lower on a small phone, and what is in it goes up by half of that. Without them, only a very low phone cuts the card: there the last line stays 16 px above its edge. */}
+      <div style={{ '--up': recent.length ? 'calc(var(--short) / 2)' : 'max(0px, var(--short) - 282px)' } as CSSProperties}>
       <ImportCard y={166} h={recent.length ? 'calc(501px - var(--short))' : 565} color={c('link')} accent={c('track-6')} title="Import a Song" sub="" cy={recent.length ? 382 : 413} r={52} run={load} />
       <T center y={recent.length ? 451 : 483} h={27} s={20} w={600} style={{ pointerEvents: 'none', translate: '0 calc(0px - var(--up, 0px))' }}>Import a Song</T>
       <T center y={recent.length ? 486 : 517} h={19} s={14} color={c('text', 55)} style={{ pointerEvents: 'none', translate: '0 calc(0px - var(--up, 0px))' }}>Select any media file up to 15 minutes</T>
@@ -181,7 +185,7 @@ export function Splitter({ close }: SlotProps) {
       <div className="tx-mid"><svg width="108" height="108" viewBox="-54 -54 108 108" style={{ position: 'absolute', left: 'calc(50% - 54px)', top: 378 }}><circle r="50" fill="none" stroke={c('text', 20)} strokeWidth="4" /><circle r="50" fill="none" stroke={c('text')} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${work.part * 314} 314`} transform="rotate(-90)" style={{ transition: 'stroke-dasharray .3s linear' }} /></svg>
       <T center y={418} h={27} s={24} w={600}>{Math.round(work.part * 100)}%</T>
       <T center y={498} h={19} s={14} color={c('text', 55)}>{work.step}/3</T><T center y={522} h={27} s={20} w={600}>{work.word}...</T>
-      <button aria-label="Cancel" onClick={cancel} style={{ position: 'absolute', left: 'calc(50% - 42px)', top: 565, width: 84, height: 39, borderRadius: 20, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Cancel</button><T center y={636} h={19} s={14} color={c('text', 55)}>{work.left}</T>{work.long && <Para y={662} s={14} h={19} style={{ left: 72, right: 72 }}>{LONG}</Para>}</div></div>
+      <button aria-label="Cancel" onClick={cancel} style={{ position: 'absolute', left: 'calc(50% - 42px)', top: 565, width: 84, height: 39, borderRadius: 20, background: c('text'), color: c('ink'), fontSize: 16, fontWeight: 600 }}>Cancel</button><T center y={636} h={19} s={14} color={c('text', 55)} style={{ translate: '0 calc(0px - var(--tight))' }}>{work.left}</T>{work.long && <Para y={662} s={14} h={19} style={{ left: 'calc(72px - 2 * var(--tight))', right: 'calc(72px - 2 * var(--tight))', translate: '0 calc(0px - var(--tight))' }}>{LONG}</Para>}</div></div>
       {s.tip && <button className="tx-tip down" onClick={() => tx.set({ tip: null })} style={{ position: 'absolute', left: 'calc(50% - 125px)', top: 325, width: 250, textAlign: 'left', ['--ax' as string]: '120px' }}>{s.tip}</button>}
     </>}
     {options && <>

@@ -23,6 +23,7 @@ export const chooseChannel = (channel: number) => plugin.setChannel({ channel })
 export const channelName = (channel: number, phone = false) => phone ? channel < 0 ? 'Stereo' : 'Mono' : channel < 0 ? 'Stereo (1 + 2)' : channel ? `Channel ${channel}` : 'Channel 1 + 2'
 /** The real instruments (packs/beats/library.ts `REAL`) that this app has, and who wants to be named for each. A browser has none. `loading`: one of them needs time to load. */
 export const real = makeStore({ list: [] as { name: string; credit: string }[], loading: false })
+export const LOADING = 'Loading real instruments'
 /** Newest note of the microphone. Read it in an animation frame. */
 export const ear = { voiced: false, sung: 0, target: 0 }
 

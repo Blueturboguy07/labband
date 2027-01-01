@@ -74,13 +74,15 @@ export function pitchOf(r: Region, [from, to]: Cut, notes: Sung[]): number | nul
 }
 
 const letter = (k: string) => { const i = NAMES.indexOf(k.replace('♭', '')); return i >= 0 && k.includes('♭') ? (i + 11) % 12 : i }
+const of = (root: string, scale: string): Key | null => letter(root) >= 0 && SCALES[scale] ? { root: letter(root), scale: SCALES[scale], name: `${root} ${scale}` } : null
+/** The key with this name: "E♭ Major". "-" is no key. */
+export const keyNamed = (name: string) => { const [root, scale] = name.split(' '); return of(root, scale) }
 /** The key of the song: from AutoPitch of the track, then from the project. */
 export function keyOf(t: Track, project: string): Key | null {
-  const v = t.pitch, of = (root: string, scale: string) => letter(root) >= 0 && SCALES[scale] ? { root: letter(root), scale: SCALES[scale], name: `${root} ${scale}` } : null
+  const v = t.pitch
   if (v?.on && v.scale === 'Custom') return { root: 0, scale: SCALES.Chromatic.filter(n => v.notes?.[n] !== '0'), name: 'Custom' }
   if (v?.on && v.scale !== 'Chromatic') return of(v.keyRoot.split('/')[0], v.scale)
-  const [root, scale] = project.split(' ')
-  return of(root, scale)
+  return keyNamed(project)
 }
 /** Nobody chose a key: the core hears it in at most a minute of the track. */
 export async function hearKey(id: string, regions: Region[]): Promise<Key | null> {

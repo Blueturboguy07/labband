@@ -4,7 +4,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { Icon } from '../ui'
 import { LETTERS, drums, patternSeconds } from '../packs/beats/song'
 import { drag, fling, holdList, muteClick, SLOP, still } from '../feel'
-import { engine, levels } from '../engine'
+import { engine, levels, source } from '../engine'
 import { say } from '../device'
 import { grid, LINE } from '../grid'
 import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, pick, play, project, pulled, reach, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
@@ -51,8 +51,8 @@ const free = () => { const t = project.get().transport; return t === 'stopped' |
 let resume = false, leftOnly = false
 /** Puts back what the first finger took. */
 let putBack = () => {}
-/** While the song plays, a drag stops it. After the drag it plays on from the new place. */
-const scrub = (t: number) => { if (project.get().transport === 'playing') { resume = true; stop() } seek(t) }
+/** While the song plays, a drag stops it. After the drag it plays on from the new place. While only one note of Retune plays, the song stays still after it. */
+const scrub = (t: number) => { if (project.get().transport === 'playing') { resume = source() === project.get(); stop() } seek(t) }
 /** The grid of the playhead, in seconds. */
 export const gridLine = () => { const p = project.get(); return grid(beatSeconds(p), p.beats, pps()) }
 /** With Snap on, the playhead goes to the nearest line of the grid when the song comes to rest. */
@@ -326,7 +326,7 @@ type Edge = 'start' | 'end' | 'move' | 'loop' | 'stretch'
 export const moving = makeStore<{ id: string | null; edge: Edge }>({ id: null, edge: 'move' })
 /** px in a second, for an end of the cycle band at the screen edge. */
 const ROLL = 200
-/** Drag a region or one of its ends. A region also goes to another track (`rowAt` gives the track under a y). At the screen edge the song scrolls.
+/** Drag a region or one of its ends. A region also goes to another track (`rowAt` gives the track under a y). At the screen edge the song scrolls, and at the upper and lower edge the list of the tracks.
  *  With many chosen regions, all of them move, and an end that moves takes the same end of all others with it.
  *  When the finger goes up, the region cuts what it covers. One drag is one undo step. A second finger zooms: it puts the region back. */
 export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: number) => string | undefined) {
@@ -350,7 +350,10 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
     return edge === 'end' ? { ...q, ...looped(q, t, Math.max(min, last(q) - q.start + by)) } : q
   }
   const least = p.snap ? Math.min(g, r.dur) : .1, app = appBox()
-  let x = e.clientX, y = e.clientY, target = home, frame = 0
+  let x = e.clientX, y = e.clientY, target = home, frame = 0, drawn = performance.now()
+  const list = edge === 'move' && rowAt && !also.length ? document.querySelector<HTMLElement>('.lanes') : null, view = list?.getBoundingClientRect()
+  // Only a finger that goes to an edge scrolls. A drag can begin there, and then goes up or down.
+  const left = Math.min(app.left + 56 + EDGE, x - SLOP), right = Math.max(app.right - EDGE, x + SLOP), high = view && Math.min(view.top + EDGE, y - SLOP), low = view && Math.max(view.bottom - EDGE, y + SLOP)
   const grabbed = clock.get() + x / px
   const place = () => {
     const d = clock.get() + x / px - grabbed
@@ -371,13 +374,15 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
       return edit({ tracks: before.map(t => ({ ...t, regions: t.regions.map(q => q === r || also.includes(q) ? { ...q, start: q.start + by } : q) })) })
     }
     if (edge !== 'move') return edit({ tracks: withRegion(before, id, trim(r, edge, edge === 'start' ? snap(r.start + d) - r.start : snap(r.start + r.dur + d) - r.start - r.dur, least)) })
-    const next = { ...r, start: Math.max(0, snap(r.start + d)) }, other = before.find(t => t.id === rowAt?.(y))
+    const next = { ...r, start: Math.max(0, snap(r.start + d)) }, other = before.find(t => t.id === rowAt?.(view ? Math.max(view.top, Math.min(view.bottom - 1, y)) : y))
     target = other && alike(other, home) ? other : home
     edit({ tracks: before.map(t => t === target ? { ...t, regions: [...t.regions.filter(q => q !== r), next] } : t === home ? { ...t, regions: t.regions.filter(q => q !== r) } : t) })
   }
-  // Near the screen edge the song scrolls by itself.
-  const roll = () => {
-    const push = x < app.left + 56 + EDGE ? x - app.left - 56 - EDGE : x > app.right - EDGE ? x - app.right + EDGE : 0, at = clock.get()
+  // Near the screen edge the song scrolls by itself, and the list too.
+  const roll = (now: number) => {
+    const push = x < left ? x - left : x > right ? x - right : 0, at = clock.get(), way = !list ? 0 : y < high! ? y - high! : y > low! ? y - low! : 0, was = list?.scrollTop
+    if (list && way) { list.scrollTop += ROLL * Math.max(-1, Math.min(1, way / EDGE)) * Math.min(50, now - drawn) / 1000; if (list.scrollTop !== was) place() }
+    drawn = now
     if (push && (push > 0 || at > 0) && project.get().transport === 'stopped') { seek(at + Math.max(-EDGE, Math.min(EDGE, push)) / 4 / px); place() }
     frame = requestAnimationFrame(roll)
   }

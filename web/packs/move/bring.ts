@@ -60,7 +60,7 @@ const look = async (file: string) => (await run<{ zip: boolean; midi?: boolean; 
 /** A fault of one file, with the name of the file. The table of the languages has only the fault. */
 const blame = (name: string, e: unknown) => ui.set({ toast: `${asIs(last(name))}: ${inWords(say(e))}` })
 
-type Job = { song: string; row: string; get: () => Promise<string> }
+type Job = { song: string; row: string; get: (row: string) => Promise<string> }
 let queue: Promise<void> = Promise.resolve(), stopped = 0
 const fresh = () => { const mine = stopped; return own(() => mine !== stopped) }
 /** The import of the page. More files can come until its end. */
@@ -103,7 +103,13 @@ async function take(files: Incoming[], o: Own, end: () => boolean) {
     for (const d of new Set(home)) {
       const s = newSong(songName(d ? `${last(d)}.zip` : f.name) || 'Imported Song', true)
       move.set({ songs: [...move.get().songs, s] })
-      for (const [k, e] of good.entries()) if (home[k] === d) put(s.id, e.name, async () => { const { file } = (await run<{ file: string }>('bring.take', { file: f.file, i: e.i })).result; o.files.push(file); return file })
+      for (const [k, e] of good.entries()) if (home[k] === d) put(s.id, e.name, async row => {
+        const { file } = (await run<{ file: string }>('bring.take', { file: f.file, i: e.i })).result
+        o.files.push(file)
+        // The name can be wrong here too: notes with the name of a sound.
+        if (!NOTES.test(e.name) && (await look(file).catch(() => null))?.midi && !off()) { patchRow(s.id, row, { kind: 'notes' }); rename(s.id) }
+        return file
+      })
     }
   }
   if (off()) return
@@ -121,7 +127,7 @@ async function take(files: Incoming[], o: Own, end: () => boolean) {
     o.from = performance.now()
     o.part = () => 0
     try {
-      const file = await j.get(), more = find(j.song)!.rows.find(r => r.id === j.row)!.kind === 'notes' ? await notes(file) : await sound(file, o)
+      const file = await j.get(j.row), more = find(j.song)!.rows.find(r => r.id === j.row)!.kind === 'notes' ? await notes(file) : await sound(file, o)
       if (off()) return
       if (there()) patchRow(j.song, j.row, { ...more, state: 'ok' })
     } catch (e) {
@@ -355,6 +361,8 @@ export async function choose(begin?: () => void): Promise<boolean> {
 
 /** Tracks of the BandLab app have the number of the track or of the finished song in the name. */
 const ofBandLab = (names: string[]) => names.length > 1 && (!!numbers(names.map(bare)) || names.some(doneSong))
+/** The files of this song can come from BandLab. Loose files of another program get no advice about BandLab. */
+export const fromBandLab = (s: Pick<Song, 'zip' | 'rows'>) => s.zip || ofBandLab(s.rows.map(r => r.name))
 /** Import File of the Create page. Sounds are a new project at once: each one is a track from the start of the song. A ZIP, notes or the tracks of BandLab go to the import page. `open` says no when the person closed the import. */
 export async function importFile(progress: (part: number) => void, open: () => boolean): Promise<Clip[] | 'many' | null> {
   let timer = 0, at = 0, count = 1, fault: unknown

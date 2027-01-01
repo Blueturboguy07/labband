@@ -619,6 +619,7 @@ From your MIDI file | De tu archivo MIDI | Do seu arquivo MIDI
 From your files | De tus archivos | Dos seus arquivos
 From the file name | Del nombre del archivo | Do nome do arquivo
 Estimated from the sound. Change it if it is wrong | Calculado por el sonido. Cámbialo si está mal | Calculado pelo som. Mude se estiver errado
+Not found. Type the tempo | No se encontró. Escribe el tempo | Não encontrado. Digite o andamento
 Not found. Type the tempo from BandLab | No se encontró. Escribe el tempo de BandLab | Não encontrado. Digite o andamento do BandLab
 Waiting | En espera | Na espera
 Reading | Leyendo | Lendo
@@ -633,6 +634,7 @@ Muted | En silencio | Silenciada
 Finished Song | Canción terminada | Música pronta
 Leave out * | Dejar fuera * | Deixar fora *
 Rename Song | Renombrar canción | Renomear música
+MIDI has the notes, not the sound. LabBand plays them with its own instruments. | El MIDI tiene las notas, no el sonido. LabBand las toca con sus propios instrumentos. | O MIDI tem as notas, não o som. O LabBand toca as notas com os instrumentos dele.
 MIDI has the notes, not the sound. For the sound of BandLab, add the WAV of this track too. | El MIDI tiene las notas, no el sonido. Para el sonido de BandLab, agrega también el WAV de esta pista. | O MIDI tem as notas, não o som. Para o som do BandLab, adicione também o WAV desta faixa.
 Song Name | Nombre de la canción | Nome da música
 Song name | Nombre de la canción | Nome da música

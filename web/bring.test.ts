@@ -12,7 +12,7 @@ const zips: Record<string, string[]> = {}, /** Files that begin like a MIDI file
 const there = (file: string) => { if (!files.has(file)) throw GONE }
 const core: Record<string, (v: any) => unknown> = {
   'bring.list': ({ file }) => { there(file); const names = zips[file]; return { zip: !!names, midi: midis.has(file.replace(/^import\/(\d+-)?/, '')), files: names?.map((name, i) => ({ i, name, size: 1 })) ?? [] } },
-  'bring.take': ({ file, i }) => { there(file); const one = `import/one-${++made}-${i}.wav`; files.add(one); return { file: one } },
+  'bring.take': ({ file, i }) => { there(file); const one = `import/one-${++made}-${i}.wav`; files.add(one); if (midis.has(zips[file][i])) midis.add(one.slice(7)); return { file: one } },
   'bring.sound': async ({ file, rate, whole }) => {
     there(file)
     if (broken && file.endsWith(broken)) throw 'empty_file'
@@ -51,7 +51,7 @@ Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform:
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'callback' }] }],
   nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: (_: string, _name: string, o: { eventName: string }, cb: (d: unknown) => void) => { hears[o.eventName] = cb; return '1' } }, document: { ...events, hidden: false }, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
-const [{ importFile, add, choose, cancel, finish, dropRow, move, working }, { say, faults }, { project, ui, track }, { levels }, { exportProject, library, load, saveProject }, { importPage }, { speak }] = await Promise.all(['/packs/move/bring.ts', '/device.ts', '/store.ts', '/engine.ts', '/keep.ts', '/packs/edit/project.tsx', '/lang/index.ts'].map(f => vite.ssrLoadModule(f)))
+const [{ importFile, add, choose, cancel, finish, fromBandLab, dropRow, move, working }, { say, faults }, { project, ui, track }, { levels }, { exportProject, library, load, saveProject }, { importPage }, { speak }] = await Promise.all(['/packs/move/bring.ts', '/device.ts', '/store.ts', '/engine.ts', '/keep.ts', '/packs/edit/project.tsx', '/lang/index.ts'].map(f => vite.ssrLoadModule(f)))
 const until = async (what: string, f: () => unknown) => { for (let i = 0; i < 400; i++) { if (f()) return; await wait(5) } throw new Error(`never: ${what}`) }
 const live = setInterval(() => { levels.done = done }, 5) // 30 times a second on a phone
 const rows = () => move.get().songs.flatMap((s: { rows: { state: string; error?: string }[] }) => s.rows.map(r => r.error ?? r.state))
@@ -231,6 +231,17 @@ await check('a MIDI file without notes, or with another content', async () => {
   core['bring.notes'] = old; cancel(); await calm('a bad MIDI file')
 })
 await check('a MIDI file with the name of a sound in a new project', async () => { cancel(); midis.add('Notes.mp3'); picked = 'Notes.mp3'; is.equal(await importFile(none, () => true), 'many'); await until('the end', () => !move.get().busy); is.deepEqual(move.get().songs[0].rows.map((r: { kind: string; state: string }) => [r.kind, r.state]), [['notes', 'ok']]); cancel(); await calm('Notes.mp3') })
+// Before, the page said "This is a MIDI file. Use Import in a song": the person was there.
+await check('a MIDI file with the name of a sound in a ZIP', async () => {
+  cancel(); midis.add('Rain - Piano.mp3'); load({ tempo: 90, beats: 3, tracks: [track('a', 'Voz', 1, [])] })
+  await into('Rain.zip', ['Rain - Vocals.wav', 'Rain - Piano.mp3'], false)
+  is.deepEqual(move.get().songs[0].rows.map((r: { kind: string; title: string; state: string; error?: string }) => [r.kind, r.title, r.error ?? r.state]), [['sound', 'Vocals', 'ok'], ['notes', 'Piano', 'ok']])
+  await finish(); await calm('Rain.zip'); is.equal(project.get().tracks.at(-1).regions[0].notes.length, 2)
+})
+await check('advice about BandLab only for files that can come from there', async () => {
+  const of = (zip: boolean, ...names: string[]) => fromBandLab({ zip, rows: names.map(name => ({ name })) })
+  is.deepEqual([of(false, 'Night.mid'), of(false, 'a.mid', 'b.mid'), of(true, 'Bass.mid'), of(false, '1-Voz 2026-12-25 05_55.m4a', '2-Bass 2026-12-25 05_56.mid')], [false, false, true, true])
+})
 await check('a ZIP that does not open leaves the open song', async () => {
   load({ tracks: [track('a', 'Voz', 1, [])], name: 'Mía' }); const p = project.get(); delete core['bring.list']; core['bring.list'] = () => { throw 'zip_damaged' }
   await into('x.zip', [], false); is.match(String(ui.get().toast), /damaged/); cancel(); await calm('x.zip'); is.equal(project.get(), p)

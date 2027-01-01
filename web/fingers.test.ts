@@ -10,7 +10,7 @@ const none = () => {}, page = new EventTarget(), box = new Map<string, string>()
 const padAt = (x: number) => ({ closest: (s: string) => s === '[data-pad]' && x >= 0 ? { dataset: { pad: String(Math.floor(x / 100)) } } : null })
 const on = { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), dispatchEvent: page.dispatchEvent.bind(page) }
 class Pointer extends Event { pointerId: number; constructor(type: string, how: { pointerId: number }) { super(type); this.pointerId = how.pointerId } }
-Object.assign(globalThis, on, { ResizeObserver: class { observe() {} disconnect() {} }, PointerEvent: Pointer, window: globalThis, devicePixelRatio: 2, innerWidth: 411, innerHeight: 800, location: { hash: '' }, document: { ...on, hidden: false, elementFromPoint: padAt, querySelector: () => ({ nodeType: 1, getBoundingClientRect: () => ({ width: 411 }) }) }, matchMedia: () => ({ matches: false, ...on }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
+Object.assign(globalThis, on, { ResizeObserver: class { observe() {} disconnect() {} }, PointerEvent: Pointer, window: globalThis, devicePixelRatio: 2, innerWidth: 411, innerHeight: 800, location: { hash: '' }, document: { ...on, hidden: false, elementFromPoint: padAt, querySelector: () => ({ nodeType: 1, getBoundingClientRect: () => ({ width: 411, top: 0, bottom: 800 }) }) }, matchMedia: () => ({ matches: false, ...on }), localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v), removeItem: (k: string) => box.delete(k) } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 console.warn = none
 const [store, { engine }, song, view, pads] = await Promise.all(['/store.ts', '/engine.ts', '/packs/beats/song.ts', '/packs/beats/state.tsx', '/packs/beats/pads.tsx'].map(f => vite.ssrLoadModule(f))), { project, ui, shelf, undo } = store, { bx } = view
@@ -215,6 +215,10 @@ await check('the real kit has only pads and keys with a drum', async () => {
   // The pad of note 58 has the second kick, 35.
   for (const [mode, kick] of [['keys', []], ['grid', [35]], ['smart', []]] as const) is.deepEqual(notes(REAL_KIT, mode, 3), { on: [...kick, ...drums(48, 59)], next: false }, mode)
   is.deepEqual(notes(REAL_KIT, 'grid', 2), { on: [35, ...drums(36, 59)], next: true }); is.deepEqual(notes(REAL_KIT, 'grid', 1).on, drums(35, 47)); is.deepEqual(notes(REAL_KIT, 'keys', 5).on, [])
+  // The note editor too. Notes of an old song beside the drums keep their rows, also after the last of them is gone.
+  const editor = (inst: string, notes: number[]) => { song.newKeys(inst); bx.set({ mode: 'midi' }); const put = (l: number[]) => project.set({ tracks: [{ ...track(), regions: [{ id: 'r', start: 0, dur: 4, wave: 'silent', notes: l.map(m => ({ t: 0, d: 1, m, v: 1 })) }] }] }); put(notes)
+    const e = all(open(Instruments).draw()).find(e => /^(KitNotes|NoteEditor)$/.test(e.type?.name)), rows = open(() => e.type.name === 'KitNotes' ? e.type({ t: track() }) : e), look = () => { const { low, high } = rows.draw().props; return [low, high] }, first = look(); put([]); return [first, look()] }
+  is.deepEqual([editor(REAL_KIT, [36, 42]), editor(REAL_KIT, [30, 72]), editor('Real Harp', [60])], [[[35, 59], [35, 59]], [[30, 72], [30, 72]], [[21, 108], [21, 108]]]); bx.reset()
   is.deepEqual(notes('Real Harp', 'keys', 5), { on: Array.from({ length: 24 }, (_, i) => 72 + i), next: true })
 })
 
@@ -459,6 +463,36 @@ await check('a chosen region goes straight up to another track, and the list sta
   ui.set({ also: [] })
 })
 
+// A track below the screen needed a second drag, and a drag that began at the left edge moved the song (8.00 to 5.99 s).
+await check('a region that moves scrolls the list at its edges, and the song only when the finger goes to the side', async () => {
+  const { dragRegion } = await vite.ssrLoadModule('/screens/Timeline.tsx'), { clock } = store, doc = (globalThis as any).document, was = { querySelector: doc.querySelector, raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame, rect: (globalThis as any).DOMRect }
+  let frame: any = null, now = 0
+  const list = { scrollTop: 0, getBoundingClientRect: () => ({ top: 50, bottom: 450 }) }, frames = (n: number) => { for (let i = 0; i < n; i++) frame?.(now += 16) }
+  Object.assign(globalThis, { requestAnimationFrame: (f: any) => { frame = f; return 1 }, cancelAnimationFrame: () => { frame = null }, DOMRect: class { left = 0; right = 411; width = 411 } }); doc.querySelector = (s: string) => s === '.lanes' ? list : null
+  const go = (x0: number, y0: number, x: number, y: number, n = 60) => {
+    start(); for (let i = 0; i < 12; i++) store.addTrack(`T${i}`, 'voice'); const all = project.get().tracks.slice(-12); store.editTrack(all[2].id, { regions: [{ id: 'r', start: 8, dur: 4, wave: 'loud' }] })
+    project.set({ selectedRegion: 'r', past: [], snap: false }); ui.set({ also: [], zoom: 1 }); clock.set(12); list.scrollTop = 0; now = performance.now()
+    const at = Object.assign(new EventTarget(), { isConnected: true, closest: () => null })
+    dragRegion(finger('pointerdown', 1, x0, 0, { clientY: y0, isPrimary: true, target: at, stopPropagation: none }) as any, 'r', 'move', (y: number) => all[Math.floor((y - 50 + list.scrollTop) / 84)]?.id)
+    for (const part of [.5, 1]) page.dispatchEvent(finger('pointermove', 1, x0 + (x - x0) * part, 0, { clientY: y0 + (y - y0) * part })); frames(n); page.dispatchEvent(finger('pointerup', 1, x, 0, { clientY: y })); at.dispatchEvent(new Event('touchend'))
+    const i = all.findIndex(t => project.get().tracks.find((q: any) => q.id === t.id).regions.length); return [i, project.get().tracks.at(i - 12).regions[0].start, Math.round(list.scrollTop), clock.get(), project.get().past.length]
+  }
+  const far = go(300, 260, 300, 700); is.ok(far[2] > 150 && far[0] === Math.floor((399 + far[2]) / 84), `the lowest track on the screen: ${far}`); is.deepEqual([far[1], far[3], far[4]], [8, 12, 1])
+  is.deepEqual(go(300, 260, 300, 340), [3, 8, 0, 12, 1], 'not at an edge'); is.deepEqual(go(70, 260, 70, 150), [1, 8, 0, 12, 1], 'up at the left edge: the song stands still')
+  const side = go(70, 260, 50, 260); is.ok(side[3] < 12 && side[1] < 8, 'to the side: it still goes')
+  Object.assign(globalThis, { requestAnimationFrame: was.raf, cancelAnimationFrame: was.caf, DOMRect: was.rect }); doc.querySelector = was.querySelector
+})
+
+await check('a drag while the song plays goes on from the new place. While only one note of Retune plays, it stays still', async () => {
+  const [{ timeline }, { stage }] = await Promise.all(['/screens/Timeline.tsx', '/engine.ts'].map(f => vite.ssrLoadModule(f))), { clock } = store
+  const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), drag = async (own: boolean) => {
+    start(); project.set({ snap: false }); ui.set({ zoom: 1 }); clock.set(12); if (own) stage({ ...project.get() }); store.play(); is.equal(project.get().transport, 'playing')
+    timeline.onPointerDown(finger('pointerdown', 1, 300, 0, { target: { closest: () => null } })); send('move', 1, 270); send('move', 1, 200); is.equal(project.get().transport, 'stopped'); await wait(70); send('up', 1, 200); await wait(40)
+    const at = [project.get().transport, clock.get() > 12]; store.stop(); stage(null); return at
+  }
+  is.deepEqual(await drag(false), ['playing', true]); is.deepEqual(await drag(true), ['stopped', true])
+})
+
 // Report 4f533c6d: a double tap on a region opens its big page. Report 1881c4bc: Save without a change.
 await check('a double tap on a region, and Save without a change', async () => {
   const [{ RegionBox }, { Save }, keep] = await Promise.all(['/screens/Arrange.tsx', '/packs/edit/project.tsx', '/keep.ts'].map(f => vite.ssrLoadModule(f)))
@@ -588,6 +622,22 @@ await check('the Velocity slider: softer notes, and nothing changes while it is 
   const css = readFileSync(`${import.meta.dirname}/packs/beats/beats.css`, 'utf8'); is.match(css, /\.bx-hard \.slider \{ flex: 1; touch-action: none; \}/)
   const px = (r: RegExp) => +(css.match(r)?.[1] ?? NaN); is.ok(px(/\.wide \.bx-hard \.slider::after \{ right: -(\d+)px/) <= px(/\.wide \.bx-hard \{[^}]*margin-right: (\d+)px/) + px(/\.wide \.bx-headpills \{[^}]*gap: (\d+)px/), 'on its side: the touch area of the line ends before the octave button')
   Object.assign(engine, was); put(false, 1); project.set({ transport: 'stopped' })
+})
+
+// One hand turns a knob and the other one moves a slider: the slider ended the undo step of the knob, and each move after it was a step of its own.
+await check('two hands on two controls are one undo step, and a second finger can tap two times', async () => {
+  const { Knob, Slider } = await vite.ssrLoadModule('/ui/index.tsx'), { gesture } = store, steps = () => project.get().past.length, node = { getBoundingClientRect: () => ({ left: 0, width: 200 }) }
+  start(); project.set({ past: [] }); let value = .5
+  const turn = (v: number) => song.setData(track().id, { cut: v }), slide = (v: number) => { value = v; song.setData(track().id, { amount: v }) }
+  const knob = all(open(() => Knob({ label: 'Cut', value: .5, onChange: turn })).draw()).find(e => e.type === 'svg'), line = open(() => Slider({ label: 'Amount', value, start: 1, onChange: slide })).draw()
+  const down = (e: any, id: number, x: number, time: number) => e.props.onPointerDown(finger('pointerdown', id, x, time, { stopPropagation: none, currentTarget: node, isPrimary: id === 1 })), up = (id: number, y: number) => page.dispatchEvent(finger('pointermove', id, 0, 0, { clientY: y }))
+  down(knob, 1, 0, 0); up(1, -20); up(1, -30); down(line, 2, 20, 10); send('move', 2, 60, 20); send('move', 2, 100, 30); send('up', 2, 100, 40); up(1, -40); up(1, -50); up(1, -60); send('up', 1, 0, 60)
+  is.deepEqual([steps(), value, (track().data as any).cut], [1, .5, 1]); undo(); is.deepEqual([(track().data as any).cut, (track().data as any).amount], [undefined, undefined])
+  // The next turn is a step of its own, also when the phone lost the end of a finger before.
+  gesture.start(); gesture.clear(); for (const id of [3, 4]) { down(knob, id, 0, 0); up(id, -20); up(id, -40); send('up', id, 0, 50) } is.equal(steps(), 2)
+  // The first finger holds a key. The browser makes no click for the second one.
+  const before = steps(); for (const time of [1000, 1120]) { down(line, 2, 90, time); send('up', 2, 90, time + 40) } is.deepEqual([value, steps()], [1, before + 1])
+  for (const time of [3000, 3120]) { down(line, 1, 90, time); send('up', 1, 90, time + 40) } is.equal(steps(), before + 1, 'the first finger has its click')
 })
 
 await vite.close()

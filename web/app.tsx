@@ -38,6 +38,7 @@ import { step } from './step'
 import { closeReport, report, reportFromIcon } from './report'
 import { followTheme } from './look'
 import { appBox, useWide, view, watchKeys, watchTurn } from './wide'
+import { LOADING, real } from './device'
 import { bx } from './packs/beats/state'
 import { watch } from './update'
 import { waitForFilm } from './late'
@@ -79,6 +80,9 @@ const onLight = (u: Pick<UI, 'screen' | 'slot'>) => u.screen === 'create' && (!u
 
 function Toasts() {
   const [list, drop] = useToasts(useCallback(push => ui.on(() => { const t = ui.get().toast; if (t && !still()) { ui.set({ toast: null }); push(t) } }), []))
+  // The instruments are there and the song plays: the word "Loading" goes too. Not at once, so that a short load does not flash.
+  const loading = real.use(r => r.loading)
+  useEffect(() => { const old = list.filter(t => t.text === LOADING); if (loading || !old.length) return; const timer = setTimeout(() => old.forEach(t => drop(t.id)), 600); return () => clearTimeout(timer) }, [loading])
   const u = ui.use(u => ({ toast: u.toast, screen: u.screen, slot: u.slot, open: openPanel(u) })), shown = u.toast, some = project.use(p => p.tracks.length > 0)
   // 8 px above the lowest bar that shows: page bar, transport, chip bar or voice tools.
   const less = useWide() ? 16 : 0, base = u.slot === 'move' ? 80 : u.slot === 'videoMix' ? 24 : u.screen === 'create' ? 58 : u.open === 'track' ? 163 - less : u.screen === 'studio' && some ? 116 - less : 64 - less

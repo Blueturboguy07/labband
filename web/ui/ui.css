@@ -38,7 +38,8 @@ span.t { display: block; white-space: nowrap; width: max-content; }
 .bug:active { opacity: .7; }
 .light .bug { background: var(--light-fill); color: var(--light-text); }
 .topbar > .bug { right: 58px; top: 12px; width: 32px; height: 32px; }
-.tabs { position: absolute; left: calc(50% - 86px); top: 4px; width: 172px; height: 48px; border-radius: 24px; background: var(--surface-1); display: flex; padding-left: 2px; }
+/* On a phone of 355 px or less, the page switch goes to the left, so that the bug button has its place. */
+.tabs { position: absolute; left: min(50% - 86px, 100% - 264px); top: 4px; width: 172px; height: 48px; border-radius: 24px; background: var(--surface-1); display: flex; padding-left: 2px; }
 .tabs button { width: 56px; height: 48px; position: relative; }
 .tabs > i { position: absolute; left: 2px; top: 2px; width: 56px; height: 44px; border-radius: 22px; background: var(--text); transition: transform .2s cubic-bezier(.3, .1, .2, 1); }
 .tabs button { transition: color .2s; }
