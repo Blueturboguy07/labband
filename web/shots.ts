@@ -1,5 +1,5 @@
 // Screenshots from the photos of the phone. The phone itself reads their text, and nothing leaves it. No picture is kept (contracts/CONNECTOR.md, "Screenshots").
-import { registerPlugin } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { isIphone } from './studio'
 import type { Line, Shot } from './packs/voice/fromshots'
 
@@ -12,14 +12,17 @@ export interface ShotsPlugin {
 const plugin = registerPlugin<ShotsPlugin>('Shots', { web: () => import('./host').then(m => m.shots) })
 
 declare global { interface Window { /** Tests only: the answers of `read`. */ __shots?: unknown[] } }
-/** This phone can read a picture. Android has no reader yet. */
-export const canRead = () => isIphone || !!window.__shots
+/** This phone can read a picture. An Android phone without the reader does not have the plugin. */
+export const canRead = () => isIphone || Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('Shots') || !!window.__shots
 
-let round = 0
+let round = 0, picking = false
 export type Taken = { shot: Shot; picture: string }
 /** Null: this picture did not open. `tell` comes before each picture. An empty list: the person chose nothing. */
 export async function takeShots(most: number, tell: (now: number, all: number) => void): Promise<(Taken | null)[]> {
-  const me = ++round, { count } = await plugin.pick({ most }), list: (Taken | null)[] = []
+  // A second quick tap, before the picker covers the page. The first one goes on.
+  if (picking) return []
+  picking = true
+  const me = ++round, { count } = await plugin.pick({ most }).finally(() => picking = false), list: (Taken | null)[] = []
   // A new choice ends the one before: the phone has only the new pictures, and gives each one time.
   for (let index = 0; index < count && me === round; index++) {
     tell(index + 1, count)

@@ -58,8 +58,10 @@ function handle(g: Gray, row: number, left: number): number | undefined {
 function isOn(g: Gray, x0: number, x1: number, cy: number): boolean | undefined {
   const ground = middle([-.036, -.032, .032, .036].flatMap(dy => [x0, (x0 + x1) / 2, x1].map(x => at(g, x, cy + dy)))), W = g.width
   let a = -1, b = -1
-  // The upper edge of the switch has no knob in it, so the whole length shows there. After a gap comes the info button.
-  for (let x = Math.round(x0 * W); x <= x1 * W; x++) if (Math.abs(at(g, x / W, cy - .0225) - ground) > 30 || Math.abs(at(g, x / W, cy) - ground) > 30) { if (a < 0) a = x; else if (x - b > .02 * W) break; b = x }
+  // The edges of the switch have no knob in them, so all its rows together show the whole length. How high they are depends on the width of the phone and on the letters of the name.
+  const seen = (x: number) => { for (let dy = -.028; dy < .02; dy += .002) if (Math.abs(at(g, x / W, cy + dy) - ground) > 30) return true; return false }
+  // After a gap comes the info button.
+  for (let x = Math.round(x0 * W); x <= x1 * W; x++) if (seen(x)) { if (a < 0) a = x; else if (x - b > .02 * W) break; b = x }
   const long = (b - a) / W
   if (a < 0 || long < .055 || long > .11) return
   const side = (x: number) => middle([-.008, -.004, 0, .004, .008].map(dy => Math.abs(at(g, x, cy + dy) - ground))), left = side(a / W + .026), right = side(b / W - .026)
@@ -165,7 +167,7 @@ export const keysOf = (name: string): string[] => ONE_KNOB.has(name) ? ['amount'
 export function page(shot: Shot): Page {
   const all = spots(shot), g = shot.gray, as = (name: string) => settings(name, all, g), nothing = (why: Why): Page => ({ part: null, rows: new Set(), why, as })
   // The name stands in the middle, and its group below it.
-  const below = (l: Spot) => all.find(o => CATS.has(o.f) && o.cy - l.cy > .025 && o.cy - l.cy < .1 && Math.abs(o.mid - l.mid) < .05)
+  const below = (l: Spot) => all.find(o => CATS.has(o.f) && o.cy - l.cy > .025 && o.cy - l.cy < .1 && Math.abs(o.mid - l.mid) < .08)
   const plain = (s: string) => fold(s).replace(/\+/g, ''), central = all.filter(l => Math.abs(l.mid - .5) < .12), titles = central.filter(l => NAMES.some(n => plain(n) === plain(l.t)))
   const rowsOf = (part: Part) => new Set(Object.keys(part.vals))
   const get = all.map(l => /^Get access to (.+?) and other/i.exec(l.t)?.[1]).find(n => n && NAMES.some(x => fold(x) === fold(n))), locked = !!get || all.some(l => /^getmembersh/i.test(l.t.replace(/\s/g, '')))

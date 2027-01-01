@@ -322,7 +322,8 @@ With `--sound` the sound of an imported film is a tone of 440 Hz at -20 dBFS, an
 "From Screenshots" in My Presets: a person chooses screenshots of effects, and the phone reads their text. The types are in `web/shots.ts`. The page makes the settings from the text (`web/packs/voice/fromshots.ts`).
 
 - Nothing leaves the phone. No picture goes into a file, and `read` forgets the picture. The plugin loads nothing and opens no link.
-- iPhone: `PHPickerViewController` (no permission) and Vision. Android has no reader yet, so the page does not show the button there (`canRead`).
+- iPhone: `PHPickerViewController` (no permission) and Vision.
+- Android: the photo picker of the phone (no permission; without a picker the files of the phone open) and ML Kit in the version that is inside the app. The modules of ML Kit that send reports to Google are not in the app. The release has no reader for x86_64, so `MainActivity` does not add the plugin there and the page does not show the button (`canRead`).
 
 | Method | Input | Result |
 |---|---|---|

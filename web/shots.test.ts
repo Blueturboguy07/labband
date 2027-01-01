@@ -10,21 +10,22 @@ const [{ page, chainOf, keysOf }, { FX, place, valueText }, { shelf }, s] = awai
 
 /** A row: the name, the text of its value box, and where its slider stands (0 to 1). */
 type Row = [name: string, text: string, slider?: number]
-type Look = { on?: boolean; width?: number; light?: number; shift?: number; title?: boolean; more?: [string, number, number][] }
-/** Draws the page of an effect, 402 x 874 points, as the phone gives it: the lines of text, and how bright each point is. */
-function shot(name: string, kind: string, rows: Row[], { on = true, width = 720, light = 1, shift = 0, title = true, more = [] }: Look = {}) {
-  const k = width / 402, height = Math.round(874 * k), data = new Uint8Array(width * height), lines: object[] = []
+type Look = { on?: boolean; width?: number; points?: number; low?: number; light?: number; shift?: number; title?: boolean; more?: [string, number, number][] }
+/** Draws the page of an effect, 402 x 874 points (or another width), as the phone gives it: the lines of text, and how bright each point is. */
+function shot(name: string, kind: string, rows: Row[], { on = true, width = 720, points = 402, low = 0, light = 1, shift = 0, title = true, more = [] }: Look = {}) {
+  const k = width / points, end = points - 402, height = Math.round(874 * k), data = new Uint8Array(width * height), lines: object[] = []
   const fill = (v: number, x: number, y: number, w: number, h: number, disc = false) => {
     for (let b = Math.round((y - h / 2) * k); b < (y + h / 2) * k; b++) for (let a = Math.round((x + shift) * k); a < (x + shift + w) * k; a++) if (a >= 0 && a < width && b >= 0 && b < height && (!disc || Math.hypot((a + .5) / k - x - shift - w / 2, (b + .5) / k - y) < w / 2)) data[b * width + a] = v * light
   }
   // `part`: 0 = `x` is the left end, .5 = the middle, 1 = the right end.
-  const text = (t: string, x: number, y: number, part = 0) => { const w = t.length * 7.5; lines.push({ t, x: (x + shift - w * part) / 402, y: (y - 7) / 874, w: w / 402, h: 14 / 874 }) }
-  fill(41, 16, 530, 370, 516)
-  if (title) { text(name, 201, 299, .5); text(kind, 201, 322, .5); fill(255, 32, 299, 30, 18); fill(41, on ? 46 : 34, 299, 14, 14, true) }
+  const text = (t: string, x: number, y: number, part = 0) => { const w = t.length * 7.5; lines.push({ t, x: (x + shift - w * part) / points, y: (y - 7) / 874, w: w / points, h: 14 / 874 }) }
+  fill(41, 16, 530, 370 + end, 516)
+  if (title) { text(name, points / 2, 299 + low, .5); text(kind, points / 2, 322, .5); fill(255, 32, 299, 20, 20, true); fill(255, 42, 299, 10, 20); fill(255, 42, 299, 20, 20, true); fill(41, on ? 44 : 34, 299, 16, 16, true) }
   rows.forEach(([label, value, slider], i) => {
     const y = 372 + i * 80
-    text(label, 40, y); fill(0, 290, y, 72, 30); text(value, 352, y, 1)
-    if (slider !== undefined) { fill(90, 38, y + 37, 326, 2); fill(255, 38, y + 37, 326 * slider, 2); fill(255, 38 + 326 * slider - 5.5, y + 37, 11, 11, true) }
+    text(label, 40, y); fill(0, 290 + end, y, 72, 30); text(value, 352 + end, y, 1)
+    const long = 326 + end
+    if (slider !== undefined) { fill(90, 38, y + 37, long, 2); fill(255, 38, y + 37, long * slider, 2); fill(255, 38 + long * slider - 5.5, y + 37, 11, 11, true) }
   })
   for (const [t, x, y] of more) text(t, x, y)
   return { lines, gray: { width, height, data } }
@@ -39,14 +40,20 @@ const all = { Ratio: '8: 1', Input: 17.5, Output: -3.2, Attack: 2.4, Release: 7.
 is.deepEqual(first('BL 1176', 'Compressor', bl()), { name: 'BL 1176', on: true, vals: all, doubts: {}, from: [0], notes: [] })
 is.equal(first('BL 1176', 'Compressor', bl(), { on: false }).on, false, 'an effect that is off stays off')
 // The name of an effect that is off is dim. The reader took a part of the ground at its left too (seen with "Delta Driver").
-const dim = shot('BL 1176', 'Compressor', bl(), { on: false }), dimName = dim.lines[0] as { x: number; w: number }; dimName.x -= .08; dimName.w += .08
-is.deepEqual(chainOf([page(dim)]).chain.map((e: { on: boolean; vals: object }) => [e.on, e.vals]), [[false, all]], 'a wide box around the name is no cut side')
+// On a narrow phone it took the info button into the name ("Chorus Ensemble", "Multi Amp Pro").
+for (const more of [.08, .13]) {
+  const dim = shot('BL 1176', 'Compressor', bl(), { on: false }), dimName = dim.lines[0] as { x: number; w: number }; dimName.x -= more; dimName.w += more
+  is.deepEqual(chainOf([page(dim)]).chain.map((e: { on: boolean; vals: object }) => [e.on, e.vals]), [[false, all]], 'a wide box around the name is no cut side')
+}
 // A wide phone (430 points): the round info button stands nearer to the switch, as a part of the width.
 for (const on of [true, false]) {
   const wide = shot('BL 1176', 'Compressor', bl(), { on }), { width, data } = wide.gray, k = width / 402
   for (let y = Math.round(290 * k); y < 308 * k; y++) for (let x = Math.round(74 * k); x < 92 * k; x++) if (Math.hypot(x / k - 83, y / k - 299) < 9) data[y * width + x] = 255
   is.deepEqual(chainOf([page(wide)]).chain.map((e: { on: boolean; notes: string[] }) => [e.on, e.notes]), [[on, []]], 'the button beside the switch is no part of it')
 }
+// The switch and the sliders are as large on a small phone as on a wide one, so their part of the width is not the same.
+// The box around a name with a letter like "g" is lower than the switch.
+for (const points of [360, 375, 393, 402, 411, 440]) for (const low of [0, 3]) for (const on of [true, false]) is.deepEqual(first('BL 1176', 'Compressor', bl(), { on, points, low }), { name: 'BL 1176', on, vals: all, doubts: {}, from: [0], notes: [] }, `a phone of ${points} points`)
 is.deepEqual(first('ВL 1176', 'Compressor', bl()).vals, all, 'a letter of another alphabet that looks the same')
 
 // The slips of a text reader. The slider says if the number is right.
@@ -91,9 +98,18 @@ shelf.set({ presets: [{ name: 'Shots', tab: 'My Presets', text: '', chain: chain
 is.deepEqual(s.chainFor('my/Shots').map((l: { name: string; on: boolean }) => [l.name, l.on]), [['BL 1176', true], ['EZ EQ', false]])
 is.deepEqual(s.chainFor('my/Shots')[0].vals, all)
 // The person goes back while LabBand reads, and chooses other pictures: the first round stops. On an iPhone each picture opens one time, so it would take pictures of the second round.
-const { takeShots } = await vite.ssrLoadModule('/shots.ts'), rounds: string[] = []
+const { takeShots, canRead } = await vite.ssrLoadModule('/shots.ts'), rounds: string[] = []
 Object.assign(globalThis, { __shots: [{}, {}, {}] })
-await Promise.all([takeShots(12, (n: number) => rounds.push(`first ${n}`)), takeShots(12, (n: number) => rounds.push(`second ${n}`))])
-is.deepEqual([rounds.filter(r => r > 'first 1' && r < 'second'), rounds.filter(r => r > 'second')], [[], ['second 1', 'second 2', 'second 3']])
+let second: Promise<unknown[]> | undefined
+await takeShots(12, (n: number) => { rounds.push(`first ${n}`); second ??= takeShots(12, (n: number) => rounds.push(`second ${n}`)) })
+await second
+is.deepEqual(rounds, ['first 1', 'second 1', 'second 2', 'second 3'])
+// Two quick taps on the button: the second one comes before the picker of the phone covers the page. It changes nothing.
+is.deepEqual((await Promise.all([takeShots(12, () => {}), takeShots(12, () => {})])).map(list => list.length), [3, 0], 'the first tap keeps its pictures')
+// Android: the button shows only on a phone that has the reader (the plugin).
+Object.assign(globalThis, { __shots: undefined, androidBridge: {} })
+is.equal(canRead(), false, 'an Android phone without the reader')
+Object.assign((globalThis as unknown as { Capacitor: object }).Capacitor, { PluginHeaders: [{ name: 'Shots', methods: [] }] })
+is.equal(canRead(), true, 'an Android phone with the reader')
 console.log('shots: ok')
 await vite.close()
