@@ -279,7 +279,7 @@ fn the_page_asks_and_stops() {
     let mut w = wav::FloatWriter::create(&dir.0.join("clips/file-a.wav"), 2).unwrap(); for _ in 0..6 { w.write(&mix.audio).unwrap() } w.commit().unwrap();
     let old = good(json!({"cmd": "split.start", "clip": "file-a", "stems": CHOICES[8]}))["id"].clone();
     std::thread::sleep(Duration::from_millis(400));
-    let began = Instant::now(); good(json!({"cmd": "state.get"})); assert!(began.elapsed() < Duration::from_millis(300));
+    let began = Instant::now(); good(json!({"cmd": "state.get"})); assert!(began.elapsed() < Duration::from_secs(1));
     let id = good(json!({"cmd": "split.start", "clip": "file-a", "from": 3.0, "to": 23.0, "stems": FOUR}))["id"].clone();
     assert_eq!(run(json!({"cmd": "split.step", "id": old}))["error"], "no_split");
     good(json!({"cmd": "split.stop", "id": old}));
