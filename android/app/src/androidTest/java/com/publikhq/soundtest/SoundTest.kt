@@ -212,6 +212,14 @@ class SoundTest {
         log("back in front: ${stream()}, before $before, place $left + $far -> $back")
         assertTrue("another stream: ${stream()}", stream() == before)
         assertTrue("the song jumped: $back", back >= left + far && back < left + far + 2)
+        command("""{"cmd":"record.start","track":"k","at":0,"lead":0,"notes":true}""")
+        Thread.sleep(500)
+        studio.outside(Card.PLAY)
+        on {}
+        Thread.sleep(500)
+        assertTrue("Play on a headset ends a take of notes", JSONObject(studio.poll()).getBoolean("recording"))
+        command("""{"cmd":"record.stop"}""")
+        play("My song")
         front(false)
         studio.outside(Card.PAUSE)
         on {}

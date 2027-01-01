@@ -384,9 +384,9 @@ internal class Studio private constructor(private val context: Context) {
         send("""{"cmd":"transport.stop"}""")
         Thread.sleep(100) // the audio thread takes the message, also with the large blocks of Bluetooth
     }
-    /** The stream for Play on the card. False: LabBand started new and has no song, or another app keeps the sound. */
+    /** The stream for Play on the card. False: LabBand started new and has no song, a take runs (Play would end a take of notes), or another app keeps the sound. */
     private fun wake(): Boolean {
-        if (core == 0L || !wanted || song == null || recording) return false
+        if (core == 0L || !wanted || song == null || recording || "\"recording\":true" in poll()) return false
         if (running) return true
         if (front) return startStream("play") == null
         hasFocus = hasFocus || audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED

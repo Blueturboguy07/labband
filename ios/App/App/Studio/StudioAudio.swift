@@ -148,6 +148,8 @@ final class StudioAudio {
     #if DEBUG
     /// What the core says now, for the self test.
     var nowPlaying: String { audioQueue.sync { live } }
+    /// Play on a headset.
+    func pressPlay() { audioQueue.sync { outside(true) } }
     #endif
     private var place: Double { ((try? JSONSerialization.jsonObject(with: Data(live.utf8))) as? [String: Any])?["position"] as? Double ?? 0 }
 
@@ -210,8 +212,9 @@ final class StudioAudio {
 
     /// A button of the lock screen or of a headset.
     private func outside(_ play: Bool) {
-        let plays = io != nil && self.plays(live)
-        guard play != plays, song != nil, wanted else { return }
+        let now = live, plays = io != nil && self.plays(now)
+        // In a take the button does nothing: Play would end a take of notes.
+        guard play != plays, song != nil, wanted, !Self.records(now) else { return }
         hold = 10
         if play {
             if io == nil {
