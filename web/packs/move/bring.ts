@@ -12,7 +12,7 @@ import { tempoOf } from '../tools/split'
 import { bare, doneSong, DRUMS, last, level, numbers, pairs, plain, shortNames, songFolders, songName, tempoIn, unnumbered } from './names'
 
 type Part = { clip: string; at: number; seconds: number }
-type Line = { name: string; /** The name of the instrument in the file. */ sound?: string; channel: number; program: number; /** At the first note, 0 to 127. */ volume?: number | null; expression?: number | null; pan?: number | null; notes: [at: number, len: number, m: number, v: number][] }
+type Line = { name: string; /** The name of the instrument in the file. */ sound?: string; channel: number; program: number; /** At the first note, 0 to 127. */ volume?: number | null; expression?: number | null; pan?: number | null; /** LabBand wrote the file. */ own?: boolean; notes: [at: number, len: number, m: number, v: number][] }
 /** One file of the user. A file with sound becomes a track, a MIDI file one track for each line. */
 export type Row = {
   id: string; /** The name of the file, and the short name of the track. */ name: string; title: string; kind: 'sound' | 'notes'; state: 'wait' | 'work' | 'ok' | 'bad'; error?: string
@@ -192,6 +192,8 @@ function rename(id: string) {
   })
 }
 
+/** A name without the words for the kind of file: "Loop MIDI.mid" has the notes of "Loop.wav". */
+const of = (title: string) => plain(title.replace(/\b(midi|notes?|audio|wave?|stem)\b/gi, ' '))
 /** Finds the finished song among the files, the level of each track in it, and the tempo. */
 async function check(id: string) {
   const s = find(id)!, ok = s.rows.filter(r => r.state === 'ok'), sounds = ok.filter(r => r.kind === 'sound' && r.parts.length)
@@ -208,8 +210,12 @@ async function check(id: string) {
       } else state = 'other'
     }
   }
-  if (!mix && sounds.length > 1) { mix = sounds.find(r => doneSong(r.name) || MIX.test(r.title) || s.name && plain(bare(r.name)) === plain(s.name)); if (mix) state = 'other' }
-  patch(id, s => ({ ...s, mix: mix?.id ?? null, check: state, rows: s.rows.map(r => ({ ...r, muted: r.id === mix?.id || r.kind === 'notes' && sounds.length > 0 })) }))
+  const song = (r: Row) => !!doneSong(r.name) || MIX.test(r.title) || !!s.name && plain(bare(r.name)) === plain(s.name)
+  if (!mix && sounds.length > 1) { mix = sounds.find(song); if (mix) state = 'other' }
+  // Notes are silent when a sound here plays them already: a track with their name, the whole song in one sound, or tracks that make the whole mix.
+  const heard = sounds.filter(r => r !== mix), names = new Set(heard.map(r => of(r.title)).filter(Boolean)), whole = state === 'same' || state === 'levels' || heard.some(song)
+  const here = (r: Row) => heard.length > 0 && (whole || heard.length === 1 && !of(r.title) || [r.title, ...r.lines.map(l => l.name)].some(n => names.has(of(n))))
+  patch(id, s => ({ ...s, mix: mix?.id ?? null, check: state, rows: s.rows.map(r => ({ ...r, muted: r.id === mix?.id || r.kind === 'notes' && here(r) })) }))
   if (s.from !== 'hand') {
     const midi = ok.find(r => r.kind === 'notes' && r.bpm), acid = ok.find(r => r.bpm), named = [s.name, ...s.rows.map(r => r.name)].map(tempoIn).find(Boolean)
     const known = midi ?? acid, beat = midi ? { beats: midi.beats!, note: midi.note! } : {}
@@ -261,6 +267,8 @@ const INST: [RegExp, number, number, string][] = [[/bass|808/i, 32, 39, 'Round B
 const known = (title: string, program: number) => (INST.find(([x]) => x.test(title)) ?? INST.find(([, a, b]) => program >= a && program <= b))?.[3] ?? 'Studio Grand'
 const isDrums = (r: Row, l: Line) => l.channel === 9 || DRUMS.test(r.title) && l.notes.every(n => n[2] >= 27 && n[2] <= 87)
 const titleOf = (r: Row, l: Line) => r.lines.length > 1 && l.name ? l.name : r.title.slice(0, 60)
+/** A file with many lines and one name (format 0) has the name of the song, not of its tracks. */
+const oneName = (r: Row) => r.lines.length > 1 && r.lines.every(l => l.name === r.lines[0].name)
 /** The sound of a line of notes. `have`: the real instruments that this phone can play. `inst` null = drums on the pads of our `kit`. */
 function soundOf(r: Row, l: Line, have: Set<string>): { inst: string | null; gm?: number; kit?: string } {
   const keys = l.notes.map(n => n[2]), title = titleOf(r, l)
@@ -283,14 +291,15 @@ function tracksOf(s: Song, have: Set<string>, into?: Pick<Song, 'tempo' | 'beats
   let colors = 0
   const name = (r: Row) => r.title.slice(0, 60)
   const make = (r: Row, title: string, regions: Region[], extra: Partial<Track> = {}, color = into ? nextColor() : colors++ % 7 + 1) => track(freshId(), title, color, regions, { muted: r.muted, vol: r.vol, pan: r.pan, ...extra })
-  const lines = (r: Row, near?: Track) => r.lines.map(l => {
-    const { inst, gm, kit } = soundOf(r, l, have), title = titleOf(r, l)
+  const lines = (r: Row, near?: Track) => { const same: Record<string, number> = {}; return r.lines.map(l => {
+    const { inst, gm, kit } = soundOf(r, l, have), kind = inst?.replace(/^Real /, '') ?? 'Drums', n = same[kind] = (same[kind] ?? 0) + 1
+    const title = !oneName(r) ? titleOf(r, l) : n > 1 ? `${kind} ${n}` : kind
     const start = Math.floor(l.notes[0][0] * quarter / bar + 1e-6) * bar, end = Math.max(...l.notes.map(n => n[0] + n[1])) * quarter
     const list: Note[] = l.notes.map(([at, len, m, v]) => ({ t: (at * quarter - start) / beat, d: len * quarter / beat, m: inst ? m : 36 + (PAD[m] ?? 11), v: v / 127 }))
     const region: Region = { id: freshId(), start, dur: Math.max(bar, Math.ceil((end - start) / bar - 1e-6) * bar), wave: 'silent', notes: list }
-    const { vol, pan } = at.get(l)!
-    return make(r, near ? `MIDI ${title}` : title, [region], { pan, ...inst ? { vol, kind: 'instrument', data: { ...keysData(inst), gm } } : { vol: vol * KIT_LEVEL, kind: 'sampler', data: { kit, pads: kitPads() } } }, near?.color)
-  })
+    const { vol, pan, off } = at.get(l)!
+    return make(r, near ? `MIDI ${title}` : title, [region], { pan, muted: r.muted || off, ...inst ? { vol, kind: 'instrument', data: { ...keysData(inst), gm } } : { vol: l.own ? vol : vol * KIT_LEVEL, kind: 'sampler', data: { kit, pads: kitPads() } } }, near?.color)
+  }) }
   const good = s.rows.filter(r => r.state === 'ok'), sounds = good.filter(r => r.kind === 'sound')
   // Muted notes beside their sounds play alone, one or two of them: they keep the usual level.
   const heard = good.filter(r => !r.muted).flatMap(r => r.lines), start = levelsOf(heard), at = new Map(heard.map((l, i) => [l, start[i]]))
@@ -343,6 +352,8 @@ export async function finish() {
   markSeen()
   ui.set(songs.length > 1 ? { screen: 'create', slot: 'library', panel: null, toast: `${songs.length} projects imported` } : { screen: 'studio', slot: null, panel: null, from: null, mixer: false, trackView: null, zoom: 1 })
   if (less) ui.set({ toast: 'The phone is nearly full, so some tracks have a simpler sound. Free some space and import again' })
+  // The person sees why a track has no sound, and one tap on M brings it.
+  else if (songs.some(s => s.rows.some(r => r.state === 'ok' && !r.muted && levelsOf(r.lines).some(l => l.off)))) ui.set({ toast: 'The MIDI file has a track with the volume 0. That track is muted' })
   await clear(o)
 }
 

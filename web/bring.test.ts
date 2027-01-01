@@ -205,6 +205,13 @@ await check('a ZIP in an open song', async () => {
   is.deepEqual(notes.notes.map((n: { t: number; d: number }) => [n.t + notes.start * 1.5, n.d]), [[0, 1.5], [9, 3]])
   is.equal(p.selectedTrack, p.tracks[1].id); is.equal(p.past.length, 1, 'one Undo takes them out')
 })
+// Notes come in muted only when a sound of the ZIP plays them already. Before, each MIDI file beside any sound was silent.
+for (const [zip, names, silent] of [['Kit', ['Drums.wav', 'Piano.mid'], ''], ['Kit', ['Drums.wav', 'Drums.mid'], 'Drums'], ['Kit', ['Loop.wav', 'Loop MIDI.mid'], 'Loop MIDI'], ['Kit', ['Loop.wav', 'midi.mid'], 'midi'], ['Kit', ['Drums.wav', 'Bass.wav', 'Bass.mid', 'Keys.mid'], 'Bass'],
+  ['Rain', ['Rain.wav', 'Piano.mid'], 'Piano'], ['Rain', ['Final Mix.wav', 'Piano.mid'], 'Piano'], ['Rain', ['Rain.wav', 'Drums.wav', 'Piano.mid'], '']] as const) await check(`muted in ${names}`, async () => {
+  cancel(); await wait(50); load({ tracks: [track('a', 'Voz', 1, [])] }); await into(`${zip}.zip`, [...names], false)
+  is.equal(move.get().songs[0].rows.filter((r: { kind: string; muted: boolean }) => r.kind === 'notes' && r.muted).map((r: { title: string }) => r.title).join(), silent)
+})
+cancel(); await wait(50); clips.clear()
 await check('a ZIP in a song without a sound brings its tempo', async () => {
   load({ tracks: [track('a', 'Voz', 1, [])] }); speed = 95; await into('Rain.zip', ['Vocals.wav', 'Bass.wav']); speed = 120
   const p = project.get(); is.deepEqual([p.tempo, p.tracks.length, p.tracks[1].regions[0].start, p.tracks[1].regions[0].dur], [95, 3, 0, 180]); is.equal(p.past.length, 1)

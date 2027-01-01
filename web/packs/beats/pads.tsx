@@ -7,7 +7,7 @@ import { engine, levels } from '../../engine'
 import { say } from '../../device'
 import { openReport } from '../../report'
 import { Panel } from '../../screens/Panel'
-import { FileWave, colorVar, longOf, outline, useCurve, useWidth } from '../../screens/Timeline'
+import { CHUNK, FileWave, colorVar, longOf, outline, useCurve, useEnds, useWidth } from '../../screens/Timeline'
 import { selected, useTrack } from '../../screens/tracks'
 import { KNOBS, byHand, kitPads, loopPack, newPad, newLooper, sampler, setData, setPad, touchNote, type Pad } from './song'
 import { Head, I, T, Velocity, at, bx, pop, room, slider } from './state'
@@ -33,8 +33,13 @@ const between = (v: Uint8Array, x: number) => { const p = x * (v.length - 1), i 
 /** `whole`: the editor shows all of a built-in sound. A pad shows only the part that it plays. */
 function PadWave({ pad, n = 60, whole }: { pad: Pad; n?: number; whole?: boolean }) {
   const curve = useCurve(pad.clip), [top, fall] = SHAPES[pad.voice ?? 0], [r0, r1] = pad.range ?? [0, 1], [a, b] = whole ? [r0, r1] : [r0 + (r1 - r0) * pad.start, r0 + (r1 - r0) * pad.end]
+  // A short cut has few values in the list of its file. The core makes finer ones: one or two for each point, in at most two pieces.
+  const long = curve ? longOf(curve) : 0, secs = Math.max(.001, (b - a) * long), lod = n * 2 ** Math.ceil(Math.log2(1 / secs)), k = Math.floor(a * long * lod / CHUNK), short = !!pad.clip && !!curve && secs * 50 < n
+  const ends = [useEnds(pad.clip ?? '', lod, k, short), useEnds(pad.clip ?? '', lod, k + 1, short && b * long * lod > (k + 1) * CHUNK)]
+  const loud = (j: number) => { const p = ends[Math.floor(j / CHUNK) - k], q = j % CHUNK * 2; return p ? Math.max(p[q], -p[q + 1]) : null }
   const v = Array.from({ length: n }, (_, i) => {
-    const x = a + (b - a) * (pad.reversed ? 1 - i / n : i / n)
+    const x = a + (b - a) * (pad.reversed ? 1 - i / n : i / n), fine = short ? loud(Math.min(Math.ceil(b * long * lod) - 1, Math.floor(x * long * lod))) : null
+    if (fine !== null) return Math.max(.01, fine * (pad.loud ? 1.3 : 1))
     if (curve) return Math.max(.01, between(curve.values, x) / 255 * (pad.loud ? 1.3 : 1))
     return Math.max(.01, top * Math.exp(-x * fall) * (.85 + .15 * Math.cos(i * 2.7)))
   })

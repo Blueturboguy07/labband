@@ -38,10 +38,10 @@ try {
   const t = store.project.get().tracks.at(-1), sent = () => spec.specOf(store.project.get()).tracks.at(-1).sound.pads
   song.setData(t.id, { pads: [pad, old, ...Array(14).fill(null)] })
   // The line of the pad that sounds: reports that shake by 20 ms move it by 2 ms, a new start or the next round moves it at once, and silence takes it away.
-  const first = padAt(null, [38, .1, .25], 1000)
-  is.deepEqual(first, { note: 38, x: .1, pace: .25, at: 1000, told: .1 })
-  is.ok(Math.abs(padAt(first, [38, .125 + .005, .25], 1100).x - .1255) < 1e-9)
-  is.deepEqual([padAt(first, [38, 0, .25], 1100).x, padAt(first, [38, .13, .5], 1100).x, padAt(first, [39, .13, .25], 1100).x, padAt(first, undefined, 1100)], [0, .13, .13, null])
+  const first = padAt(null, [38, .1, .25, 1], 1000)
+  is.deepEqual(first, { note: 38, x: .1, pace: .25, at: 1000, start: 1 })
+  is.ok(Math.abs(padAt(first, [38, .125 + .005, .25, 1], 1100).x - .1255) < 1e-9)
+  is.deepEqual([padAt(first, [38, .09, .25, 2], 1100).x, padAt(first, [38, .13, .5, 1], 1100).x, padAt(first, [39, .13, .25, 1], 1100).x, padAt(first, undefined, 1100)], [.09, .13, .13, null])
   is.deepEqual(sent().slice(0, 2).map((p: { law?: number }) => p.law), [63, undefined], 'a pad of an old song keeps its sound')
 } finally { await vite.close() }
 console.log('pads: ok')

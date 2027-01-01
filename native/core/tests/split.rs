@@ -224,6 +224,20 @@ fn every_choice_gives_the_song_again() {
     assert!(out[0].len() == 200_000 && off(&clips[0].audio[100_000..300_000], &out) < 3.0);
     assert!(std::fs::read_dir(&dir.0).unwrap().flatten().all(|f| f.path().extension().is_some_and(|e| e == "wav")), "no half file stays");
 }
+/// A loud song goes over the full level in many files. Its stems keep the highest peaks, and a normal song keeps its small files.
+#[test]
+fn a_song_over_the_full_level_keeps_its_peaks() {
+    let (mix, _) = songs_with(0, true, person);
+    let (dir, top) = (folder("over"), mix.audio.iter().fold(0.0f32, |m, x| m.max(x.abs())));
+    for (peak, bytes) in [(0.9, 2), (1.6, 4)] {
+        let clip = Arc::new(Clip { audio: mix.audio[..SR * 20].iter().map(|x| x * peak / top).collect::<Vec<f32>>().into(), stereo: true });
+        let high = clip.audio.iter().filter(|x| x.abs() > 1.0).count();
+        let (out, _) = taken(order(&dir, &clip, &FOUR, Some(Engine::Plain)));
+        println!("peak {peak}: {high} samples over the full level, the stems together are off by {} steps of 16 bits", off(&clip.audio, &out));
+        assert!(off(&clip.audio, &out) < 3.0);
+        assert!(std::fs::read_dir(&dir.0).unwrap().flatten().all(|f| f.metadata().unwrap().len() == 44 + (clip.audio.len() * bytes) as u64));
+    }
+}
 /// One thread, four threads, and the loop of the phones without NEON.
 #[test]
 fn each_phone_makes_the_same_stems() {

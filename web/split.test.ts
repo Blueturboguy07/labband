@@ -37,14 +37,17 @@ for (const [tempo, speed] of [[140, 1], [90, 1], [120, 1], [70, .5], [200, 1.6],
 // Report ea4c1b6f: the work runs on a thread of its own. The page asks for its state, and the core says how long it takes.
 is.deepEqual([undefined, .1, 59.9, 60, 89, 91, 200].map(s => timeLeft(s)), ['', 'Less than a minute remaining', 'Less than a minute remaining', 'About 1 minute remaining', 'About 1 minute remaining', 'About 2 minutes remaining', 'About 3 minutes remaining'])
 const seen: [number, number | undefined][] = [], two = ['Vocals', 'Others'], split = (tell: (part: number, left?: number) => void, alive: () => boolean) => phone.split('c', { from: 0, to: 30 }, two, tell, alive)
+const { details } = await vite.ssrLoadModule('/report.ts'), told = () => details().split('\n').find((l: string) => l.startsWith('Splitter'))
+is.equal(told(), undefined)
 is.deepEqual(await split((p, l) => seen.push([p, l]), () => true), { clips: ['file-1-Vocals', 'file-1-Others'], seconds: 30 })
 is.deepEqual(seen, [[.25, undefined], [.5, 100], [.75, 50], [1, undefined]], 'the page knows the time after the core measured it')
+is.equal(told(), 'Splitter: nets, 2 tracks, 30 s of sound in 0 s', 'a bug report names the engine and the time')
 // Cancel, and a second split at once: the first one ends, and it does not stop the second one.
 let alive = true
 const first = split(() => { alive = false }, () => alive).catch((e: Error) => e.message)
 await new Promise(r => setTimeout(r, 20))
 const second = split(none, () => true)
-is.equal(await first, 'stopped'); is.deepEqual((await second).clips, ['file-3-Vocals', 'file-3-Others'])
+is.equal(await first, 'stopped'); is.equal(told(), 'Splitter: nets, 2 tracks, stopped after 0 s'); is.deepEqual((await second).clips, ['file-3-Vocals', 'file-3-Others'])
 is.ok(asked.includes('split.stop2') && !asked.includes('split.stop3'))
 // Cancel while the page says "Saving": the tracks are ready, and nobody has them. Their files go.
 useSound(phone); let over = false
@@ -59,6 +62,7 @@ is.equal(await turned(), false, 'the page is open')
 const end = addPage(SPLITTING); is.equal(await turned(), true, 'a split runs'); end(); is.equal(await turned(), false, 'the split is over')
 broken = true
 is.equal(await split(none, () => true).catch(say), 'The split did not work. Try again')
+is.match(told(), /2 tracks, failed after 0 s/)
 // The phone got full at the end of a file: the core has no number for it then, only these words.
 for (const full of ['disk_full', 'No space left on device (os error 28)', 'no storage space']) is.equal(say(new Error(full)), 'The phone is full. Free some space and try again')
 await vite.close(); console.log('split ok'); process.exit()

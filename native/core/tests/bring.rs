@@ -346,6 +346,10 @@ fn reads_midi_files() {
     let m = d.cmd(json!({"cmd": "bring.notes", "file": f}));
     let of = |t: &Value| ["sound", "volume", "expression", "pan"].map(|k| t[k].clone());
     assert_eq!([of(&t[0]), of(&m["tracks"][0]), of(&m["tracks"][1]), of(&m["tracks"][2])], [[json!(""), json!(null), json!(null), json!(null)], [json!("Lowstep"), json!(80), json!(null), json!(32)], [json!(""), json!(48), json!(112), json!(null)], [json!(""), json!(32), json!(112), json!(null)]]);
+    // A track as web/midi.ts writes it: the fader at the top, the pan knob halfway to the left. The mark says that these are our own numbers.
+    let f = d.put("own.mid", b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk\0\0\0\x34\0\xff\x03\x01A\0\xff\x51\x03\x07\xa1\x20\0\xff\x58\x04\x04\x02\x18\x08\0\xff\x01\x07LabBand\0\xb0\x07\x7f\0\xb0\x0a\x20\0\x90\x3c\x7f\x83\x60\x80\x3c\0\0\xff\x2f\0");
+    let own = d.cmd(json!({"cmd": "bring.notes", "file": f}))["tracks"][0].clone();
+    assert_eq!((&own["own"], &own["volume"], &own["pan"], &m["tracks"][0]["own"]), (&json!(true), &json!(127), &json!(32), &json!(false)));
     d.put("no.mid", b"hello");
     assert_eq!(d.no(json!({"cmd": "bring.notes", "file": "import/no.mid"})), "not_midi");
     // Report 0f850e4a: the start of the file tells that it has notes, not its name. Some programs put the notes into a RIFF file.

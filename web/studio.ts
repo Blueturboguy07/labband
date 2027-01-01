@@ -15,7 +15,7 @@ export type Live = {
   tuner: { voiced: boolean; sung: number; target: number }
   xruns: number; callbacks: number; bufferFrames: number; fault: boolean; progress: number; /** So many times a frozen track got no finished sound. `tight`: the phone was full. */ refused?: number; tight?: boolean
   /** Real instruments that load now. `missing` goes up when a song or a note wants one that did not load; `full`: the phone was full. */ loading?: number; missing?: number; full?: boolean
-  /** Only while the watched pad sounds (`pad.watch`): its note, the part 0..1 of its cut that is over, and the part of one second. */ pad?: [number, number, number]
+  /** Only while the watched pad sounds (`pad.watch`): its note, the part 0..1 of its cut that is over, the part of one second, and a number that is new for each start. */ pad?: [number, number, number, number]
   /** Only while the picture of an effect is open (`scope.set`). */ tones?: number[]; bars?: number[]; cut?: number[]
 }
 type Reply<T> = { ok: true; result: T; state: State } | { ok: false; error: string }

@@ -306,6 +306,27 @@ fn play_can_wait_for_the_instruments() {
     while ready(&p, false) == false { assert!(Instant::now() < limit); std::thread::sleep(Duration::from_millis(2)) }
 }
 
+/// An instrument that is ready only while the song plays: a long note that began without it goes on with it. Before, it was silent for its whole length.
+#[test]
+fn a_long_note_gets_its_late_instrument() {
+    let p = Phone::new("late");
+    pack(&p.dir.join("packs"), "real-grand", "", &tones(57, 63));
+    p.set(&song(vec![track("a", json!({"k": "keys", "inst": "Real Grand Piano"}), json!([[0.0, 8.0, 60, 0.8]]))], 8.0));
+    assert!(p.load("Real Grand Piano")["fault"].is_string(), "there is no instrument yet");
+    p.cmd(json!({"cmd": "transport.play", "at": 0.0}));
+    assert!(top(&p.hear(1.0)) < 1e-4);
+    p.sounds();
+    p.cmd(json!({"cmd": "sounds.load", "name": "Real Grand Piano", "again": true}));
+    // The fault of before stays until the loader tries again.
+    let limit = Instant::now() + Duration::from_secs(60);
+    while p.load("Real Grand Piano")["ready"] != true { assert!(Instant::now() < limit); std::thread::sleep(Duration::from_millis(2)) }
+    let x = p.hear(1.0);
+    assert!(rms(&x[x.len() / 2..]) > 0.01, "{}", rms(&x[x.len() / 2..]));
+    // And a jump into it.
+    p.cmd(json!({"cmd": "transport.play", "at": 4.0}));
+    assert!(rms(&p.hear(0.5)) > 0.01);
+}
+
 #[test]
 fn a_lost_instrument_is_never_silent_without_a_word() {
     let p = Phone::new("lost");

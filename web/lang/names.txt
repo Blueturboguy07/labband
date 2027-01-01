@@ -683,6 +683,11 @@ track volume 0
 play line after it
 Kick 2
 Last take: *
+Splitter: *
+no engine
+failed after
+stopped after
+* s of sound in
 Low Tom 2
 Mid Tom 2
 Midi

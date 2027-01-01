@@ -43,11 +43,15 @@ export function drumNotes({ pads }: Sampler, notes: number[]): Map<number, numbe
 /** The ready kit that a MIDI file of LabBand names. */
 export const kitNamed = (name = '') => name === OLD_KIT || KIT_LIST.some(k => k[0] === name) ? name : undefined
 
-type Turned = { volume?: number | null; expression?: number | null; pan?: number | null }
-/** The start levels of all lines that come in together. MIDI has 100 as the usual volume, and half the number is 12 dB less. No line is louder than our 0 dB, and many lines together get less, so that their sum stays under full level. */
-export function levelsOf(lines: Turned[]): { vol: number; pan: number }[] {
+type Turned = { volume?: number | null; expression?: number | null; pan?: number | null; /** Out of a MIDI file of LabBand. */ own?: boolean }
+/** The start levels of all lines that come in together. MIDI has 100 as the usual volume, and half the number is 12 dB less. No line is louder than our 0 dB, and many lines together get less, so that their sum stays under full level. A track of LabBand gets its fader back. `off`: the file plays this line with the volume 0. */
+export function levelsOf(lines: Turned[]): { vol: number; pan: number; off: boolean }[] {
   const loud = lines.map(l => (l.volume ?? 100) * (l.expression ?? 127) / 127), top = Math.max(100, ...loud), all = Math.min(1, (MANY / lines.length) ** .25)
-  return lines.map((l, i) => { const p = l.pan ?? 64; return { vol: VOL0 * loud[i] / top * all, pan: p < 64 ? p / 128 : .5 + (p - 64) / 126 } })
+  return lines.map((l, i) => {
+    // 90 is our 0 dB.
+    const p = l.pan ?? 64, v = loud[i] || (l.own ? 90 : 100)
+    return { vol: !l.own ? VOL0 * v / top * all : v === 90 ? VOL0 : v / 127, pan: p < 64 ? p / 128 : .5 + (p - 64) / 126, off: !loud[i] }
+  })
 }
 /** So many lines keep the usual level. With more of them each one gets 3 dB less for twice the number. */
 const MANY = 3

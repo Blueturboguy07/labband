@@ -3,7 +3,7 @@
 import { clock, lastRecorded, makeStore, project, ui, type Region } from './store'
 import { engine } from './engine'
 import { aboutPhone, sendReport } from './publik'
-import { faults } from './device'
+import { faults, lastSplit } from './device'
 import { isPhone, plugin } from './studio'
 
 export const MOST = 4000, LEAST = 10, PICTURES = 3
@@ -46,7 +46,7 @@ async function takeFacts() {
 }
 
 // The last take comes early: the text is cut at its end.
-export const details = () => [report.get().phone, broken && `Broken page: ${broken}`, report.get().take && `Last take: ${report.get().take}`, report.get().sound && `Sound: ${report.get().sound}`, `Pages: ${pages.join(' > ')}`, faults.length && `Problems: ${faults.join(' | ')}`, messages.length && `Messages: ${messages.join(' | ')}`].filter(Boolean).join('\n').slice(0, 950)
+export const details = () => [report.get().phone, broken && `Broken page: ${broken}`, report.get().take && `Last take: ${report.get().take}`, report.get().sound && `Sound: ${report.get().sound}`, lastSplit.text && `Splitter: ${lastSplit.text}`, `Pages: ${pages.join(' > ')}`, faults.length && `Problems: ${faults.join(' | ')}`, messages.length && `Messages: ${messages.join(' | ')}`].filter(Boolean).join('\n').slice(0, 950)
 
 export function openReport() {
   report.set({ open: true, error: '', state: report.get().state === 'sending' ? 'sending' : '' })

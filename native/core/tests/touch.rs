@@ -133,7 +133,9 @@ fn the_place_of_the_sound_of_a_pad() {
     tap(36, 0.8); p.hear(500); assert!(seen().is_null());
     watch(Some(36)); p.hear(500); at(36, 0.25, 0.25);
     // The same pad again starts at 0.
-    tap(36, 0.0); tap(36, 0.8); p.hear(100); at(36, 0.025, 0.25);
+    let start = || seen()[3].as_u64().unwrap();
+    let one = start(); p.hear(200); assert_eq!(start(), one, "the same sound has the same number");
+    tap(36, 0.0); tap(36, 0.8); p.hear(100); at(36, 0.025, 0.25); assert_eq!(start(), one + 1);
     tap(36, 0.0); p.hear(300); assert!(seen().is_null(), "{}", seen());
     // Another pad says nothing about this one.
     tap(37, 0.8); p.hear(100); assert!(seen().is_null());
@@ -143,7 +145,7 @@ fn the_place_of_the_sound_of_a_pad() {
     watch(Some(38)); tap(38, 0.8); p.hear(1000); at(38, 0.5, 0.5); tap(38, 0.0); p.hear(500);
     watch(Some(40)); tap(40, 0.8); p.hear(1000); at(40, 0.5, 0.5); tap(40, 0.0); p.hear(500);
     // A loop goes around.
-    watch(Some(39)); tap(39, 0.8); p.hear(2500); at(39, 0.5, 1.0); tap(39, 0.0); p.hear(500); assert!(seen().is_null());
+    watch(Some(39)); tap(39, 0.8); p.hear(500); let round = start(); p.hear(2000); at(39, 0.5, 1.0); assert_eq!(start(), round + 2); tap(39, 0.0); p.hear(500); assert!(seen().is_null());
     // Another pad of the group stops it.
     watch(Some(41)); tap(41, 0.8); p.hear(500); at(41, 0.125, 0.25); tap(42, 0.8); p.hear(500); assert!(seen().is_null());
     // A note of the song too, until Stop.

@@ -141,7 +141,7 @@ impl Scope {
 
 /// The place of the sound of one pad, for the white line in its wave. While nobody looks, nothing is kept.
 #[derive(Default)]
-pub struct Head { /** 0 = nobody looks. */ track: AtomicU64, note: AtomicU32, /** Two f32: the part 0..1 that is over, and how much of it one second takes. 0 = silent. */ at: AtomicU64 }
+pub struct Head { /** 0 = nobody looks. */ track: AtomicU64, note: AtomicU32, /** Two f32: the part 0..1 that is over, and how much of it one second takes. 0 = silent. */ at: AtomicU64, /** Counts the starts of the sound. */ starts: AtomicU32 }
 impl Head {
     pub fn look(&self, to: Option<(u64, u32)>) {
         self.track.store(0, Release);
@@ -149,11 +149,16 @@ impl Head {
         if let Some((track, note)) = to { self.note.store(note, Relaxed); self.track.store(track, Release) }
     }
     fn note(&self, track: u64) -> Option<i32> { (self.track.load(Acquire) == track).then(|| self.note.load(Relaxed) as i32) }
-    fn put(&self, x: Option<[f32; 2]>) { self.at.store(x.map_or(0, |[at, pace]| (at.to_bits() as u64) << 32 | pace.to_bits() as u64), Relaxed) }
-    /// The note, the place and the pace.
-    pub fn seen(&self) -> Option<(u32, f32, f32)> {
+    fn put(&self, x: Option<[f32; 2]>) {
+        let was = self.at.load(Relaxed);
+        // One sound only goes on. A place before the last one is a new start, or the next round.
+        if x.is_some_and(|[at, _]| was == 0 || at < f32::from_bits((was >> 32) as u32)) { self.starts.fetch_add(1, Relaxed); }
+        self.at.store(x.map_or(0, |[at, pace]| (at.to_bits() as u64) << 32 | pace.to_bits() as u64), Relaxed)
+    }
+    /// The note, the place, the pace and the number of the start.
+    pub fn seen(&self) -> Option<(u32, f32, f32, u32)> {
         let (track, x) = (self.track.load(Acquire), self.at.load(Relaxed));
-        (track > 0 && x > 0).then(|| (self.note.load(Relaxed), f32::from_bits((x >> 32) as u32), f32::from_bits(x as u32)))
+        (track > 0 && x > 0).then(|| (self.note.load(Relaxed), f32::from_bits((x >> 32) as u32), f32::from_bits(x as u32), self.starts.load(Relaxed)))
     }
 }
 

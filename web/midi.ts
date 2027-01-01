@@ -51,7 +51,9 @@ export function midiFile(t: Track): Uint8Array {
   events.sort((a, b) => a[0] - b[0] || a[1][0] - b[1][0])
   const program = t.kind === 'instrument' ? programOf(keys(t)) : undefined
   const text = (kind: number, s: string) => { const b = [...new TextEncoder().encode(s)].slice(0, 120); return [0, 0xff, kind, b.length, ...b] }, tempo = Math.round(6e7 / p.tempo)
-  const body = [...text(3, t.name), ...kit ? text(4, kit) : [], 0, 0xff, 0x51, 3, tempo >> 16 & 255, tempo >> 8 & 255, tempo & 255, 0, 0xff, 0x58, 4, p.beats, Math.log2(p.note), 24, 8, ...program === undefined ? [] : [0, 0xc0 | channel, program]]
+  // The place of the fader and of the pan knob. `levelsOf` in packs/beats/gm.ts reads them back: our name says that they are ours, 127 = the top of the fader.
+  const set = (k: number, v: number) => [0, 0xb0 | channel, k, v], level = [...text(1, 'LabBand'), ...set(7, t.vol > 0 ? Math.max(1, Math.round(t.vol * 127)) : 0), ...set(10, t.pan < .5 ? Math.round(t.pan * 128) : 64 + Math.round((t.pan - .5) * 126))]
+  const body = [...text(3, t.name), ...kit ? text(4, kit) : [], 0, 0xff, 0x51, 3, tempo >> 16 & 255, tempo >> 8 & 255, tempo & 255, 0, 0xff, 0x58, 4, p.beats, Math.log2(p.note), 24, 8, ...program === undefined ? [] : [0, 0xc0 | channel, program], ...level]
   let last = 0
   for (const [at, e] of events) { body.push(...vlq(at - last), ...e); last = at }
   body.push(0, 0xff, 0x2f, 0)

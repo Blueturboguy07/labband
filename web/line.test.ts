@@ -120,11 +120,11 @@ await check('a recording in the cycle', async () => { song({ cycle: true, cycleF
 for (const long of [150, 400, 900, 5000]) await check(`the page is busy for ${long} ms`, async () => { song(); core.jitter = 20; const ideal = await go(), rows = run(5 + long / 1000, { busy: [2000, 2000 + long] }); even(rows, 4); const b = behind(rows.slice(-60), ideal); is.ok(Math.abs(b - 26) < 12, `${b.toFixed(1)} ms behind`) })
 
 // The white line in the wave of a pad has its own clock. Its sound begins again each 1.5 s, or 8 times a second in a fast roll.
-for (const [every, jitter] of [[1.5, 20], [1.5, 60], [.125, 0], [.125, 20], [.1, 0]]) await check(`the line of a pad, a hit each ${every} s, jitter ${jitter}`, () => {
+for (const [every, jitter] of [[1.5, 20], [1.5, 60], [1.5, 150], [.125, 0], [.125, 20], [.1, 0]]) await check(`the line of a pad, a hit each ${every} s, jitter ${jitter}`, () => {
   Object.assign(core, { jitter, drift: 0, cycle: null, on: true, rec: false, count: 0, pos: 0 }); seed = 7; time = 1000; begin()
   let pad: ReturnType<typeof native.padAt> = null, was = -1, next = time, back = 0, starts = 0
   for (const end = time + 20_000; time < end; time += 1000 / 60) {
-    while (next <= time) { const now = time; time = next; blocks(); time = now; pad = native.padAt(pad, [38, core.pos % every / 2, .5], next); next += 1000 / 30 }
+    while (next <= time) { const now = time; time = next; blocks(); time = now; pad = native.padAt(pad, [38, core.pos % every / 2, .5, Math.floor(core.pos / every)], next); next += 1000 / 30 }
     const s = (pad.x + (time - pad.at) / 1000 * .5) * 2
     if (s < was - every / 3) starts++; else if (s < was) back++
     was = s

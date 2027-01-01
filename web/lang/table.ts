@@ -99,6 +99,7 @@ This ZIP has a password. Unpack it first | Este ZIP tiene contraseña. Descompr�
 LabBand cannot unpack this ZIP. Unpack it first | LabBand no puede abrir este ZIP. Descomprímelo primero | O LabBand não consegue abrir este ZIP. Descompacte antes
 This is not a MIDI file | Este no es un archivo MIDI | Este não é um arquivo MIDI
 This MIDI file has no notes | Este archivo MIDI no tiene notas | Este arquivo MIDI não tem notas
+The MIDI file has a track with the volume 0. That track is muted | El archivo MIDI tiene una pista con el volumen en 0. Esa pista está en silencio | O arquivo MIDI tem uma faixa com o volume em 0. Essa faixa está silenciada
 This is a MIDI file. Use Import in a song to bring in its notes | Este es un archivo MIDI. Usa Importar en una canción para traer sus notas | Este é um arquivo MIDI. Use Importar em uma música para trazer as notas
 This file has no sound | Este archivo no tiene sonido | Este arquivo não tem som
 The file is gone. Choose it again | El archivo ya no está. Elígelo otra vez | O arquivo sumiu. Escolha de novo

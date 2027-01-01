@@ -153,12 +153,12 @@ const PARTIALS: usize = 12;
 const LINE: usize = 2048;
 /// One sounding note.
 struct Tone { on: bool, /** It sounded at the last change of the sound. */ was: bool, note: i32, vel: f32, wait: usize, left: i64, freed: bool, live: bool, age: u32, env: f32, stage: u8, hz: f32, from: f32,
-    ph: [f32; 4], osc: [[f32; 2]; PARTIALS], turn: [[f32; 2]; PARTIALS], place: [f32; 2], f: Svf, lfo: Lfo, rng: Rng, line: Vec<f32>, at: usize, len: f32, lp: f32, damp: f32, held: f32, count: f32, /** Plain waves: the last sample. */ last: [f32; 2], /** What a note had when a new one took its voice. It goes to zero under the new one, so nothing jumps. */ rest: [f32; 2], /** The wheels: this times faster. */ bend: f32, /** A bent string: the part of the way between its last two samples, and the samples. */ slip: [f32; 3], real: Reel }
+    ph: [f32; 4], osc: [[f32; 2]; PARTIALS], turn: [[f32; 2]; PARTIALS], place: [f32; 2], f: Svf, lfo: Lfo, rng: Rng, line: Vec<f32>, at: usize, len: f32, lp: f32, damp: f32, held: f32, count: f32, /** Plain waves: the last sample. */ last: [f32; 2], /** What a note had when a new one took its voice. It goes to zero under the new one, so nothing jumps. */ rest: [f32; 2], /** The wheels: this times faster. */ bend: f32, /** A bent string: the part of the way between its last two samples, and the samples. */ slip: [f32; 3], real: Reel, /** So many samples until a note that goes on after a jump has its full level. */ come: usize }
 /// A real instrument: the recording, its key, the place in it, and how far the note came up. `whole` = it plays to its end, and `cut` = not this time.
 #[derive(Clone, Copy, Default)]
 struct Reel { zone: usize, key: i32, x: f64, rise: f32, whole: bool, cut: bool }
 impl Tone {
-    fn new() -> Self { Self { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, age: 0, env: 0.0, stage: 0, hz: 0.0, from: 0.0, ph: [0.0; 4], osc: [[0.0; 2]; PARTIALS], turn: [[0.0; 2]; PARTIALS], place: [1.0; 2], f: Svf::default(), lfo: Lfo::default(), rng: Rng(77), line: vec![0.0; LINE], at: 0, len: 100.0, lp: 0.0, damp: 0.5, held: 0.0, count: 0.0, last: [0.0; 2], rest: [0.0; 2], bend: 1.0, slip: [0.0; 3], real: Reel::default() } }
+    fn new() -> Self { Self { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, age: 0, env: 0.0, stage: 0, hz: 0.0, from: 0.0, ph: [0.0; 4], osc: [[0.0; 2]; PARTIALS], turn: [[0.0; 2]; PARTIALS], place: [1.0; 2], f: Svf::default(), lfo: Lfo::default(), rng: Rng(77), line: vec![0.0; LINE], at: 0, len: 100.0, lp: 0.0, damp: 0.5, held: 0.0, count: 0.0, last: [0.0; 2], rest: [0.0; 2], bend: 1.0, slip: [0.0; 3], real: Reel::default(), come: 0 } }
     /// The next samples, and the note is as before.
     fn ahead(&mut self, p: &Patch, notes: Option<&Notes>, l: &mut [f32], r: &mut [f32]) {
         let mut line = [0.0f32; LINE];
@@ -173,7 +173,7 @@ impl Tone {
     fn start(&mut self, p: &Patch, note: i32, vel: f32, wait: usize, left: i64, live: bool, from: Option<f32>) {
         let hz = 440.0 * ((note as f32 - 69.0) / 12.0).exp2();
         self.rest = if self.on { self.last } else { [0.0; 2] };
-        self.on = true; self.note = note; self.vel = vel; self.wait = wait; self.left = left; self.live = live; self.freed = false; self.age = 0; self.stage = 0; self.hz = hz; self.from = from.unwrap_or(hz); self.slip = [0.0; 3];
+        self.on = true; self.note = note; self.vel = vel; self.wait = wait; self.left = left; self.live = live; self.freed = false; self.age = 0; self.stage = 0; self.hz = hz; self.from = from.unwrap_or(hz); self.slip = [0.0; 3]; self.come = 0;
         if from.is_none() { self.was = false; self.env = 0.0; self.ph = [0.0, 0.33, 0.71, 0.0]; self.f = Svf::default(); }
         let pan = ((note - 60) as f32 / 90.0).clamp(-0.35, 0.35);
         self.place = [1.0 - pan.max(0.0), 1.0 + pan.min(0.0)];
@@ -262,7 +262,12 @@ impl Tone {
         self.lfo.next(5.4 * n as f32);
         match p.body {
             Body::Bars => for (t, o) in self.turn.iter().zip(&mut self.osc) { let d = (t[0] as f64).hypot(t[1] as f64).powi(n as i32) as f32; *o = o.map(|x| x * d) },
-            Body::String => for _ in 0..n { self.pluck(p); },
+            Body::String => {
+                // This runs on the audio thread too, so it may not take long. After half a second the string has almost only its lowest tone, and that one loses only `damp` in each round.
+                let all = n.min(24_000);
+                for _ in 0..all { self.pluck(p); }
+                if n > all { let k = self.damp.powf((n - all) as f32 / self.count); self.lp *= k; for s in &mut self.line[..self.count as usize] { *s *= k } }
+            }
             _ => {}
         }
     }
@@ -538,6 +543,8 @@ impl Sound {
     /// What a key plays, with the recordings of a real instrument when they are there. None = this sound has no keys.
     #[inline]
     fn keys(&self) -> Option<(&Patch, Option<&Notes>)> { match self { Sound::Keys(p) => Some((p, None)), Sound::Real { inst, patch, .. } => Some((patch, inst.notes())), _ => None } }
+    /// Two notes of one group do not sound together.
+    fn group(&self, n: i32) -> i32 { match self { Sound::Pads(p) => p.get((n - 36) as usize).and_then(|p| p.as_ref()).map_or(0, |p| p.group as i32), Sound::Drums(_) => if n == 6 || n == 8 { 1 } else { 0 }, _ => 0 } }
     /// Its notes are tones, not samples: `Voices::new` wants to know it.
     pub fn toned(&self) -> bool { matches!(self, Sound::Keys(_) | Sound::Real { .. }) }
 }
@@ -576,6 +583,8 @@ const TONES: usize = 20;
 const SHOTS: usize = 24;
 /// The old sound plays on for 5 ms after a change.
 const FADE: usize = 240;
+/// `Voices::due` after an edit.
+const EDITED: i64 = i64::MIN + 1;
 /// Two notes below all keys are the wheels of a keyboard. Their `vel` is the place of the wheel + 2: -1..1 = two semitones down or up, 0..1 = vibrato of half a semitone.
 const WHEELS: [i32; 2] = [-1, -2];
 #[derive(Clone, Copy, Default)]
@@ -589,9 +598,9 @@ impl Wheels {
         ((self.at[0] * 2.0 + self.at[1] * 0.5 * sine(self.sway)) / 12.0).exp2()
     }
 }
-pub struct Voices { tones: Vec<Tone>, wheels: Wheels, bend: f32, /** The next place whose notes start. Another one is a jump: then the wheels of the song come from the notes before it. */ pub due: i64, shots: [Shot; SHOTS], next: usize, last: Option<f32>, /** The place in the song after the last block. */ song: i64, /** What the old sound plays after a change, and how much of it is left. */ tail: [[f32; FADE]; 2], fade: usize }
+pub struct Voices { tones: Vec<Tone>, wheels: Wheels, bend: f32, /** The next place whose notes start. Another one is a jump: then the wheels of the song and the long notes come from the notes before it. */ due: i64, /** A note of the song began before its instrument was there. */ missed: bool, shots: [Shot; SHOTS], next: usize, last: Option<f32>, /** The place in the song after the last block. */ song: i64, /** What the old sound plays after a change, and how much of it is left. */ tail: [[f32; FADE]; 2], fade: usize }
 impl Voices {
-    pub fn new(keys: bool) -> Self { Self { tones: if keys { (0..TONES).map(|_| Tone::new()).collect() } else { vec![] }, wheels: Wheels::default(), bend: 1.0, due: i64::MIN, shots: [Shot { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, x: 0.0, env: 0.0, lp: [0.0; 2], f: Svf::default() }; SHOTS], next: 0, last: None, song: 0, tail: [[0.0; FADE]; 2], fade: 0 } }
+    pub fn new(keys: bool) -> Self { Self { tones: if keys { (0..TONES).map(|_| Tone::new()).collect() } else { vec![] }, wheels: Wheels::default(), bend: 1.0, due: i64::MIN, missed: false, shots: [Shot { on: false, was: false, note: 0, vel: 0.0, wait: 0, left: 0, freed: false, live: false, x: 0.0, env: 0.0, lp: [0.0; 2], f: Svf::default() }; SHOTS], next: 0, last: None, song: 0, tail: [[0.0; FADE]; 2], fade: 0 } }
     pub fn busy(&self) -> bool { self.fade > 0 || self.tones.iter().any(|t| t.on) || self.shots.iter().any(|s| s.on) }
     /// The newest sound of a pad: the part 0..1 of its cut that is over, and how much of it one second takes. An older sound of the same pad is always further on.
     pub fn place(&self, sound: &Sound, note: i32) -> Option<[f32; 2]> {
@@ -614,7 +623,7 @@ impl Voices {
                 if HATS.contains(&key) { for t in self.tones.iter_mut().filter(|t| t.on && t.real.whole && HATS.contains(&t.real.key)) { t.real.cut = true; t.free() } }
                 let i = self.spare();
                 if let Some(t) = self.tones.get_mut(i) { t.start(patch, note, vel, wait, left, live, None); t.reel(zone, key, notes) }
-            }
+            } else if !live { self.missed = true }
             Sound::Keys(p) => {
                 let playing = self.tones.iter().position(|t| t.on && !t.freed);
                 if p.mono { if let Some(i) = playing { let from = self.tones[i].from; self.tones[i].start(p, note, vel, wait, left, live, Some(from)); return } }
@@ -624,10 +633,9 @@ impl Voices {
             }
             Sound::None => {}
             _ => {
-                let group = |n: i32| -> i32 { match sound { Sound::Pads(p) => p.get((n - 36) as usize).and_then(|p| p.as_ref()).map_or(0, |p| p.group as i32), Sound::Drums(_) => if n == 6 || n == 8 { 1 } else { 0 }, _ => 0 } };
-                let g = group(note);
+                let g = sound.group(note);
                 // One sample per group can be heard; a pad also stops its own last hit. `left` below 0 also stops a One-Shot pad, which plays on after its note.
-                for s in self.shots.iter_mut().filter(|s| s.on && (s.note == note && !matches!(sound, Sound::Drums(_)) || g > 0 && group(s.note) == g)) { s.freed = true; s.live = false; s.left = -1; s.env = s.env.min(0.6) }
+                for s in self.shots.iter_mut().filter(|s| s.on && (s.note == note && !matches!(sound, Sound::Drums(_)) || g > 0 && sound.group(s.note) == g)) { s.freed = true; s.live = false; s.left = -1; s.env = s.env.min(0.6) }
                 self.next = (self.next + 1) % SHOTS;
                 let i = self.shots.iter().position(|s| !s.on).unwrap_or(self.next);
                 self.shots[i] = Shot { on: true, was: false, note, vel, wait, left, freed: false, live, x: 0.0, env: 0.0, lp: [0.0; 2], f: Svf::default() };
@@ -639,8 +647,41 @@ impl Voices {
         for t in self.tones.iter_mut().filter(|t| t.on && t.live && t.note == note) { t.free(); t.live = false }
         for s in self.shots.iter_mut().filter(|s| s.on && s.live && s.note == note) { s.freed = true; s.live = false }
     }
+    /// Other notes, and the song goes on: the wheels can have another place now. A note that sounds goes on as it began.
+    pub fn edited(&mut self) { if self.due != i64::MIN { self.due = EDITED } }
+    /// The song plays `n` samples from the place `p` on, and the notes before it are these. `wait` samples go by first. `live`: a person hears it. A file begins with its first note.
+    pub fn follow(&mut self, sound: &Sound, before: &[Hit], p: i64, n: i64, wait: usize, live: bool) {
+        let (jump, edit) = (self.due != p, self.due == EDITED);
+        self.due = p + n;
+        if jump { self.chase(before) }
+        if live && (jump && !edit || self.missed && matches!(sound.keys(), Some((_, Some(_))))) { self.hold(sound, before, p, wait) }
+    }
+    /// The notes that began before the place `p` and have not ended there go on, as if the song had played from its start. Drums and One-Shot pads do not: they are hits.
+    fn hold(&mut self, sound: &Sound, before: &[Hit], p: i64, wait: usize) {
+        self.missed = false;
+        // An instrument with one voice plays only its last note.
+        let first = if matches!(sound, Sound::Keys(k) if k.mono) { before.iter().rposition(|h| h.note >= 0).unwrap_or(0) } else { 0 };
+        for (i, h) in before.iter().enumerate().skip(first).filter(|(_, h)| h.note >= 0 && h.at >= 0 && h.at + h.len > p) {
+            let (gone, left) = ((p - h.at) as usize, h.at + h.len - p);
+            if let Some((patch, notes)) = sound.keys() {
+                // In a cycle, a note can be longer than the cycle.
+                if let Some(t) = self.tones.iter_mut().find(|t| t.on && !t.live && !t.freed && t.note == h.note) { t.left = left; continue }
+                match sound { Sound::Real { machine: true, .. } => return, Sound::Real { .. } => match notes { Some(b) if b.zones[b.zone(h.note, h.vel)].release == 0.0 => continue, Some(_) => {} None => { self.missed = true; return } }, _ => {} }
+                self.on(sound, h.note, h.vel, 0, h.len, false);
+                if let Some(t) = self.tones.iter_mut().find(|t| t.on && !t.live && t.age == 0 && t.note == h.note) { t.skip(patch, notes, gone); (t.wait, t.come) = (wait, FADE) }
+                continue;
+            }
+            match sound { Sound::Loops(_) => {} Sound::Pads(l) if l.get((h.note - 36) as usize).is_some_and(|q| q.as_ref().is_some_and(|q| q.trig != 1)) => {} _ => continue }
+            let g = sound.group(h.note);
+            if before[i + 1..].iter().any(|k| k.note == h.note || g > 0 && sound.group(k.note) == g) { continue }
+            if let Some(s) = self.shots.iter_mut().find(|s| s.on && !s.live && !s.freed && s.note == h.note) { s.left = left; continue }
+            self.on(sound, h.note, h.vel, 0, h.len, false);
+            // It comes up with the attack of the pad.
+            if let Some(s) = self.shots.iter_mut().find(|s| s.on && !s.live && !s.freed && s.note == h.note) { s.skip(sound, gone); (s.wait, s.env) = (wait, 0.0) }
+        }
+    }
     /// The places of the wheels after these notes of the song.
-    pub fn chase(&mut self, before: &[Hit]) { for (w, x) in WHEELS.iter().zip(&mut self.wheels.tape) { *x = before.iter().rev().find(|h| h.note == *w).map_or(0.0, |h| h.vel - 2.0) } }
+    fn chase(&mut self, before: &[Hit]) { for (w, x) in WHEELS.iter().zip(&mut self.wheels.tape) { *x = before.iter().rev().find(|h| h.note == *w).map_or(0.0, |h| h.vel - 2.0) } }
     /// All notes fade out (stop, jump).
     pub fn quiet(&mut self) { self.due = i64::MIN; self.wheels.tape = [0.0; 2]; for t in self.tones.iter_mut().filter(|t| t.on && !t.live) { t.free(); t.real.cut = t.real.whole } for s in self.shots.iter_mut().filter(|s| s.on && !s.live) { s.freed = true; s.left = -1 } }
     /// The song has another tempo: the notes that sound now end where they end in the new time.
@@ -706,7 +747,12 @@ impl Voices {
     }
     /// `was`: only the voices from before the last change, or only the others.
     fn sing(&mut self, sound: &Sound, song: i64, was: Option<bool>, l: &mut [f32], r: &mut [f32]) {
-        if let Some((p, notes)) = sound.keys() { for t in self.tones.iter_mut().filter(|t| t.on && was.is_none_or(|w| w == t.was)) { t.run(p, notes, l, r) } }
+        if let Some((p, notes)) = sound.keys() { for t in self.tones.iter_mut().filter(|t| t.on && was.is_none_or(|w| w == t.was)) {
+            if t.come == 0 { t.run(p, notes, l, r); continue }
+            let (n, from, mut a, mut b) = (l.len(), t.wait.min(l.len()), [0.0f32; CHUNK], [0.0f32; CHUNK]);
+            t.run(p, notes, &mut a[..n], &mut b[..n]);
+            for i in from..n { let w = 1.0 - soft(t.come as f32 / FADE as f32); l[i] += a[i] * w; r[i] += b[i] * w; t.come = t.come.saturating_sub(1) }
+        } }
         self.samples(sound, song, was, l, r)
     }
     fn samples(&mut self, sound: &Sound, song: i64, was: Option<bool>, l: &mut [f32], r: &mut [f32]) {

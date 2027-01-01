@@ -106,8 +106,8 @@ export const levels = { input: 0, left: 0, right: 0, take: [] as number[], round
   tones: null as number[] | null,
   /** The loudness in dB at the open effect: left and right before it, left and right behind it. And how many dB each of its bands is held down. */
   bars: null as number[] | null, cut: null as number[] | null,
-  /** The sound of the pad whose wave is open: `at` (ms) the part `x` (0..1) of its cut was over, and one second takes the part `pace`. `told`: the newest report of the core. */
-  pad: null as { note: number; x: number; pace: number; at: number; told: number } | null,
+  /** The sound of the pad whose wave is open: `at` (ms) the part `x` (0..1) of its cut was over, and one second takes the part `pace`. `start`: a new number is a new start. */
+  pad: null as { note: number; x: number; pace: number; at: number; start: number } | null,
   /** Part of slow work that is done, 0..100. */
   done: 0 }
 

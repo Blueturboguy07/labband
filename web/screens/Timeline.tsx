@@ -218,11 +218,11 @@ export function useCurve(clip?: string) {
 export const outline = (v: number[]) => `M${v.map((a, i) => `${i} ${-a.toFixed(3)}`).join('L')}L${v.map((a, i) => `${v.length - 1 - i} ${v[v.length - 1 - i].toFixed(3)}`).join('L')}Z`
 /** The shape between a line of tops and a line of bottoms. A quiet sound still shows a thin line. */
 const shapeOf = (v: ArrayLike<number>) => { const n = v.length / 2, mid = (i: number) => (v[i * 2] + v[i * 2 + 1]) / 2; let up = '', down = ''; for (let i = 0; i < n; i++) { up += `${i ? 'L' : 'M'}${i} ${(-Math.max(v[i * 2], mid(i) + .006)).toFixed(3)}`; const k = n - 1 - i; down += `L${k} ${(-Math.min(v[k * 2 + 1], mid(k) - .006)).toFixed(3)}` } return up + down + 'Z' }
-const CHUNK = 512
+export const CHUNK = 512
 // Finer pieces of the wave for a large zoom. They belong to the sound file, not to a region: piece `k` begins with part k * 512 of the file, and a second has `lod` parts.
 // So after a trim, a cut, a move, a loop, Reverse or a new tempo the same pieces show other parts of themselves: the wave stands still and keeps its detail. The core makes each piece once; the newest 600 stay.
 const fine = new Map<string, Float32Array | null>(), pieceOf = (clip: string, lod: number, k: number) => `${clip} ${lod} ${k}`
-function useEnds(clip: string, lod: number, k: number, on: boolean) {
+export function useEnds(clip: string, lod: number, k: number, on: boolean) {
   const key = pieceOf(clip, lod, k), [, draw] = useState(0), kept = useRef<[string, Float32Array | null | undefined]>(['', null])
   useEffect(() => {
     if (!on || fine.has(key)) return
