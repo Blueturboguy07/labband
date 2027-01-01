@@ -67,6 +67,14 @@ is.deepEqual(await loud({}, { volume: 50, pan: 0 }, { volume: 100, expression: 6
 is.deepEqual(await loud({ volume: 127, pan: 64 }, { volume: 63.5, pan: 32 }), [[1, .5], [.5, .25]], 'no track is louder than 0 dB')
 const sixteen = await loud(...Array(16).fill({})); is.ok(sixteen.every((x: number[]) => x[0] ** 2 < .45 && x[0] ** 2 > .4), `each of 16 has 7 dB less: ${sixteen[0]}`)
 is.deepEqual((await loud({ channel: 9, program: 25, notes: [[0, 1, 36, 100]] }))[0], [.6, .5], 'the computed drums are louder than the real ones')
+// A track that goes out as a MIDI file and comes in again keeps its fader and its pan knob, also over 0 dB and a computed kit. Other programs read controller 7 and 10.
+const turns = (t: unknown) => { const b = [...midiFile(t)], at = (k: number) => b.findIndex((x, i) => (x & 0xf0) === 0xb0 && b[i - 1] === 0 && b[i + 1] === k); return { volume: b[at(7) + 2], pan: b[at(10) + 2], own: String.fromCharCode(...b).includes('\xff\x01\x07LabBand') } }
+for (const [vol, pan] of [[VOL0, .5], [1, 0], [.9, 1], [.3, .25], [.05, .8]]) for (const [what, from] of [['keys', track('n', 'Lead', 1, [{ id: 'r', start: 0, dur: 2, wave: 'silent', notes: [{ t: 0, d: 1, m: 60, v: 1 }] }], { kind: 'instrument', data: instData('Saw') })], ['kit', kitTrack('Boom Bap Pocket', beat)]] as const) {
+  const t = { ...from, vol, pan }; project.set({ tracks: [t] }); const out = { ...read(t), ...turns(t) }
+  await bring(out); const [back] = project.get().tracks; is.ok(Math.abs(back.vol - vol) < .005 && Math.abs(back.pan - pan) < .005 && !back.muted, `${what} ${vol} ${pan} -> ${back.vol} ${back.pan}`)
+}
+// A volume of 0 in the file: the track is muted at the usual level, and a word says it. Before, its fader was at the bottom without a word.
+await bring({ ...line(0), volume: 0 }, line(0)); is.deepEqual(project.get().tracks.map((t: any) => [t.muted, t.vol === VOL0]), [[true, true], [false, true]]); is.match(String(ui.get().toast), /volume 0/)
 // One name for all lines is the name of the song: each track has the name of its instrument.
 await bring(line(0, [72], 'Night'), line(33, [40], 'Night'), line(4, [72], 'Night'), line(4, [72], 'Night'), line(0, [36, 38], 'Night', 9)); const named = () => project.get().tracks.map((t: { name: string }) => t.name)
 is.deepEqual(named(), ['Grand Piano', 'Electric Bass', 'Electric Piano', 'Electric Piano 2', 'Drum Kit'])

@@ -314,7 +314,7 @@ fn solve(a: &[Vec<f64>], b: &[f64]) -> Vec<f64> {
 
 // ---- MIDI ----
 #[derive(Default, Debug)]
-pub struct Midi { pub tempo: f64, pub beats: u8, pub note: u8, pub tracks: Vec<Line> }
+pub struct Midi { pub tempo: f64, pub beats: u8, pub note: u8, pub tracks: Vec<Line>, /** LabBand wrote this file (web/midi.ts). */ pub own: bool }
 /// One line of notes. Places and lengths are in quarter notes. `sound`: the name of the instrument in the file. `turned`: volume, expression and pan (0..127) at the first note, None = the file does not say it.
 #[derive(Default, Debug)]
 pub struct Line { pub name: String, pub sound: String, pub channel: u8, pub program: u8, pub turned: [Option<u8>; 3], pub notes: Vec<(f64, f64, u8, u8)> }
@@ -327,7 +327,7 @@ pub fn midi(b: &[u8]) -> Res<Midi> {
     let split = be(12, 2);
     // Files with film time have frames instead of beats: count one beat as half a second.
     let quarter = if split & 0x8000 != 0 { ((256 - (split >> 8)) * (split & 255)) as f64 / 2.0 } else { split as f64 }.max(1.0);
-    let mut out = Midi { tempo: 0.0, beats: 4, note: 4, tracks: vec![] };
+    let mut out = Midi { beats: 4, note: 4, ..Midi::default() };
     let (mut at, mut signed) = (8 + be(4, 4), false);
     // All turns of a volume, an expression and a pan: track of the file, place, channel, which one, value. And the track of the file of each line.
     let (mut turns, mut from): (Vec<(usize, u64, u8, usize, u8)>, Vec<usize>) = (vec![], vec![]);
@@ -363,6 +363,7 @@ pub fn midi(b: &[u8]) -> Res<Midi> {
                         let n = length(number(&mut i) as usize);
                         let data = b.get(i..(i + n).min(end)).unwrap_or(&[]);
                         match kind {
+                            1 if data == b"LabBand" => out.own = true,
                             3 if name.is_empty() => name = words(data),
                             4 if sound.is_empty() => sound = words(data),
                             0x51 if data.len() == 3 && out.tempo == 0.0 => out.tempo = 6e7 / (((data[0] as u32) << 16 | (data[1] as u32) << 8 | data[2] as u32).max(1) as f64),
