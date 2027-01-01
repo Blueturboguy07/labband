@@ -4,7 +4,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { Icon } from '../ui'
 import { LETTERS, drums, patternSeconds } from '../packs/beats/song'
 import { drag, fling, holdList, muteClick, SLOP, still } from '../feel'
-import { engine, levels } from '../engine'
+import { engine, levels, source } from '../engine'
 import { say } from '../device'
 import { grid, LINE } from '../grid'
 import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, pick, play, project, pulled, reach, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
@@ -51,8 +51,8 @@ const free = () => { const t = project.get().transport; return t === 'stopped' |
 let resume = false, leftOnly = false
 /** Puts back what the first finger took. */
 let putBack = () => {}
-/** While the song plays, a drag stops it. After the drag it plays on from the new place. */
-const scrub = (t: number) => { if (project.get().transport === 'playing') { resume = true; stop() } seek(t) }
+/** While the song plays, a drag stops it. After the drag it plays on from the new place. While only one note of Retune plays, the song stays still after it. */
+const scrub = (t: number) => { if (project.get().transport === 'playing') { resume = source() === project.get(); stop() } seek(t) }
 /** The grid of the playhead, in seconds. */
 export const gridLine = () => { const p = project.get(); return grid(beatSeconds(p), p.beats, pps()) }
 /** With Snap on, the playhead goes to the nearest line of the grid when the song comes to rest. */

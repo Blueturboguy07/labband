@@ -483,6 +483,16 @@ await check('a region that moves scrolls the list at its edges, and the song onl
   Object.assign(globalThis, { requestAnimationFrame: was.raf, cancelAnimationFrame: was.caf, DOMRect: was.rect }); doc.querySelector = was.querySelector
 })
 
+await check('a drag while the song plays goes on from the new place. While only one note of Retune plays, it stays still', async () => {
+  const [{ timeline }, { stage }] = await Promise.all(['/screens/Timeline.tsx', '/engine.ts'].map(f => vite.ssrLoadModule(f))), { clock } = store
+  const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), drag = async (own: boolean) => {
+    start(); project.set({ snap: false }); ui.set({ zoom: 1 }); clock.set(12); if (own) stage({ ...project.get() }); store.play(); is.equal(project.get().transport, 'playing')
+    timeline.onPointerDown(finger('pointerdown', 1, 300, 0, { target: { closest: () => null } })); send('move', 1, 270); send('move', 1, 200); is.equal(project.get().transport, 'stopped'); await wait(70); send('up', 1, 200); await wait(40)
+    const at = [project.get().transport, clock.get() > 12]; store.stop(); stage(null); return at
+  }
+  is.deepEqual(await drag(false), ['playing', true]); is.deepEqual(await drag(true), ['stopped', true])
+})
+
 // Report 4f533c6d: a double tap on a region opens its big page. Report 1881c4bc: Save without a change.
 await check('a double tap on a region, and Save without a change', async () => {
   const [{ RegionBox }, { Save }, keep] = await Promise.all(['/screens/Arrange.tsx', '/packs/edit/project.tsx', '/keep.ts'].map(f => vite.ssrLoadModule(f)))
