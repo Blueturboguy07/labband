@@ -178,6 +178,7 @@ final class StudioAudio {
 
     /// The app leaves the front. A song goes on, without the microphone. False: nothing plays.
     private func rest() -> Bool {
+        if Probe.mode == "broken" { return false } // ci only: as if nothing of the order were there
         guard io != nil, plays(live), over < 90 else { Probe.write("rest: nothing plays"); return false }
         behind = true
         hadMic = mic
@@ -501,7 +502,7 @@ final class StudioAudio {
         #if DEBUG
         if outputOnly {
             // ci only: "play" and "mic" use the session of the product.
-            if Probe.mode == nil || Probe.mode == "mix" {
+            if Probe.mode == nil || ["mix", "behind", "broken"].contains(Probe.mode) {
                 try Probe.time("setCategory mix") { try session.setCategory(.playback, mode: .default, options: [.mixWithOthers]) }
                 try Probe.time("setActive mix") { try session.setActive(true) }
                 return

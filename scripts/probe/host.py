@@ -51,12 +51,12 @@ def run(title, target, args, trips_sampled=()):
                 note(f"ps {ps} load {os.getloadavg()[0]:.1f} {' | '.join(' '.join(i.split()) for i in info[:4])}")
             time.sleep(0.7)
     for f in (read, watch): threading.Thread(target=f, daemon=True).start()
-    trip, end = 0, time.time() + 300
+    trip, end = 0, time.time() + 480
     while time.time() < end:
         try: line = lines.get(timeout=1)
         except queue.Empty: continue
         if line is None: break
-        if re.match("TRIP|PROBE|FAIL", line): say(f"{title}: {line}")
+        if re.match("TRIP|PROBE|FAIL|ok|END", line): say(f"{title}: {line}")
         if line.startswith("AWAY"):
             trip += 1
             t = time.time()
@@ -72,13 +72,12 @@ def run(title, target, args, trips_sampled=()):
     subprocess.run(["xcrun", "simctl", "terminate", phone, target], capture_output=True)
     child.kill()
 
-run("labband-mix", bundle, ["-selftest", "-probe", "mix"])
-run("control-player", "test.control.back", ["-mode", "player", "-twice"])
-run("control-none", "test.control.back", ["-mode", "none"])
-run("control-engine-mix-silent", "test.control.back", ["-mode", "engine-mix-silent"])
+run("labband-mic", bundle, ["-selftest", "-probe", "mic"], (2,))
+AWAY = 8 # like scripts/ios-simulator-test.sh
+run("labband-behind", bundle, ["-selftest", "-probe", "behind"])
 if size == "full":
-    for mode in ("player-mix", "engine", "engine-mix", "engine-silent"): run(f"control-{mode}", "test.control.back", ["-mode", mode])
-run("labband-play", bundle, ["-selftest", "-probe", "play"], (2,))
-if size == "full": run("labband-mic", bundle, ["-selftest", "-probe", "mic"])
+    run("labband-broken", bundle, ["-selftest", "-probe", "broken"])
+    AWAY = 15
+    run("control-engine-silent", "test.control.back", ["-mode", "engine-silent", "-twice"])
 system.terminate()
 subprocess.run(["xcrun", "simctl", "shutdown", phone], capture_output=True)

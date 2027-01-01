@@ -336,6 +336,14 @@ final class SelfTest {
             _ = try await js("window.cmd = async c => JSON.parse((await Capacitor.Plugins.Studio.command({json: JSON.stringify(c)})).reply); window.card = []; await Capacitor.Plugins.Studio.addListener('card', d => card.push(d)); return ''")
             print("PROBE start: \(String(try await js("return JSON.stringify(await Capacitor.Plugins.Studio.start({mic: true}))").prefix(90)))")
             print("PROBE facts: \(try await js("return (await Capacitor.Plugins.Studio.facts()).text"))")
+            // The real check of the self test, several times. "broken" must be red.
+            if mode == "behind" || mode == "broken" {
+                _ = try await js("window.log = {live: [], state: [], stream: []}; for (const e of ['live', 'state', 'stream']) await Capacitor.Plugins.Studio.addListener(e, d => window.log[e].push(d)); return ''")
+                for _ in 0..<(mode == "behind" ? 4 : 1) { try await behind() }
+                print("END \(passed) ok, \(failed) FAIL")
+                fflush(stdout)
+                return
+            }
             let long = StudioAudio.json(["cmd": "session.set", "song": Self.song([Self.track("a", [:])], 600)])
             _ = try await js("await cmd(\(long)); await Capacitor.Plugins.Studio.card({title: 'My song'}); return JSON.stringify(await cmd({cmd: 'transport.play', at: 0}))")
             final class Beats { let lock = NSLock(); var main = 0.0, mainGap = 0.0, mainBeats = 0, queue = 0.0, queueGap = 0.0, log = 0.0, logGap = 0.0, text = "", state = "", left = 0.0, place = 0.0, asked = false, stop = false }
