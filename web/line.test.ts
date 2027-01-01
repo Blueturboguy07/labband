@@ -115,17 +115,17 @@ for (const lead of [0, 1]) await check(`a recording${lead ? ' with a count-in' :
 await check('a recording in the cycle', async () => { song({ cycle: true, cycleFrom: 2, cycleTo: 3 }); await wait(60); core.jitter = 20; clock.set(4); await record(); await wait(); is.ok(even(run(7), 4, 2).rounds >= 3) })
 for (const long of [150, 400, 900, 5000]) await check(`the page is busy for ${long} ms`, async () => { song(); core.jitter = 20; const ideal = await go(), rows = run(5 + long / 1000, { busy: [2000, 2000 + long] }); even(rows, 4); const b = behind(rows.slice(-60), ideal); is.ok(Math.abs(b - 26) < 12, `${b.toFixed(1)} ms behind`) })
 
-// The white line in the wave of a pad has its own clock. Its sound begins again each 1.5 s.
-for (const jitter of [20, 60]) await check(`the line of a pad, jitter ${jitter}`, () => {
+// The white line in the wave of a pad has its own clock. Its sound begins again each 1.5 s, or 8 times a second in a fast roll.
+for (const [every, jitter] of [[1.5, 20], [1.5, 60], [.125, 0], [.125, 20], [.1, 0]]) await check(`the line of a pad, a hit each ${every} s, jitter ${jitter}`, () => {
   Object.assign(core, { jitter, drift: 0, cycle: null, on: true, rec: false, count: 0, pos: 0 }); seed = 7; time = 1000; begin()
   let pad: ReturnType<typeof native.padAt> = null, was = -1, next = time, back = 0, starts = 0
   for (const end = time + 20_000; time < end; time += 1000 / 60) {
-    while (next <= time) { const now = time; time = next; blocks(); time = now; pad = native.padAt(pad, [38, core.pos % 1.5 / 2, .5], next); next += 1000 / 30 }
+    while (next <= time) { const now = time; time = next; blocks(); time = now; pad = native.padAt(pad, [38, core.pos % every / 2, .5], next); next += 1000 / 30 }
     const s = (pad.x + (time - pad.at) / 1000 * .5) * 2
-    if (s < was - .5) starts++; else if (s < was) back++
+    if (s < was - every / 3) starts++; else if (s < was) back++
     was = s
   }
-  core.on = false; is.ok(!back && starts >= 12 && starts <= 13, `${back} steps back, ${starts} starts`)
+  core.on = false; is.ok(!back && Math.abs(starts - 20 / every) < 2, `${back} steps back, ${starts} starts, not ${20 / every}`)
 })
 
 // The note editor itself. From the middle on the line stands still and the notes go. Small hooks draw the page one time; each ref gets its own element.
