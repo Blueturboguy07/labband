@@ -113,7 +113,7 @@ for (const lead of [0, 1]) await check(`a recording${lead ? ' with a count-in' :
   is.ok(Math.abs(engine.heardAt(time - 200) - (clock.get() - .2)) < .03)
 })
 await check('a recording in the cycle', async () => { song({ cycle: true, cycleFrom: 2, cycleTo: 3 }); await wait(60); core.jitter = 20; clock.set(4); await record(); await wait(); is.ok(even(run(7), 4, 2).rounds >= 3) })
-for (const long of [150, 400, 900]) await check(`the page is busy for ${long} ms`, async () => { song(); core.jitter = 20; const ideal = await go(), rows = run(6, { busy: [2000, 2000 + long] }); even(rows, 4); const b = behind(rows.slice(-60), ideal); is.ok(Math.abs(b - 26) < 12, `${b.toFixed(1)} ms behind`) })
+for (const long of [150, 400, 900, 5000]) await check(`the page is busy for ${long} ms`, async () => { song(); core.jitter = 20; const ideal = await go(), rows = run(5 + long / 1000, { busy: [2000, 2000 + long] }); even(rows, 4); const b = behind(rows.slice(-60), ideal); is.ok(Math.abs(b - 26) < 12, `${b.toFixed(1)} ms behind`) })
 
 // The white line in the wave of a pad has its own clock. Its sound begins again each 1.5 s.
 for (const jitter of [20, 60]) await check(`the line of a pad, jitter ${jitter}`, () => {
