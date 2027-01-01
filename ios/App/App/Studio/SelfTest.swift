@@ -343,18 +343,30 @@ final class SelfTest {
 
         try await play("My song")
         check("the lock screen has the name of the song", MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == "My song")
-        let app = UIApplication.shared, from = place(), began = Date()
-        print("AWAY")
-        fflush(stdout)
-        for _ in 0..<240 where app.applicationState != .background { try await Task.sleep(nanoseconds: 250_000_000) }
-        let went = Date()
-        var steps = 0 // a suspended app counts nothing
-        while app.applicationState == .background, steps < 400 { try await Task.sleep(nanoseconds: 100_000_000); steps += 1 }
-        let away = Date().timeIntervalSince(went), moved = place() - from, time = Date().timeIntervalSince(began)
+        let app = UIApplication.shared
+        var from = 0.0, began = Date(), away = 0.0, steps = 0 // a suspended app counts no steps
+        // The first start of Settings takes half a minute on iOS 16, and then LabBand is away for a moment only. So it goes again.
+        for _ in 0..<3 where away < 4 {
+            (from, began, steps) = (place(), Date(), 0)
+            print("AWAY")
+            fflush(stdout)
+            for _ in 0..<240 where app.applicationState != .background { try await Task.sleep(nanoseconds: 250_000_000) }
+            let went = Date()
+            while app.applicationState == .background, steps < 400 { try await Task.sleep(nanoseconds: 100_000_000); steps += 1 }
+            away = Date().timeIntervalSince(went)
+        }
+        let moved = place() - from, time = Date().timeIntervalSince(began)
         check("the song plays on behind another app", away > 4 && moved > time - 1.5 && moved < time + 0.5, String(format: "%.1f s away, %d steps, the song moved %.1f s in %.1f s", away, steps, moved, time))
         try await Task.sleep(nanoseconds: 1_000_000_000)
         let there = place()
         check("it plays on in the front", there > from + moved, String(format: "%.1f", there))
+        _ = try await js("return JSON.stringify(await cmd({cmd: 'record.start', track: 'a', at: 0, lead: 0, notes: true}))")
+        try await Task.sleep(nanoseconds: 500_000_000)
+        plugin.audio.pressPlay()
+        try await Task.sleep(nanoseconds: 500_000_000)
+        check("Play on a headset does not end a take of notes", Self.object(plugin.audio.nowPlaying)["recording"] as? Bool == true)
+        _ = try await js("return JSON.stringify(await cmd({cmd: 'record.stop'}))")
+        try await play("My song")
 
         try await post(UIApplication.didEnterBackgroundNotification)
         _ = try await js("return JSON.stringify(await cmd({cmd: 'transport.stop'}))")
