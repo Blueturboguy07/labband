@@ -98,6 +98,8 @@ This ZIP is damaged. Download it again | Este ZIP está dañado. Descárgalo otr
 This ZIP has a password. Unpack it first | Este ZIP tiene contraseña. Descomprímelo primero | Este ZIP tem senha. Descompacte antes
 LabBand cannot unpack this ZIP. Unpack it first | LabBand no puede abrir este ZIP. Descomprímelo primero | O LabBand não consegue abrir este ZIP. Descompacte antes
 This is not a MIDI file | Este no es un archivo MIDI | Este não é um arquivo MIDI
+This MIDI file has no notes | Este archivo MIDI no tiene notas | Este arquivo MIDI não tem notas
+This is a MIDI file. Use Import in a song to bring in its notes | Este es un archivo MIDI. Usa Importar en una canción para traer sus notas | Este é um arquivo MIDI. Use Importar em uma música para trazer as notas
 This file has no sound | Este archivo no tiene sonido | Este arquivo não tem som
 The file is gone. Choose it again | El archivo ya no está. Elígelo otra vez | O arquivo sumiu. Escolha de novo
 The phone is full. Free some space and try again | El teléfono está lleno. Libera espacio y prueba otra vez | O celular está cheio. Libere espaço e tente de novo

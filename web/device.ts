@@ -78,6 +78,8 @@ const TEXT: Record<string, string> = {
   project_newer: 'This project comes from a newer LabBand. Update LabBand and try again',
   project_large: 'This project is too large for one file. Delete some tracks first',
   not_midi: 'This is not a MIDI file',
+  midi_empty: 'This MIDI file has no notes',
+  midi_file: 'This is a MIDI file. Use Import in a song to bring in its notes',
   empty_file: 'This file has no sound',
   not_found: 'The file is gone. Choose it again',
   song_gone: 'This project does not open',

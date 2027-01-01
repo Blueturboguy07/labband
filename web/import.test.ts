@@ -15,6 +15,8 @@ is.match(fault('file_unread', 'mp3, SecurityException'), /Save it on the phone f
 is.match(fault('phone_full', 'mp3, No space'), /^The phone is full\. Free/)
 is.match(fault('not_found', 'mp3, FileNotFoundException'), /Choose it again/)
 is.match(fault('busy', 'busy'), /Another window/)
+// A place that takes only a sound gets a MIDI file: Android played its notes as a sound, without a word.
+is.match(fault('midi_file', 'mid, notes'), /MIDI file\. Use Import in a song/)
 // Both places that open one sound take their text from say().
 for (const f of ['packs/edit/project.tsx', 'packs/beats/browse.tsx']) is.ok(!readFileSync(`${import.meta.dirname}/${f}`, 'utf8').includes('This file does not open'), f)
 // A slow phone: 6 s in the decoder, 6 s in the core. The bar goes on all the time and is not at its end before the file.

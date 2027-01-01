@@ -857,7 +857,7 @@ impl Control {
             "bring.list" => {
                 let path = self.incoming(&v)?;
                 let files = if bring::is_zip(&path) { bring::zip_list(&path)?.iter().enumerate().map(|(i, e)| json!({"i": i, "name": e.name, "size": e.size})).collect() } else { vec![] };
-                return Ok(json!({"zip": bring::is_zip(&path), "size": fs::metadata(&path).map_err(err)?.len(), "files": files}));
+                return Ok(json!({"zip": bring::is_zip(&path), "midi": bring::is_midi(&path), "size": fs::metadata(&path).map_err(err)?.len(), "files": files}));
             }
             "bring.take" => {
                 let path = self.incoming(&v)?;

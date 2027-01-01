@@ -1,6 +1,8 @@
 package com.publikhq.soundtest
 
 import android.Manifest
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.Intent
 import android.content.pm.ShortcutManager
 import android.media.MediaCodec
@@ -289,6 +291,42 @@ class StudioTest {
                 file.delete()
                 context.contentResolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, "${MediaStore.Downloads.DISPLAY_NAME} LIKE '$name%'", null)
             }
+        }
+    }
+
+    /** Report 0f850e4a: "it just converted them into audio". The file window of a song gives the notes of a MIDI file to the import page. A place that takes only a sound gets a reason. */
+    @Test fun aMidiFileComesInAsNotes() {
+        val test = InstrumentationRegistry.getInstrumentation()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { web = it.bridge.webView }
+            waitFor("the bridge") { js("typeof window.Capacitor?.nativePromise") == "\"function\"" }
+            fun pick(name: String, options: String): JSONObject {
+                // The answer of the file window, without the window.
+                val window = object : Instrumentation.ActivityMonitor() {
+                    override fun onStartActivity(intent: Intent) = if (intent.action != Intent.ACTION_OPEN_DOCUMENT) null
+                        else Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(Uri.parse("content://com.publikhq.soundtest.testfiles/file/$name")))
+                }
+                test.addMonitor(window)
+                try {
+                    js("window.answer = null; Capacitor.nativePromise('Studio', 'pickAudio', $options).then((r) => window.answer = {r}, (e) => window.answer = {e: e.code}); 1")
+                    waitFor("$name $options") { js("window.answer") != "null" }
+                    assertEquals(1, window.hits)
+                    return JSONObject(js("window.answer"))
+                } finally { test.removeMonitor(window) }
+            }
+            fun core(cmd: String, file: String) = ok(command(JSONObject().put("cmd", cmd).put("file", file).toString())).getJSONObject("result")
+            fun left() = File(context.filesDir, "project/import").list().orEmpty().toSet()
+            val before = left()
+            for ((name, tracks) in listOf("three.mid" to 3, "melody" to 3, "box.rmi" to 1)) {
+                val file = pick(name, "{track: true}").getJSONObject("r").getJSONArray("files").getJSONObject(0)
+                assertEquals(name, file.getString("name"))
+                assertTrue(name, core("bring.list", file.getString("file")).getBoolean("midi"))
+                assertEquals(name, tracks, core("bring.notes", file.getString("file")).getJSONArray("tracks").length())
+                assertEquals(name, "midi_file", pick(name, "{}").getString("e"))
+            }
+            assertEquals("not_midi", pick("text.mid", "{track: true}").getString("e"))
+            for (options in listOf("{track: true}", "{}")) assertEquals("ok", JSONObject(pick("ok.mp3", options).getJSONObject("r").getString("reply")).getJSONObject("result").getString("name"))
+            assertEquals("no file stays", before, left())
         }
     }
 

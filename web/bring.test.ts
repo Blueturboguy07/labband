@@ -8,10 +8,10 @@ const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), GONE = 'No suc
 const files = new Set<string>(), clips = new Set<string>(), ends: number[][] = [], took = { copy: 5, decode: 40, sound: 20 }
 /** The number of the core stays at 100 until its next work. */
 let done = 0, made = 0, speed = 120, broken = '', picked = 'song.mp3', now = '', last: Promise<unknown> = Promise.resolve()
-const zips: Record<string, string[]> = {}
+const zips: Record<string, string[]> = {}, /** Files that begin like a MIDI file. */ midis = new Set<string>()
 const there = (file: string) => { if (!files.has(file)) throw GONE }
 const core: Record<string, (v: any) => unknown> = {
-  'bring.list': ({ file }) => { there(file); const names = zips[file]; return { zip: !!names, files: names?.map((name, i) => ({ i, name, size: 1 })) ?? [] } },
+  'bring.list': ({ file }) => { there(file); const names = zips[file]; return { zip: !!names, midi: midis.has(file.replace(/^import\/(\d+-)?/, '')), files: names?.map((name, i) => ({ i, name, size: 1 })) ?? [] } },
   'bring.take': ({ file, i }) => { there(file); const one = `import/one-${++made}-${i}.wav`; files.add(one); return { file: one } },
   'bring.sound': async ({ file, rate, whole }) => {
     there(file)
@@ -213,6 +213,24 @@ await check('a ZIP with two songs makes two projects', async () => {
   load({ tracks: [track('a', 'Voz', 1, [{ id: 'r', start: 0, dur: 2, wave: 'silent', clip: 'take-ab-1' }])], name: 'Mía' })
   const many = library.get().length; await into('BandLab.zip', ['Rain/Vocals.wav', 'Rain/Bass.wav', 'Bus/Vocals.wav', 'Bus/Beat.wav']); is.equal(library.get().length, many + 3, 'both songs, and the open one'); is.equal(ui.get().slot, 'library')
 })
+// Report 0f850e4a: "when I tried to upload midi files it just converted them into audio". The start of the file says that it has notes: file apps give it no ending, or a wrong one.
+for (const name of ['Night.mid', 'NIGHT.MID', 'Night.kar', 'Night', 'Night.bin', 'Night.mp3']) await check(`a MIDI file in an open song: ${name}`, async () => {
+  midis.add(name); cancel(); load({ tempo: 90, beats: 3, tracks: [track('a', 'Voz', 1, [{ id: 'r', start: 0, dur: 2, wave: 'silent', clip: 'take-ab-1' }])] }); files.add(`import/${name}`)
+  ui.set({ screen: 'studio', slot: 'move', panel: 'into', toast: null }); await add([{ file: `import/${name}`, name }]); await finish(); await calm(name)
+  const p = project.get(), notes = p.tracks[1]?.regions[0]
+  is.deepEqual([p.tempo, p.beats, p.tracks.length, p.past.length, p.selectedTrack === p.tracks[1]?.id, ui.get().toast], [90, 3, 2, 1, true, null])
+  // No sound came with the notes: they keep their beats, not their seconds (60 BPM in the file).
+  is.deepEqual(notes.notes.map((n: { t: number; d: number }) => [n.t + notes.start * 1.5, n.d]), [[0, 1], [6, 2]])
+})
+await check('a MIDI file without notes, or with another content', async () => {
+  const old = core['bring.notes'], p = (load({ tracks: [track('a', 'Voz', 1, [])] }), project.get())
+  for (const [fault, text] of [['', 'This MIDI file has no notes'], ['not_midi', 'This is not a MIDI file']]) {
+    core['bring.notes'] = () => { if (fault) throw fault; return { tempo: 0, beats: 4, note: 4, tracks: [] } }
+    cancel(); await wait(20); files.add('import/Bad.mid'); ui.set({ slot: 'move', panel: 'into' }); await add([{ file: 'import/Bad.mid', name: 'Bad.mid' }]); is.deepEqual(rows(), [text]); is.equal(project.get(), p)
+  }
+  core['bring.notes'] = old; cancel(); await calm('a bad MIDI file')
+})
+await check('a MIDI file with the name of a sound in a new project', async () => { cancel(); midis.add('Notes.mp3'); picked = 'Notes.mp3'; is.equal(await importFile(none, () => true), 'many'); await until('the end', () => !move.get().busy); is.deepEqual(move.get().songs[0].rows.map((r: { kind: string; state: string }) => [r.kind, r.state]), [['notes', 'ok']]); cancel(); await calm('Notes.mp3') })
 await check('a ZIP that does not open leaves the open song', async () => {
   load({ tracks: [track('a', 'Voz', 1, [])], name: 'Mía' }); const p = project.get(); delete core['bring.list']; core['bring.list'] = () => { throw 'zip_damaged' }
   await into('x.zip', [], false); is.match(String(ui.get().toast), /damaged/); cancel(); await calm('x.zip'); is.equal(project.get(), p)

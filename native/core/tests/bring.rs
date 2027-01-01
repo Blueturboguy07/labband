@@ -327,6 +327,7 @@ fn reads_midi_files() {
     let m = d.cmd(json!({"cmd": "bring.notes", "file": f}));
     assert!((m["tempo"].as_f64().unwrap() - 128.0).abs() < 0.01, "{m}");
     assert_eq!((m["beats"].as_u64(), m["note"].as_u64()), (Some(3), Some(4)));
+    let m0 = m.clone();
     let t = m["tracks"].as_array().unwrap();
     assert_eq!(t.len(), 2);
     assert_eq!((t[0]["name"].as_str(), t[0]["channel"].as_u64(), t[0]["program"].as_u64()), (Some("Lead"), Some(2), Some(81)));
@@ -347,6 +348,13 @@ fn reads_midi_files() {
     assert_eq!([of(&t[0]), of(&m["tracks"][0]), of(&m["tracks"][1]), of(&m["tracks"][2])], [[json!(""), json!(null), json!(null), json!(null)], [json!("Lowstep"), json!(80), json!(null), json!(32)], [json!(""), json!(48), json!(112), json!(null)], [json!(""), json!(32), json!(112), json!(null)]]);
     d.put("no.mid", b"hello");
     assert_eq!(d.no(json!({"cmd": "bring.notes", "file": "import/no.mid"})), "not_midi");
+    // Report 0f850e4a: the start of the file tells that it has notes, not its name. Some programs put the notes into a RIFF file.
+    let riff = |kind: &[u8], x: &[u8]| [b"RIFF".as_slice(), &(x.len() as u32 + 12).to_le_bytes(), kind, b"data", &(x.len() as u32).to_le_bytes(), x].concat();
+    for (name, x, notes) in [("a", first.clone(), true), ("b.mp3", riff(b"RMID", &first), true), ("no.mid", b"hello".to_vec(), false), ("c.mid", vec![], false), ("d.mid", riff(b"WAVE", &first), false), ("e.mid", riff(b"RMID", b"hello"), true)] {
+        let f = d.put(name, &x);
+        assert_eq!(d.cmd(json!({"cmd": "bring.list", "file": f}))["midi"], notes, "{name}");
+        if name == "e.mid" { assert_eq!(d.no(json!({"cmd": "bring.notes", "file": f})), "not_midi") } else if notes { assert_eq!(d.cmd(json!({"cmd": "bring.notes", "file": f}))["tracks"], m0["tracks"], "{name}") }
+    }
     let mut dice = Dice(5);
     for k in 0..4000 { let mut x = if k < 2000 { first.clone() } else { b.clone() }; if k % 2 == 0 { x.truncate(x.len() * (k % 2000) / 2000) } for _ in 0..5 { if x.len() > 16 { let i = 14 + ((dice.next() + 1.0) * 0.5 * (x.len() - 15) as f32) as usize; x[i] = (dice.next() * 127.0) as i8 as u8 } } let _ = bring::midi(&x); }
 }

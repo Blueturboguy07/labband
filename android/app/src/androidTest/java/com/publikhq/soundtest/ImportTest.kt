@@ -206,6 +206,16 @@ class ImportTest {
         fails("broken", "ok.mp3", "file_unread", "mp3, ")
     }
 
+    /** Report 0f850e4a: Android plays the notes of a MIDI file by itself, so its decoder made a sound of them. */
+    @Test fun aMidiFileIsNoSound() {
+        for (way in listOf("file", "pipe", "offset")) for (name in listOf("three.mid", "melody", "box.rmi")) {
+            assertTrue("$way $name", BeatDecoder.midi(context, uri(way, name)))
+            fails(way, name, "midi_file", "notes")
+        }
+        for (name in listOf("text.mid", "empty.mp3", "ok.mp3", "pcm16.wav")) assertFalse(name, BeatDecoder.midi(context, uri("file", name)))
+        fails("file", "text.mid", "not_midi", "mid, 74686973")
+    }
+
     /** The names of the files in the folder "Download" with this text. */
     private fun downloads(part: String): List<Pair<String, Long>> =
         if (Build.VERSION.SDK_INT < 29) File(Environment.getExternalStorageDirectory(), "Download").listFiles().orEmpty().filter { part in it.name }.map { it.name to it.length() }

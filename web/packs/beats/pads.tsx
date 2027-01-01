@@ -102,7 +102,7 @@ async function fill(track: string, pad: number) {
     // The other pads work during this time, so the track is read again.
     const t = project.get().tracks.find(t => t.id === track)
     if (c && t && !stopped()) { setPad(t, pad, newPad(c.name.replace(/\.\w+$/, ''), { clip: c.clip })); if (bx.get().pad === pad) bx.set({ pop: '' }) }
-  } catch { if (!stopped()) ui.set({ toast: { text: 'Unable to import file. Please check that your file is not corrupted.', label: 'Report', run: openReport } }) }
+  } catch (e) { if (!stopped()) ui.set({ toast: (e as { code?: string }).code === 'midi_file' ? say(e) : { text: 'Unable to import file. Please check that your file is not corrupted.', label: 'Report', run: openReport } }) }
   drop(mine)
 }
 const FillingPad = ({ i, f }: { i: number; f: Filling }) => <div data-pad={i} className="bx-pad sel fill"><b>{i + 1}</b>

@@ -18,6 +18,9 @@ fn u64_at(b: &[u8], i: usize) -> u64 { u32_at(b, i) as u64 | (u32_at(b, i + 4) a
 #[derive(Clone, Debug)]
 pub struct Entry { pub name: String, pub size: u64, packed: u64, at: u64, method: u16, crc: u32, locked: bool }
 pub fn is_zip(path: &Path) -> bool { let mut b = [0u8; 4]; File::open(path).and_then(|mut f| f.read_exact(&mut b)).is_ok() && (b == *b"PK\x03\x04" || b == *b"PK\x05\x06") }
+/// True when the file begins like a MIDI file. Some programs put the notes into a RIFF file (.rmi).
+pub fn is_midi(path: &Path) -> bool { let mut b = [0u8; 12]; File::open(path).and_then(|mut f| f.read_exact(&mut b)).is_ok() && (b.starts_with(b"MThd") || riff_midi(&b)) }
+fn riff_midi(b: &[u8]) -> bool { b.starts_with(b"RIFF") && b.get(8..12) == Some(b"RMID") }
 /// The files of a ZIP archive, without folders and without the notes of a Mac.
 pub fn zip_list(path: &Path) -> Res<Vec<Entry>> {
     let mut f = File::open(path).map_err(err)?;
@@ -318,6 +321,7 @@ pub struct Line { pub name: String, pub sound: String, pub channel: u8, pub prog
 /// A length from a file. With 32 bits a wrong one could turn the place in the file back to an earlier one, and then the reading has no end.
 fn length(n: usize) -> usize { if cfg!(target_pointer_width = "32") { n.min(1 << 30) } else { n } }
 pub fn midi(b: &[u8]) -> Res<Midi> {
+    let b = if riff_midi(b) { &b[b.windows(4).position(|w| w == b"MThd").ok_or("not_midi")?..] } else { b };
     let be = |i: usize, n: usize| length(b.get(i..i + n).map_or(0usize, |x| x.iter().fold(0, |s, v| s << 8 | *v as usize)));
     if !b.starts_with(b"MThd") { return Err("not_midi".into()) }
     let split = be(12, 2);

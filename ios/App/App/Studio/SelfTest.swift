@@ -476,6 +476,31 @@ final class SelfTest {
             check("pickAudio, \(answer)", result.contains(wanted), String(result.prefix(120)))
             try? FileManager.default.removeItem(at: copy)
         }
+        // Report 0f850e4a: the notes of a MIDI file go to the import page of a song. A place that takes only a sound says why not. The start of the file counts, not its name.
+        let notes = Data([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 13, 0, 0x90, 60, 100, 0x83, 0x60, 0x80, 60, 0, 0, 0xff, 0x2f, 0])
+        for (name, song, body, wanted) in [("Night.mid", true, notes, "1 note of Night.mid"), ("Night.m4a", true, notes, "1 note of Night.m4a"), ("Night.mid", false, notes, "midi_file"), ("Bad.mid", true, Data("only words".utf8), "not_midi")] {
+            _ = try await js("""
+                window.picked = '';
+                Capacitor.Plugins.Studio.pickAudio({track: \(song)}).then(async r => {
+                    const {file, name} = r.files[0], is = await cmd({cmd: 'bring.list', file}), made = await cmd({cmd: 'bring.notes', file});
+                    window.picked = is.result.midi ? made.result.tracks[0].notes.length + ' note of ' + name : 'no MIDI file';
+                }).catch(e => window.picked = e.code ?? String(e));
+                return '';
+                """)
+            guard let picker = try await sheet(UIDocumentPickerViewController.self) else { return check("pickAudio opens the picker for notes", false) }
+            let copy = folder.appendingPathComponent(name)
+            try body.write(to: copy)
+            plugin.documentPicker(picker, didPickDocumentsAt: [copy])
+            await dismiss()
+            var result = ""
+            for _ in 0..<40 where result.isEmpty {
+                try await Task.sleep(nanoseconds: 500_000_000)
+                result = try await js("return window.picked")
+            }
+            check("pickAudio, \(name) for a \(song ? "song" : "sound")", result == wanted, String(result.prefix(120)))
+            check("\(name) does not stay", !FileManager.default.fileExists(atPath: copy.path))
+        }
+        for end in ["mid", "midi", "kar"] { check("the iPhone offers .\(end) files", UTType(filenameExtension: end).map { type in StudioPlugin.notes.contains { type.conforms(to: $0) } } == true, UTType(filenameExtension: end)?.identifier ?? "") }
     }
     /// Waits until a system sheet is open. The first one takes many seconds on a cold simulator.
     func sheet<T: UIViewController>(_ type: T.Type) async throws -> T? {

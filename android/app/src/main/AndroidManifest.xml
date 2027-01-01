@@ -41,11 +41,15 @@
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
-            <!-- "Open with" for a project file (.labband). Android knows no type for it: file apps call it octet-stream, some chat apps ZIP. -->
+            <!-- "Open with" for a project file (.labband) and a MIDI file. Android knows no type for a project: file apps call it octet-stream, some chat apps ZIP. -->
             <intent-filter android:label="@string/app_name">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
+                <data android:mimeType="audio/midi" />
+                <data android:mimeType="audio/x-midi" />
+                <data android:mimeType="audio/mid" />
+                <data android:mimeType="application/x-midi" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />

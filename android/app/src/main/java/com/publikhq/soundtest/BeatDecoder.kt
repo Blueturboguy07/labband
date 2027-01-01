@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import java.io.DataInputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -20,6 +21,7 @@ import java.nio.channels.FileChannel
 /** `code` has a text in web/device.ts. The message is for a bug report: never the name of the file. */
 internal class ImportFault(val code: String, facts: String) : IOException(facts) {
     companion object {
+        private val NOTES = setOf("mid", "midi", "kar")
         /** Endings of files that Android itself cannot read. */
         private val STRANGE = setOf("wma", "aif", "aiff", "aifc", "caf", "avi", "ac3", "ape", "wv", "dsf", "dff", "wmv", "flv", "au")
 
@@ -36,6 +38,7 @@ internal class ImportFault(val code: String, facts: String) : IOException(facts)
         /** The file is here, but it did not become sound. */
         fun unheard(e: Throwable, end: String, file: File?) = when {
             full(e) -> ImportFault("phone_full", "$end, No space")
+            e !is ImportFault && end in NOTES -> ImportFault("not_midi", "$end, ${start(file)}")
             file?.length() == 0L -> ImportFault("empty_file", "$end, 0 bytes")
             // no_decoder: the web side shows the first word.
             e is ImportFault && e.code == "no_decoder" -> ImportFault(e.code, "${e.message}, $end")
@@ -68,9 +71,19 @@ internal object BeatDecoder {
     private val odd = HashMap<String, Set<Long>>()
     private const val ODD = 3
 
+    /** True when the file begins like a MIDI file (also in a RIFF file, .rmi). Many file apps give no ending and no type for it. */
+    fun midi(context: Context, uri: Uri) = try {
+        val head = ByteArray(12)
+        context.contentResolver.openInputStream(uri)!!.use { DataInputStream(it).readFully(head) }
+        String(head, Charsets.ISO_8859_1).let { it.startsWith("MThd") || it.startsWith("RIFF") && it.endsWith("RMID") }
+    } catch (e: Exception) { false }
+
     /** Ends at the time `until` (µs). `check` can stop the work with an error. `small`: the caller also takes 16 bits. `tell` hears 0..1 of the file, at most 50 times. */
-    fun decode(context: Context, uri: Uri, target: File, until: Long = Long.MAX_VALUE, check: () -> Unit = {}, small: Boolean = false, tell: (Double) -> Unit = {}): Result =
-        decode(context, uri, target, until, check, small, tell, until == Long.MAX_VALUE) ?: decode(context, uri, target, until, check, small, tell, false)!!
+    fun decode(context: Context, uri: Uri, target: File, until: Long = Long.MAX_VALUE, check: () -> Unit = {}, small: Boolean = false, tell: (Double) -> Unit = {}): Result {
+        // Android plays the notes of a MIDI file, so its decoder made a sound of them.
+        if (midi(context, uri)) throw ImportFault("midi_file", "notes")
+        return decode(context, uri, target, until, check, small, tell, until == Long.MAX_VALUE) ?: decode(context, uri, target, until, check, small, tell, false)!!
+    }
 
     /** With `many`, a buffer holds many packets of a song. null = that did not work. */
     private fun decode(context: Context, uri: Uri, target: File, until: Long, check: () -> Unit, small: Boolean, tell: (Double) -> Unit, many: Boolean): Result? {

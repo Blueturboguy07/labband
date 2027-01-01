@@ -39,7 +39,7 @@ const patch = (song: string, f: (s: Song) => Song) => move.set({ songs: move.get
 const patchRow = (song: string, row: string, p: Partial<Row>) => patch(song, s => ({ ...s, rows: s.rows.map(r => r.id === row ? { ...r, ...p } : r) }))
 const find = (id: string) => move.get().songs.find(s => s.id === id)
 const newSong = (name: string, zip: boolean): Song => ({ id: freshId(), name, named: !!name, zip, rows: [], tempo: 0, beats: 4, note: 4, from: '', mix: null, check: null })
-const newRow = (name: string): Row => ({ id: freshId(), name, title: bare(name), kind: NOTES.test(name) ? 'notes' : 'sound', state: 'wait', seconds: 0, parts: [], lines: [], muted: false, vol: VOL0, pan: .5, gain: 0 })
+const newRow = (name: string, midi = NOTES.test(name)): Row => ({ id: freshId(), name, title: bare(name), kind: midi ? 'notes' : 'sound', state: 'wait', seconds: 0, parts: [], lines: [], muted: false, vol: VOL0, pan: .5, gain: 0 })
 
 /** What one import has on the phone: files in the folder `import`, sketches and sounds in the core. Its end removes these and nothing else: the next import can be at work already. */
 type Own = { files: string[]; of: number[]; clips: string[]; /** Projects from project files. */ whole: string[]; /** The person stopped it. */ over: () => boolean; /** Start of the file in work, and 0..1 of it. */ from: number; part: () => number }
@@ -53,6 +53,9 @@ async function clear(o: Own) {
 
 /** Files of an import that the person stopped before it began. */
 export const forget = (files: Incoming[]) => { void clear({ ...own(() => true), files: files.map(f => f.file) }) }
+
+/** What a file is. `midi`: it begins like one. Many file apps give a MIDI file no ending, and Android would play its notes as a sound. */
+const look = async (file: string) => (await run<{ zip: boolean; midi?: boolean; files: { i: number; name: string; size: number }[] }>('bring.list', { file })).result
 
 /** A fault of one file, with the name of the file. The table of the languages has only the fault. */
 const blame = (name: string, e: unknown) => ui.set({ toast: `${asIs(last(name))}: ${inWords(say(e))}` })
@@ -75,22 +78,22 @@ export function add(files: Incoming[]) {
 async function take(files: Incoming[], o: Own, end: () => boolean) {
   const off = o.over
   const jobs: Job[] = [], touched = new Set<string>()
-  const put = (song: string, name: string, get: Job['get']) => { const row = newRow(name); patch(song, s => ({ ...s, rows: [...s.rows, row] })); jobs.push({ song, row: row.id, get }); touched.add(song) }
+  const put = (song: string, name: string, get: Job['get'], midi?: boolean) => { const row = newRow(name, midi); patch(song, s => ({ ...s, rows: [...s.rows, row] })); jobs.push({ song, row: row.id, get }); touched.add(song) }
   let bad = false
   for (const f of files) {
     if (off()) return
     const wrong = (e: unknown) => { if (!off()) blame(f.name, e) }, take = () => importProject(f.file, off).then(id => { if (id) o.whole.push(id) }, e => { bad = true; wrong(e); void run('bring.end', { files: [f.file], of: [], drop: [] }).catch(() => {}) })
     if (PROJECT.test(f.name)) { await take(); continue }
-    const { result } = await run<{ zip: boolean; files: { i: number; name: string; size: number }[] }>('bring.list', { file: f.file }).catch(e => { wrong(e); return { result: null } })
+    const result = await look(f.file).catch(e => { wrong(e); return null })
     if (off()) return
     if (!result) continue
     // A chat app can change the name of a project file.
     if (result.files?.some(e => e.name === 'labband.json')) { await take(); continue }
     if (!result.zip) {
-      if (!SOUND.test(f.name) && !NOTES.test(f.name) && /\.\w{1,5}$/.test(f.name)) { ui.set({ toast: `${last(f.name)} is not a sound, MIDI or ZIP file` }); continue }
+      if (!result.midi && !SOUND.test(f.name) && !NOTES.test(f.name) && /\.\w{1,5}$/.test(f.name)) { ui.set({ toast: `${last(f.name)} is not a sound, MIDI or ZIP file` }); continue }
       let loose = move.get().songs.find(s => !s.zip)
       if (!loose) { loose = newSong('', false); move.set({ songs: [...move.get().songs, loose] }) }
-      put(loose.id, f.name, async () => f.file)
+      put(loose.id, f.name, async () => f.file, result.midi || undefined)
       continue
     }
     const good = result.files.filter(e => SOUND.test(e.name) || NOTES.test(e.name))
@@ -157,7 +160,7 @@ async function sound(file: string, o: Own, whole = false): Promise<Partial<Row>>
 }
 async function notes(file: string): Promise<Partial<Row>> {
   const r = (await run<{ tempo: number; beats: number; note: number; tracks: Line[] }>('bring.notes', { file })).result
-  if (!r.tracks.length) throw new Error('no_notes')
+  if (!r.tracks.length) throw new Error('midi_empty')
   const end = Math.max(...r.tracks.flatMap(t => t.notes.map(n => n[0] + n[1])))
   return { lines: r.tracks, bpm: r.tempo || undefined, beats: r.beats, note: r.note, seconds: end * 60 / (r.tempo || 120), muted: true }
 }
@@ -268,9 +271,9 @@ async function realFor(s: Song): Promise<{ have: Set<string>; less: boolean }> {
   const fit = await run<string[]>('sounds.fit', { names }).then(r => r.result, () => names)
   return { have: new Set(fit), less: fit.length < names.length }
 }
-/** `into`: the open song. The notes get its beats, and they keep their place in seconds, so they stay with the sounds. */
+/** `into`: the open song. The notes get its beats. Beside sounds they keep their place in seconds, so they stay with them. Without a sound they keep their beats: the song has its own tempo, and the notes stay on its grid. */
 function tracksOf(s: Song, have: Set<string>, into?: Pick<Song, 'tempo' | 'beats' | 'note'>): Track[] {
-  const time = into ?? { tempo: s.tempo || 120, beats: s.beats, note: s.note }, beat = beatSeconds(time), quarter = 60 / (s.tempo || 120), bar = beat * time.beats, out: Track[] = []
+  const time = into ?? { tempo: s.tempo || 120, beats: s.beats, note: s.note }, beat = beatSeconds(time), quarter = 60 / (into && !s.rows.some(r => r.state === 'ok' && r.kind === 'sound') ? into.tempo : s.tempo || 120), bar = beat * time.beats, out: Track[] = []
   let colors = 0
   const name = (r: Row) => r.title.slice(0, 60)
   const make = (r: Row, title: string, regions: Region[], extra: Partial<Track> = {}, color = into ? nextColor() : colors++ % 7 + 1) => track(freshId(), title, color, regions, { muted: r.muted, vol: r.vol, pan: r.pan, ...extra })
@@ -360,7 +363,8 @@ export async function importFile(progress: (part: number) => void, open: () => b
   try {
     const r = await plugin.pickFiles()
     if (r.cancelled || !r.files?.length) return null
-    if (open() && (r.files.some(f => !SOUND.test(f.name)) || ofBandLab(r.files.map(f => f.name)))) { void add(r.files); return 'many' }
+    const page = r.files.some(f => !SOUND.test(f.name)) || ofBandLab(r.files.map(f => f.name)) || (await Promise.all(r.files.map(f => look(f.file).catch(() => null)))).some(x => x?.midi)
+    if (open() && page) { void add(r.files); return 'many' }
     o.files.push(...r.files.map(f => f.file))
     count = r.files.length
     for (const f of r.files) {

@@ -166,7 +166,8 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     /** Android opens the sound of all these. WhatsApp calls an MP3 file .mpeg, and a file without an ending is an octet-stream. */
     private val SOUNDS = arrayOf("audio/*", "application/ogg", "video/mp4", "video/quicktime", "video/3gpp", "video/webm", "video/x-matroska", "video/mpeg", "application/octet-stream")
 
-    private val ZIPS = arrayOf("application/zip", "application/x-zip-compressed")
+    /** For a song: also ZIP and MIDI. Some file apps know no type for them and call them octet-stream. */
+    private val SONGS = SOUNDS + arrayOf("application/zip", "application/x-zip-compressed", "application/x-midi")
     /** A ZIP or a project file for the open song goes to the import page, not to the decoder. */
     private val archive = Regex("\\.(zip|labband)$", RegexOption.IGNORE_CASE)
 
@@ -177,7 +178,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     fun pickAudio(call: PluginCall) {
         if (call.getBoolean("late") == true) return late.let { late = null; if (it == null) call.resolve(JSObject().put("cancelled", true)) else soundIn(call, it) }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, if (call.getBoolean("track") == true) SOUNDS + ZIPS else SOUNDS)
+            .putExtra(Intent.EXTRA_MIME_TYPES, if (call.getBoolean("track") == true) SONGS else SOUNDS)
         window(call, intent, "audioPicked")
     }
 
@@ -205,9 +206,12 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     }
 
     private fun soundIn(call: PluginCall, uri: Uri) {
-        if ((call.getBoolean("track") == true || call.getBoolean("late") == true) && archive.containsMatchIn(studio.fileName(uri))) return filesIn(call, listOf(uri))
+        val track = call.getBoolean("track") == true || call.getBoolean("late") == true
+        if (track && archive.containsMatchIn(studio.fileName(uri))) return filesIn(call, listOf(uri))
         notifyListeners("picked", JSObject())
         thread(name = "studio-import") {
+            // The notes of a MIDI file go to the import page too.
+            if (track && BeatDecoder.midi(context, uri)) return@thread takeAll(call, listOf(uri))
             studio.importAudio(uri, { notifyListeners("decoding", JSObject().put("file", "").put("part", it)) }) { answer ->
                 answer.fold(
                     { call.resolve(reply(it)) },
@@ -222,8 +226,7 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
     fun pickFiles(call: PluginCall) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            // Some file apps know no type for a ZIP or a MIDI file and call it octet-stream.
-            .putExtra(Intent.EXTRA_MIME_TYPES, SOUNDS + ZIPS + "application/x-midi")
+            .putExtra(Intent.EXTRA_MIME_TYPES, SONGS)
         window(call, intent, "filesPicked")
     }
 
@@ -241,16 +244,18 @@ internal class StudioPlugin : Plugin(), Studio.Listener {
 
     private fun filesIn(call: PluginCall, uris: List<Uri>) {
         notifyListeners("picked", JSObject())
-        thread(name = "studio-files") {
-            val files = JSArray()
-            try {
-                for (uri in uris) files.put(takeIn(uri))
-                call.resolve(JSObject().put("files", files))
-            } catch (e: Exception) {
-                // The page never hears of the files before this one.
-                for (i in 0 until files.length()) File(studio.projectDir, files.getJSONObject(i).getString("file")).delete()
-                ImportFault.unread(e, "file").let { call.reject(it.message, it.code) }
-            }
+        thread(name = "studio-files") { takeAll(call, uris) }
+    }
+
+    private fun takeAll(call: PluginCall, uris: List<Uri>) {
+        val files = JSArray()
+        try {
+            for (uri in uris) files.put(takeIn(uri))
+            call.resolve(JSObject().put("files", files))
+        } catch (e: Exception) {
+            // The page never hears of the files before this one.
+            for (i in 0 until files.length()) File(studio.projectDir, files.getJSONObject(i).getString("file")).delete()
+            ImportFault.unread(e, "file").let { call.reject(it.message, it.code) }
         }
     }
 

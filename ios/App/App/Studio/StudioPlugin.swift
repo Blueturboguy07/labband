@@ -108,11 +108,18 @@ final class StudioPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     static let sounds: [UTType] = [.audio, .mpeg4Movie, .quickTimeMovie, .mpeg]
     /// A ZIP, and the project file of LabBand (Info.plist).
     static let archives: [UTType] = [.zip, UTType(filenameExtension: "labband")].compactMap { $0 }
-    /// A track of the open song can also come from a ZIP.
-    @objc func pickAudio(_ call: CAPPluginCall) { openPicker(call, Self.sounds + (call.getBool("track") == true ? Self.archives : []), many: false) }
+    /// The iPhone counts a MIDI file as sound, but it cannot open it as one.
+    static let notes: [UTType] = [.midi, UTType(filenameExtension: "kar")].compactMap { $0 }
+    /// True when the file begins like a MIDI file (also in a RIFF file, .rmi). Its name can be wrong.
+    static func midi(_ file: URL) -> Bool {
+        guard let head = try? FileHandle(forReadingFrom: file).read(upToCount: 12) else { return false }
+        return head.starts(with: Data("MThd".utf8)) || head.starts(with: Data("RIFF".utf8)) && head.suffix(4) == Data("RMID".utf8)
+    }
+    /// Tracks of the open song can also come from a ZIP or from notes.
+    @objc func pickAudio(_ call: CAPPluginCall) { openPicker(call, Self.sounds + (call.getBool("track") == true ? Self.notes + Self.archives : []), many: false) }
 
     /// Many files at once: sound, MIDI, ZIP and projects. They come into the folder `import` of the project.
-    @objc func pickFiles(_ call: CAPPluginCall) { openPicker(call, Self.sounds + [.midi] + Self.archives, many: true) }
+    @objc func pickFiles(_ call: CAPPluginCall) { openPicker(call, Self.sounds + Self.notes + Self.archives, many: true) }
 
     private func openPicker(_ call: CAPPluginCall, _ types: [UTType], many: Bool) {
         DispatchQueue.main.async {
@@ -246,8 +253,9 @@ extension StudioPlugin: UIDocumentPickerDelegate, UIAdaptivePresentationControll
         guard let file = urls.first else { return cancelPick() }
         pick = nil
         emit("picked", [:])
-        // A ZIP or a project file goes to the import page, not to the decoder.
-        if pickMany || ["zip", "labband"].contains(file.pathExtension.lowercased()) {
+        let midi = Self.midi(file), end = file.pathExtension.lowercased()
+        // A ZIP, a project file or the notes for a song go to the import page, not to the decoder.
+        if pickMany || ["zip", "labband"].contains(end) || midi && call.getBool("track") == true {
             DispatchQueue.global(qos: .userInitiated).async {
                 do { call.resolve(["files": try urls.map { try self.takeIn($0) }]) } catch {
                     let code = (error as? CocoaError)?.code == .fileWriteOutOfSpace ? "disk_full" : "disk_error"
@@ -256,11 +264,13 @@ extension StudioPlugin: UIDocumentPickerDelegate, UIAdaptivePresentationControll
             }
             return
         }
+        // This place takes only a sound.
+        if midi { try? FileManager.default.removeItem(at: file); return call.reject("midi_file", "midi_file") }
         audio.importAudio(file, name: file.deletingPathExtension().lastPathComponent) { result in
             try? FileManager.default.removeItem(at: file) // our own copy
             switch result {
             case .success(let reply): call.resolve(["reply": reply])
-            case .failure(let error): call.reject("\(file.pathExtension), \((error as NSError).domain) \((error as NSError).code)", "decode_failed", error)
+            case .failure(let error): call.reject("\(file.pathExtension), \((error as NSError).domain) \((error as NSError).code)", ["mid", "midi", "kar"].contains(end) ? "not_midi" : "decode_failed", error)
             }
         }
     }
