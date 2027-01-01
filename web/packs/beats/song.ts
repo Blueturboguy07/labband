@@ -111,6 +111,8 @@ export function touchNote(t: Track, m: number, v: number, when = performance.now
   if (n) { const end = at(); n.d = end < n.t && levels.round ? 0 : Math.max(.05, end - n.t) }
   if (v > 0 && rec) { const next = { t: at(), d: 0, m, v }; lastTake.notes.push(next); down.set(k, next) }
 }
+/** How hard a finger plays, with the Velocity slider (Settings). At its left end a fifth is left, so each note still sounds. A MIDI keyboard tells its own velocity. */
+export const byHand = (v: number) => { const { hard, settings } = project.get(); return settings.velocity ? v * (.2 + .8 * hard) : v }
 /** The two wheels of a keyboard as the core knows them (`WHEELS` in native/core/src/synth.rs): a note below all keys, and its place + 2. 0 = up, so at rest. */
 export const wheelTouch = (k: 0 | 1, v: number): [note: number, vel: number] => [-1 - k, 2 + v]
 /** A wheel moves. `k`: 0 = pitch bend, `v` -1..1; 1 = modulation, `v` 0..1. While the song records, its way is written down, one place each 10 ms. */

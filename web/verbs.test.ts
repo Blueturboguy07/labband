@@ -205,6 +205,12 @@ a = await app(); opened.length = 0; for (const id of ['n1', 'n2', 'n3', 'n4']) {
 is.deepEqual(opened, [['Natural 1', .4], ['Natural 2', .4], ['Natural', .4], ['Natural 1', .4]])
 await a.openProject('n2'); is.deepEqual([a.vx.get().effect, a.changed()], ['Natural', false]); await a.saveProject('n2'); a.flush(); a = await app(); await a.openProject('n2'); is.deepEqual(sings(), ['Natural 2', .4], 'saved and opened again')
 a.vx.set({ knob: .5, on: true }); is.deepEqual(sings(), ['Natural', .5]); a.undo(); is.deepEqual(sings(), ['Natural 2', .4])
+
+// The settings of 0.1.33 know no Velocity slider: it is off, and the other switches stay as they were. Then its place stays over a new start and a new project.
+put('prefs', { countInBars: 1, metVol: .3, settings: { sounds: false, overdub: true, quantize: true, safeMode: false } }); a = await app()
+const soft = () => { const p = a.project.get(); return [p.settings.velocity, p.hard, p.settings.sounds, p.settings.quantize, p.countInBars] }
+is.deepEqual(soft(), [false, 1, false, true, 1])
+a.project.set({ hard: .35, settings: { ...a.project.get().settings, velocity: true } }); a.flush(); a = await app(); is.deepEqual(soft(), [true, .35, false, true, 1]); a.newProject(); is.deepEqual(soft(), [true, .35, false, true, 1])
 await vite.close()
 console.log('reverbs of old songs ok')
 process.exit(0)

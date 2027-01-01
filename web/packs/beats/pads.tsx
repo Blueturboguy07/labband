@@ -9,8 +9,8 @@ import { openReport } from '../../report'
 import { Panel } from '../../screens/Panel'
 import { FileWave, colorVar, longOf, outline, useCurve, useWidth } from '../../screens/Timeline'
 import { selected, useTrack } from '../../screens/tracks'
-import { KNOBS, kitPads, loopPack, newPad, newLooper, sampler, setData, setPad, touchNote, type Pad } from './song'
-import { Head, I, T, at, bx, pop } from './state'
+import { KNOBS, byHand, kitPads, loopPack, newPad, newLooper, sampler, setData, setPad, touchNote, type Pad } from './song'
+import { Head, I, T, Velocity, at, bx, pop, room, slider } from './state'
 import { Browser, KitPage } from './browse'
 import { FINE, WAY, copied, dialText, marked, marks, notch, pinched, widest, zoomed, type Zoom } from './dials'
 import { packInfo } from './library'
@@ -116,7 +116,7 @@ const dark: number[] = []
 const held = new Map<string, number>()
 /** Ends each finger that plays now. A page that closes calls them, because the end of its fingers can get lost. */
 const playing = new Set<() => void>()
-/** One finger plays the pad under it: the pad that it leaves stops, the pad that it reaches begins. On an empty pad nothing sounds. `stay`: only the first pad, because in the editor a drag makes a copy. Gives a function that ends the note. */
+/** One finger plays the pad under it: the pad that it leaves stops, the pad that it reaches begins. On an empty pad nothing sounds. `stay`: only the first pad, because in the editor a drag makes a copy. The editor has no Velocity slider. Gives a function that ends the note. */
 function playPads(t: Track, first: number, e: ReactPointer<HTMLElement>, stay = false) {
   const id = e.pointerId, grid = e.currentTarget.parentElement!, light = (k: number, on: boolean) => grid.querySelector(`[data-pad="${k}"]`)?.toggleAttribute('data-lit', on)
   let at = -1, stopIt = (_: number) => {}
@@ -127,7 +127,7 @@ function playPads(t: Track, first: number, e: ReactPointer<HTMLElement>, stay = 
     if (!pad) return
     const key = `${t.id}:${k}`
     held.set(key, (held.get(key) ?? 0) + 1)
-    clearTimeout(dark[k]); light(k, true); touchNote(t, NOTE + k, .8, when)
+    clearTimeout(dark[k]); light(k, true); touchNote(t, NOTE + k, stay ? .8 : byHand(.8), when)
     stopIt = end => { const left = held.get(key)! - 1; held.set(key, left); if (left) return; touchNote(t, NOTE + k, 0, end); dark[k] = window.setTimeout(() => light(k, false), pad.trig === 'Gate' ? 0 : 350) }
   }
   const move = (m: PointerEvent) => { if (m.pointerId !== id) return; const k = under(m); if (k !== null && k !== at) { muteClick(); to(k, m.timeStamp) } }
@@ -357,7 +357,7 @@ export function editPads() {
 }
 
 export function Sampler() {
-  const wide = useWide(), t = useTrack('sampler'), kits = shelf.use(s => s.extra.kits) as MyKit[] | undefined, s = bx.use(s => ({ pop: s.pop, view: s.view, pad: s.pad, editing: s.editing, mode: s.mode })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin')
+  const wide = useWide(), t = useTrack('sampler'), kits = shelf.use(s => s.extra.kits) as MyKit[] | undefined, s = bx.use(s => ({ pop: s.pop, view: s.view, pad: s.pad, editing: s.editing, mode: s.mode })), busy = project.use(p => p.transport === 'recording' || p.transport === 'countin'), high = project.use(slider), soft = high > 0 && s.mode === 'keys' && !s.editing
   if (!t) return null
   const d = sampler(t), none = d.pads.every(p => !p), close = () => bx.set({ pop: '' }), pad = d.pads[s.pad], editing = s.editing && s.mode === 'keys', kept = d.own && kits?.find(k => k.name === d.kit), changed = kept ? JSON.stringify(kept.pads) !== JSON.stringify(d.pads) : d.edited
   const col = s.pad % 4, row = 3 - Math.floor(s.pad / 4)
@@ -365,13 +365,14 @@ export function Sampler() {
   return <>
     <Panel><div style={colorVar(t)}>
       <Head t={t} sub={`${d.kit ?? 'Browse Sampler Kits'}${d.kit && changed ? ' (edited)' : ''}`} accent={!d.kit} onSub={busy ? undefined : () => bx.set({ view: 'kits', pop: '' })}>
+        {soft && wide && <div className="bx-headpills" ref={room} style={{ right: 96, top: 108 }}><Velocity /></div>}
         <button style={{ position: 'absolute', right: wide ? 42 : 41, top: 99, width: 48, height: 48, opacity: none ? .3 : 1 }} aria-label="View More" disabled={none} onClick={() => pop('menu')}><Icon name="dots" size={22} /></button>
       </Head>
       {s.mode === 'midi' ? <NoteEditor key={t.id} t={t} low={NOTE} high={NOTE + 15} names={m => String(m - NOTE + 1)} />
-        : editing ? <>{pad ? <PadEditor t={t} i={s.pad} pad={pad} /> : <EmptyEditor t={t} i={s.pad} />}<EditBar t={t} i={s.pad} none={!pad} /><Pads t={t} small style={wide ? undefined : { top: 'var(--e)', bottom: 6, gap: 4 }} /></> : <Pads t={t} style={wide ? undefined : { top: 167, bottom: 6, gap: 4 }} />}
+        : editing ? <>{pad ? <PadEditor t={t} i={s.pad} pad={pad} /> : <EmptyEditor t={t} i={s.pad} />}<EditBar t={t} i={s.pad} none={!pad} /><Pads t={t} small style={wide ? undefined : { top: 'var(--e)', bottom: 6, gap: 4 }} /></> : <>{soft && !wide && <Velocity top={163} />}<Pads t={t} style={wide ? undefined : { top: 167 + high, bottom: 6, gap: 4 }} /></>}
       {s.pop === 'menu' && <Menu left={appBox().width - 214} top={143} onClose={close} items={[{ label: 'Save as', run: () => bx.set({ pop: 'save' }) }, ...(kept && changed ? [{ label: 'Save', run: () => keepKit(t, d.kit!, kits!.map(k => k === kept ? { ...k, pads: d.pads } : k)) }] : []), { label: 'Clear', danger: true, run: () => { setData(t.id, { kit: null, edited: false, pads: Array(16).fill(null) }); bx.set({ editing: false }) } }]} />}
       {/* On its side the menu stands next to the pad: there is no space over or under it. */}
-      {s.pop === 'add' && <Menu left={wide ? 6 + (col < 3 ? (col + 1) * (appBox().width - 7) / 4 : 3 * (appBox().width - 7) / 4 - 166) : Math.min(appBox().width - 168, 6 + col * appBox().width / 4.09)} top={wide ? `calc(100% - ${143 - row * 35}px)` : `min(calc(167px + (100% - 173px) * ${row / 4} + 70px), calc(100% - 77px))`} origin="top left" onClose={close} items={[{ label: 'Import File', run: load }, { label: 'Browse Samples', run: () => bx.set({ view: 'samples' }) }]} />}
+      {s.pop === 'add' && <Menu left={wide ? 6 + (col < 3 ? (col + 1) * (appBox().width - 7) / 4 : 3 * (appBox().width - 7) / 4 - 166) : Math.min(appBox().width - 168, 6 + col * appBox().width / 4.09)} top={wide ? `calc(100% - ${143 - row * 35}px)` : `min(calc(${167 + high}px + (100% - ${173 + high}px) * ${row / 4} + 70px), calc(100% - 77px))`} origin="top left" onClose={close} items={[{ label: 'Import File', run: load }, { label: 'Browse Samples', run: () => bx.set({ view: 'samples' }) }]} />}
     </div></Panel>
     {s.pop === 'starter' && <Sheet top={643} onClose={close}>
       <span className="t bx-title" style={{ top: 14 }}>Sampler Starter</span>

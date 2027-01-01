@@ -1,7 +1,7 @@
 // View state of the beats pack, plus shared bits (icons, art, panel).
 import type { CSSProperties, ReactNode } from 'react'
-import { makeStore, type Track } from '../../store'
-import { Icon } from '../../ui'
+import { makeStore, project, type Track } from '../../store'
+import { Icon, Slider } from '../../ui'
 import { kindIcon } from '../../screens/Mixer'
 import { closePanel } from '../../screens/Panel'
 import type { Like } from './similar'
@@ -70,6 +70,22 @@ export const art = (i: number) => `radial-gradient(circle at 70% 25%, ${ART[i % 
 export const bars = (seed: number, n: number) => Array.from({ length: n }, (_, i) => .2 + .8 * Math.abs(Math.sin(seed * 7 + i * 1.7) * Math.cos(i * .63 + seed)))
 export const Wave = ({ seed, n, w, h, c = 'var(--muted)', mid }: { seed: number; n: number; w: number; h: number; c?: string; mid?: boolean }) =>
   <svg width={w} height={h} style={{ display: 'block' }} aria-hidden>{bars(seed, n).map((v, i) => <rect key={i} x={i * w / n} y={mid ? (h - v * h) / 2 : h - v * h} width={Math.max(1, w / n - 2)} height={v * h} fill={c} />)}</svg>
+
+/** The height of the Velocity slider over the keys and the pads. 0 = it is off in the settings. */
+export const slider = (p = project.get()) => p.settings.velocity ? 36 : 0
+/** How hard the next notes of the fingers sound. One hand plays, and the other one moves it. */
+export function Velocity({ top }: { top?: number }) {
+  const hard = project.use(p => p.hard)
+  return <div className="bx-hard" style={{ top }}><span className="t">Velocity</span><Slider label="Velocity" value={hard} step={.1} start={1} free onChange={hard => project.set({ hard })} /></div>
+}
+/** The name of the track ends where these buttons begin. */
+export const room = (e: HTMLElement | null) => {
+  const head = e?.parentElement
+  if (!e || !head) return
+  const o = new ResizeObserver(() => head.style.setProperty('--taken', `${e.offsetWidth + parseFloat(getComputedStyle(e).right) + 6}px`))
+  o.observe(e)
+  return () => { o.disconnect(); head.style.removeProperty('--taken') }
+}
 
 /** Top of an instrument panel: icon, track name, sound name, close. */
 export function Head({ t, sub, onSub, y = 106, accent, children }: { t: Track; sub?: string; onSub?: () => void; y?: number; accent?: boolean; children?: ReactNode }) {

@@ -55,6 +55,7 @@ export function Settings() {
       </div>
       {toggleRow('overdub', 'MIDI Overdub', 77, 'Enabling this will merge new MIDI recordings with existing regions')}
       {toggleRow('quantize', 'Quantize MIDI recordings', 97, 'With this enabled, notes in MIDI recordings will be adjusted to the nearest 1/16th')}
+      {toggleRow('velocity', 'Velocity slider', 77, 'A slider above the keys and the pads makes the next notes softer')}
       <ListRow title="Input Device" sub={mine ? [own(mine.name), mine.kind].filter(Boolean).join(' · ') : 'System Preference'} height={57} onClick={open('inputDevice')} />
       {mics.channels > 1 && <ListRow title="Input Channel" sub={channelName(mics.channel, mics.phone)} height={57} onClick={open('inputChannel')} />}
       <ListRow title="Connected MIDI Devices" sub={keys || 'No MIDI Device'} height={57} onClick={() => ui.set({ toast: keys || 'No MIDI Device' })} />

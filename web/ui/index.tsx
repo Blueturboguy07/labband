@@ -96,8 +96,10 @@ export function Stepper({ value, min, max, label, onChange }: { value: number; m
 }
 
 /** value is 0..1. A tap on the line does nothing (`tap`: the thumb goes there). A drag starts after 8 px; then the thumb is under the finger and grows. One drag is one undo step.
+ *  `step`: the arrow keys and the gestures of a screen reader move it by this part.
+ *  `free`: nothing around it scrolls, so it also follows a finger that first goes up or down.
  *  `start`: a double tap anywhere on the line goes back to this value. The master volume of the reference does it only on the thumb; people asked for the whole line. */
-export function Slider({ label, value, onChange, style, tip, showTip, tap, start, className = '' }: { label: string; tap?: boolean; start?: number; value: number; onChange: (v: number) => void; style?: CSSProperties; tip?: string; showTip?: boolean; className?: string }) {
+export function Slider({ label, value, onChange, style, tip, showTip, tap, start, step, free, className = '' }: { label: string; tap?: boolean; start?: number; step?: number; free?: boolean; value: number; onChange: (v: number) => void; style?: CSSProperties; tip?: string; showTip?: boolean; className?: string }) {
   const [held, setHeld] = useState(false), twice = useTwice()
   const to = (node: HTMLElement, x: number) => { const box = node.getBoundingClientRect(); onChange(Math.min(1, Math.max(0, (x - box.left) / box.width))) }
   const down = (e: PointerEvent<HTMLDivElement>) => {
@@ -105,12 +107,12 @@ export function Slider({ label, value, onChange, style, tip, showTip, tap, start
     const node = e.currentTarget
     twice.down(e)
     drag(e, {
-      axis: 'x', start: () => { gesture.start(); setHeld(true) },
+      axis: free ? undefined : 'x', start: () => { gesture.start(); setHeld(true) },
       move: (_, __, m) => to(node, m.clientX),
       end: () => { gesture.end(); setHeld(false) },
     })
   }
-  return <div className={`slider ${held ? 'held' : ''} ${className}`} role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuetext={tip} style={style} onPointerDown={down} onClick={e => {
+  return <div className={`slider ${held ? 'held' : ''} ${className}`} role="slider" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuetext={tip} style={style} tabIndex={step && 0} onKeyDown={step ? e => { const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (by) { e.preventDefault(); onChange(Math.min(1, Math.max(0, +(value + by * step).toFixed(3)))) } } : undefined} onPointerDown={down} onClick={e => {
     if (tap) e.stopPropagation()
     if (twice.tap(e) && start !== undefined) {
       if (tap) gesture.join() // the first tap made a step already

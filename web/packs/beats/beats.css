@@ -77,6 +77,10 @@
 .bx-dial b { position: absolute; z-index: 6; top: -38px; left: calc(50% - 30px); width: 60px; height: 30px; border-radius: 3px; background: var(--text); color: var(--ink); font-size: 13px; line-height: 30px; font-weight: 600; text-align: center; pointer-events: none; } .bx-dial b::after { content: ''; position: absolute; left: 26px; top: 30px; border: 4px solid transparent; border-top-color: var(--text); border-bottom: 0; }
 .bx-headpills { position: absolute; right: 47px; top: 101px; display: flex; gap: 8px; } .bx-headpills .bx-pill { height: 31px; font-weight: 620; } .bx-headpills .bx-oct { font-weight: 450; }
 @media (max-width: 359px) { .bx-headpills { gap: 4px; } .bx-headpills .bx-oct button { width: 24px; } .bx-headpills .bx-pill:not(.bx-oct) { padding: 0 8px 0 10px !important; gap: 3px; } }
+.bx-hard { position: absolute; left: 20px; right: 24px; height: 36px; display: flex; align-items: center; gap: 16px; font-size: 12px; color: var(--muted); } .bx-hard .slider { flex: 1; touch-action: none; } .bx-hard .slider::after { inset: -6px -14px; }
+.wide .bx-hard { position: static; width: clamp(150px, 28vw, 260px); height: 31px; }
+/* A small phone with the knobs and the slider: low keys keep their name free of the black keys, and the last row of pads stays on the page. */
+.bx-hard ~ div .bx-white small { bottom: min(25px, 50% - 20px); } .bx-hard ~ .bx-smart .bx-gpad { min-height: 0; }
 .bx-oct { gap: 0; } .bx-oct button { width: 28px; height: 31px; } .bx-oct button:disabled { opacity: .3; } .bx-oct .t { min-width: 34px; text-align: center; }
 .bx-octave { position: absolute; left: 0; right: 0; height: calc(50% - 16px); } .bx-octave i { position: absolute; top: 0; }
 .bx-white { bottom: 0; background: var(--text); border-radius: 0 0 6px 6px; color: var(--muted); font-style: normal; transition: background .25s; } .bx-white small { position: absolute; left: 0; right: 0; bottom: 25px; text-align: center; font-size: 12px; } .bx-white u, .bx-black u { position: absolute; left: calc(50% - 2px); bottom: 10px; width: 4px; height: 4px; border-radius: 2px; background: var(--muted); }
