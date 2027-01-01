@@ -61,6 +61,10 @@ std::atomic<int32_t> g_cushion{0};
 std::atomic<int> g_way{kFast};
 /// A take runs: the output buffer keeps its size, so the take keeps its place in the song.
 std::atomic<bool> g_taking{false};
+/// The song that plays goes on in the next stream: it comes up from silence there, as it went down in the old one (`soften`).
+std::atomic<bool> g_rise{false};
+/// The next stream plays behind another app. It has another way, and the way of the front keeps what it learned about its buffers.
+std::atomic<bool> g_rest{false};
 
 /// The loudest sample of the last 10 to 20 s, and since the start of the app. For bug reports: only the callback writes.
 struct Loud {
@@ -117,7 +121,7 @@ public:
     /// `channels`: 1 for the phone itself, 2 for a USB microphone or a box, or all of it when the user chose another `channel` than the first one (input_channel.h).
     static oboe::Result open(const std::shared_ptr<Duplex> &self, bool mic, int way, int32_t device, int32_t channels = 1, int32_t channel = 1) {
         const bool fast = way == kFast || way == kShared;
-        if (g_way.exchange(way) != way) { g_bursts.store(2); g_cushion.store(0); }
+        if (!g_rest.load() && g_way.exchange(way) != way) { g_bursts.store(2); g_cushion.store(0); }
         const auto speed = fast ? oboe::PerformanceMode::LowLatency : oboe::PerformanceMode::None;
         // Oboe falls back to Shared by itself.
         const auto sharing = way == kFast ? oboe::SharingMode::Exclusive : oboe::SharingMode::Shared;
@@ -189,6 +193,13 @@ public:
         result = self->in->requestStart();
         if (result != oboe::Result::OK) return result;
         return self->out->requestStart();
+    }
+
+    /// The song goes down to silence and stands still at that place. Comes back when the phone has played all of it.
+    void soften() {
+        down_.store(true);
+        for (int i = 0; i < 60 && !gone_.load() && !dead.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        if (out) std::this_thread::sleep_for(std::chrono::milliseconds(std::min(200, out->getBufferSizeInFrames() * 1000 / kRate)));
     }
 
     void close() {
@@ -279,7 +290,7 @@ public:
             return oboe::DataCallbackResult::Continue;
         }
 #endif
-        if (g_in_core.test_and_set(std::memory_order_acquire)) {
+        if (gone_.load(std::memory_order_relaxed) || g_in_core.test_and_set(std::memory_order_acquire)) {
             std::memset(output, 0, sizeof(float) * 2 * static_cast<size_t>(frames));
             return oboe::DataCallbackResult::Continue;
         }
@@ -319,6 +330,12 @@ public:
             done += n;
         }
         if (!silent && frames > 0) { land(output, frames); fade_ = kFade; std::copy_n(output + (frames - 1) * 2, 2, last_); }
+        for (int32_t i = 0; i < frames && rise_ < kFade; i++, rise_++) for (int side = 0; side < 2; side++) output[i * 2 + side] *= static_cast<float>(rise_) / kFade;
+        if (down_.load(std::memory_order_relaxed)) {
+            const int32_t n = std::min(frames, kFade);
+            for (int32_t i = 1; i <= n; i++) for (int side = 0; side < 2; side++) output[(frames - i) * 2 + side] *= static_cast<float>(i - 1) / n;
+            gone_.store(true);
+        }
         if ((played_ += frames) >= 10 * kRate) { played_ = 0; g_out.turn(); g_in.turn(); before_zero_ = now_zero_; now_zero_ = INT64_MAX; }
         if (have_input) watch(stream, begin, frames);
         if (phase_ == Phase::Listen) steady.store(true);
@@ -692,6 +709,7 @@ private:
     double own_ = -1; // only `latency` and `own`
     std::atomic<int64_t> told_{INT64_MIN}; // the phone says: frame 0 of the microphone was heard at this time (ns). INT64_MIN = it does not say it
     std::atomic<int32_t> early_{-1}; // so many ms from the microphone to the app, says the phone. -1 = its times are not good
+    std::atomic<bool> down_{false}, gone_{false}; // `soften`: the song goes to silence, and it is there
     std::atomic<int32_t> load_{0}; // the slowest block of the last window, in percent of its length
     // Only the callback uses the rest.
     Phase phase_ = Phase::Drain;
@@ -727,6 +745,7 @@ private:
     int64_t caught_ = 0; // frames since then
     float last_[2] = {}; // the last sample of the song
     int32_t fade_ = 0;   // frames until it is silent
+    int32_t rise_ = g_rise.load() ? 0 : kFade; // frames since the song began to come up
     bool away_ = false;  // the song went on without a sound
     float before_[2] = {}; // the last sample before a jump
     int32_t under_ = 0;  // frames until it is silent
@@ -804,6 +823,7 @@ STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic, jint way,
         std::lock_guard<std::mutex> hold(g_lock);
         g_duplex = duplex;
     }
+    g_rise.store(false);
     // A command that comes next must find a steady stream. When nothing comes in 2 s, the next way gets its turn.
     // A stream that runs gets up to 5 s: Bluetooth has long blocks, and the start needs about 55 of them.
     for (int i = 0; i < 500 && !duplex->steady.load() && !duplex->dead.load(); i++) {
@@ -816,6 +836,12 @@ STUDIO(jstring, open)(JNIEnv *env, jclass, jlong handle, jboolean mic, jint way,
         return env->NewStringUTF(reason);
     }
     return nullptr;
+}
+/// Before the song that plays gets another stream. `rest`: the one behind another app.
+STUDIO(void, soft)(JNIEnv *, jclass, jboolean rest) {
+    if (auto duplex = current()) duplex->soften();
+    g_rise.store(true);
+    g_rest.store(rest);
 }
 STUDIO(void, taking)(JNIEnv *, jclass, jboolean on) {
     if (on) if (auto duplex = current()) duplex->look();
