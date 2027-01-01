@@ -99,6 +99,10 @@ await check('a finger pulls the end of the cycle over the line', async () => {
   song({ cycle: true, cycleFrom: 0, cycleTo: 4 }); await wait(60); await go(); run(1); const to = clock.get() + .01; project.set({ cycleTo: to / 2 }); run(.05); is.ok(core.pos > to); core.cycle = [0, to]
   run(3); is.ok(Math.abs(clock.get() - core.pos) < .05, `${clock.get()}, not ${core.pos}`)
 })
+await check('the end of the cycle goes away from the line, and the core still went round at the old end', async () => {
+  song({ cycle: true, cycleFrom: 1, cycleTo: 2 }); await wait(60); const begins = await go(); run(3.99 - begins(time)); project.set({ cycleTo: 2.5 }); run(.05); is.ok(core.pos < 2.1); core.cycle = [2, 5]
+  const rows = run(1); is.ok(rows.every(r => r.song < 4.2), `the line was at ${Math.max(...rows.map(r => r.song))}`); is.ok(Math.abs(clock.get() - core.pos) < .05, `${clock.get()}, not ${core.pos}`)
+})
 for (const to of [20, 2.2, 3.3, 3.9]) await check(`a seek to ${to} s while it plays`, async () => {
   song(); core.jitter = 20; await go(); even(run(1.5), 2); seek(to); await wait(); const t0 = time, rows = run(3); is.ok(Math.abs(rows[0].song - to) < .02, `it begins at ${rows[0].song}`)
   even(rows, 4); const b = behind(rows.slice(-60), t => to + (t - t0) / 1000); is.ok(Math.abs(b - 12) < 30, `${b.toFixed(1)} ms behind`)

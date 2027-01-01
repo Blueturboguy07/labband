@@ -39,8 +39,9 @@ export class Line {
     }
     return this.at
   }
-  /** The phone says: the song is at `at`. */
-  hear(at: number, now: number, loop: Loop) {
+  /** The phone says: the song is at `said`. `at`: the same, in the round of the line. */
+  hear(said: number, now: number, loop: Loop) {
+    let at = said
     const here = this.at + (now - this.when) / 1000, fresh = now - this.came >= BURST
     this.came = now
     // The sound is behind the end: it missed the end (the person pulled it over the line, or Play began there) and goes on without a cycle.
@@ -48,7 +49,7 @@ export class Line {
     // Near the end of the cycle the line and the sound are in different rounds for a moment.
     if (loop && !past && this.at < loop[1] && at >= loop[0] && here >= loop[0]) { const long = Math.max(.01, loop[1] - loop[0]); at += long * Math.round((here - at) / long) }
     if (past || Math.abs(at - here) > FAR) {
-      if (this.far && fresh) return this.set(at, now)
+      if (this.far && fresh) return this.set(said, now)
       this.far = true
       return
     }
