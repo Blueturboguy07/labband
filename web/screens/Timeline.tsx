@@ -16,7 +16,8 @@ import { EDGE, bandEnd, edgeWay } from '../rules'
 export const colorVar = (t: Pick<Track, 'color'> & { frozen?: boolean }, off = false) => ({ '--c': off ? `var(--mute-${t.color})` : t.frozen ? 'var(--frozen)' : `var(--track-${t.color})` }) as CSSProperties
 export const PPS = 40 // pixels per second at zoom 1 and 120 BPM. A beat has the same width at every tempo.
 export const usePps = () => PPS / 120 * project.use(p => p.tempo) * ui.use(u => u.zoom)
-const sharp = (x: number) => Math.round(x * devicePixelRatio) / devicePixelRatio
+/** On a whole point of the screen. Between two points all lines and letters get soft, in each picture in another way. */
+export const sharp = (x: number) => Math.round(x * devicePixelRatio) / devicePixelRatio
 
 /** Moves an element with the song. `ruler` does not go below zero in a count-in. */
 export function useSong(ref: RefObject<HTMLElement | null>, pps: number, ruler = false) {

@@ -3,6 +3,7 @@ import { fileName, type Format } from './formats'
 import { engine, levels, source, type Clip, type Look, type Print, type Sound, type Take } from './engine'
 import { barSeconds, clock, endTake, lastTake, project, ui, type Project, type Track, type Transport } from './store'
 import { lineAfter } from './rules'
+import { Line, type Loop } from './line'
 import { patternHits } from './midi'
 import { specOf } from './spec'
 import { flush } from './keep'
@@ -45,9 +46,8 @@ class Phone implements Sound {
   private sending: Promise<void> | null = null
   private timer = 0
   private frame = 0
-  /** Song time and the moment when it was true. The screen counts on between the reports. */
-  private base = 0
-  private since = 0
+  /** The screen counts on between the reports. */
+  private line = new Line()
   private moving = false
   private counting = false
   /** Reports from before this moment can still show the old state. */
@@ -94,19 +94,17 @@ class Phone implements Sound {
   }
 
   // ---- transport ----
-  private go(at: number) { this.base = at; this.since = performance.now(); this.trust = this.since + 250; this.moving = true; cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(this.tick) }
+  private go(at: number) { const now = performance.now(); this.line.set(at, now); this.trust = now + 250; this.moving = true; cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(this.tick) }
   /** Levels that nobody heard yet: when, left, right. */
   private loud: [number, Live][] = []
   private halt() { this.moving = false; cancelAnimationFrame(this.frame); this.loud = []; levels.left = levels.right = 0; levels.tones = levels.bars = levels.cut = null }
-  private now() { return this.base + (performance.now() - this.since) / 1000 }
-  private place(when: number) {
-    const p = source(), bar = p.beats * (60 / p.tempo) * (4 / p.note), end = p.cycleTo * bar, t = this.base + (when - this.since) / 1000
-    // The cycle goes around between two reports too.
-    return p.cycle && !this.counting && this.base < end && t >= end ? p.cycleFrom * bar + (t - end) % Math.max(.01, end - p.cycleFrom * bar) : t
-  }
-  private tick = () => {
+  /** The cycle goes around between two reports too. */
+  private cycle(): Loop { const p = source(), bar = barSeconds(p); return p.cycle && !this.counting ? [p.cycleFrom * bar, p.cycleTo * bar] : null }
+  private place(when: number) { return this.line.place(when, this.cycle()) }
+  /** `now`: the time of this picture. The page comes to it some ms later, each time another number, and the steps were not even. */
+  private tick = (now = performance.now()) => {
     if (!this.moving) return
-    engine.tell().time(this.place(performance.now()))
+    engine.tell().time(this.line.go(now, this.cycle()))
     this.frame = requestAnimationFrame(this.tick)
   }
   /** The core is ahead of the loudspeaker. */
@@ -152,7 +150,7 @@ class Phone implements Sound {
     if (Math.abs(this.scale - 1) < 1e-9) this.scale = 1 // + and then Undo
     if (this.aim !== null) this.aim *= k
     if (this.due) this.due.at *= k
-    if (this.moving) { this.base = this.now() * k; this.since = performance.now(); this.trust = this.since + 250 }
+    if (this.moving) { const now = performance.now(); this.line.set(this.place(now) * k, now); this.trust = now + 250 }
   }
   private aim: number | null = null
   private seeking = false
@@ -160,7 +158,7 @@ class Phone implements Sound {
   seek(at: number) {
     this.aim = at
     if (this.due) this.due.at = at
-    if (this.moving) { this.base = at; this.since = performance.now(); this.trust = this.since + 250 }
+    if (this.moving) { const now = performance.now(); this.line.set(at, now); this.trust = now + 250 }
     if (this.seeking) return
     this.seeking = true
     // A place counts in the newest song.
@@ -408,13 +406,10 @@ class Phone implements Sound {
     Object.assign(ear, l.tuner)
     if (!this.moving) return
     // Until the core has the new speed, it counts in the old time.
-    if (this.late || this.scale !== 1 || now < this.trust && !(l.playing && Math.abs(l.position - this.now()) < .3)) return
+    if (this.late || this.scale !== 1 || now < this.trust && !(l.playing && Math.abs(l.position - this.place(now)) < .3)) return
     if (!l.playing) return engine.tell().stopped()
     this.trust = Math.min(this.trust, now)
-    // Small differences are the jitter of the reports: take them over slowly. Large ones are jumps.
-    const off = l.position - this.now()
-    this.base = Math.abs(off) > .08 ? l.position : this.now() + off * .1
-    this.since = now
+    this.line.hear(l.position, now, this.cycle())
     if (this.counting && l.counting <= 0) { this.counting = false; engine.tell().recording() }
     if (project.get().transport !== 'recording' || this.counting) return
     if (l.rounds !== this.rounds) { this.rounds = l.rounds; levels.round = Math.max(1, levels.take.length); const p = project.get(), bar = barSeconds(p); levels.since = p.cycleTo * bar - lastTake.start + (l.rounds - 1) * (p.cycleTo - p.cycleFrom) * bar }
