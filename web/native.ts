@@ -426,7 +426,8 @@ class Phone implements Sound {
     if (!this.moving) return
     // Until the core has the new speed, it counts in the old time.
     if (this.late || this.scale !== 1 || now < this.trust && !(l.playing && Math.abs(l.position - this.place(now)) < .3)) return
-    if (!l.playing) return engine.tell().stopped()
+    // The line stands here too: a tool does not say Stop after it, and its line ran on in the Studio.
+    if (!l.playing) { this.halt(); return engine.tell().stopped() }
     this.trust = Math.min(this.trust, now)
     this.line.hear(l.position, now, this.cycle())
     if (this.counting && l.counting <= 0) { this.counting = false; engine.tell().recording() }
