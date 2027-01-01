@@ -273,8 +273,7 @@ impl Strip {
     pub fn delay(&self) -> i64 { self.pitch.as_ref().map_or(0, |p| p.delay()) }
     /// Takes over the settings of the plan.
     pub fn follow(&mut self, t: &Track) {
-        // The notes can be new, and with them the place of the wheels.
-        self.voices.due = i64::MIN;
+        self.voices.edited();
         if let (Some(p), Some(set)) = (&mut self.pitch, &t.tune) { if self.tune != t.tune { p.set(set); self.tune = t.tune } }
         for (k, (s, (v, on))) in self.slots.iter_mut().zip(&t.fx).enumerate() { s.follow(v, *on, of(&t.lines, k)) }
     }
@@ -420,10 +419,9 @@ impl Track {
         self.pieces.iter().any(|q| q.at < end && q.at + q.len > end - WARMUP || last < end && q.at < last && q.at + q.len > last - WARMUP)
     }
     /// The notes of `m` samples from the place `p` on start, `i` samples into this block.
-    fn start(&self, v: &mut Voices, i: usize, p: i64, m: usize) {
+    fn start(&self, v: &mut Voices, i: usize, p: i64, m: usize, live: bool) {
         let first = self.hits.partition_point(|h| h.at < p);
-        if v.due != p { v.chase(&self.hits[..first]) }
-        v.due = p + m as i64;
+        v.follow(&self.sound, &self.hits[..first], p, m as i64, i, live);
         for h in self.hits[first..].iter().take_while(|h| h.at < p + m as i64) { v.on(&self.sound, h.note, h.vel, i + (h.at - p) as usize, h.len, false) }
     }
     /// `render` for a block that is left out: its notes start, and all notes go on. This makes no sound, so it costs almost nothing.
@@ -433,7 +431,7 @@ impl Track {
         while now.play && !mute && i < n {
             let (at, left) = turn(now.pos, p, now.cycle);
             let m = left.min((n - i) as i64) as usize;
-            self.start(&mut s.voices, i, at, m);
+            self.start(&mut s.voices, i, at, m, now.live);
             i += m; p = at + m as i64;
         }
         s.voices.skip(&self.sound, n);
@@ -480,7 +478,7 @@ impl Track {
                 (p, m) = (at, m.min(left.min(n as i64) as usize));
                 let here = (g > 0.0 || s.feed > 0.0).then_some(p);
                 self.play(s, here, now.live, &mut l[i..i + m], &mut r[i..i + m]);
-                self.start(&mut s.voices, i, p, m);
+                self.start(&mut s.voices, i, p, m, now.live);
                 i += m; p += m as i64;
             }
         } else {
