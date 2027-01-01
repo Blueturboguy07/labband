@@ -98,8 +98,8 @@ class Phone implements Sound {
   /** Levels that nobody heard yet: when, left, right. */
   private loud: [number, Live][] = []
   private halt() { this.moving = false; cancelAnimationFrame(this.frame); this.loud = []; levels.left = levels.right = 0; levels.tones = levels.bars = levels.cut = null }
-  /** The cycle goes around between two reports too. */
-  private cycle(): Loop { const p = source(), bar = barSeconds(p); return p.cycle && !this.counting ? [p.cycleFrom * bar, p.cycleTo * bar] : null }
+  /** The cycle goes around between two reports too. The core counts in samples (21 µs): a song that begins less than half of one before the end is at the end, and goes on. */
+  private cycle(): Loop { const p = source(), bar = barSeconds(p); return p.cycle && !this.counting ? [p.cycleFrom * bar, p.cycleTo * bar - 1e-5] : null }
   private place(when: number) { return this.line.place(when, this.cycle()) }
   /** `now`: the time of this picture. The page comes to it some ms later, each time another number, and the steps were not even. */
   private tick = (now = performance.now()) => {
