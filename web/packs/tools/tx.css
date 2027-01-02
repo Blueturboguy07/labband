@@ -77,6 +77,12 @@
 @media (max-height: 780px) { .tx-free { display: none; } .tx-card { top: calc(150px + var(--short)) !important; height: calc(619px - var(--short)) !important; } }
 .tx-find { position: absolute; border: 0; outline: 0; padding: 0; background: none; color: var(--light-text); font: 450 16px/22px 'Albert Sans', system-ui, sans-serif; } .tx-find::placeholder { color: var(--muted); opacity: 1; }
 
+/* Metronome. In a low window (a small phone, a tablet on its side) the dial goes up and gets smaller, so that Start stays in sight. */
+.mt { --less: max(0px, var(--short) - 32px); --dial: calc(369px - min(84px, var(--less))); --d: clamp(120px, 708px - var(--less) - var(--dial), 260px); }
+.mt-dial { position: absolute; left: calc(50% - var(--d) / 2); top: var(--dial); width: var(--d); height: var(--d); touch-action: none; }
+.mt-tap { position: absolute; left: calc(50% - var(--d) * .231); top: calc(var(--dial) + var(--d) * .269); width: calc(var(--d) * .462); height: calc(var(--d) * .462); border-radius: 50%; flex-direction: column; }
+.tx-screen .mt-tap .t { font-size: calc(var(--d) * .185); line-height: 1; font-weight: 600; } .mt-tap small { margin-top: 4px; font-size: 14px; line-height: 19px; font-weight: 480; }
+
 /* Tuner on a phone on its side */
 .tn-page, .tn-page > div, .tn-set { display: contents; }
 .wide .tx-screen.tn { top: -24px; bottom: 0; }

@@ -1,5 +1,6 @@
 // Which page may turn with the phone. BandLab turns on every page. LabBand turns on the pages that have a layout for a phone on its side.
 // All other pages hold the phone upright (web/wide.ts tells the phone), so nobody can reach a page that loses its controls.
+// A tablet on its side is as high as a phone: there the other pages turn too, and keep their upright layout (report fb325113).
 
 /** The pages that may turn. A new layout is ready: add its name here, that is all.
  *  Names: a screen ('studio'), a slot ('save'), a part of a slot ('save/form'), a sheet ('sheet/new'), or the name that a page gives to `usePage`.
@@ -30,3 +31,10 @@ export function pagesOf(u: Open) {
 }
 /** One open page without a wide layout is enough to hold the phone upright. So a tool on top decides, and a sheet over an upright page does not turn it. */
 export const mayTurn = (u: Open) => pagesOf(u).every(p => TURNS.has(p))
+/** On a tablet the Tuner that was opened from Create has its layout for the side too: it covers the page below. */
+export const tabletFits = (u: Open) => mayTurn(u.slot === 'tuner' ? { ...u, screen: 'studio' } : u)
+/** These pages are upright on a tablet too: Video Mix films upright. */
+const UPRIGHT = new Set(['videoMix'])
+export const tabletTurns = (u: Open) => !pagesOf(u).some(p => UPRIGHT.has(p))
+/** Android calls it a tablet from 600 dp on the short side. A tablet of Apple shows LabBand as a phone. */
+export const isTablet = (width: number, height: number, ios: boolean) => !ios && Math.min(width, height) >= 600

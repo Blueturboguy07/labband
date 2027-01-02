@@ -2,8 +2,8 @@
 // In CSS: `.wide` on .app. In a component: useWide(). The phone itself turns or stays upright through the plugin (`turn`).
 import { useEffect, useRef } from 'react'
 import { makeStore } from './store'
-import { isPhone, plugin } from './studio'
-import { mayTurn, type Open } from './turns'
+import { isIphone, isPhone, plugin } from './studio'
+import { isTablet, mayTurn, tabletFits, tabletTurns, type Open } from './turns'
 
 /** `side`: the window is wider than high and wide enough for the lowest bar, whatever is open. `width`: width of the window in px. `low`: the keyboard of a phone on its side takes most of the height. */
 export const view = makeStore({ wide: false, side: false, low: false, width: window.innerWidth })
@@ -23,10 +23,10 @@ export function addPage(name: string) {
   more.push(name); look()
   return () => { more.splice(more.indexOf(name), 1); look() }
 }
-/** Runs when the phone turns. */
+/** Runs when the phone turns, also on a page that keeps its upright layout (a tablet). */
 export function useTurned(run: () => void) {
-  const wide = useWide(), was = useRef(wide)
-  useEffect(() => { if (was.current !== wide) { was.current = wide; run() } }, [wide])
+  const side = view.use(v => v.side), was = useRef(side)
+  useEffect(() => { if (was.current !== side) { was.current = side; run() } }, [side])
 }
 
 /** The Splitter works. The screen stays on until the work ends, and not for the whole time that the page is open. */
@@ -70,9 +70,10 @@ export function watchTurn(open: () => Open, stores: { on: (f: () => void) => unk
     look()
   }
   look = () => {
-    const pages = open()
-    free = mayTurn({ ...pages, more })
-    const now = view.get(), wide = side && free, low = wide && page.clientHeight - keys < LOW
+    const pages = open(), all = { ...pages, more }, tablet = isTablet(screen.width, screen.height, isIphone), fits = tablet ? tabletFits(all) : mayTurn(all)
+    // A phone that folds open gets another screen, so this asks each time.
+    free = fits || tablet && tabletTurns(all)
+    const now = view.get(), wide = side && fits, low = wide && page.clientHeight - keys < LOW
     if (now.width !== width || now.side !== side || now.wide !== wide || now.low !== low) view.set({ width, side, wide, low })
     // The screen of the phone does not go off in the Studio, like BandLab: a screen that goes off ends a take. Also in Video Mix, in an exercise of VoiceTrainer and while the Splitter works: an iPhone stops its work when the screen is off.
     awake = pages.screen === 'studio' || pages.slot === 'videoMix' || pages.slot === 'voiceTrainer' || more.includes(SPLITTING)

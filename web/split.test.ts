@@ -55,7 +55,7 @@ is.equal(await takeApart('c', { from: 0, to: 30 }, 0, (w: { step: number }) => {
 await new Promise(r => setTimeout(r, 20))
 is.ok(asked.includes('clip.dropfile-4-Vocals,file-4-Others'), 'no files stay')
 // The screen stays on while a split runs, and not for the whole time that its page is open.
-Object.assign(globalThis, { ResizeObserver: class { observe() {} }, innerWidth: 360 }); Object.assign(document, { documentElement: { clientWidth: 360, clientHeight: 740 } })
+Object.assign(globalThis, { ResizeObserver: class { observe() {} }, innerWidth: 360, screen: { width: 360, height: 740 } }); Object.assign(document, { documentElement: { clientWidth: 360, clientHeight: 740 } })
 const turned = async () => { await new Promise(r => setTimeout(r, 10)); return awake }
 watchTurn(() => ({ screen: 'create', slot: 'splitter', trackView: null, sheet: null }), [])
 is.equal(await turned(), false, 'the page is open')

@@ -160,25 +160,23 @@ export function Metronome({ close }: SlotProps) {
     </>
   }
   const angle = 118 + (s.bpm - 120)
-  return <div className="tx-screen">
+  return <div className="tx-screen mt">
     <Head title="Metronome" onBack={close} />
     <B x={350} y={28} label="Sound" run={() => tx.set({ menu: 'sounds' })}><Ic n="snare" /></B>
     {Array.from({ length: s.beats }, (_, i) => { const on = i === s.beat, p = Math.min(56, 370 / s.beats); return <i key={i} style={{ position: 'absolute', top: 112, left: `calc(50% + ${(i - (s.beats - 1) / 2) * p - 22}px)`, width: Math.min(44, p - 4), height: 44, borderRadius: 22, fontStyle: 'normal', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, border: `2px solid ${on ? (s.playing ? c('tick') : c('warn')) : c('text')}`, background: on && !s.playing ? c('warn', 22) : 'none', color: on && s.playing ? c('muted') : undefined }}>{i + 1}</i> })}
     <T center x={-89} y={179} h={19} s={14}>Time Signature</T><T center x={91} y={179} h={19} s={14}>Subdivisions</T>
     <button aria-label="Time Signature" onClick={() => tx.set({ sheet: 'timesig', tip: null })} style={{ ...at(67, 207, 92, 68), background: c('surface-1'), borderRadius: 8, flexDirection: 'column', fontSize: 18, lineHeight: '22px' }}><span>{s.beats}</span><span>{s.note}</span></button>
     <button aria-label="Subdivisions" onClick={() => tx.set({ sheet: 'sub', tip: null })} style={{ ...at(246, 207, 92, 68), background: c('surface-1'), borderRadius: 8 }}><Notes n={s.sub} s={36} /></button>
-    <svg onPointerDown={drag} style={{ position: 'absolute', left: 'calc(50% - 130px)', top: 369, touchAction: 'none' }} width="260" height="260" viewBox="-130 -130 260 260" role="slider" aria-label="Tempo" aria-valuenow={s.bpm}>
+    <svg onPointerDown={drag} className="mt-dial" viewBox="-130 -130 260 260" role="slider" aria-label="Tempo" aria-valuenow={s.bpm}>
       <circle r="130" fill={c('surface-1', 60)} />
       {Array.from({ length: 72 }, (_, i) => <line key={i} x1="0" y1="-118" x2="0" y2="-90" stroke={c('line-strong')} strokeWidth="2" transform={`rotate(${i * 5})`} />)}
       <line x1="0" y1="-118" x2="0" y2="-86" stroke={c('warn')} strokeWidth="2" transform={`rotate(${angle})`} />
       <circle r="74" fill={c('surface-2')} />
     </svg>
-    <button aria-label="Tap tempo" onClick={tap} style={{ position: 'absolute', left: 'calc(50% - 60px)', top: 439, width: 120, height: 120, borderRadius: 60 }} />
-    <T center y={469} h={40} s={48} w={600} style={{ pointerEvents: 'none' }}>{s.bpm}</T>
-    <T center y={521} h={19} s={14} style={{ pointerEvents: 'none' }}>TAP</T>
-    <B x={45} y={621} label="-" run={() => bpm(s.bpm - 1)}><Icon name="minus" size={32} /></B>
-    <B x={309} y={621} label="+" run={() => bpm(s.bpm + 1)}><Icon name="plus" size={32} /></B>
-    <B x={40} y={756} w={322} h={38} run={() => tx.set({ playing: !s.playing, beat: 0, live: true })} style={{ borderRadius: 19, background: c('surface-2'), color: c('warn'), gap: 8, fontSize: 16, fontWeight: 600 }}><Tri s={20} d={s.playing ? STOP : undefined} />{s.playing ? 'Stop' : 'Start'}</B>
+    <button aria-label="Tap tempo" onClick={tap} className="mt-tap"><span className="t">{s.bpm}</span><small>TAP</small></button>
+    <B x={45} y={621} label="-" style={{ top: 'calc(var(--dial) + var(--d) - 8px)' }} run={() => bpm(s.bpm - 1)}><Icon name="minus" size={32} /></B>
+    <B x={309} y={621} label="+" style={{ top: 'calc(var(--dial) + var(--d) - 8px)' }} run={() => bpm(s.bpm + 1)}><Icon name="plus" size={32} /></B>
+    <B x={40} y={756} w={322} h={38} run={() => tx.set({ playing: !s.playing, beat: 0, live: true })} style={{ top: 'calc(756px - var(--less))', borderRadius: 19, background: c('surface-2'), color: c('warn'), gap: 8, fontSize: 16, fontWeight: 600 }}><Tri s={20} d={s.playing ? STOP : undefined} />{s.playing ? 'Stop' : 'Start'}</B>
     {s.tip && <button className="tx-tip up" onClick={() => tx.set({ tip: null })} style={at(72, 291, 230)}>{s.tip}</button>}
     {s.menu === 'sounds' && <Pop x={226} y={76} w={160} right items={SOUNDS.map(([label, icon]) => ({ label, icon, on: s.sound === label, run: () => tx.set({ sound: label }) }))} />}
     {s.sheet === 'sub' && <Sheet top={550} onClose={() => tx.set({ sheet: null })}>

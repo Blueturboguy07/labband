@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore, type CSSProperties, type Rea
 import { Ask, BugButton, Fade, Pop } from '../../ui'
 import { Cover, PickCover, shareCover, useCover } from '../../screens/Crop'
 import { useBack } from '../../feel'
+import { useTurned } from '../../wide'
 import { heardEnd, ui, play, seek } from '../../store'
 import { exportItems, type Format } from '../../formats'
 import { say as told } from '../../device'
@@ -14,7 +15,7 @@ import { Account } from '../../screens/Account'
 import type { SlotProps } from '../../routes'
 import { folderOf, folders, songsOf, useFolders } from '../../folders'
 import { about, AddSongs, FolderBox, FolderPage, Line, outOf, placeOf, Tile } from './folders'
-import { at, B, Box, c, card, dark, Dots, Head, Ic, Plus, T, Tri, pc, tx, type P } from './parts'
+import { at, B, Box, c, card, dark, Dots, Head, Ic, least, Plus, T, Tri, pc, tx, type P } from './parts'
 import { locale, own, t } from '../../lang'
 
 const ME = 'linear-gradient(160deg, var(--track-6), var(--track-2) 45%, var(--track-3))'
@@ -36,6 +37,7 @@ function Files({ p, rev }: { p: Saved; rev?: string }) {
 type Item = { label: string; icon?: P; danger?: boolean; check?: boolean; run?: () => void }
 /** A light menu that opens under or above its button. */
 function Drop({ at, w, items, onClose }: { at: DOMRect; w: number; items: Item[]; onClose: () => void }) {
+  useTurned(onClose)
   const h = items.length * 48 + 8, down = at.bottom + h < window.innerHeight - 40, app = document.querySelector('.library')!.getBoundingClientRect()
   return <Pop onClose={onClose} className="tx-menu" origin={down ? 'top right' : 'bottom right'} style={{ minWidth: w, right: Math.min(app.width - w - 8, Math.max(8, app.right - at.right)), top: (down ? at.bottom : at.top - h) - app.top }}>
     {items.map(i => <button key={i.label} role="menuitem" className={i.danger ? 'danger' : ''} onClick={() => { onClose(); i.run?.() }}>
@@ -164,9 +166,9 @@ function Settings({ p, back }: { p: Saved; back: () => void }) {
 /** The play sign of a version: its song opens in the Studio and plays from the start. */
 const playSaved = (id: string, rev: string) => openSaved(id, rev).then(() => { if (ui.get().screen === 'studio') { seek(0); play() } })
 function ProjectPage({ p, open, back }: { p: Saved; open: (o: Opened) => void; back: () => void }) {
-  const cover = useCover(p), thumb = (x: number, y: number, w: number, r = 4, fill = cover) => <Box x={x} y={y} w={w} h={w} style={{ borderRadius: r, background: fill }} />
+  const cover = useCover(p), thumb = (x: number, y: number, w: number, r = 4, fill = cover) => <Box x={x} y={y} w={w} h={w} style={{ width: least(w), borderRadius: r, background: fill }} />
   const version = (y: number, r: Saved['revs'][number]) => <div key={r.id}>
-    {thumb(16, y, 48)}<B x={16} y={y} label="Play" run={() => playSaved(p.id, r.id)} style={{ color: '#fff' }}><Tri s={14} /></B>
+    {thumb(16, y, 48)}<B x={16} y={y} label="Play" run={() => playSaved(p.id, r.id)} style={{ width: least(48), color: '#fff' }}><Tri s={14} /></B>
     <T x={76} y={y} h={23}>{when(r.date)}</T><T x={76} y={y + 23} h={19} s={14} color={c('muted')}>You</T>
     <button className="abs" aria-label="View More" style={at(346, y, 48, 48)} onClick={e => open({ kind: 'version', at: box(e), id: p.id, rev: r.id })}><Dots /></button>
   </div>
@@ -175,7 +177,7 @@ function ProjectPage({ p, open, back }: { p: Saved; open: (o: Opened) => void; b
     <div className="tx-scroll" style={{ top: 80, bottom: 50 }}><div style={{ position: 'relative', top: -80, height: 325 + Math.max(1, p.revs.length - 1) * 64 }}>
       {thumb(16, 96, 88, 6)}
       <T x={120} y={111} h={23} s={18} style={{ maxWidth: 260, overflow: 'hidden' }}>{own(p.name)}</T>
-      <Box x={120} y={146} w={24} h={24} style={{ borderRadius: 12, background: ME }} /><T x={152} y={146}>You</T>
+      <Box x={120} y={146} w={24} h={24} style={{ width: least(24), borderRadius: 12, background: ME }} /><T x={152} y={146}>You</T>
       <Box x={0} y={200} w={402} h={1} style={{ background: c('muted', 30) }} />
       <T x={16} y={221} w={620}>Current Version</T>
       {version(263, p.revs[0])}
