@@ -1055,8 +1055,12 @@ impl Control {
                     let sung: f64 = notes.iter().filter(|n| n.2 >= 40).map(|n| n.1).sum();
                     let least = (c.audio.iter().fold(0.0f32, |a, s| a.max(s.abs())) * 0.1).min(0.02);
                     let loud = c.audio.chunks(4800).filter(|p| p.iter().any(|s| s.abs() > least)).count() as f64 * 0.1;
+                    // The hiss of an empty room has chance hits everywhere, but nothing in it stands out.
+                    let mut power: Vec<f32> = c.audio.chunks(480).map(|p| p.iter().map(|s| s * s).sum::<f32>() / p.len() as f32).collect();
+                    power.sort_by(f32::total_cmp);
+                    let stands = power.get(power.len() * 19 / 20).is_some_and(|top| *top > 4.0 * power[power.len() / 10] && top.sqrt() > 1e-3);
                     let most = if noise > 0.3 && wide(40, 128) <= 2 { 0.5 } else { 0.3 };
-                    let beat = drums.len() >= 3 && sung < most * loud && wide(0, 40) <= 2 && (noise > 0.25 || !notes.is_empty() && wide(0, 128) <= 1);
+                    let beat = stands && drums.len() >= 3 && sung < most * loud && wide(0, 40) <= 2 && (noise > 0.25 || !notes.is_empty() && wide(0, 128) <= 1);
                     return Ok(json!({"kind": if beat { "drums" } else { "voice" }, "notes": if beat { drums } else { notes }}));
                 }
                 if mono.iter().all(|s| s.abs() < 1e-4) { return Err("track_empty".into()) }

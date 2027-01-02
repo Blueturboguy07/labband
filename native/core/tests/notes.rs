@@ -469,3 +469,14 @@ fn a_kick_with_a_click() {
         assert!(drums && got.iter().map(|g| g.m.min(6.0)).eq(l.iter().map(|x| x.m)), "hats {hats}: {got:?}");
     }
 }
+/// A take with only the hiss of a microphone has no notes: not a beat of chance hits.
+#[test]
+fn only_hiss() {
+    let d = Desk::new("hiss");
+    for top in [6e-4f32, 3e-3, 1e-2, 0.06] {
+        let mut r = Rng(7);
+        let x: Vec<f32> = (0..480_000).map(|_| (0..6).map(|_| r.noise()).sum::<f32>() * 0.7 * top).collect();
+        let got = d.midi(whole(&d.file(&x), &x));
+        assert!(!got.0 && got.1.is_empty(), "{top}: {got:?}");
+    }
+}
