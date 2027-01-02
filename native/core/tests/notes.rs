@@ -435,3 +435,16 @@ fn a_word_with_an_m() {
     show("m", &l, &got);
     assert!(!drums && got.iter().map(|g| g.m).eq(l.iter().map(|x| x.m)), "{got:?}");
 }
+/// The soft hum of the mains is no note in the pauses of a voice.
+#[test]
+fn a_voice_over_mains_hum() {
+    let d = Desk::new("hum");
+    for mains in [50.0, 60.0] {
+        let mut l: Vec<Note> = (0..8).map(|k| n(0.6 + k as f64 * 1.2, 0.6, [57.0, 60.0, 62.0, 55.0][k % 4], 0.9)).collect();
+        let mut x = sing(&mut l, SINGER, 5);
+        for (i, s) in x.iter_mut().enumerate() { let t = i as f64 / FS * TAU * mains; *s += (t.sin() * 0.012 + (t * 3.0).sin() * 0.006) as f32 }
+        let (drums, got) = d.midi(whole(&d.file(&x), &x));
+        show("mains", &l, &got);
+        assert!(!drums && got.iter().map(|g| g.m).eq(l.iter().map(|x| x.m)), "{mains} Hz: {got:?}");
+    }
+}

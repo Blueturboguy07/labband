@@ -238,7 +238,10 @@ pub fn sung(x: &[f32]) -> Vec<Note> {
         // A short soft tone in an echo or in a breath is no note.
         if end - at < if peak < top * 0.01 { 0.1 } else { 0.045 } { continue }
         if let Some(l) = out.last_mut() { if l.0 + l.1 > at { l.1 = at - l.0 } }
-        out.push((at, end - at, key, ((((peak / top).sqrt().min(1.0) - 0.25) / 0.75).max(0.04)).sqrt(), if sung.is_empty() { key as f64 } else { sung.iter().sum::<f64>() / sung.len() as f64 }));
+        let sung = if sung.is_empty() { key as f64 } else { sung.iter().sum::<f64>() / sung.len() as f64 };
+        // The soft hum of the mains (50 or 60 Hz, or two times that) in a pause is no note.
+        if peak < top * 0.01 && [31.35, 34.51, 43.35, 46.51].iter().any(|m| (sung - m).abs() < 0.2) { continue }
+        out.push((at, end - at, key, ((((peak / top).sqrt().min(1.0) - 0.25) / 0.75).max(0.04)).sqrt(), sung));
     }
     out.retain(|n| n.1 > 0.045);
     out
