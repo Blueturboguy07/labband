@@ -1482,6 +1482,30 @@ fn another_way_of_the_sound_asks_one_time_for_a_new_test() {
 }
 
 /// Video Mix: a song becomes one sound for the track, and its sounds go away when the page closes.
+/// Report 0f462014: a piece of 5 ms with less gain, between two parts of the same sound. It is quiet, the rest stays as it was, and the cuts do not click.
+#[test]
+fn a_piece_of_five_milliseconds_gets_quiet_without_a_click() {
+    let p = Phone::new("plosive", 0, 0.0, 6.0, silent());
+    let tone = p.file(sine(220.0), 96_000, 48_000);
+    // The cuts are at a top of the wave: there a step is the largest.
+    let (a, b) = (1.0 + 1.0 / 880.0, 1.0 + 1.0 / 880.0 + 0.005);
+    let run = |parts: Value| { p.song(song_of(vec![track("v", json!({"audio": parts}))], json!({"end": 2.0}))); p.export() };
+    let part = |from: f64, to: f64, gain: f64, more: Value| { let mut x = json!({"clip": tone, "at": from, "from": from, "dur": to - from, "gain": gain}); for (k, v) in more.as_object().unwrap() { x[k] = v.clone() } x };
+    let step = |x: &[f32]| x[40_000..56_000].windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+    let (none, whole) = (json!({}), run(json!([part(0.0, 2.0, 0.0, json!({}))])));
+    let (i, j) = ((a * 48_000.0) as usize, (b * 48_000.0) as usize);
+    for gain in [-60.0, -12.0, 6.0] {
+        let x = run(json!([part(0.0, a, 0.0, none.clone()), part(a, b, gain, none.clone()), part(b, 2.0, 0.0, none.clone())]));
+        println!("{gain} dB: middle {:.1} dB, largest step {:.4}, the whole sound {:.4}", 20.0 * (rms(&x[i + 100..j - 2]) / rms(&whole[i + 100..j - 2])).log10(), step(&x), step(&whole));
+        assert!((20.0 * (rms(&x[i + 100..j - 2]) / rms(&whole[i + 100..j - 2])).log10() - gain as f32).abs() < 0.5);
+        assert!(x[..i - 1] == whole[..i - 1] && x[j + 100..90_000] == whole[j + 100..90_000], "the rest is the same sound");
+        // 2 ms from one gain to the other.
+        assert!(step(&x) < step(&whole) * 10f32.powf(gain.max(0.0) as f32 / 20.0) + 0.4 * 10f32.powf(gain.max(0.0) as f32 / 20.0) / 96.0, "a click: {}", step(&x));
+    }
+    // The own fade of one part does not end in a click of the other one.
+    for (x, y) in [(json!({"fall": 0.2}), none.clone()), (none.clone(), json!({"rise": 0.2}))] { let x = run(json!([part(0.0, a, 0.0, x), part(a, 2.0, 0.0, y)])); println!("fade: {:.4}", step(&x)); assert!(step(&x) < step(&whole) + 0.4 / 96.0, "a click: {}", step(&x)) }
+}
+
 /// Report 3aed7f46: a muted track that goes on after the others does not make the mix longer. The echoes of the others still ring out.
 #[test]
 fn a_silent_track_does_not_make_the_mix_longer() {

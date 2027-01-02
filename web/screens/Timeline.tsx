@@ -7,7 +7,7 @@ import { drag, fling, holdList, muteClick, SLOP, still } from '../feel'
 import { engine, levels, source } from '../engine'
 import { say } from '../device'
 import { grid, LINE } from '../grid'
-import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, pick, play, project, pulled, reach, regionOf, seek, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
+import { barSeconds, beatSeconds, carve, clock, edit, gesture, lastTake, loopSeconds, makeStore, pick, play, project, pulled, reach, regionOf, seek, shortest, songEnd, stop, trim, ui, useClock, withRegion, type Project, type Region, type Track } from '../store'
 import { own } from '../lang'
 import { appBox, view } from '../wide'
 import { EDGE, bandEnd, edgeWay } from '../rules'
@@ -64,7 +64,9 @@ export const release = () => {
 /** The song moves only after 20 px, so a tap on a region stays a tap. */
 const PAN = 20
 function anchor(x: number, y: number) { x0 = x; y0 = y; from = clock.get(); path = [[performance.now(), x]] }
-const zoom = () => { wider = 0; if (!zooms.get().on) zooms.set({ on: true }); ui.set({ zoom: Math.min(8, Math.max(.15, zoom0 * span() / d0)) }) }
+/** The largest zoom shows 5 ms of sound 40 px wide, so a finger can take the shortest piece. Far more than 4 million px from its start, a web view has no exact places: a song over 8 minutes gets less. */
+const zoomed = (z: number) => { const p = project.get(), most = Math.min(8000, 4e6 / Math.max(1, clock.get(), songEnd(p))) * 120 / PPS / p.tempo; return Math.min(Math.max(8, most), Math.max(.15, z)) }
+const zoom = () => { wider = 0; if (!zooms.get().on) zooms.set({ on: true }); ui.set({ zoom: zoomed(zoom0 * span() / d0) }) }
 function onMove(e: PointerEvent) {
   const f = fingers.get(e.pointerId)
   if (!f) return
@@ -134,7 +136,7 @@ export const timeline = {
     if (fingers.size === 2) { putBack(); putBack = () => {}; mode = 'pinch'; slides = false; d0 = span(); zoom0 = ui.get().zoom; still2 = true; down2 = performance.now() }
   },
   onWheel(e: React.WheelEvent) {
-    if (e.ctrlKey) ui.set({ zoom: Math.min(8, Math.max(.15, ui.get().zoom * Math.exp(-e.deltaY / 200))) })
+    if (e.ctrlKey) ui.set({ zoom: zoomed(ui.get().zoom * Math.exp(-e.deltaY / 200)) })
     else if (e.deltaX && free()) seek(clock.get() + e.deltaX / pps())
   },
 }
@@ -179,8 +181,10 @@ export function Ruler({ automation, touch = timeline }: { automation?: boolean; 
   const p = project.use(s => ({ tempo: s.tempo, beats: s.beats, note: s.note, cycle: s.cycle, cycleFrom: s.cycleFrom, cycleTo: s.cycleTo, snap: s.snap }))
   const px = usePps(), [a, b] = useWindow(px), ref = useRef<HTMLDivElement>(null), auto = ui.use(u => u.slot === 'automation')
   useSong(ref, px, true)
-  const bar = barSeconds(p) * px, beat = beatSeconds(p) * px, step = beat < LINE ? 4 : 1, parts = beat < LINE ? 0 : [8, 4, 2].find(k => beat / k >= 14) ?? 1
+  const bar = barSeconds(p) * px, beat = beatSeconds(p) * px, step = beat < LINE ? 4 : 1, parts = beat < LINE ? 0 : [512, 256, 128, 64, 32, 16, 8, 4, 2].find(k => beat / k >= 14) ?? 1
   const first = Math.max(0, Math.floor(a / bar)), count = Math.ceil((b - a) / bar) + 1
+  /** In a large zoom a bar is wider than the screen: only its lines near the screen are there. */
+  const skip = (n: number) => Math.max(0, Math.floor((a - n * bar) / beat * parts) - 1)
   return <>
     <Clock />
     {/* Android gives a touch to the nearest element that takes a tap. The empty tap keeps the low part of the ruler from going to the region under it. */}
@@ -191,7 +195,7 @@ export function Ruler({ automation, touch = timeline }: { automation?: boolean; 
         </button>
         {Array.from({ length: count }, (_, n) => first + n).map(n => <span key={n}>
           <i className={n % step ? '' : 'bar'} style={{ left: n * bar }}>{n % step === 0 && <small>{n + 1}</small>}</i>
-          {Array.from({ length: Math.max(0, p.beats * parts - 1) }, (_, k) => <i key={k} className={(k + 1) % parts ? 'part' : ''} style={{ left: n * bar + (k + 1) * beat / parts }} />)}
+          {Array.from({ length: Math.max(0, Math.min(p.beats * parts - 1, Math.ceil((b - n * bar) / beat * parts)) - skip(n)) }, (_, i) => skip(n) + i).map(k => <i key={k} className={(k + 1) % parts ? 'part' : ''} style={{ left: n * bar + (k + 1) * beat / parts }} />)}
         </span>)}
       </div>
     </div>
@@ -341,15 +345,16 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
   if (rowAt && !also.length) holdList(e.target)
   const whole = loopSeconds(p, r), last = (q: Region) => q.start + loopSeconds(p, q)
   const looped = (q: Region, t: Track, long: number): Partial<Region> => { const inside = q.pattern !== undefined ? patternSeconds(p, drums(t).patterns[q.pattern]) : q.dur; return long > inside + .001 ? { dur: inside, loop: long / barSeconds(p) } : { dur: long, loop: undefined } }
+  const leastOf = (q: Region) => Math.min(q.dur, q.clip ? Math.max(shortest(q), p.snap ? g : 0) : p.snap ? g : .1)
   /** One of many regions gets the change `by` at the same end. It stops at the next chosen region of its track. */
   const pull = (q: Region, t: Track, by: number): Region => {
-    const near = t.regions.filter(x => x !== q && (x === r || also.includes(x))), min = p.snap ? Math.min(g, q.dur) : .1
+    const near = t.regions.filter(x => x !== q && (x === r || also.includes(x))), min = leastOf(q)
     if (edge === 'end') by = Math.min(by, ...near.filter(x => x.start > q.start).map(x => Math.max(0, x.start - last(q))))
     else by = Math.max(by, ...near.filter(x => x.start < q.start).map(x => Math.min(0, last(x) - q.start)))
     if (q.pattern === undefined && !q.loop) return trim(q, edge === 'end' ? 'end' : 'start', by, min)
     return edge === 'end' ? { ...q, ...looped(q, t, Math.max(min, last(q) - q.start + by)) } : q
   }
-  const least = p.snap ? Math.min(g, r.dur) : .1, app = appBox()
+  const least = leastOf(r), app = appBox()
   let x = e.clientX, y = e.clientY, target = home, frame = 0, drawn = performance.now()
   const list = edge === 'move' && rowAt && !also.length ? document.querySelector<HTMLElement>('.lanes') : null, view = list?.getBoundingClientRect()
   // Only a finger that goes to an edge scrolls. A drag can begin there, and then goes up or down.
@@ -362,7 +367,7 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
       return edit({ tracks: withRegion(before, id, looped(r, home, long)) })
     }
     if (edge === 'stretch') {
-      const long = Math.max(r.dur / 4, Math.min(r.dur * 4, snap(r.start + r.dur + d) - r.start))
+      const long = Math.max(r.dur / 4, least, Math.min(r.dur * 4, snap(r.start + r.dur + d) - r.start))
       return edit({ tracks: withRegion(before, id, { dur: long, speed: (r.speed ?? 1) * r.dur / long }) })
     }
     if (also.length && edge !== 'move') {

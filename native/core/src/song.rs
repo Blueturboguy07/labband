@@ -8,12 +8,14 @@ use crate::synth::{Clip, Hit, Sound, Voices};
 use dsp::simple_limiter::SimpleLimiter;
 use std::sync::Arc;
 
-pub struct Piece { pub clip: Arc<Clip>, pub at: i64, pub len: i64, pub from: i64, pub gain: f32, pub rise: i64, pub fall: i64, /** The fades of the whole region, when they go over a cut of Retune: its start, its fade in, its end, its fade out. */ pub long: Option<[i64; 4]>, pub back: bool, /** The tools stretch while the sound plays. */ pub flow: Option<Box<Flow>> }
+/// 2 ms: the fade of a cut, and the way from one gain to another one.
+pub const CUT: i64 = 96;
+pub struct Piece { pub clip: Arc<Clip>, pub at: i64, pub len: i64, pub from: i64, pub gain: f32, /** The gain of the piece that goes on here. */ pub was: f32, pub rise: i64, pub fall: i64, /** The fades of the whole region, when they go over a cut of Retune: its start, its fade in, its end, its fade out. */ pub long: Option<[i64; 4]>, pub back: bool, /** The tools stretch while the sound plays. */ pub flow: Option<Box<Flow>> }
 impl Piece {
     /// The gain at its sample `x`, with the fades.
     #[inline]
     fn loud(&self, x: i64) -> f32 {
-        let mut g = self.gain;
+        let mut g = if x < CUT { self.was + (self.gain - self.was) * x as f32 / CUT as f32 } else { self.gain };
         if x < self.rise { g *= x as f32 / self.rise as f32 }
         if self.len - x <= self.fall { g *= (self.len - x) as f32 / self.fall as f32 }
         if let Some([start, rise, end, fall]) = self.long {

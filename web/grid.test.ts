@@ -6,6 +6,8 @@ for (const [wide, beats] of [[9, 4], [12.6, 4], [15.7, 1], [28.7, 1], [30.8, .5]
 // The end of a loop goes on the same grid (BandLab Android 11.39.2, Dec 30 2026): tempo, width of a bar (px of its screen), smallest step in beats.
 for (const [bpm, bar, beats] of [[120, 68, 1], [120, 195, .5], [120, 240, 1], [120, 540, .25], [90, 219, .5], [90, 365, .5]]) is.ok(Math.abs(grid(60 / bpm, 4, bar / 4 / 3 / (60 / bpm)) / (60 / bpm) - beats) < 1e-9, `loop at ${bpm}, bar ${bar} px`)
 
+// Ours goes on after the largest zoom of BandLab (report 0f462014): the lines stay 20 to 40 px apart, and at the largest zoom, 8000 px for a second, one step is under 5 ms.
+for (const [px, part] of [[320, 8], [639, 8], [640, 16], [1280, 32], [8000, 128]]) is.equal(.5 / grid(.5, 4, px), part, `${px} px for a second`)
 // The note editor: width of a beat in BandLab (Dec 30 2026) and its grid in beats, on both sides of each limit.
 for (const [wide, beats] of [[32, 1], [50.3, 1], [51.3, .5], [84.7, .5], [85.7, .25], [128, .25], [189.7, .25], [192.3, .125], [256, .125]]) is.equal(noteGrid(wide), beats, `notes, beat ${wide} px`)
 

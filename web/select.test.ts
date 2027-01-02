@@ -76,12 +76,25 @@ undo(); is.deepEqual([all().length, picked()], [6, ['b', 'a', 'far', 'n', 'p']],
 redo(); is.deepEqual([all().length, sel().length], [9, 5])
 // Where the button shows: in one of the regions is enough, a drum pattern alone never.
 three(); const can2 = (id: string, at: number) => cuts(project.get(), all().find((r: any) => r.id === id), at)
-is.deepEqual([can2('a', 5), can2('b', 1), can2('a', .02), can2('p', 4)], [true, false, false, false])
+is.deepEqual([can2('a', 5), can2('b', 1), can2('a', .004), can2('p', 4)], [true, false, false, false])
 // A loop of 4.5 s that sounds two times: a cut in the first round gives three parts, one in the last round two.
 const loop = (at: number) => { project.set({ tracks: [track('v', 'voice', [cut('l', 0, 4.5, { loop: 4.5 })])], past: [], future: [] }); pick(['l']); sliceRegions(['l'], at); return [all().map((r: any) => [+r.start.toFixed(3), +r.dur.toFixed(3), +(r.offset).toFixed(3), +(r.loop ?? 0).toFixed(3)]), sel().map((x: any) => x[1])] }
 is.deepEqual(loop(2), [[[0, 2, 1, 0], [2, 2.5, 3, 0], [4.5, 4.5, 1, 0]], [2, 4.5]])
 is.deepEqual(loop(6.5), [[[0, 4.5, 1, 3.25], [6.5, 2.5, 3, 0]], [6.5]])
-is.deepEqual(loop(4.48), [[[0, 4.5, 1, 0], [4.5, 4.5, 1, 0]], [4.5]], 'no gap next to the seam')
+is.deepEqual(loop(4.497), [[[0, 4.5, 1, 0], [4.5, 4.5, 1, 0]], [4.5]], 'no gap next to the seam')
+// Report 0f462014: a plosive (5 to 40 ms) out of a long take. Two cuts 5 ms apart, and the gain of the middle part. The sound stays complete.
+const ms = (x: number) => Math.round(x * 1e4) / 10, { pieces } = await vite.ssrLoadModule('/spec.ts'), rows = () => all().map((r: any) => [ms(r.start), ms(r.dur), ms(r.offset), r.gain ?? 0])
+const take = (...more: unknown[]) => { project.set({ tempo: 120, tracks: [track('v', 'voice', [cut('a', 0, 8), ...more])], past: [], future: [] }); pick(['a']) }
+take(); sliceRegions(picked(), 2); sliceRegions(picked(), 2.0052); const [, pop] = all(); store.editRegion(pop.id, { gain: -18 })
+is.deepEqual(rows(), [[0, 2000, 1000, 0], [2000, 5.2, 3000, -18], [2005.2, 5994.8, 3005.2, 0]])
+is.deepEqual(all().flatMap((r: any) => pieces(project.get(), r)).map((x: any) => [ms(x.at), ms(x.dur), ms(x.from), x.gain]), [[0, 2000, 1000, 0], [2000, 5.2, 3000, -18], [2005.2, 5994.8, 3005.2, 0]], 'the core plays the short piece')
+is.equal(ms(store.trim(pop, 'end', -1, store.shortest(pop)).dur), 5, 'an end of it stops at 5 ms')
+// A short piece that moves over the next one takes only what it covers. The small rest of a long region still goes away.
+const over = (own: unknown, from: number, to: number) => store.carve([own], from, to).map((r: any) => [ms(r.start), ms(r.dur)])
+is.deepEqual([over(cut('q', 2, .03), 1.99, 2.01), over(cut('q', 2, 4), 1.9, 5.97)], [[[2010, 20]], []])
+// A very short loop "until next" does not get more copies than a region of 50 ms in the longest song.
+project.set({ tracks: [track('v', 'voice', [cut('l', 0, .005, { loop: -1 })])] }); is.equal(store.loopSeconds(project.get(), all()[0]), 90)
+project.set({ tracks: [track('v', 'voice', [cut('l', 0, .05, { loop: -1 })])] }); is.equal(store.loopSeconds(project.get(), all()[0]), 900)
 await vite.close()
 console.log('selection ok')
 process.exit(0)

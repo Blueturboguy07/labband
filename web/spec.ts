@@ -77,8 +77,8 @@ export function pieces(p: Project, r: Region) {
     const dur = Math.min(r.dur, whole - at)
     // A take can begin after the start of the region or end before its end: the rest is silent.
     const low = r.reversed ? off + (r.dur - dur) * speed : off, a = Math.max(0, -low), b = Math.max(0, low + dur * speed - (r.takes ? r.len ?? Infinity : Infinity))
-    if (r.dur < .01) break
-    if (a + b >= dur * speed - .01) continue
+    if (r.dur < .001) break
+    if (a + b >= dur * speed - .001) continue
     const one = { clip: r.clip, at: r.start + at + (r.shift ?? 0) / 1000 + (r.reversed ? b : a) / speed, dur: dur - (a + b) / speed, from: low + a, speed, semis: r.transpose ?? 0, gain: r.gain ?? 0, rise: r.fadeIn ?? 0, fall: dur < r.dur ? 0 : r.fadeOut ?? 0, back: !!r.reversed, quiet: !!r.denoised, ...edge }
     const tunes = r.tunes?.filter(t => t[2])
     out.push(...tunes?.length ? tuned(one, tunes) : [one])

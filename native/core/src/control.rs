@@ -4,7 +4,7 @@ use crate::bits::CHUNK;
 use crate::fx::{make, Vals, VALS};
 use crate::pitch::{algo, mask, style, Tune};
 use crate::print::{self, Print};
-use crate::song::{Auto, Master, Now, Piece, Plan, Slot, Strip, Swap, Track};
+use crate::song::{Auto, CUT, Master, Now, Piece, Plan, Slot, Strip, Swap, Track};
 use crate::sampler::{self, Inst, Source, State, REAL};
 use crate::synth::{dialed, drum, patch, real, Clip, Hit, Pad, Sound, Tint, DRUMS};
 use crate::apart::{Job, Order, NETS};
@@ -728,7 +728,7 @@ impl Control {
             }
             let sound = self.sound(&t["sound"]);
             let mut pieces: Vec<Piece> = vec![];
-            let mut ends: Vec<(i64, i64, String)> = vec![];
+            let mut ends: Vec<(i64, i64, String, bool)> = vec![];
             for a in list(&t["audio"]) {
                 let name = a["clip"].as_str().unwrap_or("");
                 let (speed, semis) = (or(a, "speed", 1.0), or(a, "semis", 0.0));
@@ -739,7 +739,8 @@ impl Control {
                 let (at, len) = (samples(or(a, "at", 0.0)), samples(or(a, "dur", 0.0)));
                 let flow = live.then(|| Box::new(clip::Flow::new(speed.clamp(0.1, 10.0), semis)));
                 let frames = if live { (c.frames() as f64 / speed.clamp(0.1, 10.0)) as i64 } else { c.frames() as i64 };
-                let mut p = Piece { clip: c.clone(), at, len, from, gain: 10f32.powf(or(a, "gain", 0.0) as f32 / 20.0), rise: samples(or(a, "rise", 0.0)), fall: samples(or(a, "fall", 0.0)), long: a["long"].as_array().map(|l| [0, 1, 2, 3].map(|i| samples(l.get(i).and_then(Value::as_f64).unwrap_or(0.0)))), back, flow };
+                let gain = 10f32.powf(or(a, "gain", 0.0) as f32 / 20.0);
+                let mut p = Piece { clip: c.clone(), at, len, from, gain, was: gain, rise: samples(or(a, "rise", 0.0)), fall: samples(or(a, "fall", 0.0)), long: a["long"].as_array().map(|l| [0, 1, 2, 3].map(|i| samples(l.get(i).and_then(Value::as_f64).unwrap_or(0.0)))), back, flow };
                 // A cut in the middle of a sound gets a very short fade, but not where the next part goes on.
                 let id = format!("{name}\n{speed}\n{semis}\n{back}\n{:p}", Arc::as_ptr(&c));
                 // A merged region goes on where its first and its last part went on: `head` and `tail` are these parts.
@@ -747,12 +748,13 @@ impl Control {
                 let mut edge = |key: &str, here: bool| if plain && here && a[key].is_object() { self.edge(&a[key]) } else { None };
                 let (head, tail) = (edge("head", from == 0), edge("tail", from + len >= frames));
                 let (start, sign) = head.as_ref().map_or((from, &id), |(f, _, k)| (*f, k));
-                let joined = ends.iter().rposition(|(e, f, k)| (e - at).abs() <= 2 && (f - start).abs() <= 4 && k == sign && !back);
-                if let Some(j) = joined { if pieces[j].fall == 96 { pieces[j].fall = 0 } } else if from > 0 || back { p.rise = p.rise.max(96) }
+                let joined = ends.iter().rposition(|(e, f, k, _)| (e - at).abs() <= 2 && (f - start).abs() <= 4 && k == sign && !back);
+                // Two parts with another gain go from one to the other. A merged region has its old gain in its sound. Where one of them has a fade of its own, the sound goes to zero, so the other one gets its short fade.
+                if let Some(j) = joined { if p.rise == 0 && pieces[j].fall <= CUT { pieces[j].fall = 0; if head.is_none() && !ends[j].3 { p.was = pieces[j].gain } } else { p.rise = p.rise.max(CUT) } } else if from > 0 || back { p.rise = p.rise.max(CUT) }
                 // A file that plays to its own end stays as it is.
                 let whole = name.starts_with("file-") && !back && from + len >= frames;
-                p.fall = p.fall.max(if whole { 0 } else { 96 }).min(len);
-                ends.push(tail.map_or((at + len, from + len, id), |(_, to, k)| (at + len, to, k)));
+                p.fall = p.fall.max(if whole { 0 } else { CUT }).min(len);
+                ends.push(tail.map_or((at + len, from + len, id, false), |(_, to, k)| (at + len, to, k, true)));
                 pieces.push(p);
             }
             let pitch = &t["pitch"];
