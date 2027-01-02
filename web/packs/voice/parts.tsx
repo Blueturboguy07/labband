@@ -101,7 +101,7 @@ export function Mark({ m, style, bare }: { m: Moving; style?: CSSProperties; /**
 }
 function Asked({ m }: { m: Moving }) {
   useBack(() => m.ask(false))
-  return <button className="vx-ask" onClick={e => { e.stopPropagation(); const id = m.track ?? current()?.id; if (id) project.set({ selectedTrack: id }); ui.set({ slot: 'automation', panel: `lane:${m.lane}`, trackView: null, mini: false, mixer: false, screen: 'studio' }) }}><span className="vx-t">Open Automation</span></button>
+  return <button className="vx-ask" onClick={e => { e.stopPropagation(); const id = m.track ?? current()?.id; if (id) project.set({ selectedTrack: id }); ui.set({ slot: 'automation', panel: `lane:${m.lane}`, trackView: null, mini: false, screen: 'studio' }) }}><span className="vx-t">Open Automation</span></button>
 }
 /** Name, value box and slider of one setting. A tap on the value opens the number dialog, a tap on "beat" changes the unit. */
 export function Setting({ of, p, title, value, start = p.d, onChange, onUnit, info, dim, extra, left, moving }: { moving?: Moving; /** The effect of this setting: two effects can have a setting with the same name. */ of: number; p: Param; title?: ReactNode; value: number; /** A double tap on the slider goes back to this. */ start?: number; onChange: (n: number) => void; onUnit?: () => void; info?: string; dim?: boolean; extra?: ReactNode; left?: ReactNode }) {
