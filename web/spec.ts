@@ -85,6 +85,11 @@ export function pieces(p: Project, r: Region) {
   }
   return out
 }
+/** The song as a file that ends at `end`. A loop "until next" with nothing after it goes on to minute 15, and nothing else in the song does: in a file it ends there too. */
+export function ended(p: Project, end: number): Project {
+  const far = (r: Region) => !!r.loop && r.loop < 0 && r.start + loopSeconds(p, r) > end + .001
+  return p.tracks.some(t => t.regions.some(far)) ? { ...p, tracks: p.tracks.map(t => t.regions.some(far) ? { ...t, regions: t.regions.map(r => far(r) ? { ...r, loop: Math.max(r.dur, end - r.start) / barSeconds(p) } : r) } : t) } : p
+}
 // A drag changes one track many times: the other tracks keep their finished part.
 let kept = new WeakMap<Track, { p: string; v: object }>()
 const body = (p: Project, t: Track) => {

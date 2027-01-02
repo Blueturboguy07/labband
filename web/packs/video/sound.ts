@@ -4,6 +4,7 @@ import { device, say } from '../../device'
 import { readProject } from '../../keep'
 import { fader, LONG, type Backing, type Mix, type Voice } from '../../mix'
 import { emptyProject, heardEnd, songEnd, stop as stopSong, track, ui, type Project, type Region, type Transport } from '../../store'
+import { ended } from '../../spec'
 import { chainFor } from '../voice/state'
 
 /** The Studio knows no track with this id, so a take of an app that closed is not offered there. */
@@ -72,7 +73,7 @@ export function voice(on: { time: (t: number) => void; quiet: () => void }): Voi
 export async function fromSong(song: Project | null, name: string, progress: (part: number) => void): Promise<Backing> {
   const end = song ? Math.min(900, songEnd(song), heardEnd(song) + 4) : 0
   if (!end) throw new Error('nothing_to_export')
-  stage({ ...song!, transport: 'stopped', cycle: false, metronome: false })
+  stage({ ...ended(song!, heardEnd(song!)), transport: 'stopped', cycle: false, metronome: false })
   const file = await engine.render('video-mix-track', end, progress), { clip, seconds } = await engine.bring(file, name)
   return { name, clip, seconds, from: 0 }
 }

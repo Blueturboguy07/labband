@@ -6,10 +6,10 @@ const none = () => {}, events = { addEventListener: none, removeEventListener: n
 const state = { recording: false, monitor: false, notice: null, route: { name: '', headphones: false, bluetooth: false }, latency: {} }, reply = (result: unknown) => JSON.stringify({ ok: true, result, state })
 /** The core of the test does one command after the other, and an export takes 200 ms. It exports the song that it has. */
 let queue: Promise<unknown> = Promise.resolve(), has = '', broken = 0, renders = 0
-const heards: number[][] = [], files: string[] = [], songs: string[] = [], beats: Record<string, number[]> = {}, kept = new Map<string, string>()
+const heards: number[][] = [], stops: number[][] = [], files: string[] = [], songs: string[] = [], beats: Record<string, number[]> = {}, kept = new Map<string, string>()
 const work = async (json: string) => {
   const v = JSON.parse(json)
-  if (v.cmd === 'session.set') { has = v.song.tracks.map((t: { id: string }) => t.id).join(); songs.push(has); heards.push([v.song.heard, v.song.end]); beats[has] = v.song.tracks.flatMap((t: { hits: number[][] }) => t.hits.map(h => h[0])) }
+  if (v.cmd === 'session.set') { has = v.song.tracks.map((t: { id: string }) => t.id).join(); songs.push(has); heards.push([v.song.heard, v.song.end]); stops.push([Math.max(0, ...v.song.tracks.flatMap((t: { audio: { at: number; dur: number }[] }) => t.audio.map(a => Math.round((a.at + a.dur) * 1e3) / 1e3))), Math.max(0, ...v.song.tracks.flatMap((t: { hits: number[][] }) => t.hits.map(h => h[0] + h[1])))]); beats[has] = v.song.tracks.flatMap((t: { hits: number[][] }) => t.hits.map(h => h[0])) }
   if (v.cmd === 'file.write') { kept.set(v.name, v.text); return reply({ path: v.name }) }
   if (v.cmd === 'file.read') return reply({ text: kept.get(v.name) ?? null })
   if (v.cmd !== 'export.render') return reply(null)
@@ -105,6 +105,14 @@ is.deepEqual(ends(long('a', 90), { ...long('b', 200, { muted: true }), regions: 
 keep.newProject(); project.set({ tempo: 120, tracks: [long('a', 90), long('b', 200, { muted: true })] }); heards.length = 0
 await engine.share('Mix', 'wav')
 is.deepEqual(heards.at(-1), [90, 200], 'the core gets the end of the mix and the end of the song')
+// A loop "until next" with nothing after it goes on to minute 15 in the Studio. In the file it ends with the last other sound: 5 copies of 4 s, one of 2 s, and 11 bars of the beat.
+const pair = [long('a', 22), track('c', 'c', 1, [{ id: 'rc', start: 0, dur: 4, len: 4, offset: 0, clip: 'take-1-1', loop: -1, wave: 'silent' }]), track('d', 'd', 1, [{ id: 'rd', start: 0, dur: 2, wave: 'beat', loop: -1, notes: [{ id: 1, m: 60, t: 0, d: 1, v: 1 }] }], { kind: 'instrument' })]
+/** The end of the last sound and of the last note in the song that the core exported. */
+const ofFile = async (name: string, id?: string) => { stops.length = 0; await engine.share(name, 'wav', id); await new Promise(r => setTimeout(r, 50)); is.deepEqual(stops.at(-1), [900, 898.5], 'after it, the core has the open song again'); return stops.at(-2) }
+project.set({ tempo: 120, tracks: [...pair, long('b', 200, { muted: true })] })
+is.deepEqual(await ofFile('Loop'), [22, 20.5], 'the mix ends with the last other sound that a person can hear')
+is.deepEqual(await ofFile('Loop track', 'c'), [200, 198.5], 'one track alone ends with the song')
+project.set({ tracks: [long('a', 90), long('b', 200, { muted: true })] })
 await keep.saveProject('Muted end')
 is.equal(keep.library.get().find((s: { name: string }) => s.name === 'Muted end').seconds, 90, 'the Library shows the length of the file')
 

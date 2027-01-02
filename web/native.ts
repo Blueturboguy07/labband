@@ -1,11 +1,11 @@
 // The sound of the phone: gives the song to the Rust core and brings back position, levels, takes and notices.
 import { fileName, type Format } from './formats'
 import { engine, levels, source, type Clip, type Look, type Print, type Sound, type Take } from './engine'
-import { barSeconds, clock, endTake, lastTake, project, ui, type Project, type Track, type Transport } from './store'
+import { barSeconds, clock, endTake, heardEnd, lastTake, project, songEnd, ui, type Project, type Track, type Transport } from './store'
 import { lineAfter } from './rules'
 import { Line, type Loop } from './line'
 import { patternHits } from './midi'
-import { specOf } from './spec'
+import { ended, specOf } from './spec'
 import { flush } from './keep'
 import { own, t } from './lang'
 import { LOADING, device, ear, inputs, lastSplit, lookInputs, noMic, real, say } from './device'
@@ -340,7 +340,7 @@ class Phone implements Sound {
   private last: Promise<void> = Promise.resolve()
   /** The same request again waits for the file that is on its way. Another request comes after it, with the song of the moment of its tap. */
   share(name: string, format: Format, track?: string, saved?: Project) {
-    const song = JSON.stringify(specOf(saved ?? source())), key = JSON.stringify([name, format, track, song])
+    const p = saved ?? source(), song = JSON.stringify(specOf(ended(p, (track ? songEnd : heardEnd)(p)))), key = JSON.stringify([name, format, track, song])
     let file = this.files.get(key)
     if (!file) {
       file = during(this.last.then(() => this.send(song, name, format, track, saved && 'Audio saved'))).finally(() => { this.files.delete(key) })
