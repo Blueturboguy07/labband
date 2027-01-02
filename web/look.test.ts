@@ -49,6 +49,10 @@ for (const [n, c] of tracks.slice(7)) {
   for (const [k, other] of tracks) if (k !== n) assert.ok(apart(c, other) > .1, `colors ${n} and ${k} look different: ${apart(c, other)}`)
 }
 
+// A color name that no file sets gives no color: the headphones on the page of the effects looked the same with the monitoring on and off.
+const all = globSync('**/*.{css,ts,tsx}', { cwd: import.meta.dirname }).filter(f => !f.includes('.test.')).map(read).join('\n'), sets = new Set([...all.matchAll(/(--[\w-]+)['"`]?\]?(?: as string\])?\s*[:,]/g)].map(m => m[1]))
+assert.deepEqual([...new Set([...all.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]))].filter(n => !sets.has(n)), [], 'each color has a value')
+
 // A song from another person can have a name of any length. Its question keeps the buttons on the screen.
 assert.match(read('ui/ui.css'), /\.ask h2 \{[^}]*-webkit-line-clamp: 6/)
 

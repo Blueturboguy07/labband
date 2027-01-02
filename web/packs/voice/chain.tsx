@@ -142,7 +142,7 @@ export function Editor() {
     <i style={{ ...at({ x: 53, y: 16, w: 24, h: 24 }), background: cover(v.preset ?? 'Custom'), borderRadius: 4 }} />
     <T x={81} y={17} h={23} cls="vx-title" style={{ maxWidth: wide ? 'calc(44.7% - 89px)' : 'calc(100% - 232px)', display: 'flex' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>{v.dirty && '*'}</T>
     <B r={100} y={4} w={48} h={48} label="Refine" onClick={() => set({ page: 'gen', from: 'editor', refine: true, query: '' })}><I n="spark" /></B>
-    <B r={52} y={4} w={48} h={48} label="Monitoring" onClick={toggleMonitor}><span style={{ display: 'flex', color: hear ? 'var(--accent)' : undefined }}><Icon name="headphones" size={26} /></span></B>
+    <B r={52} y={4} w={48} h={48} label="Monitoring" onClick={toggleMonitor}><span style={{ display: 'flex', color: hear ? 'var(--brand)' : undefined }}><Icon name="headphones" size={26} /></span></B>
     <B r={4} y={4} w={48} h={48} label="View More" onClick={() => set({ menu: true })}><I n="vdots" /></B>
     {wide ? <Blend y={21} label="44.7%" from="calc(44.7% + 46px)" box={53} edge={152} info={v.fxInfo} /> : <Blend y={71} label={16} from={62} box={53} edge={16} info={v.fxInfo} />}
     <div className="vx-board" style={{ top: (wide ? 56 : 104) + down }}>
