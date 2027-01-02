@@ -58,5 +58,28 @@ for (const k of KEYS.slice(0, -1)) is.deepEqual([sung.keyNamed(k)?.root, sung.ke
 is.equal(sung.keyNamed('-'), null)
 is.deepEqual(sung.keyOf({ pitch: { on: true, scale: 'Custom', keyRoot: 'D', notes: '100000010000' } }, '-').scale, [0, 7])
 is.deepEqual([sung.moveBy(1.2, 1), sung.moveBy(11.5, 1), sung.moveBy(.29, .01), sung.moveBy(-12, -1)], [2.2, 12, .3, -12])
+
+// Many notes at the same time. Each one goes to its own nearest note, and never further.
+const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'], MODES: Record<string, number[]> = { Major: [0, 2, 4, 5, 7, 9, 11], Minor: [0, 2, 3, 5, 7, 8, 10], Blues: [0, 3, 5, 6, 7, 10] }
+for (const [mode, scale] of Object.entries(MODES)) for (const root of [0, 3, 9]) {
+  const key = sung.keyOf({ pitch: { on: true, scale: mode, keyRoot: NAMES[root] } }, '-'), own = (m: number) => scale.includes(((m - root) % 12 + 12) % 12)
+  is.deepEqual(key?.scale, scale, mode)
+  for (let pitch = 50.5; pitch < 63; pitch += .07) {
+    const way = sung.toNote(pitch, 0, key), to = pitch + way, short = Math.min(...Array.from({ length: 30 }, (_, i) => 42 + i).filter(own).map(m => Math.abs(m - pitch)))
+    is.ok(way === 0 ? short < .051 : own(Math.round(to)) && Math.abs(to - Math.round(to)) < .006 && Math.abs(Math.abs(way) - short) < .006, `${key.name} ${pitch} ${way}`)
+  }
+}
+is.deepEqual([61.4, 61.6, 61.04, 60.96, 61].map(p => sung.toNote(p, 0, null)), [-.4, .4, 0, 0, 0], 'no key: the nearest semitone, and a right note stays')
+is.deepEqual([sung.toNote(60.9, 1.13, minor), sung.toNote(60.9, 1.6, null)], [1.13, 1.1], 'from the place where the note is now')
+is.deepEqual([sung.together([0, 1, -2], 3), sung.together([0, 11.5, -2], 3), sung.together([0, 1, -11], -3)], [3, .5, -1], 'the distance between the notes stays')
+// Only the blocks that move get an entry, in the same form as one move. So an older version opens the song too.
+const take = { ...long, tunes: [[1, 2, 5], [6, 7, 0], [30, 31, 2]] }, rows = [[1, 2, 5], [2, 3, 0], [6, 7, 0], [8, 9, 0]]
+is.deepEqual(sung.withMoves(take, rows, (s: number, c: number[]) => c[0] === 2 ? s : s + 1), [[1, 2, 6], [6, 7, 1], [8, 9, 1], [30, 31, 2]])
+is.deepEqual(take.tunes, [[1, 2, 5], [6, 7, 0], [30, 31, 2]], 'Undo needs the old ones')
+is.equal(sung.withMoves(take, rows, (s: number) => s), null, 'nothing moves: no step for Undo')
+is.deepEqual(sung.withMoves(take, [[1, 1.5, 5], [1.5, 2, 5]], (s: number) => s - 1), [[1, 2, 4], [6, 7, 0], [30, 31, 2]], 'two parts of one note move it one time')
+// A whole take in one step: 1,000 notes.
+const many = Array.from({ length: 1000 }, (_, i) => [i, i + 1, 0]), before = performance.now(), full = sung.withMoves({ ...long, tunes: many.map(c => [...c]) }, many, (_: number, c: number[]) => sung.toNote(50 + c[0] % 12 + .3, 0, minor))
+is.ok(full.length === 1000 && performance.now() - before < 300)
 await vite.close()
 console.log('retune ok')

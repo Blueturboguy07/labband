@@ -1308,6 +1308,8 @@ Reset Edits | Deshacer todo | Desfazer tudo
 Play Note | Oír la nota | Ouvir a nota
 No clear note | Sin nota clara | Sem nota clara
 To Key | A la tonalidad | Para o tom
+To Semitone | Al semitono | Para o semitom
+# notes | # notas | # notas
 Cents | = | =
 * ct | = | =
 Semitone Down | Bajar un semitono | Descer um semitom
@@ -1318,7 +1320,7 @@ Introducing Retune | Conoce Retune | Conheça o Retune
 Correct your voice and audio recordings by hand. Choose a part of the sound and move its pitch up or down until the take is right. | Corrige a mano tu voz y tus grabaciones. Elige una parte del sonido y sube o baja el tono hasta que la toma quede bien. | Corrija à mão sua voz e suas gravações. Escolha uma parte do som e suba ou desça o tom até o take ficar certo.
 See How It Works | Ver cómo funciona | Ver como funciona
 How it works | Cómo funciona | Como funciona
-Open the editor and drag a segment up or down. Small moves correct a note, big moves change the melody. | Abre el editor y arrastra un segmento hacia arriba o abajo. Un movimiento pequeño corrige la nota; uno grande cambia la melodía. | Abra o editor e arraste um segmento para cima ou para baixo. Um movimento pequeno corrige a nota; um grande muda a melodia.
+Open the editor and drag a segment up or down. Small moves correct a note, big moves change the melody. Hold a segment to choose more than one. | Abre el editor y arrastra un segmento hacia arriba o abajo. Un movimiento pequeño corrige la nota; uno grande cambia la melodía. Mantén presionado un segmento para elegir más de uno. | Abra o editor e arraste um segmento para cima ou para baixo. Um movimento pequeno corrige a nota; um grande muda a melodia. Segure um segmento para escolher mais de um.
 Make your own segments | Crea tus propios segmentos | Crie seus próprios segmentos
 The app finds the start and the end of each segment. Use the slice tool to cut your own. | La app busca el inicio y el fin de cada segmento. Con la herramienta de corte haces los tuyos. | O app acha o início e o fim de cada segmento. Com a ferramenta de corte você faz os seus.
 Hear the change | Escucha el cambio | Ouça a mudança
