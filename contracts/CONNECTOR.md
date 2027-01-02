@@ -61,7 +61,7 @@ The web side also sends `project.pack` `{name, text, clips}` ("Export Project"; 
 
 `route.set` with headphones gone stops a take in the core. The connector does nothing extra.
 
-The web side sends `monitor.set` `{on, port}`. With Bluetooth the core wants the `port` of the device in use (else `monitor_bluetooth`): the page asks the person once for each device, because most phones cannot tell Bluetooth headphones from a loudspeaker. A loudspeaker gives `monitor_needs_headphones`. `route.set` ends the monitoring when a Bluetooth device comes, goes, or gives its place to another one.
+The web side sends `monitor.set` `{on, port}`. With Bluetooth the core wants the `port` of the device in use (else `monitor_bluetooth`): the page asks the person once for each device, because most phones cannot tell Bluetooth headphones from a loudspeaker. A loudspeaker gives `monitor_needs_headphones`. `route.set` ends the monitoring when a Bluetooth device comes, goes, or gives its place to another one. On Android a new stream plays for 1 to 4 s before its `route.set` comes, so the connector sends `monitor.set` `{on: false}` before that stream when the devices are not the same (`Route.hush`).
 
 The web side asks `sounds.list` (result `[{name, credit}]`, the real instruments of this app) and `sounds.load` `{name, again?}` (result `{ready, fault?}`, does not wait; ask again until it is ready). `again` tries again after a fault. Faults: `sound_full`, `sound_broken`. An export waits for the instruments of the song, or ends with such a fault. `live` has `loading` (instruments that load now), `missing` (counts each note or song that asked for an instrument with a fault) and `full` (the fault is a full phone).
 

@@ -97,6 +97,8 @@ internal class Studio private constructor(private val context: Context) {
     private var recording = false
         set(value) { if (field != value) Native.taking(value); field = value }
     private var headsets = emptySet<Int>()
+    private var far = false         // the last report of the route was Bluetooth
+    private var told = emptySet<Int>() // the devices of that time, see [Route.hush]
     private var input: Input? = null // the microphone of the open stream, when the user chose it
     private var safe = false        // "Audio Safe Mode" of the settings
     private val saved = context.getSharedPreferences("sound", Context.MODE_PRIVATE)
@@ -521,6 +523,7 @@ internal class Studio private constructor(private val context: Context) {
         // Another headset can need another way.
         Route.headsets(audio).let { if (it != headsets) { headsets = it; way = first } }
         unmute()
+        hush()
         var error = openStream()
         micFault = if (mic) error else null
         if (error != null && mic) {
@@ -671,8 +674,15 @@ internal class Studio private constructor(private val context: Context) {
     private fun path(output: JSONObject, plain: Boolean) = "$way" + (if (plain) " ${output.optInt("burst")}" else "") +
         (used()?.takeIf { !it.phone && it.kind != "Wired Headset" }?.let { " ${it.key}" } ?: "")
 
+    /** The person hears the microphone, and the next stream can play on a loudspeaker: the core must know it before that stream, not after it. */
+    private fun hush() {
+        if ("\"monitor\":true" in poll() && Route.hush(far, told, Route.radio(audio).toSet(), Route.headsets(audio))) send("""{"cmd":"monitor.set","on":false}""")
+    }
+
     private fun sendRoute() {
         val route = Route.now(context, audio, Native.outputDevice())
+        far = route.bluetooth
+        told = if (far) Route.radio(audio).toSet() else Route.headsets(audio)
         val output = JSONObject(describe()).optJSONObject("output") ?: JSONObject()
         val plain = output.optString("performance") != "LowLatency"
         send(
@@ -712,7 +722,7 @@ internal class Studio private constructor(private val context: Context) {
             if ((headsets - now).isNotEmpty()) quit("route_change") else if (now != headsets) { headsets = now; if (!openPlain()) quit("background") }
             return@post
         }
-        if (wanted && front && !interrupted && Route.headsets(audio) != headsets) reopenSoon("route_change")
+        if (wanted && front && !interrupted && Route.headsets(audio) != headsets) { hush(); reopenSoon("route_change") }
     }
 
     /** A headset change gives a few events and a dead stream. One new stream answers all of them. */

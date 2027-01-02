@@ -56,6 +56,14 @@ internal data class Route(val name: String, val headphones: Boolean, val bluetoo
         /** The Bluetooth devices that play music and are connected now. */
         fun radio(audio: AudioManager): IntArray = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in musicTypes }.map { it.id }.toIntArray()
 
+        /**
+         * A new stream plays for 1 to 4 s before the core hears of its device (Studio.kt, `sendRoute`). The yes of the person is for one Bluetooth device, and the next
+         * one can be a loudspeaker. True = switch the monitoring off before that stream. `told`: the devices at the last report, with `bluetooth` only those of `radio`.
+         * From cable to cable it stays on.
+         */
+        fun hush(bluetooth: Boolean, told: Set<Int>, radio: Set<Int>, headsets: Set<Int>) =
+            headsets.isEmpty() || (bluetooth || radio.isNotEmpty()) && (if (bluetooth) radio else headsets) != told
+
         /** The classes that stand in a room or in a car. A "hands-free" can be both, so it is not here. */
         private val loud = setOf(Device.AUDIO_VIDEO_LOUDSPEAKER, Device.AUDIO_VIDEO_PORTABLE_AUDIO, Device.AUDIO_VIDEO_CAR_AUDIO, Device.AUDIO_VIDEO_HIFI_AUDIO,
             Device.AUDIO_VIDEO_SET_TOP_BOX, Device.AUDIO_VIDEO_VIDEO_DISPLAY_AND_LOUDSPEAKER)
