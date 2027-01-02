@@ -273,6 +273,8 @@ Delete “*”? | ¿Eliminar “*”? | Excluir “*”?
 Edit | Editar | Editar
 Cover | Portada | Capa
 Edit Cover | Editar portada | Editar capa
+Edit Picture | Editar foto | Editar foto
+Remove picture | Quitar foto | Remover foto
 Reset Rotation | Quitar giro | Tirar rotação
 Rotate 90 Degrees | Girar 90 grados | Girar 90 graus
 Rotate | Girar | Girar

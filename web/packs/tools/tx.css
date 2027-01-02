@@ -32,6 +32,8 @@
 .tx-light .toggle[aria-checked=true] i::after { background: var(--light-card); }
 /* The dark rows of Settings on the light page of the profile. */
 .tx-me { --surface-1: var(--light-card); --surface-3: color-mix(in srgb, var(--muted) 30%, var(--light-fill)); --line: var(--light-line); --text: var(--light-text); --ink: var(--light-card); }
+.tx-face { display: flex; flex-direction: column; align-items: center; padding-top: 24px; } .tx-face > button:first-child { position: relative; flex: none; width: 96px; height: 96px; border-radius: 48px; } .tx-face .pen { right: 0; bottom: 0; }
+.tx-face .off { height: 48px; padding: 0 16px; margin-bottom: -12px; color: var(--link); font-size: 14px; }
 .tx-screen, .tx-screen .tx-p { font-weight: 430; }
 .tx-screen span.t { font-weight: 455; }
 .tx-scroll { position: absolute; left: 0; right: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: contain; }

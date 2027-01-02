@@ -11,6 +11,7 @@ import { fileName, type Format } from './formats'
 import { REAL } from './packs/beats/song'
 import { FX } from './packs/voice/data'
 import { besideSong, openFolders, takeOut } from './folders'
+import { openMe } from './me'
 
 const web = { read: (k: string) => localStorage.getItem('studio/' + k), write: (k: string, v: string | null) => v === null ? localStorage.removeItem('studio/' + k) : localStorage.setItem('studio/' + k, v) }
 const read = async (k: string): Promise<string | null> => isPhone ? (await run<{ text: string | null }>('file.read', { name: k })).result.text : web.read(k)
@@ -133,7 +134,7 @@ export async function sendProject(id?: string, rev?: string) {
   ui.set({ toast: 'Exporting...' })
   try { await exportProject(id, rev); ui.set({ toast: null }) } catch (e) { ui.set({ toast: say(e) }) }
 }
-const PICTURE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/
+export const PICTURE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/
 /** The parts that the Studio cannot live without. A file with other things in them does not open. Without an end for the bars and the loops, the timeline would never be ready. */
 const sound = (w: Whole | null): w is Whole => {
   const text = (...x: unknown[]) => x.every(v => typeof v === 'string'), number = (...x: unknown[]) => x.every(v => typeof v === 'number'), list = (x: unknown, each: (v: any) => unknown) => x === undefined || Array.isArray(x) && x.every(v => v && each(v))
@@ -267,6 +268,7 @@ export async function start(): Promise<boolean> {
   saved = parse<Saved[]>(list) ?? []
   sort()
   await openFolders()
+  void openMe()
   for (const s of bin) if (Date.now() - s.gone! > DAYS30) deleteForever(s.id).catch(() => {})
   const was = parse<Prefs>(prefs)
   // A switch that is new in this version is not in the file.

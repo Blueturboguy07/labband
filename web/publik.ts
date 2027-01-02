@@ -117,6 +117,9 @@ export async function ensureSignedIn(show: Show): Promise<void> {
   }
 }
 
+/** The sign-in of this phone. publik tells no name of the account that is always there, and a new sign-in gets a new one. null = nobody, or a browser. */
+export const signInName = async () => (await load())?.installId ?? null
+
 /** Forgets the sign-in of this phone. The songs stay. */
 export async function signOut() { clearInterval(timer); await set(INSTALL, null) }
 

@@ -12,6 +12,7 @@ import { Nav, ago } from '../../screens/Create'
 import { choose } from '../move/bring'
 import { UpdateCard } from '../../screens/Update'
 import { Account } from '../../screens/Account'
+import { keepMe, me } from '../../me'
 import type { SlotProps } from '../../routes'
 import { folderOf, folders, songsOf, useFolders } from '../../folders'
 import { about, AddSongs, FolderBox, FolderPage, Line, outOf, placeOf, Tile } from './folders'
@@ -19,6 +20,8 @@ import { at, B, Box, c, card, dark, Dots, Head, Ic, least, Plus, T, Tri, pc, tx,
 import { locale, own, t } from '../../lang'
 
 const ME = 'linear-gradient(160deg, var(--track-6), var(--track-2) 45%, var(--track-3))'
+/** The picture of the person as a CSS background: the own one, else a color. */
+const useFace = () => { const own = me.use(m => m.picture); return own ? `url(${own}) center / cover` : ME }
 const say = (toast: string) => ui.set({ toast })
 /** The box stays until the file is ready, or until the person closes it. */
 const mixdown = (p: Saved, rev: string | undefined, format: Format) => {
@@ -73,7 +76,7 @@ const order = (by: string) => (a: Pick<Saved, 'name' | 'made' | 'date'>, b: Pick
 /** A folder is as new as its newest song. */
 const rank = ({ f, songs }: { f: { name: string; made: number }; songs: Saved[] }) => ({ name: f.name, made: f.made, date: Math.max(f.made, ...songs.map(p => p.date)) })
 function List({ open }: { open: (o: Opened) => void }) {
-  const s = tx.use(), all = useSyncExternalStore(library.on, library.get), sets = useFolders()
+  const s = tx.use(), all = useSyncExternalStore(library.on, library.get), sets = useFolders(), face = useFace()
   // The folders come first. A song in a folder shows in its folder, and in a search.
   const find = s.find?.trim().toLowerCase() ?? '', named = (p: { name: string }) => p.name.toLowerCase().includes(find), list = all.filter(p => find ? named(p) : !folderOf(p.id, sets)).sort(order(s.sort))
   const tops = sets.filter(named).map(f => ({ f, songs: songsOf(f, all) })).sort((a, b) => order(s.sort)(rank(a), rank(b))), n = tops.length + list.length, nothing = !!find && !n, ly = 177
@@ -109,7 +112,7 @@ function List({ open }: { open: (o: Opened) => void }) {
       <T x={16} y={37} h={30} s={24} w={600}>Library</T>
       <BugButton style={{ right: pc(102) }} />
       <B x={302} y={28} label="Search" run={() => tx.set({ find: '' })}><Ic n="search" /></B>
-      <B x={350} y={28} label="My Profile" run={() => tx.set({ page: 'me' })}><i style={{ width: 32, height: 32, borderRadius: 16, background: ME }} /></B>
+      <B x={350} y={28} label="My Profile" run={() => tx.set({ page: 'me' })}><i style={{ width: 32, height: 32, borderRadius: 16, background: face }} /></B>
     </>}
     <Nav on="Library" />
   </>
@@ -143,12 +146,21 @@ function Folder({ name, open, back }: { name: string; open: (o: Opened) => void;
 }
 
 /** BandLab shows the public page of the user here. LabBand has no public pages, so this has the rows of the publik account. */
-const Me = ({ back }: { back: () => void }) => <>
-  <div className="tx-scroll tx-me" style={{ top: 80, bottom: 50, padding: '0 16px' }}><Account /></div>
-  <Box x={0} y={-100} w={402} h={180} style={card} />
-  <Head title="My Profile" back light onBack={back} />
-  <Nav on="Library" />
-</>
+function Me({ back }: { back: () => void }) {
+  const face = useFace(), own = face !== ME, keep = (picture: string | null) => { keepMe(picture).catch(() => say('This phone could not save the change')) }
+  return <>
+    <div className="tx-scroll tx-me" style={{ top: 80, bottom: 50, padding: '0 16px' }}>
+      <div className="tx-face">
+        <PickCover round onPick={keep} style={{ background: face }}><span className="pen"><Ic n="edit" s={14} /></span></PickCover>
+        {own && <button className="off" onClick={() => keep(null)}><span className="t">Remove picture</span></button>}
+      </div>
+      <Account />
+    </div>
+    <Box x={0} y={-100} w={402} h={180} style={card} />
+    <Head title="My Profile" back light onBack={back} />
+    <Nav on="Library" />
+  </>
+}
 
 function Settings({ p, back }: { p: Saved; back: () => void }) {
   const [first] = useState(() => t(own(p.name))), [name, setName] = useState(first), [about, setAbout] = useState(p.about ?? ''), [picture, setPicture] = useState<string>(), cover = useCover(p, picture)
@@ -166,7 +178,7 @@ function Settings({ p, back }: { p: Saved; back: () => void }) {
 /** The play sign of a version: its song opens in the Studio and plays from the start. */
 const playSaved = (id: string, rev: string) => openSaved(id, rev).then(() => { if (ui.get().screen === 'studio') { seek(0); play() } })
 function ProjectPage({ p, open, back }: { p: Saved; open: (o: Opened) => void; back: () => void }) {
-  const cover = useCover(p), thumb = (x: number, y: number, w: number, r = 4, fill = cover) => <Box x={x} y={y} w={w} h={w} style={{ width: least(w), borderRadius: r, background: fill }} />
+  const cover = useCover(p), face = useFace(), thumb = (x: number, y: number, w: number, r = 4, fill = cover) => <Box x={x} y={y} w={w} h={w} style={{ width: least(w), borderRadius: r, background: fill }} />
   const version = (y: number, r: Saved['revs'][number]) => <div key={r.id}>
     {thumb(16, y, 48)}<B x={16} y={y} label="Play" run={() => playSaved(p.id, r.id)} style={{ width: least(48), color: '#fff' }}><Tri s={14} /></B>
     <T x={76} y={y} h={23}>{when(r.date)}</T><T x={76} y={y + 23} h={19} s={14} color={c('muted')}>You</T>
@@ -177,7 +189,7 @@ function ProjectPage({ p, open, back }: { p: Saved; open: (o: Opened) => void; b
     <div className="tx-scroll" style={{ top: 80, bottom: 50 }}><div style={{ position: 'relative', top: -80, height: 325 + Math.max(1, p.revs.length - 1) * 64 }}>
       {thumb(16, 96, 88, 6)}
       <T x={120} y={111} h={23} s={18} style={{ maxWidth: 260, overflow: 'hidden' }}>{own(p.name)}</T>
-      <Box x={120} y={146} w={24} h={24} style={{ width: least(24), borderRadius: 12, background: ME }} /><T x={152} y={146}>You</T>
+      <Box x={120} y={146} w={24} h={24} style={{ width: least(24), borderRadius: 12, background: face }} /><T x={152} y={146}>You</T>
       <Box x={0} y={200} w={402} h={1} style={{ background: c('muted', 30) }} />
       <T x={16} y={221} w={620}>Current Version</T>
       {version(263, p.revs[0])}

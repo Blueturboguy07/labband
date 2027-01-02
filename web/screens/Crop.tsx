@@ -11,6 +11,8 @@ import './crop.css'
 import { usePage } from '../wide'
 
 const SIZE = 800
+/** The picture of the person is smaller: at most 100 KB, as base64. */
+const ROUND = 512, MOST = 133_000
 /** The picture as a CSS background: the user's own, else the drawn one. */
 export const useCover = (p: Pick<Saved, 'id' | 'name' | 'cover'>, now?: string) => { const own = usePicture(p), shown = now ?? own; return shown ? `url(${shown}) center / cover` : art(p.name) }
 export function Cover({ p, style }: { p: Saved; style?: CSSProperties }) { return <i style={{ ...style, background: useCover(p) }} /> }
@@ -21,13 +23,13 @@ export async function shareCover(p: Saved) {
   await shareFile(`${p.name.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '').trim() || 'Cover'}.jpg`, Uint8Array.from(atob(picture.split(',')[1]), c => c.charCodeAt(0)), 'image/jpeg')
 }
 
-/** A button that asks for a photo and then opens the page "Edit". */
-export function PickCover({ onPick, className, style, children }: { onPick: (picture: string) => void; className?: string; style?: CSSProperties; children?: ReactNode }) {
+/** A button that asks for a photo and then opens the page "Edit". `round`: the picture of the person, which shows in a circle. */
+export function PickCover({ onPick, round, className, style, children }: { onPick: (picture: string) => void; round?: boolean; className?: string; style?: CSSProperties; children?: ReactNode }) {
   const file = useRef<HTMLInputElement>(null), [photo, setPhoto] = useState<File | null>(null)
   return <>
-    <button aria-label="Edit Cover" className={className} style={style} onClick={() => file.current?.click()}>{children}</button>
+    <button aria-label={round ? 'Edit Picture' : 'Edit Cover'} className={className} style={style} onClick={() => file.current?.click()}>{children}</button>
     <input ref={file} type="file" accept="image/*" hidden onChange={e => { setPhoto(e.target.files?.[0] ?? null); e.target.value = '' }} />
-    {photo && createPortal(<Crop photo={photo} onClose={() => setPhoto(null)} onDone={p => { setPhoto(null); onPick(p) }} />, document.querySelector('.app')!)}
+    {photo && createPortal(<Crop photo={photo} round={round} onClose={() => setPhoto(null)} onDone={p => { setPhoto(null); onPick(p) }} />, document.querySelector('.app')!)}
   </>
 }
 
@@ -41,7 +43,7 @@ function Wheel({ label, onTurn }: { label: string; onTurn: (dx: number) => void 
   return <div className="cr-wheel" role="slider" aria-label={label} aria-valuenow={0} onPointerDown={down}><i style={{ backgroundPositionX: `calc(50% + ${at}px)` }} /><b /></div>
 }
 
-export function Crop({ photo, onDone, onClose }: { photo: File; onDone: (picture: string) => void; onClose: () => void }) {
+export function Crop({ photo, round, onDone, onClose }: { photo: File; round?: boolean; onDone: (picture: string) => void; onClose: () => void }) {
   const stage = useRef<HTMLDivElement>(null), img = useRef<HTMLImageElement>(null), fingers = useRef(new Map<number, [number, number]>())
   const [url] = useState(() => URL.createObjectURL(photo)), [tab, setTab] = useState<'Rotate' | 'Scale'>('Scale'), [side, setSide] = useState(0), [v, setV] = useState<View | null>(null)
   useBack(onClose)
@@ -72,10 +74,12 @@ export function Crop({ photo, onDone, onClose }: { photo: File; onDone: (picture
   const done = () => {
     if (!v) return
     const canvas = document.createElement('canvas'), g = canvas.getContext('2d')!, { naturalWidth: w, naturalHeight: h } = img.current!
-    canvas.width = canvas.height = SIZE
-    g.translate(SIZE / 2, SIZE / 2); g.scale(SIZE / side, SIZE / side); g.translate(v.x, v.y); g.rotate(rad(v.a)); g.scale(v.k, v.k)
+    const size = canvas.width = canvas.height = round ? ROUND : SIZE
+    g.translate(size / 2, size / 2); g.scale(size / side, size / side); g.translate(v.x, v.y); g.rotate(rad(v.a)); g.scale(v.k, v.k)
     g.drawImage(img.current!, -w / 2, -h / 2)
-    onDone(canvas.toDataURL('image/jpeg', .85))
+    let quality = .85, picture = canvas.toDataURL('image/jpeg', quality)
+    while (round && picture.length > MOST && quality > .1) picture = canvas.toDataURL('image/jpeg', quality -= .1)
+    onDone(picture)
   }
   const degrees = v ? (Math.round(v.a) % 360 + 360) % 360 : 0
   return <div className="page bar24 cr" role="dialog" aria-label="Edit">
@@ -83,7 +87,7 @@ export function Crop({ photo, onDone, onClose }: { photo: File; onDone: (picture
     <div ref={stage} className="cr-stage" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       <img ref={img} src={url} alt="" style={v ? { transform: `translate(-50%, -50%) translate(${v.x}px, ${v.y}px) rotate(${v.a}deg) scale(${v.k})` } : { opacity: 0 }}
         onLoad={reset} onError={() => { ui.set({ toast: 'This picture does not open' }); onClose() }} />
-      <div className="cr-frame" style={{ width: side, height: side }}><i /><i /><i /><i /></div>
+      <div className={round ? 'cr-frame round' : 'cr-frame'} style={{ width: side, height: side }}><i /><i /><i /><i /></div>
     </div>
     <footer>
       <output>{tab === 'Scale' ? `${Math.round((v?.k ?? 0) * devicePixelRatio * 100)}%` : `${degrees}°`}</output>
