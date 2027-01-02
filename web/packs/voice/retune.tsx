@@ -50,9 +50,9 @@ function hearOnly(t: Track, r: Region, [from, to]: Cut, tell: (on: boolean) => v
 function NoteBar({ many, pitch, moves, move, alone, hear, tune, reset, word }: { many: number; pitch: number | null; moves: number[]; /** A step from the newest place: the button repeats while a finger holds it. */ move: (by: number) => void; alone: boolean; hear: () => void; /** Puts them on the key. null = they are there. */ tune: (() => void) | null; reset: () => void; word: string }) {
   const semis = moves[0], same = moves.every(s => s === semis), now = pitch === null ? null : pitch + semis, whole = Math.trunc(semis), least = Math.min(...moves), most = Math.max(...moves), sign = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}`
   const step = (name: string, value: number, by: number, less: string, more: string) => <div className="rt-step"><Repeat aria-label={less} disabled={least <= -MOST} run={() => move(-by)}><Icon name="minus" size={20} /></Repeat><span>{same && <b>{sign(value)}</b>}<small>{name}</small></span><Repeat aria-label={more} disabled={most >= MOST} run={() => move(by)}><Icon name="plus" size={20} /></Repeat></div>
-  return <div className="rt-note" onClick={e => e.stopPropagation()}>
+  return <div className={many > 1 ? 'rt-note many' : 'rt-note'} onClick={e => e.stopPropagation()}>
     <div className="first">{many < 2 && <button className="ear" aria-label={alone ? 'Stop' : 'Play Note'} onClick={hear}><Solid name={alone ? 'pause' : 'play'} size={22} /></button>}
-    <span className="name">{many > 1 ? <b className="many">{`${many} notes`}</b> : now === null ? <small>No clear note</small> : <><b>{noteName(Math.round(now))}</b><small>{`${sign(Math.round((now - Math.round(now)) * 100))} ct`}</small></>}</span>
+    <span className="name">{many > 1 ? <b>{`${many} notes`}</b> : now === null ? <small>No clear note</small> : <><b>{noteName(Math.round(now))}</b><small>{`${sign(Math.round((now - Math.round(now)) * 100))} ct`}</small></>}</span>
     <button className="chip" disabled={!tune} onClick={() => tune?.()}><span className="t">{word}</span></button>
     <button className="chip" disabled={moves.every(s => !s)} onClick={reset}><span className="t">Reset</span></button></div>
     {step('Semitones', whole, 1, 'Semitone Down', 'Semitone Up')}
