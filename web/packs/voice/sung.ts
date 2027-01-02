@@ -65,6 +65,17 @@ export function withCuts(r: Region, c: Cut, make: (whole: Cut) => Cut[]): Cut[] 
   const mid = (c[0] + c[1]) / 2, was = r.tunes?.find(t => t[0] < mid && t[1] > mid)
   return [...(r.tunes ?? []).filter(t => t !== was), ...make(was ?? c)].sort((x, y) => x[0] - y[0])
 }
+/** The moves of a region after `to` gave each of these blocks a new one. null = nothing changes: a block that stays where it is gets no entry. */
+export function withMoves(r: Region, list: Cut[], to: (semis: number, c: Cut) => number): Cut[] | null {
+  const old = r.tunes ?? [], gone = new Set<Cut>(), put: Cut[] = []
+  for (const c of list) {
+    const mid = (c[0] + c[1]) / 2, was = old.find(t => t[0] < mid && t[1] > mid), [a, b, semis] = was ?? [c[0], c[1], 0], now = to(semis, c)
+    if (now === semis || was && gone.has(was)) continue
+    if (was) gone.add(was)
+    put.push([a, b, now])
+  }
+  return put.length ? [...old.filter(t => !gone.has(t)), ...put].sort((x, y) => x[0] - y[0]) : null
+}
 /** How high a block was sung: the pitch of its longest note. null = there is no note in it, only breath or noise. */
 export function pitchOf(r: Region, [from, to]: Cut, notes: Sung[]): number | null {
   const [a, b] = [inSong(r, from) - r.start, inSong(r, to) - r.start].sort((x, y) => x - y)
@@ -97,4 +108,10 @@ export function onKey(pitch: number, semis: number, key: Key | null): number {
   const now = pitch + semis, free = Array.from({ length: 2 * MOST + 1 }, (_, i) => Math.round(pitch) - MOST + i).filter(m => inKey(m, key) && Math.abs(m - pitch) <= MOST).sort((a, b) => Math.abs(a - now) - Math.abs(b - now))
   return free.length ? round(free[0] - pitch) : semis
 }
-export const moveBy = (semis: number, by: number) => round(Math.max(-MOST, Math.min(MOST, semis + by)))
+/** Nobody hears a smaller step: such a note is right already. */
+const RIGHT = .05
+/** The same for one of many notes. Without a key it is the nearest semitone. A note that is right stays as it was sung. */
+export const toNote = (pitch: number, semis: number, key: Key | null) => { const to = onKey(pitch, semis, key); return Math.abs(to - semis) < RIGHT ? semis : to }
+export const moveBy = (semis: number, by: number) => round(semis + together([semis], by))
+/** So far can many notes go the same way: the first one at the end of its octave stops all. */
+export const together = (all: number[], by: number) => round(Math.max(-MOST - Math.min(...all), Math.min(MOST - Math.max(...all), by)))
