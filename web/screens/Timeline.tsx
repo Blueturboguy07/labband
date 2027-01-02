@@ -367,7 +367,7 @@ export function dragRegion(e: ReactPointer, id: string, edge: Edge, rowAt?: (y: 
       return edit({ tracks: withRegion(before, id, looped(r, home, long)) })
     }
     if (edge === 'stretch') {
-      const long = Math.max(r.dur / 4, least, Math.min(r.dur * 4, snap(r.start + r.dur + d) - r.start))
+      const long = Math.max(r.dur / 4, Math.min(shortest(r), r.dur), Math.min(r.dur * 4, snap(r.start + r.dur + d) - r.start))
       return edit({ tracks: withRegion(before, id, { dur: long, speed: (r.speed ?? 1) * r.dur / long }) })
     }
     if (also.length && edge !== 'move') {
