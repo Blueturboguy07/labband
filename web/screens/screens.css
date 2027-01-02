@@ -213,7 +213,9 @@
 .upd button { min-height: 44px; min-width: 72px; padding: 4px 20px; border-radius: 22px; font-weight: 620; }
 .upd .yes { background: var(--light-text); color: var(--light-ink); }
 .upd-bar, .upd-bar i { display: block; height: 4px; border-radius: 2px; background: var(--light-fill); }
-.upd-bar { margin: 14px 0 8px; } .upd-bar i { background: var(--light-text); }
+.upd-bar { margin: 14px 0 8px; overflow: hidden; } .upd-bar i { background: var(--light-text); }
+.upd-bar.moving i { width: 30%; animation: upd 1.4s linear infinite; }
+@keyframes upd { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
 .upd-row { min-height: 64px; padding-block: 6px; } .upd-row .sub { display: block; font-weight: 400; }
 .upd-row .title, .upd-row + .row .title { width: auto; white-space: normal; overflow-wrap: anywhere; }
 .nav { position: absolute; left: 0; right: 0; bottom: 0; height: 50px; background: var(--light-card); color: var(--light-text); box-shadow: 0 40px 0 var(--light-card), 0 -1px 0 var(--light-rule); z-index: 3; }

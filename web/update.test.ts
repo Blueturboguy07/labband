@@ -13,7 +13,7 @@ const state = { recording: false, monitor: false, notice: null, route: { name: '
 /** What the phone heard, in this order. */
 const heard: string[] = [], files = new Map<string, string>(), hears: Record<string, (s: unknown) => void> = {}
 let slow = 0, full = false, free = false, hold: Promise<void> | null = null
-let now = { offered: true, card: false, settings: false, step: 'none', version: null as string | null, detail: '', progress: 0, line: 'You have version 0.1.18.', automatic: true, automaticDetail: '' }
+let now = { offered: true, card: false, settings: false, step: 'none', version: null as string | null, detail: '', progress: 0, moving: false, line: 'You have version 0.1.18.', automatic: true, automaticDetail: '' }
 const update = (what: string) => async () => { heard.push(what); return now }
 const calls: Record<string, Record<string, (o: any) => Promise<unknown>>> = {
   Studio: {
@@ -170,8 +170,19 @@ shown(/is ready<\/b><p class="note">A better mixer.<\/p><p class="note">The down
 shelf.set({ extra: { ...shelf.get().extra, version: { asked: 0, version: '9.0.0', later: '' } } })
 both().forEach(p => is.doesNotMatch(p, /is here/))
 say({ step: 'allow' }); shown(/To update, Android must allow LabBand to install apps.*Later.*Open settings/)
-say({ step: 'loading', detail: '', progress: 40 }); shown(/Downloading version 0.1.99<\/b><i class="upd-bar"><i style="width:40%"><\/i><\/i><\/div>/)
-say({ step: 'installing' }); shown(/Installing version 0.1.99.*LabBand closes for the update/)
+say({ step: 'loading', detail: '40% (38.51 MB of 96 MB)', progress: 40 }); shown(/Downloading version 0.1.99<\/b><p>40% \(38.51 MB of 96 MB\)<\/p><i class="upd-bar"><i style="width:40%"><\/i><\/i><\/div>/)
+// A part with an unknown length has a bar that moves, so the card never looks dead.
+const moves = '.*<i class="upd-bar moving"><i></i></i></div>'
+say({ detail: 'Waiting for the connection…', moving: true }); shown(new RegExp(`Downloading version 0.1.99</b><p>Waiting for the connection…</p>${moves}`))
+say({ step: 'checking', detail: 'Then Android asks you. Tap Install.' }); shown(new RegExp(`Checking the file</b><p>Then Android asks you. Tap Install.</p>${moves}`))
+say({ step: 'asking', detail: 'Tap Install.' }); shown(new RegExp(`Android asks you now</b><p>Tap Install.</p>${moves}`))
+say({ step: 'installing', detail: 'LabBand closes for the update. Open it again after a few seconds.' }); shown(new RegExp(`Installing version 0.1.99</b><p>LabBand closes for the update. Open it again after a few seconds.</p>${moves}`))
+// The card answers to the press at once, also when the disk is slow. A second press does nothing.
+say({ step: 'ready', detail: '', moving: false }); slow = 400
+project.set({ tempo: 91 })
+const press = page.update(); await Promise.resolve()
+shown(/is ready<\/b><i class="upd-bar moving"><i><\/i><\/i><div><button disabled="">Later<\/button><button class="yes" disabled="">Update<\/button>/)
+await press; slow = 0; shown(/is ready<\/b><div><button>Later<\/button><button class="yes">Update<\/button>/)
 say({ step: 'failed' }); shown(/The update did not work. Nothing changed.<\/b><div><button>OK<\/button>/)
 say({ step: 'updated', version: null, detail: 'New pads.' }); shown(new RegExp(`Updated to ${APP_VERSION}</b><p class="note">New pads.</p><div><button>OK</button>`))
 // It stays on the screen until OK, although the phone forgot it.
@@ -191,7 +202,7 @@ is.match(draw(UpdateRows), /You have version 0.1.18.*role="switch" aria-label="U
 say({ offered: false, card: true, settings: true }); silent('an app from a store'); is.equal(draw(UpdateRows), '')
 
 // Every sentence of Android that the page shows has a line in each language.
-const words = [...readFileSync(`${import.meta.dirname}/../android/app/src/main/res/values/publik_update.xml`, 'utf8').matchAll(/<string name="(\w+)">(.*)<\/string>/g)].map(m => m[2].replaceAll('%1$s', '7')).map(s => s.replace(/7(?= (closes|to install|downloads|is not finished))/, 'LabBand'))
+const words = [...readFileSync(`${import.meta.dirname}/../android/app/src/main/res/values/publik_update.xml`, 'utf8').matchAll(/<string name="(\w+)">(.*)<\/string>/g)].map(m => m[2].replace('%1$d%% (%2$s of %3$s)', '40% (38.51 MB of 96 MB)').replaceAll('%1$s', '7')).map(s => s.replace(/7(?= (closes|to install|downloads|is not finished))/, 'LabBand'))
 is.ok(words.length > 20)
 for (const l of ['es', 'pt'] as const) is.deepEqual(words.filter(w => !['Updates', 'OK'].includes(w) && look(w.replace('in 7 is', 'in LabBand is'), tableOf(l)) === undefined), [], l)
 console.log('updates ok')

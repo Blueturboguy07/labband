@@ -77,6 +77,25 @@ class PublikUpdateTest {
         try { PublikUpdate.copy(ByteArrayInputStream("abcd".toByteArray()), out, 3) {}; fail("it copied more") } catch (e: PublikUpdate.Refused) { }
     }
 
+    /** At 60 KB a second, one percent of a large app needs 15 seconds. The card must not stand still so long. */
+    @Test fun `a slow net tells more than each percent`() {
+        val drops = object : java.io.InputStream() {
+            var left = 4
+            override fun read() = throw UnsupportedOperationException()
+            override fun read(b: ByteArray, at: Int, most: Int): Int { if (left-- == 0) return -1; Thread.sleep(300); return 1 }
+        }
+        val told = mutableListOf<Int>()
+        PublikUpdate.copy(drops, ByteArrayOutputStream(), 1000) { told += it }
+        assertEquals(listOf(0, 0), told)
+    }
+
+    @Test fun `the rest of a broken download gives the sha256 of the whole file`() {
+        val sum = java.security.MessageDigest.getInstance("SHA-256").apply { update("ab".toByteArray()) }
+        val told = mutableListOf<Int>()
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", PublikUpdate.copy(sum, 2, ByteArrayInputStream("c".toByteArray()), ByteArrayOutputStream(), 3) { told += it })
+        assertEquals(listOf(100), told)
+    }
+
     @Test fun `the question has no cookie and no name of the phone`() {
         val cookies = CookieManager().apply { cookieStore.add(URI("http://127.0.0.1"), HttpCookie("session", "secret").apply { path = "/"; version = 0 }) }
         CookieHandler.setDefault(cookies)

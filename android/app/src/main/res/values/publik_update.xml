@@ -7,8 +7,15 @@
     <string name="publik_update_allow">To update, Android must allow %1$s to install apps. Turn it on, then come back.</string>
     <string name="publik_update_open_settings">Open settings</string>
     <string name="publik_update_loading">Downloading version %1$s</string>
+    <string name="publik_update_part">%1$d%% (%2$s of %3$s)</string>
+    <string name="publik_update_waiting">Waiting for the connection…</string>
+    <string name="publik_update_checking_file">Checking the file</string>
+    <string name="publik_update_asks_next">Then Android asks you. Tap Install.</string>
+    <string name="publik_update_asks">Android asks you now</string>
+    <string name="publik_update_tap_install">Tap Install.</string>
     <string name="publik_update_installing">Installing version %1$s</string>
     <string name="publik_update_closes">%1$s closes for the update. Open it again after a few seconds.</string>
+    <string name="publik_update_opens">%1$s closes for the update. Then it opens again by itself. This can take a minute.</string>
     <string name="publik_update_done">Updated to %1$s</string>
     <string name="publik_update_ok">OK</string>
     <string name="publik_update_stopped">The download did not work. Check your connection, then try again.</string>

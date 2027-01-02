@@ -65,8 +65,6 @@ internal class Studio private constructor(private val context: Context) {
         @Volatile private var instance: Studio? = null
         fun get(context: Context): Studio =
             instance ?: synchronized(this) { instance ?: Studio(context.applicationContext).also { instance = it } }
-        /** The stream of LabBand is open, perhaps in silence. */
-        val sounds get() = instance?.running == true
         /** A song plays, perhaps behind another app. */
         val plays get() = instance?.shown == true
         /** Files of another app come in now. The page does not know them yet. */

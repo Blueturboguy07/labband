@@ -169,6 +169,13 @@ Open settings | Abrir ajustes | Abrir ajustes
 Downloading version * | Descargando la versión * | Baixando a versão *
 Installing version * | Instalando la versión * | Instalando a versão *
 LabBand closes for the update. Open it again after a few seconds. | LabBand se cierra para actualizarse. Ábrela de nuevo en unos segundos. | O LabBand fecha para atualizar. Abra de novo em alguns segundos.
+#% (* of *) | #% (* de *) | #% (* de *)
+Waiting for the connection… | Esperando la conexión… | Esperando a conexão…
+Checking the file | Comprobando el archivo | Verificando o arquivo
+Then Android asks you. Tap Install. | Luego Android te pregunta. Toca Instalar. | Depois o Android pergunta. Toque em Instalar.
+Android asks you now | Android te pregunta ahora | O Android pergunta agora
+Tap Install. | Toca Instalar. | Toque em Instalar.
+LabBand closes for the update. Then it opens again by itself. This can take a minute. | LabBand se cierra para actualizarse. Luego se abre sola. Puede tardar un minuto. | O LabBand fecha para atualizar. Depois ele abre sozinho. Pode levar um minuto.
 Updated to * | Actualizada a * | Atualizado para *
 The update did not work. Nothing changed. | La actualización no funcionó. Nada cambió. | A atualização não funcionou. Nada mudou.
 Check for updates | Buscar actualizaciones | Buscar atualizações

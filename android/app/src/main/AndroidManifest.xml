@@ -68,8 +68,10 @@
         <!-- A song plays on behind another app and behind a dark screen (Card.kt). -->
         <service android:name=".CardService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
 
-        <!-- Android's answer to an update (PublikUpdate.java). -->
-        <receiver android:name=".PublikUpdate$Answer" android:exported="false" />
+        <!-- Android's answer to an update (PublikUpdate.java). On Android 9 and older, the new version opens itself. -->
+        <receiver android:name=".PublikUpdate$Answer" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

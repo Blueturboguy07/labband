@@ -12,14 +12,14 @@ export function UpdateCard() {
   const n = news.use(), { step } = n, fresh = step === 'updated', done = fresh || n.done !== null, shown = shows(n)
   useEffect(() => { if (shown && fresh) void seen() }, [shown, fresh])
   if (!shown) return null
-  const title = done ? `Updated to ${APP_VERSION}` : step === 'failed' ? 'The update did not work. Nothing changed.' : step === 'loading' ? `Downloading version ${n.version}` : step === 'installing' ? `Installing version ${n.version}` : `Version ${n.version} is ready`
-  const text = done ? n.done ?? n.detail : step === 'allow' ? 'To update, Android must allow LabBand to install apps. Turn it on, then come back.' : step === 'installing' ? 'LabBand closes for the update. Open it again after a few seconds.' : n.detail
+  const title = done ? `Updated to ${APP_VERSION}` : step === 'failed' ? 'The update did not work. Nothing changed.' : step === 'loading' ? `Downloading version ${n.version}` : step === 'checking' ? 'Checking the file' : step === 'asking' ? 'Android asks you now' : step === 'installing' ? `Installing version ${n.version}` : `Version ${n.version} is ready`
+  const text = done ? n.done ?? n.detail : step === 'allow' ? 'To update, Android must allow LabBand to install apps. Turn it on, then come back.' : n.detail
   return <div className="upd" role="status">
     <b>{title}</b>
-    {text === n.detail || done ? brief(text).map((l, i) => <p key={i} className="note">{l}</p>) : <p>{text}</p>}
-    {!done && step === 'loading' && <i className="upd-bar"><i style={{ width: `${n.progress}%` }} /></i>}
+    {step === 'ready' || done ? brief(text).map((l, i) => <p key={i} className="note">{l}</p>) : text && <p>{text}</p>}
+    {!done && (n.moving || n.wait ? <i className="upd-bar moving"><i /></i> : step === 'loading' && <i className="upd-bar"><i style={{ width: `${n.progress}%` }} /></i>)}
     {done || step === 'failed' ? <div><button onClick={ok}>OK</button></div>
-      : (step === 'ready' || step === 'allow') && <div><button onClick={later}>Later</button><button className="yes" onClick={update}>{step === 'allow' ? 'Open settings' : 'Update'}</button></div>}
+      : (step === 'ready' || step === 'allow') && <div><button disabled={n.wait} onClick={later}>Later</button><button className="yes" disabled={n.wait} onClick={update}>{step === 'allow' ? 'Open settings' : 'Update'}</button></div>}
   </div>
 }
 

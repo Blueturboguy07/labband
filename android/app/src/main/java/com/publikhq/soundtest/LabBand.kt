@@ -17,8 +17,9 @@ class LabBand : Application() {
         super.onCreate()
         PublikUpdate.late = true
         PublikUpdate.busy = BooleanSupplier { !UpdatePlugin.free || Studio.copies || Studio.plays }
-        // The Studio holds its sound open from the start, also in silence. What must not stop is in `busy`.
-        PublikUpdate.ownSound = BooleanSupplier { Studio.sounds }
+        // The Studio holds its sound open from the start, also in silence, and Android still hears it while it closes or opens again:
+        // directly after the settings of Android, the update asked the person to stop a sound that nobody played. What must not stop is in `busy`.
+        PublikUpdate.ownSound = BooleanSupplier { true }
         PublikUpdate.start(this, "labband")
     }
 }

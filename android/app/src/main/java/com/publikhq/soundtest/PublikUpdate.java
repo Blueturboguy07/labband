@@ -69,8 +69,11 @@ import org.json.JSONObject;
  * Every public call and every field belongs to the main thread, except where a comment says something else.
  */
 public final class PublikUpdate {
-    /** What happens now. ALLOW: the person must first allow this app to install apps. */
-    public enum Step { NONE, READY, ALLOW, LOADING, INSTALLING, FAILED, UPDATED }
+    /**
+     * What happens now. ALLOW: the person must first allow this app to install apps. CHECKING: the file is here and goes to Android.
+     * ASKING: the question of Android is open, or it waits until the person is back in the app.
+     */
+    public enum Step { NONE, READY, ALLOW, LOADING, CHECKING, ASKING, INSTALLING, FAILED, UPDATED }
 
     /**
      * The app says true while something runs that must not stop: a recording, a call, an export, a text that is not sent.
@@ -110,14 +113,14 @@ public final class PublikUpdate {
     private static final Set<String> STORES = new HashSet<>(Arrays.asList(
             "com.android.vending", "com.amazon.venezia", "com.sec.android.app.samsungapps", "org.fdroid.fdroid"));
 
-    private static final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, TAG);
-        t.setDaemon(true);
-        return t;
-    });
+    private static final ExecutorService worker = Executors.newSingleThreadExecutor(PublikUpdate::thread);
+    /** The list has its own thread. A server that does not answer must not stop an update that the person wants now. */
+    private static final ExecutorService asker = Executors.newSingleThreadExecutor(PublikUpdate::thread);
     private static final Set<Runnable> listeners = new CopyOnWriteArraySet<>();
     private static final Runnable quiet = PublikUpdate::installQuietly;
     private static final Runnable giveUp = PublikUpdate::noAnswer;
+    private static final Runnable left = PublikUpdate::leftQuestion;
+    private static final Runnable still = PublikUpdate::noBytes;
 
     private static Handler main;
     private static Application app;
@@ -129,9 +132,16 @@ public final class PublikUpdate {
     private static String text; // one sentence for the card
     private static String answer; // one sentence for the settings page
     private static int progress;
+    private static long loaded; // the bytes of the file that are here
+    private static boolean slow; // no byte came for a moment
+    private static volatile int loader; // the thread of a quiet download
     private static boolean checking;
     private static boolean byHand; // the person asked for the last check
     private static boolean pressed; // the person pressed Update
+    private static boolean goOn; // the person pressed Update, and something in the app had to end first
+    private static volatile int session; // what Android got last
+    private static Intent question; // the question of Android for it
+    private static boolean asked; // the question was on the screen
     private static JSONObject updated; // the version that is new since the last start
     private static boolean updatedSeen;
     private static long due; // when `quiet` must run
@@ -159,12 +169,15 @@ public final class PublikUpdate {
             if (last.optLong("code") == ownCode()) updated = last;
         } catch (JSONException e) { /* no update before */ }
         worker.execute(PublikUpdate::cleanFolder);
+        app.getPackageManager().getPackageInstaller().registerSessionCallback(new Yes(), main);
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityStarted(Activity a) { top = a; if (started++ == 0) front(); }
             @Override public void onActivityResumed(Activity a) {
                 top = a;
                 resumed = true;
                 if (step == Step.ALLOW && allowed() && !late) update(); // back from the settings of Android
+                if (step == Step.ASKING && !asked) openQuestion(); // the download ended while the person was away
+                else if (step == Step.ASKING) main.postDelayed(left, 1000L);
                 changed();
             }
             @Override public void onActivityPaused(Activity a) { resumed = false; }
@@ -182,7 +195,8 @@ public final class PublikUpdate {
     public static void free() {
         late = false;
         if (!on || started == 0) return;
-        if (step == Step.ALLOW && allowed()) update();
+        // What had to end first has ended. Android 12 closes the app with no question: there the person presses Update again.
+        if (step == Step.ALLOW && allowed() || goOn && step == Step.READY && Build.VERSION.SDK_INT < 31) update();
         ask(false);
         prepare();
     }
@@ -192,13 +206,16 @@ public final class PublikUpdate {
 
     /** The button "Update", and "Open settings" when Android must allow it first. */
     public static void update() {
-        if (!on || offer == null || step == Step.LOADING || step == Step.INSTALLING) return;
+        if (!on || offer == null || works()) return;
+        goOn = false;
         text = mustStay();
         if (text != null) {
             step = Step.READY;
             saved.edit().remove("wanted").apply();
         } else if (allowed()) {
-            install(true);
+            // The person left the question of Android with no answer: the same question opens again.
+            if (question != null && top != null && app.getPackageManager().getPackageInstaller().getSessionInfo(session) != null) openQuestion();
+            else install(true);
             return;
         } else if (step != Step.ALLOW) {
             step = Step.ALLOW;
@@ -219,6 +236,7 @@ public final class PublikUpdate {
         saved.edit().putString("later", offer.version).putLong("laterUntil", System.currentTimeMillis() + LATER).remove("wanted").apply();
         step = Step.READY;
         text = null;
+        goOn = false;
         changed();
     }
 
@@ -275,24 +293,33 @@ public final class PublikUpdate {
         if (step == Step.FAILED) return app.getString(R.string.publik_update_failed);
         if (offer == null) return "";
         return app.getString(step == Step.LOADING ? R.string.publik_update_loading
+                : step == Step.CHECKING ? R.string.publik_update_checking_file
+                : step == Step.ASKING ? R.string.publik_update_asks
                 : step == Step.INSTALLING ? R.string.publik_update_installing : R.string.publik_update_ready, offer.version);
     }
 
     public static String detail() {
         if (updated != null) return updated.optString("notes");
         if (step == Step.ALLOW) return app.getString(R.string.publik_update_allow, label());
-        if (step == Step.INSTALLING) return app.getString(R.string.publik_update_closes, label());
+        if (step == Step.LOADING) return slow ? app.getString(R.string.publik_update_waiting)
+                : app.getString(R.string.publik_update_part, progress, Formatter.formatFileSize(app, loaded), Formatter.formatShortFileSize(app, offer.size));
+        if (step == Step.CHECKING && Build.VERSION.SDK_INT < 31) return app.getString(R.string.publik_update_asks_next);
+        if (step == Step.ASKING) return Build.VERSION.SDK_INT < 31 ? app.getString(R.string.publik_update_tap_install) : "";
+        if (step == Step.CHECKING || step == Step.INSTALLING) return app.getString(opensAgain() ? R.string.publik_update_opens : R.string.publik_update_closes, label());
         if (text != null) return text;
         if (step != Step.READY || offer == null) return "";
         if (offer.file().exists() || !metered() || !online()) return offer.notes;
         return (offer.notes + "\n" + app.getString(R.string.publik_update_mobile_data, Formatter.formatShortFileSize(app, offer.size))).trim();
     }
 
+    /** true: nobody knows how long this part takes, so the bar moves and has no end. */
+    public static boolean moving() { return works() && (step != Step.LOADING || slow); }
+
     /** For an app with a web view: everything that its own card and its own settings page need. */
     public static JSONObject state() {
         try {
             return new JSONObject().put("offered", on).put("card", visible(false)).put("settings", visible(true)).put("step", step().name().toLowerCase(Locale.ROOT))
-                    .put("title", title()).put("detail", detail()).put("progress", progress).put("line", line())
+                    .put("title", title()).put("detail", detail()).put("progress", progress).put("moving", moving()).put("line", line())
                     .put("version", offer == null ? JSONObject.NULL : offer.version)
                     .put("automatic", automatic()).put("automaticDetail", automaticDetail());
         } catch (JSONException e) {
@@ -310,7 +337,7 @@ public final class PublikUpdate {
     }
 
     private static void ask(boolean person) {
-        if (!on || checking || step == Step.LOADING || step == Step.INSTALLING) return;
+        if (!on || checking || works()) return;
         long now = System.currentTimeMillis();
         long next = saved.getLong("next", 0);
         // A date that is too far away comes from a clock that was wrong.
@@ -319,7 +346,7 @@ public final class PublikUpdate {
         byHand = person;
         if (person) saved.edit().remove("later").remove("refused").remove("asks").apply();
         changed();
-        worker.execute(() -> {
+        asker.execute(() -> {
             String list = null;
             Offer found = null;
             long wait = PAUSE;
@@ -345,11 +372,12 @@ public final class PublikUpdate {
                 saved.edit().putLong("next", until).apply();
                 boolean unreachable = sentence == R.string.publik_update_unreachable;
                 // The person pressed Update while the question was out: that update goes on.
-                if (!unreachable && step != Step.LOADING && step != Step.INSTALLING) {
+                if (!unreachable && !works()) {
                     boolean same = newest != null && offer != null && newest.sha256.equals(offer.sha256);
                     offer = newest;
                     if (!same || step != Step.ALLOW) step = newest == null ? Step.NONE : Step.READY;
                     text = null;
+                    if (!same) question = null;
                     saved.edit().putString("list", newest == null ? null : json).apply();
                     if (!same) saved.edit().putLong("since", System.currentTimeMillis()).apply();
                     if (newest != null) Log.i(TAG, "found " + newest.version);
@@ -368,6 +396,7 @@ public final class PublikUpdate {
         if (o.file().exists()) { if (started == 0) away(AWAY); return; }
         final boolean say = byHand;
         worker.execute(() -> {
+            loader = android.os.Process.myTid();
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             try {
                 if (full(o)) throw new IOException("no space");
@@ -378,6 +407,7 @@ public final class PublikUpdate {
             } catch (IOException | RuntimeException e) {
                 Log.i(TAG, "the quiet download stopped: " + e.getClass().getSimpleName());
             } finally {
+                loader = 0;
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT);
             }
         });
@@ -403,8 +433,15 @@ public final class PublikUpdate {
     private static void install(boolean person) {
         final Offer o = offer;
         pressed = person;
-        step = Step.LOADING;
-        if (!o.file().exists()) progress = 0;
+        question = null;
+        step = o.file().exists() ? Step.CHECKING : Step.LOADING;
+        loaded = o.part().length();
+        progress = (int) (loaded * 100 / o.size);
+        slow = false;
+        main.removeCallbacks(still);
+        main.postDelayed(still, 1500L);
+        // A quiet download is on its way: the person waits for it now.
+        try { if (loader != 0) android.os.Process.setThreadPriority(loader, android.os.Process.THREAD_PRIORITY_DEFAULT); } catch (RuntimeException e) { /* it ended in this moment */ }
         text = null;
         saved.edit().remove("wanted").apply();
         changed();
@@ -412,8 +449,8 @@ public final class PublikUpdate {
             try {
                 if (full(o)) throw new IOException("no space");
                 File file = fetch(o);
-                checkApp(file);
-                main.post(() -> { step = Step.INSTALLING; changed(); });
+                if (code(file) <= ownCode()) throw new Refused("the version is not higher");
+                last(person, () -> { step = Step.CHECKING; changed(); });
                 give(file, o, person);
                 main.post(() -> { main.removeCallbacks(giveUp); main.postDelayed(giveUp, 90_000L); });
             } catch (NotNow e) {
@@ -432,6 +469,7 @@ public final class PublikUpdate {
     private static void notNow(String why) {
         Log.i(TAG, "not now");
         stopped(0);
+        goOn = pressed;
         if (pressed) text = why;
         if (started == 0) away(5 * MINUTE);
         changed();
@@ -445,8 +483,15 @@ public final class PublikUpdate {
         changed();
     }
 
+    private static boolean works() { return step == Step.LOADING || step == Step.CHECKING || step == Step.ASKING || step == Step.INSTALLING; }
+
+    private static void noBytes() {
+        slow = true;
+        if (step == Step.LOADING) changed();
+    }
+
     private static void stopped(int sentence) {
-        if (step != Step.LOADING && step != Step.INSTALLING) return;
+        if (!works()) return;
         saved.edit().remove("installed").apply();
         step = offer == null ? Step.NONE : Step.READY;
         text = sentence == 0 || !pressed ? null : app.getString(sentence);
@@ -455,15 +500,60 @@ public final class PublikUpdate {
 
     /** Android gave no answer, for example because the person closed its question in another way. */
     private static void noAnswer() {
-        if (step != Step.INSTALLING) return;
+        if (step != Step.INSTALLING && step != Step.CHECKING) return;
         if (!resumed) { main.postDelayed(giveUp, 90_000L); return; }
         stopped(0);
         worker.execute(PublikUpdate::dropSessions);
     }
 
+    private static void openQuestion() {
+        if (question == null) return;
+        asked = true;
+        step = Step.ASKING;
+        changed();
+        top.startActivity(question);
+    }
+
+    /** The person is back from the question of Android, and no answer came: for example after the home button. The button is there again at once. */
+    private static void leftQuestion() {
+        if (step != Step.ASKING || !resumed) return;
+        step = Step.READY;
+        changed();
+    }
+
+    /** Android tells how far an installation is: it goes over 0.8 only after the yes of the person. */
+    private static final class Yes extends PackageInstaller.SessionCallback {
+        @Override public void onProgressChanged(int id, float part) {
+            if (id != session || part < .85f || step != Step.ASKING && (step != Step.READY || question == null)) return;
+            question = null;
+            step = Step.INSTALLING;
+            main.removeCallbacks(giveUp);
+            main.postDelayed(giveUp, 5 * MINUTE);
+            changed();
+        }
+        @Override public void onCreated(int id) {}
+        @Override public void onBadgingChanged(int id) {}
+        @Override public void onActiveChanged(int id, boolean active) {}
+        @Override public void onFinished(int id, boolean good) {}
+    }
+
+    /** Asks the main thread if the app can close now, and runs `then` there in the same step, so nothing begins between them. */
+    private static void last(boolean person, Runnable then) throws IOException {
+        FutureTask<String> last = new FutureTask<>(() -> {
+            String stay = person ? mustStay() : gone() ? null : "";
+            if (stay == null) then.run();
+            return stay;
+        });
+        main.post(last);
+        String why;
+        try { why = last.get(); } catch (InterruptedException | ExecutionException e) { throw new IOException(e); }
+        if (why != null) throw new NotNow(why);
+    }
+
     /** Not on the main thread. The file goes to Android only when its bytes are still the right ones. */
     @SuppressLint("RequestInstallPackagesPolicy")
     private static void give(File file, Offer o, boolean person) throws IOException {
+        session = 0; // what Android says about an older try does not count
         dropSessions();
         PackageInstaller installer = app.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -477,20 +567,17 @@ public final class PublikUpdate {
                 if (!copy(in, out, o.size, n -> {}).equals(o.sha256)) throw new Refused("the file changed on the phone");
                 session.fsync(out);
             }
-            saved.edit().putString("installed", new JSONObject().put("code", archive(file).code).put("version", o.version).put("notes", o.notes).toString()).commit();
+            saved.edit().putString("installed", new JSONObject().put("code", code(file)).put("version", o.version).put("notes", o.notes).toString()).commit();
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
             IntentSender to = PendingIntent.getBroadcast(app, id, new Intent(app, Answer.class), flags).getIntentSender();
-            // Android can close the app from here on. The question and the commit are one step on the main thread, so nothing begins between them.
-            FutureTask<String> last = new FutureTask<>(() -> {
-                String stay = person ? mustStay() : gone() ? null : "";
-                if (stay == null) session.commit(to);
-                return stay;
+            // Android can close the app from here on.
+            last(person, () -> {
+                PublikUpdate.session = id;
+                if (Build.VERSION.SDK_INT >= 31) { step = Step.INSTALLING; changed(); }
+                session.commit(to);
             });
-            main.post(last);
-            String why = last.get();
-            if (why != null) throw new NotNow(why);
             Log.i(TAG, "gave " + o.version + " to Android");
-        } catch (JSONException | InterruptedException | ExecutionException e) {
+        } catch (JSONException e) {
             drop(id);
             throw new IOException(e);
         } catch (IOException | RuntimeException e) {
@@ -509,21 +596,33 @@ public final class PublikUpdate {
         } catch (RuntimeException e) { /* it is gone already */ }
     }
 
+    /** Android 9 and older let the new version open itself. Since Android 10, an app that is not on the screen cannot open a page. */
+    private static boolean opensAgain() { return Build.VERSION.SDK_INT < 29; }
+
     /** The answer of Android. It is in the manifest with android:exported="false", so only Android and this app can send it. */
     public static final class Answer extends BroadcastReceiver {
         @Override public void onReceive(Context context, Intent intent) {
-            int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-            Log.i(TAG, "Android says " + status + " " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
-            if (app == null || status == PackageInstaller.STATUS_SUCCESS) return;
-            boolean question = status == PackageInstaller.STATUS_PENDING_USER_ACTION;
-            if (question && pressed && top != null) {
-                top.startActivity(intent.getParcelableExtra(Intent.EXTRA_INTENT));
+            if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) { // this is the new version
+                Intent page = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+                if (opensAgain() && updated != null && top == null && page != null) context.startActivity(page);
                 return;
             }
-            if (question) drop(intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0)); // nobody is here to answer
+            int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            Log.i(TAG, "Android says " + status + " " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+            // An answer about an older try says nothing about this one.
+            if (app == null || status == PackageInstaller.STATUS_SUCCESS || intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, session) != session) return;
+            boolean asks = status == PackageInstaller.STATUS_PENDING_USER_ACTION;
+            question = asks && pressed ? intent.getParcelableExtra(Intent.EXTRA_INTENT) : null;
+            if (question != null) {
+                asked = false;
+                step = Step.ASKING;
+                if (top != null) openQuestion(); else changed();
+                return;
+            }
+            if (asks) drop(intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0)); // nobody is here to answer
             // A quiet install that did not work: from now on the card asks for this version.
             if (!pressed && offer != null) saved.edit().putString("asks", offer.sha256).apply();
-            stopped(question || status == PackageInstaller.STATUS_FAILURE_ABORTED ? 0
+            stopped(asks || status == PackageInstaller.STATUS_FAILURE_ABORTED ? 0
                     : status == PackageInstaller.STATUS_FAILURE_STORAGE ? R.string.publik_update_full : R.string.publik_update_failed);
         }
     }
@@ -560,6 +659,9 @@ public final class PublikUpdate {
         }
 
         File file() { return new File(folder(), sha256 + ".apk"); }
+
+        /** What came before the connection broke. The next try goes on from there. */
+        File part() { return new File(folder(), sha256 + ".part"); }
     }
 
     /** true when `a` is newer than `b`. It compares numbers: 0.1.10 is newer than 0.1.9. */
@@ -596,7 +698,7 @@ public final class PublikUpdate {
     /** null: publik has no list for this app. */
     private static String readList() throws IOException {
         String test = testAddress();
-        HttpURLConnection c = open((test == null ? "https://publikhq.com" : test) + "/api/updates/" + slug + "/android.json", LIST_HOSTS);
+        HttpURLConnection c = open((test == null ? "https://publikhq.com" : test) + "/api/updates/" + slug + "/android.json", LIST_HOSTS, 0);
         try {
             if (c.getResponseCode() == 404) return null;
             if (c.getResponseCode() != 200) throw new NoList();
@@ -610,36 +712,63 @@ public final class PublikUpdate {
 
     /** The checked file. It downloads the file only when it is not here yet. */
     private static File fetch(Offer o) throws IOException {
-        File file = o.file(), part = new File(folder(), "part");
+        File file = o.file(), part = o.part();
         if (file.exists()) return file;
         cleanFolder();
         folder().mkdirs();
-        HttpURLConnection c = open(o.url, FILE_HOSTS);
+        boolean two = part.length() > 0;
         try {
-            if (c.getResponseCode() != 200) throw new IOException("answer " + c.getResponseCode());
-            long said = c.getContentLength();
-            if (said >= 0 && said != o.size) throw new Refused("the size is " + said + ", not " + o.size);
-            String sha;
-            try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part)) {
-                sha = copy(in, out, o.size, n -> main.post(() -> { progress = n; if (step == Step.LOADING) changed(); }));
-            }
-            if (part.length() < o.size) throw new IOException("the download ended early");
+            String sha = part.length() == o.size ? sha(part) : download(o, part);
+            if (!sha.equals(o.sha256) && two) { part.delete(); throw new IOException("the two parts do not fit"); }
             if (!sha.equals(o.sha256)) throw new Refused("another sha256");
+            main.post(() -> { if (step == Step.LOADING) { step = Step.CHECKING; changed(); } });
             checkApp(part);
             if (!part.renameTo(file)) throw new IOException("no name for the file");
             Log.i(TAG, "downloaded " + o.version);
             return file;
-        } finally {
-            c.disconnect();
+        } catch (Refused e) {
             part.delete();
+            throw e;
         }
     }
 
-    private static HttpURLConnection open(String address, Set<String> hosts) throws IOException {
+    /** Brings the bytes that are not in `part` yet, and gives the sha256 of all of them. */
+    private static String download(Offer o, File part) throws IOException {
+        HttpURLConnection c = open(o.url, FILE_HOSTS, part.length());
+        try {
+            int code = c.getResponseCode();
+            if (code != 200 && code != 206) throw new IOException("answer " + code);
+            long here = code == 206 ? part.length() : 0, said = c.getContentLength();
+            if (said >= 0 && here + said != o.size) throw new Refused("the size is " + (here + said) + ", not " + o.size);
+            MessageDigest sum = sha();
+            if (here > 0) add(sum, part);
+            String sha;
+            try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part, here > 0)) {
+                sha = copy(sum, here, in, out, o.size, n -> { long now = part.length(); main.post(() -> came(n, now)); });
+            }
+            if (part.length() < o.size) throw new IOException("the download ended early");
+            return sha;
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static void came(int percent, long bytes) {
+        progress = percent;
+        loaded = bytes;
+        slow = false;
+        main.removeCallbacks(still);
+        main.postDelayed(still, 1500L);
+        if (step == Step.LOADING) changed();
+    }
+
+    /** `from`: the server leaves out the bytes before it, when it can. */
+    private static HttpURLConnection open(String address, Set<String> hosts, long from) throws IOException {
         URL url = new URL(address);
         for (int i = 0; i < 6; i++) {
             if (!allowed(url, hosts, testAddress())) throw new Refused("the address " + url.getProtocol() + "://" + url.getHost());
             HttpURLConnection c = connect(url);
+            if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");
             int code = c.getResponseCode();
             if (code < 301 || code > 308 || code > 303 && code < 307) return c;
             String to = c.getHeaderField("Location");
@@ -667,27 +796,46 @@ public final class PublikUpdate {
         return c;
     }
 
-    /** Copies at most `most` bytes and gives their sha256. `percent` gets each new number from 1 to 100. */
-    static String copy(InputStream in, OutputStream out, long most, IntConsumer percent) throws IOException {
-        try {
-            MessageDigest sum = MessageDigest.getInstance("SHA-256");
-            byte[] some = new byte[65_536];
-            long all = 0;
-            int told = 0;
-            for (int n; (n = in.read(some)) > 0; ) {
-                all += n;
-                if (all > most) throw new Refused("more than " + most + " bytes");
-                sum.update(some, 0, n);
-                out.write(some, 0, n);
-                int now = (int) (all * 100 / most);
-                if (now > told) percent.accept(told = now);
-            }
-            StringBuilder hex = new StringBuilder();
-            for (byte b : sum.digest()) hex.append(String.format(Locale.ROOT, "%02x", b));
-            return hex.toString();
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IOException(e);
+    /** Copies at most `most` bytes and gives their sha256. `percent` gets each new number from 1 to 100, and the same number again when a slow net needs longer for the next one. */
+    static String copy(InputStream in, OutputStream out, long most, IntConsumer percent) throws IOException { return copy(sha(), 0, in, out, most, percent); }
+
+    /** The same for the rest of a file: `sum` knows its first bytes, and `all` is their number. */
+    static String copy(MessageDigest sum, long all, InputStream in, OutputStream out, long most, IntConsumer percent) throws IOException {
+        byte[] some = new byte[65_536];
+        int told = (int) (all * 100 / most);
+        long time = System.nanoTime();
+        for (int n; (n = in.read(some)) > 0; ) {
+            all += n;
+            if (all > most) throw new Refused("more than " + most + " bytes");
+            sum.update(some, 0, n);
+            out.write(some, 0, n);
+            int now = (int) (all * 100 / most);
+            if (now == told && System.nanoTime() - time < 500_000_000L) continue;
+            time = System.nanoTime();
+            percent.accept(told = now);
         }
+        return hex(sum);
+    }
+
+    private static String hex(MessageDigest sum) {
+        StringBuilder hex = new StringBuilder();
+        for (byte b : sum.digest()) hex.append(String.format(Locale.ROOT, "%02x", b));
+        return hex.toString();
+    }
+
+    private static MessageDigest sha() throws IOException {
+        try { return MessageDigest.getInstance("SHA-256"); } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
+    }
+
+    private static String sha(File file) throws IOException {
+        MessageDigest sum = sha();
+        add(sum, file);
+        return hex(sum);
+    }
+
+    private static void add(MessageDigest sum, File file) throws IOException {
+        byte[] some = new byte[65_536];
+        try (InputStream in = new FileInputStream(file)) { for (int n; (n = in.read(some)) > 0; ) sum.update(some, 0, n); }
     }
 
     private static final class App {
@@ -711,6 +859,13 @@ public final class PublikUpdate {
         return p == null ? null : read(p);
     }
 
+    /** The versionCode of the file. It does not read the whole file again for the certificate: checkApp did that after the download. */
+    private static long code(File file) throws IOException {
+        PackageInfo p = app.getPackageManager().getPackageArchiveInfo(file.getPath(), 0);
+        if (p == null) throw new Refused("the file is not an app");
+        return read(p).code;
+    }
+
     private static App read(PackageInfo p) {
         App a = new App();
         a.name = p.packageName;
@@ -725,7 +880,7 @@ public final class PublikUpdate {
     private static void cleanFolder() {
         Offer o = offer;
         File[] files = folder().listFiles();
-        if (files != null) for (File f : files) if (o == null || !f.equals(o.file())) f.delete();
+        if (files != null) for (File f : files) if (o == null || !f.equals(o.file()) && !f.equals(o.part())) f.delete();
     }
 
     /** true: no room for the download and for the copy that Android makes of it. Not on the main thread. */
@@ -737,7 +892,7 @@ public final class PublikUpdate {
                 free = Math.min(free, disk.getAllocatableBytes(disk.getUuidForPath(app.getCacheDir())));
             } catch (IOException | RuntimeException e) { /* then only the free bytes count */ }
         }
-        return free < (o.file().exists() ? 1 : 2) * o.size;
+        return free < (o.file().exists() ? o.size : 2 * o.size - o.part().length());
     }
 
     /** Only a debuggable build can ask another server: adb shell setprop debug.publik.update http://10.0.2.2:8787 */
@@ -849,6 +1004,12 @@ public final class PublikUpdate {
 
     private static String label() { return app.getApplicationInfo().loadLabel(app.getPackageManager()).toString(); }
 
+    private static Thread thread(Runnable work) {
+        Thread t = new Thread(work, TAG);
+        t.setDaemon(true);
+        return t;
+    }
+
     private static void changed() { for (Runnable r : listeners) r.run(); }
 
     // ---- The card ----
@@ -928,12 +1089,12 @@ public final class PublikUpdate {
             setVisibility(show ? VISIBLE : GONE);
             if (!show) return;
             Step now = step();
-            boolean works = now == Step.LOADING || now == Step.INSTALLING;
+            boolean works = now != Step.UPDATED && works();
             put(title, title());
             put(detail, detail());
             detail.setVisibility(detail().isEmpty() ? GONE : VISIBLE);
             bar.setVisibility(works ? VISIBLE : GONE);
-            bar.setIndeterminate(now == Step.INSTALLING);
+            bar.setIndeterminate(moving());
             bar.setProgress(progress);
             no.setVisibility(now == Step.READY || now == Step.ALLOW ? VISIBLE : GONE);
             yes.setVisibility(works ? GONE : VISIBLE);
