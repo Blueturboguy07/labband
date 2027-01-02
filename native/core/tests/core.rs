@@ -1482,6 +1482,53 @@ fn another_way_of_the_sound_asks_one_time_for_a_new_test() {
 }
 
 /// Video Mix: a song becomes one sound for the track, and its sounds go away when the page closes.
+/// Report 0f462014: a piece of 5 ms with less gain, between two parts of the same sound. It is quiet, the rest stays as it was, and the cuts do not click.
+#[test]
+fn a_piece_of_five_milliseconds_gets_quiet_without_a_click() {
+    let p = Phone::new("plosive", 0, 0.0, 6.0, silent());
+    let tone = p.file(sine(220.0), 96_000, 48_000);
+    // The cuts are at a top of the wave: there a step is the largest.
+    let (a, b) = (1.0 + 1.0 / 880.0, 1.0 + 1.0 / 880.0 + 0.005);
+    let run = |parts: Value| { p.song(song_of(vec![track("v", json!({"audio": parts}))], json!({"end": 2.0}))); p.export() };
+    let part = |from: f64, to: f64, gain: f64, more: Value| { let mut x = json!({"clip": tone, "at": from, "from": from, "dur": to - from, "gain": gain}); for (k, v) in more.as_object().unwrap() { x[k] = v.clone() } x };
+    let step = |x: &[f32]| x[40_000..56_000].windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+    let (none, whole) = (json!({}), run(json!([part(0.0, 2.0, 0.0, json!({}))])));
+    let (i, j) = ((a * 48_000.0) as usize, (b * 48_000.0) as usize);
+    for gain in [-60.0, -12.0, 6.0] {
+        let x = run(json!([part(0.0, a, 0.0, none.clone()), part(a, b, gain, none.clone()), part(b, 2.0, 0.0, none.clone())]));
+        println!("{gain} dB: middle {:.1} dB, largest step {:.4}, the whole sound {:.4}", 20.0 * (rms(&x[i + 100..j - 2]) / rms(&whole[i + 100..j - 2])).log10(), step(&x), step(&whole));
+        assert!((20.0 * (rms(&x[i + 100..j - 2]) / rms(&whole[i + 100..j - 2])).log10() - gain as f32).abs() < 0.5);
+        assert!(x[..i - 1] == whole[..i - 1] && x[j + 100..90_000] == whole[j + 100..90_000], "the rest is the same sound");
+        // 2 ms from one gain to the other.
+        assert!(step(&x) < step(&whole) * 10f32.powf(gain.max(0.0) as f32 / 20.0) + 0.4 * 10f32.powf(gain.max(0.0) as f32 / 20.0) / 96.0, "a click: {}", step(&x));
+    }
+    // The own fade of one part does not end in a click of the other one.
+    for (x, y) in [(json!({"fall": 0.2}), none.clone()), (none.clone(), json!({"rise": 0.2}))] { let x = run(json!([part(0.0, a, 0.0, x), part(a, 2.0, 0.0, y)])); println!("fade: {:.4}", step(&x)); assert!(step(&x) < step(&whole) + 0.4 / 96.0, "a click: {}", step(&x)) }
+}
+
+/// Report 3aed7f46: a muted track that goes on after the others does not make the mix longer. The echoes of the others still ring out.
+#[test]
+fn a_silent_track_does_not_make_the_mix_longer() {
+    let p = Phone::new("videomix", 0, 0.0, 6.0, silent());
+    let long = p.file(|i| if i < 2_400 { 0.5 } else { 0.0 }, 48_000, 48_000);
+    let mix = |to: f64, silent: bool, fx: Value, more: Value| p.song(song_of(vec![track("a", json!({"audio": [{"clip": long, "at": 0.0, "dur": 1.0}], "fx": fx})), track("b", json!({"silent": silent, "audio": [{"clip": long, "at": to - 1.0, "dur": 1.0}]}))], { let mut m = json!({"end": to}); for (k, v) in more.as_object().unwrap() { m[k] = v.clone() } m }));
+    mix(1.0, true, json!([]), json!({})); let own = p.export();
+    mix(20.0, true, json!([]), json!({"heard": 1.0})); let short = p.export();
+    assert_eq!(short.len(), own.len(), "as long as the song without the muted track");
+    assert!(short == own, "and the same sound");
+    let hall = json!([{"name": "Ping Pong Delay", "v": [60, 1.0, 1.0, 60, 9000, 0]}]);
+    mix(20.0, true, hall.clone(), json!({})); let before = p.export();
+    mix(20.0, true, hall, json!({"heard": 1.0})); let after = p.export();
+    let heard = |x: &[f32]| x.iter().rposition(|s| s.abs() >= 0.0005).unwrap();
+    println!("echo: {} s of {} s before, {} s of {} s now", heard(&before) / 48_000, before.len() / 48_000, heard(&after) / 48_000, after.len() / 48_000);
+    assert!(heard(&after) > 48_000 * 6, "the echo is longer than the 4 s that a song has after its end");
+    assert_eq!(heard(&after), heard(&before), "nothing of the echo is cut");
+    assert!(after.len() < before.len());
+    mix(20.0, true, json!([]), json!({"heard": 1.0}));
+    let alone = p.cmd(json!({"cmd": "export.render", "name": "Alone", "track": "b"}));
+    assert!(alone["result"]["seconds"].as_f64().unwrap() > 20.0, "a muted track alone keeps its length: {alone}");
+}
+
 #[test]
 fn a_song_becomes_one_sound_and_goes_away() {
     let p = Phone::new("videomix", 0, 0.0, 6.0, silent());

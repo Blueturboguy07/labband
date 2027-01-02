@@ -8,7 +8,7 @@ import { deck, fileSong, load, pause, put, retime, seek, shareFile, toggle } fro
 import { exportItems } from '../../formats'
 import { idea, GENRE_NAMES, styleTempo } from './ideas'
 import type { SlotProps } from '../../routes'
-import { at, B, Box, c, Head, Ic, NEXT, Para, PAUSE, pc, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
+import { at, B, Box, c, Head, Ic, least, NEXT, Para, PAUSE, pc, Peaks, Pop, PREV, T, Tri, tx, Wave, type P } from './parts'
 import { own } from '../../lang'
 
 // 43 white keys from C to C, as BandLab. Each note has its bar above its key: the loudest one is as high as the field, 40 dB less is nothing.
@@ -168,7 +168,7 @@ export function SongStarter({ close }: SlotProps) {
       <T x={16} y={98} h={19} s={14} color={c('muted')} style={{ pointerEvents: 'none' }}>Genre:</T>
       <T x={68} y={98} h={19} s={14} w={620} style={{ pointerEvents: 'none' }}><span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{s.genre}<Ic n="down" s={16} w={2} /></span></T>
       <B x={243} y={88} w={143} h={38} run={generate} style={{ borderRadius: 19, background: c('track-7', 30), color: c('track-7'), gap: 8, fontSize: 16, fontWeight: 600 }}><Ic n="spark" s={20} />Regenerate</B>
-      <Box x={72} y={266} w={258} h={234} style={{ background: 'linear-gradient(135deg, var(--track-7), var(--pink) 60%, var(--track-3))', borderRadius: '42% 30% 12% 12%' }} />
+      <Box x={72} y={266} w={258} h="clamp(80px, 355px - var(--short), 234px)" style={{ left: `calc(50% - ${least(258)} / 2)`, width: least(258), background: 'linear-gradient(135deg, var(--track-7), var(--pink) 60%, var(--track-3))', borderRadius: '42% 30% 12% 12%' }} />
       <div className="tx-low"><Box x={16} y={641} w={370} h={2} style={{ background: c('line-strong') }} /><Box x={16} y={641} w={370 * part} h={2} style={{ background: c('text') }} /><Box x={10 + 370 * part} y={636} w={12} h={12} style={{ borderRadius: 6, background: c('text') }} />
       <T x={16} y={658} h={16} s={12} color={c('muted')}>{still() ? '0:10' : time(d.at)}</T><T x={360} y={658} h={16} s={12} color={c('muted')}>{still() ? '0:28' : time(d.end)}</T>
       {[1, 2, 3].map((p, i) => <div key={p}>{round(16 + i * 64, s.part === p && playing ? 'Pause' : String(p), s.part === p ? <Tri d={playing ? PAUSE : undefined} /> : p, s.part === p, () => { if (s.part !== p) { tx.set({ part: p }); seek(0) } if (s.part === p || !playing) toggle() })}</div>)}

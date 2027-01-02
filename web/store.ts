@@ -1,7 +1,7 @@
 // The song (what you can undo), the view state, and the clock. Sound comes from engine.ts.
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { engine, levels, setSong } from './engine'
-import { rewindTo, withCopy } from './rules'
+import { rewindTo, silent, withCopy } from './rules'
 export { dbText, faderDb } from './rules'
 
 export type Wave = 'silent' | 'beat' | 'melody' | 'loud'
@@ -135,6 +135,8 @@ type Time = Pick<Doc, 'tempo' | 'beats' | 'note'>
 export const beatSeconds = (p: Time) => (60 / p.tempo) * (4 / p.note)
 export const barSeconds = (p: Time) => p.beats * beatSeconds(p)
 export const songEnd = (p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>) => Math.max(0, ...p.tracks.flatMap(t => t.regions.map(r => r.start + (r.loop && r.loop > 0 ? loopSeconds(p, r) : r.dur))))
+/** The end of the last track that a person can hear: as long is a file of the whole mix. A muted track, or one that is silent because another track is solo, does not make it longer. When all are silent, it is the end of the song. */
+export const heardEnd = (p: Parameters<typeof songEnd>[0]) => songEnd({ ...p, tracks: p.tracks.filter(t => !silent(t, p.tracks)) }) || songEnd(p)
 /** The longest song. A loop "until next" with nothing after it goes on to here. Such a loop does not make the export longer (songEnd). */
 const LONGEST = 900
 /** The loop whose end is under the finger. Its copies lie over the next region; when the finger goes up, they cut it. */
@@ -146,8 +148,8 @@ export function loopSeconds(p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>,
   if (!r.loop) return r.dur
   if (pulled.id === r.id) return reach(p, r)
   const own = p.tracks.find(t => t.regions.some(q => q.id === r.id))?.regions ?? [], next = Math.min(...own.filter(q => q.start > r.start + .001).map(q => q.start)) - r.start
-  if (r.loop > 0) return Math.max(r.dur, Math.min(next, r.loop * barSeconds(p)))
-  return Math.max(r.dur, Number.isFinite(next) ? next : LONGEST - r.start)
+  if (r.loop > 0) return Math.max(r.dur, Math.min(next, r.loop * barSeconds(p), r.dur * COPIES))
+  return Math.max(r.dur, Math.min(Number.isFinite(next) ? next : LONGEST - r.start, r.dur * COPIES))
 }
 
 const doc = ({ tracks, tempo, beats, note, key }: Doc): Doc => ({ tracks, tempo, beats, note, key })
@@ -273,6 +275,10 @@ export const editRegion = (id: string, patch: Partial<Region>) => edit({ tracks:
 export const editRegions = (ids: string[], patch: Partial<Region>) => edit({ tracks: project.get().tracks.map(t => t.regions.some(r => ids.includes(r.id)) ? { ...t, regions: t.regions.map(r => ids.includes(r.id) ? { ...r, ...patch } : r) } : t) })
 export const withRegion = (tracks: Track[], id: string, patch: Partial<Region>) => tracks.map(t => t.regions.some(r => r.id === id) ? { ...t, regions: t.regions.map(r => r.id === id ? { ...r, ...patch } : r) } : t)
 const SHORT = .05
+/** The shortest region (s). A plosive has 5 to 40 ms, and a person cuts it out to make it quiet. Notes and patterns keep the old limit. */
+export const shortest = (r: Region) => r.clip ? .005 : SHORT
+/** No loop has more copies: as many as a region of 50 ms in the longest song. */
+const COPIES = 18_000
 /** The other recordings move with the start of the region. */
 const takesBy = (r: Region, d: number) => r.takes?.map(t => ({ ...t, offset: (t.offset ?? 0) + d }))
 const layer = (r: Partial<Region>): Layer => ({ clip: r.clip!, offset: r.offset ?? 0, len: r.len, gain: r.gain, tunes: r.tunes, denoised: r.denoised })
@@ -319,23 +325,24 @@ export function trim(r: Region, end: 'start' | 'end', d: number, least: number):
   return { ...r, start: r.start + cut, dur: r.dur - cut, offset: r.reversed ? r.offset : (r.offset ?? 0) + cut * k, takes: r.reversed ? r.takes : takesBy(r, cut * k), notes: r.notes?.map(n => ({ ...n, t: n.t - cut / beatSeconds(project.get()) })), ...(r.wheels && { wheels: later(r.wheels, -cut / beatSeconds(project.get())) }) }
 }
 /** Slice can cut this region at `at`, also in a copy of its loop. The reference app never cuts a drum pattern. */
-export const cuts = (p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>, r: Region, at: number) => r.pattern === undefined && at > r.start + SHORT && at < r.start + loopSeconds(p, r) - SHORT
+export const cuts = (p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>, r: Region, at: number) => r.pattern === undefined && at > r.start + shortest(r) && at < r.start + loopSeconds(p, r) - shortest(r)
 /** Slice: all these regions at one place, in one undo step. Then the right parts are chosen, and the regions that the place does not touch stay whole and chosen. */
 export function sliceRegions(ids: string[], at: number) {
   const p = project.get(), now = new Map(ids.map(id => [id, [id]]))
   const slice = (r: Region): Region[] => {
     if (!ids.includes(r.id) || !cuts(p, r, at)) return [r]
     // A loop gives up to three parts: before the place, the end of this copy, and the copies after it. Next to the seam of two copies the cut is at the seam.
-    const seam = r.start + Math.round((at - r.start) / r.dur) * r.dur, to = Math.abs(at - seam) > SHORT ? at : seam
-    const parts = r.loop ? carve([r], to, to) : [part(r, r.start, at), { ...part(r, at, r.start + r.dur), id: freshId() }]
+    const seam = r.start + Math.round((at - r.start) / r.dur) * r.dur, to = Math.abs(at - seam) > shortest(r) ? at : seam
+    const parts = r.loop ? carve([r], to, to, shortest(r)) : [part(r, r.start, at), { ...part(r, at, r.start + r.dur), id: freshId() }]
     now.set(r.id, parts.slice(1).map(q => q.id))
     return parts
   }
   edit({ tracks: p.tracks.map(t => t.regions.some(r => ids.includes(r.id)) ? { ...t, regions: t.regions.flatMap(slice) } : t) })
   choose([...now.values()].flat(), ids)
 }
-/** Takes a time range out of a track. Used when a recording or a pasted region covers old ones. */
-export const carve = (regions: Region[], from: number, to: number) => regions.flatMap(r => {
+/** Takes a time range out of a track. Used when a recording or a pasted region covers old ones. What is left of an old one goes away when it is shorter than `least`: 50 ms, and less for a short piece. */
+export const carve = (regions: Region[], from: number, to: number, least?: number) => regions.flatMap(r => {
+  const SHORT = least ?? Math.max(shortest(r), Math.min(.05, r.dur / 10))
   const p = project.get(), bar = barSeconds(p), whole = r.loop ? loopSeconds(p, r) : r.dur, end = r.start + whole
   if (r.start >= to - .001 || end <= from + .001) return [r]
   // The copies of a loop that are not covered stay.

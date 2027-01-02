@@ -28,6 +28,8 @@ export const tx = { ...store, reset: (p: Partial<Tx> = {}) => store.set({ ...sta
 
 /** x and widths are in the 402 px design and stretch with the screen. */
 export const pc = (n: number) => `${(n / 402) * 100}%`
+/** The width of a square or round thing: on a tablet it does not stretch. */
+export const least = (n: number) => `min(${pc(n)}, ${n}px)`
 export const at = (x: number, y: number, w?: number, h?: number | string): CSSProperties => ({ position: 'absolute', left: pc(x), top: y, width: w === undefined ? undefined : pc(w), height: h })
 export const c = (v: string, pct?: number, mix = 'transparent') => pct === undefined ? `var(--${v})` : `color-mix(in srgb, var(--${v}) ${pct}%, ${mix.startsWith('-') ? `var(${mix})` : mix})`
 

@@ -1,6 +1,7 @@
 package com.publikhq.soundtest;
 
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.webkit.WebView;
@@ -23,6 +24,8 @@ public class MainActivity extends BridgeActivity {
         // Android makes this activity again for another text size, and when the person comes back after it closed LabBand in the background.
         // It gives the first intent each time, but the files of another app in it came in already.
         if (savedInstanceState != null) setIntent(new Intent(Intent.ACTION_MAIN));
+        // A tablet may open LabBand on its side. The manifest holds a phone upright until the page says more (StudioPlugin.turn).
+        if (getResources().getConfiguration().smallestScreenWidthDp >= 600) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // From version 150 on, the WebView vibrates at every hold, also on a place that does nothing. Only a hold in a text field keeps this vibration.

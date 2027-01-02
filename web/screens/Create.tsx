@@ -73,7 +73,7 @@ export function Create() {
         {tools.map(([label, icon, slot, color, , badge], i) =>
           <button key={label} aria-label={label} className="abs" style={{ left: x(COLS[i % 4]), width: x(WIDTHS[i % 4]), top: 411 + shift + Math.floor(i / 4) * 102, height: 94, justifyContent: 'flex-start' }} onClick={() => ui.set({ slot })}>
             <span className="tool62" style={{ color: `var(${color})` }}><Icon name={icon} size={38} stroke={1.7} /></span>
-            {badge && <span className="abs" style={{ right: 16, top: 0 }}><Badge kind={badge} /></span>}
+            {badge && <span className="abs" style={{ right: 'max(16px, 50% - 27px)', top: 0 }}><Badge kind={badge} /></span>}
             {/* With large text of the phone VoiceTrainer would touch Metronome, so it may go on two lines. */}
             <span className="t" style={{ position: 'absolute', top: 78, fontSize: 12, lineHeight: '16px', fontWeight: 620, ...label === 'VoiceTrainer' && { width: '100%', whiteSpace: 'normal' } }}>{label === 'VoiceTrainer' ? 'Voice\u200bTrainer' : label}</span>
           </button>)}
