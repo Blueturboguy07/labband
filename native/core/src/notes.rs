@@ -90,6 +90,17 @@ impl Ear {
 /// From this on, a tone is not clear.
 const CROWD: f32 = 0.4;
 const BANDS: usize = 24;
+/// Below this power there is no sound at all.
+pub const SILENT: f32 = 1e-11;
+/// The value that a tenth of the moments stay under, and the one that only a twentieth goes over. The silence before a region that starts late says nothing about the take: of all silence only a little counts.
+fn limits(list: &[Moment], of: impl Fn(&Moment) -> f32) -> (f32, f32) {
+    let mut v: Vec<f32> = list.iter().filter(|m| m.loud > SILENT).map(of).collect();
+    v.resize(v.len() + (list.len() - v.len()).min(v.len() / 12), 0.0);
+    if v.is_empty() { return (0.0, 0.0) }
+    let n = v.len();
+    let top = *v.select_nth_unstable_by(n * 19 / 20, f32::total_cmp).1;
+    (*v.select_nth_unstable_by(n / 10, f32::total_cmp).1, top)
+}
 fn listen(x: &[f32]) -> (Vec<Moment>, Vec<f32>) {
     // Without the rumble of a room, and with the tones up to 4.6 kHz.
     let mut f = [Bq::new(Shape::Low, 4600.0, 0.541, 0.0), Bq::new(Shape::Low, 4600.0, 1.307, 0.0), Bq::new(Shape::High, 28.0, 0.7, 0.0)];
@@ -118,7 +129,7 @@ fn listen(x: &[f32]) -> (Vec<Moment>, Vec<f32>) {
     }).collect();
     // What sounds in each band when nobody sings is no news.
     let mut top = 0.0f32;
-    let calm: [f32; BANDS] = std::array::from_fn(|b| { let mut v: Vec<f32> = list.iter().map(|m| m.bands[b]).collect(); let n = v.len(); let t = *v.select_nth_unstable_by(n * 19 / 20, f32::total_cmp).1; top = top.max(t); *v.select_nth_unstable_by(n / 10, f32::total_cmp).1 });
+    let calm: [f32; BANDS] = std::array::from_fn(|b| { let (low, high) = limits(&list, |m| m.bands[b]); top = top.max(high); low });
     for i in 2..list.len() {
         let (was, now, loud) = (list[i - 2].bands, list[i].bands, |k: usize| list.get(i + k).map_or(0.0, |m| m.loud));
         // The end of a note makes noise too, but then the sound goes on to get softer.
@@ -143,9 +154,7 @@ const AGAIN: f32 = 1.0;
 pub fn sung(x: &[f32]) -> Vec<Note> {
     if x.is_empty() { return vec![] }
     let (list, high) = listen(x);
-    let mut level: Vec<f32> = list.iter().map(|m| m.loud).collect();
-    level.sort_by(f32::total_cmp);
-    let (top, floor) = (level[level.len() * 19 / 20], level[level.len() / 10]);
+    let (floor, top) = limits(&list, |m| m.loud);
     let gate = (floor * 3.0).clamp(top * 1e-4, top * 1e-3).max(1e-6);
     // How far the whole take is beside the tuning of a piano.
     let (c, s, n) = list.iter().filter(|m| m.loud > gate && m.count > 0 && m.tones[0].1 < 0.25).fold((0.0f32, 0.0f32, 1e-9f32), |(c, s, n), m| { let a = m.tones[0].0 * std::f32::consts::TAU; (c + a.cos(), s + a.sin(), n + 1.0) });

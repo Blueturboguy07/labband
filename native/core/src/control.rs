@@ -1056,7 +1056,7 @@ impl Control {
                     let least = (c.audio.iter().fold(0.0f32, |a, s| a.max(s.abs())) * 0.1).min(0.02);
                     let loud = c.audio.chunks(4800).filter(|p| p.iter().any(|s| s.abs() > least)).count() as f64 * 0.1;
                     // The hiss of an empty room has chance hits everywhere, but nothing in it stands out.
-                    let mut power: Vec<f32> = c.audio.chunks(480).map(|p| p.iter().map(|s| s * s).sum::<f32>() / p.len() as f32).collect();
+                    let mut power: Vec<f32> = c.audio.chunks(480).map(|p| p.iter().map(|s| s * s).sum::<f32>() / p.len() as f32).filter(|p| *p > crate::notes::SILENT).collect();
                     power.sort_by(f32::total_cmp);
                     let stands = power.get(power.len() * 19 / 20).is_some_and(|top| *top > 4.0 * power[power.len() / 10] && top.sqrt() > 1e-3);
                     let most = if noise > 0.3 && wide(40, 128) <= 2 { 0.5 } else { 0.3 };

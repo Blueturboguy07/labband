@@ -480,3 +480,16 @@ fn only_hiss() {
         assert!(!got.0 && got.1.is_empty(), "{top}: {got:?}");
     }
 }
+/// A short region far behind in the song gives the same notes as at the start: the silence before it says nothing about the take.
+#[test]
+fn a_short_region_late_in_the_song() {
+    let d = Desk::new("late");
+    let l = tune(15, 55, 84, 12, &[0.25, 0.5, 0.5], 0.95);
+    let hiss: Vec<f32> = { let mut r = Rng(7); (0..240_000).map(|_| (0..6).map(|_| r.noise()).sum::<f32>() * 2e-3).collect() };
+    for (name, x) in [("violin", keys("Solo Violin", &l)), ("saw", keys("Neon Saw", &l)), ("violin in noise", noisy(keys("Solo Violin", &l), 15.0)), ("beat", beats(&d)[1].2.clone()), ("hiss", hiss)] {
+        let clip = d.file(&x);
+        let at = |at: f64| { let (drums, got) = d.midi(json!([{"clip": clip, "at": at, "dur": x.len() as f64 / FS, "from": 0.0}])); (drums, got.iter().map(|g| (g.m as i32, ((g.at - at) * 20.0).round() as i32)).collect::<Vec<_>>()) };
+        let (first, late) = (at(0.0), at(150.0));
+        assert!(first.0 == late.0 && first.1.len() == late.1.len() && first.1.iter().filter(|n| !late.1.contains(n)).count() <= 1, "{name}:\n{first:?}\n{late:?}");
+    }
+}
