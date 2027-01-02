@@ -1509,7 +1509,7 @@ fn a_piece_of_five_milliseconds_gets_quiet_without_a_click() {
 /// Report 3aed7f46: a muted track that goes on after the others does not make the mix longer. The echoes of the others still ring out.
 #[test]
 fn a_silent_track_does_not_make_the_mix_longer() {
-    let p = Phone::new("videomix", 0, 0.0, 6.0, silent());
+    let p = Phone::new("muted", 0, 0.0, 6.0, silent());
     let long = p.file(|i| if i < 2_400 { 0.5 } else { 0.0 }, 48_000, 48_000);
     let mix = |to: f64, silent: bool, fx: Value, more: Value| p.song(song_of(vec![track("a", json!({"audio": [{"clip": long, "at": 0.0, "dur": 1.0}], "fx": fx})), track("b", json!({"silent": silent, "audio": [{"clip": long, "at": to - 1.0, "dur": 1.0}]}))], { let mut m = json!({"end": to}); for (k, v) in more.as_object().unwrap() { m[k] = v.clone() } m }));
     mix(1.0, true, json!([]), json!({})); let own = p.export();
