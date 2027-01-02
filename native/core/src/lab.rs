@@ -458,36 +458,46 @@ pub fn hits(c: &Clip) -> Vec<(usize, f32)> {
     for o in &mut out { o.1 /= top.max(1e-6) }
     out
 }
-/// A drum recording as notes of our kits: start, length (s), drum 0..11, force.
-pub fn drums(c: &Clip) -> Vec<(f64, f64, i32, f32)> {
+/// A drum recording as notes of our kits: start, length (s), drum 0..11, force. And how many of the hits have noise (0..1): the notes of a bass have none.
+pub fn drums(c: &Clip) -> (Vec<(f64, f64, i32, f32)>, f32) {
     let list = hits(c);
-    let mut out = vec![];
-    for (n, (at, force)) in list.iter().enumerate() {
-        let next = list.get(n + 1).map_or(c.frames(), |h| h.0);
-        let len = (next - at).min(9600);
-        let mut top = Bq::new(Shape::High, 5500.0, 0.7, 0.0);
-        let part: Vec<f32> = (0..len as i64).map(|i| { let s = c.at(*at as i64 + i); top.run(0, (s[0] + s[1]) * 0.5) }).collect();
-        // 25 ms before and 75 ms after the hit. The end of an old kick is not a new kick.
-        let (mut lo, mut hi) = ([Bq::new(Shape::Low, 130.0, 0.7, 0.0); 2], [Bq::new(Shape::High, 5500.0, 0.7, 0.0); 2]);
-        let mut e = [[1e-9f32; 3]; 2];
-        for i in -3600..len.min(3600) as i64 {
+    // What is new in each hit: the power below 130 Hz, from 300 to 3000 Hz and above 5500 Hz. The end of an old kick is not new.
+    // And if it still sounds after 90 ms, and the place where the sound above 300 Hz starts.
+    let parts: Vec<([f32; 3], bool, usize)> = list.iter().enumerate().map(|(n, (at, _))| {
+        let len = (list.get(n + 1).map_or(c.frames(), |h| h.0) - at).min(9600) as i64;
+        let mut f = [(Shape::Low, 130.0), (Shape::High, 300.0), (Shape::Low, 3000.0), (Shape::High, 5500.0)].map(|(s, hz)| [0.541, 1.307].map(|q| Bq::new(s, hz, q, 0.0)));
+        let (mut old, mut new, mut early, mut late) = ([0.0f32; 3], [0.0f32; 3], 0.0f32, 0.0f32);
+        let (mut level, mut before, mut best, mut place) = (0.0f32, 0.0f32, 0.0f32, *at as i64);
+        // 25 ms before and 75 ms after the hit.
+        for i in -6000..len.max(3600) {
             let s = c.at(*at as i64 + i); let s = (s[0] + s[1]) * 0.5;
-            let (a, z) = (lo[0].run(0, s), hi[0].run(0, s)); let (a, z) = (lo[1].run(0, a), hi[1].run(0, z));
-            if (-1200..-48).contains(&i) { e[0][0] += a * a; e[0][1] += z * z; e[0][2] += s * s } else if i >= 0 { e[1][0] += a * a; e[1][1] += z * z; e[1][2] += s * s }
+            let mut run = |k: usize, s: f32| f[k].iter_mut().fold(s, |s, f| f.run(0, s));
+            let (low, high) = (run(0, s), run(1, s));
+            let e = [low, run(2, high), run(3, s)].map(|s| s * s);
+            level = level.max(high.abs());
+            if i.rem_euclid(48) == 47 { let jump = level - before * 1.05; if jump > best && i.abs() < 2640 { best = jump; place = *at as i64 + i - 47 } before = before * 0.7 + level * 0.3; level = 0.0 }
+            for (k, e) in e.into_iter().enumerate() { if (-1200..-48).contains(&i) { old[k] += e / 1152.0 } else if i >= 0 && i < len.min(3600) { new[k] += e / len.min(3600) as f32 } }
+            if (0..1440).contains(&i) { early += e[2] / 1440.0 } else if (4320..7200).contains(&i) && i < len { late += e[2] / (len.min(7200) - 4320) as f32 }
         }
-        let share = len.min(3600) as f32 / 1152.0;
-        let old = e[1][0] < 1.6 * share * e[0][0];
-        let sum = if old { (e[1][2] - e[1][0]).max(1e-9) } else { e[1][2] };
-        let (low, high) = (if old { 0.0 } else { e[1][0] / sum }, e[1][1] / sum);
-        // How much still sounds after 90 ms: an open hat rings, a closed one does not.
-        let rest = |a: usize, b: usize| part.get(a..b.min(len)).map_or(0.0, |p| p.iter().map(|s| s * s).sum::<f32>() / p.len().max(1) as f32);
-        let rings = rest(4320, 7200) > 0.04 * rest(0, 1440);
-        let vel = (0.35 + 0.65 * force).min(1.0);
-        let start = *at as f64 / FS as f64;
-        let mut put = |d: i32| out.push((start, 0.1, d, vel));
-        if low > 0.3 { put(0); if high > 0.12 { put(6) } } else if high > 0.5 { put(if rings { 8 } else { 6 }) } else { put(2) }
+        (std::array::from_fn(|k| (new[k] - old[k]).max(0.0)), late - old[2] > 0.1 * (early - old[2]).max(0.0), place.max(0) as usize)
+    }).collect();
+    let top: [f32; 3] = std::array::from_fn(|k| parts.iter().map(|p| p.0[k]).fold(1e-9, f32::max));
+    let hat = |p: &[f32; 3]| p[2] > 2.5 * p[1] && p[2] > p[0];
+    let mut hats: Vec<f32> = parts.iter().filter(|p| hat(&p.0)).map(|p| p.0[2]).collect();
+    hats.sort_by(f32::total_cmp);
+    let usual = hats.get(hats.len() / 2).copied().unwrap_or(f32::MAX);
+    let mut out = vec![];
+    for (n, (p, rings, place)) in parts.iter().enumerate() {
+        // Only the end of an older hit.
+        if (0..3).all(|k| p[k] < 0.004 * top[k]) { continue }
+        let mut put = |at: usize, drum: i32, k: usize, most: f32| out.push((at as f64 / FS as f64, 0.1, drum, most * (0.35 + 0.65 * (p[k] / top[k]).sqrt().min(1.0))));
+        let cymbal = if *rings { 8 } else { 6 };
+        if p[0] > 0.03 * top[0] && p[0] > 0.5 * p[1] {
+            put(list[n].0, 0, 0, 1.0);
+            if p[2] > 0.05 * p[0] && p[1] > 0.05 * p[0] { put(list[n].0, 2, 1, 1.0) } else if p[2] > 0.25 * usual { put(list[n].0, cymbal, 2, 0.7) }
+        } else if hat(p) { put(*place, cymbal, 2, 0.7) } else { put(*place, 2, 1, 1.0) }
     }
-    out
+    (out, parts.iter().filter(|p| p.0[2] > 0.02 * (p.0[0] + p.0[1])).count() as f32 / parts.len().max(1) as f32)
 }
 
 #[cfg(test)]

@@ -110,9 +110,9 @@ fn hits_and_drums_are_found() {
     println!("{h:?}");
     assert_eq!(h.len(), 16);
     for (i, (at, _)) in h.iter().enumerate() { let want = 4_800 + i * 12_000; assert!((*at as i64 - want as i64).abs() < 480, "{i}: {at} want {want}") }
-    let d: Vec<i32> = drums(&c).iter().map(|n| n.2).collect();
+    let d: Vec<i32> = drums(&c).0.iter().map(|n| n.2).collect();
     println!("{d:?}");
-    let right = drums(&c).iter().filter(|n| { let i = ((n.0 * 48_000.0 - 4_800.0) / 12_000.0).round() as usize; beat[i % 8] as i32 == n.2 }).count();
+    let right = drums(&c).0.iter().filter(|n| { let i = ((n.0 * 48_000.0 - 4_800.0) / 12_000.0).round() as usize; beat[i % 8] as i32 == n.2 }).count();
     assert!(right >= 14, "{right} of 16");
 }
 

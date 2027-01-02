@@ -1049,10 +1049,14 @@ impl Control {
                     // Drums have hits but almost no steady tones.
                     let notes = clip::notes(&mono);
                     let c = Clip { audio: mono.into(), stereo: false };
-                    let drums = lab::drums(&c);
-                    let sung: f64 = notes.iter().map(|n| n.1).sum();
-                    let loud = c.audio.chunks(4800).filter(|p| p.iter().any(|s| s.abs() > 0.02)).count() as f64 * 0.1;
-                    let beat = drums.len() >= 3 && sung < 0.3 * loud;
+                    let (drums, noise) = lab::drums(&c);
+                    // A kick and a snare have a tone too, but always the same one: a line has more of them.
+                    let wide = |from: i32, to: i32| { let l = notes.iter().map(|n| n.2).filter(|m| (from..to).contains(m)); l.clone().max().unwrap_or(0) - l.min().unwrap_or(0) };
+                    let sung: f64 = notes.iter().filter(|n| n.2 >= 40).map(|n| n.1).sum();
+                    let least = (c.audio.iter().fold(0.0f32, |a, s| a.max(s.abs())) * 0.1).min(0.02);
+                    let loud = c.audio.chunks(4800).filter(|p| p.iter().any(|s| s.abs() > least)).count() as f64 * 0.1;
+                    let most = if noise > 0.3 && wide(40, 128) <= 2 { 0.5 } else { 0.3 };
+                    let beat = drums.len() >= 3 && sung < most * loud && wide(0, 40) <= 2 && (noise > 0.25 || !notes.is_empty() && wide(0, 128) <= 1);
                     return Ok(json!({"kind": if beat { "drums" } else { "voice" }, "notes": if beat { drums } else { notes }}));
                 }
                 if mono.iter().all(|s| s.abs() < 1e-4) { return Err("track_empty".into()) }
