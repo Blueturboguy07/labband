@@ -7,6 +7,7 @@ import { levels } from '../engine'
 import { VOL0, dbText, editTrack, faderDb, moveTrack, project, shelf, ui, useClock, type Track } from '../store'
 import { colorVar } from './Timeline'
 import { openEditor } from './tracks'
+import { mixerOpen } from './Panel'
 import { own } from '../lang'
 import { faderAt, moves } from '../auto'
 import { Mark } from '../packs/voice/parts'
@@ -30,7 +31,7 @@ export const trackPress = (t: Track, name?: boolean) => ({
 function Fader({ t, showTip }: { t: Track; showTip: boolean }) {
   const moved = !!t.auto?.volume?.length, [open, ask] = useState(false)
   // A closed mixer needs no new picture in each frame.
-  const steps = ui.use(u => u.mixer || u.mini) ? 200 : 20, vol = useClock(now => moved ? Math.round(faderAt(t, now) * steps) / steps : t.vol)
+  const steps = ui.use(u => mixerOpen(u) || u.mini) ? 200 : 20, vol = useClock(now => moved ? Math.round(faderAt(t, now) * steps) / steps : t.vol)
   return <>
     <Slider tap start={VOL0} label="Volume" className={moved ? 'moved' : ''} value={vol} onChange={vol => moved ? ask(true) : editTrack(t.id, { vol })} tip={moved ? undefined : dbText(faderDb(vol))} showTip={showTip} style={{ position: 'absolute', left: 32, width: 'calc(100% - 110px)', top: 44 }} />
     {moved && open && <Mark m={{ lane: 'volume', track: t.id, open, ask }} bare style={{ position: 'absolute', left: 28, top: 36 }} />}

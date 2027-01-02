@@ -7,6 +7,8 @@ import { Ask } from '../ui'
 const SLOTS = new Set(['fx', 'autopitch', 'drumMachine', 'virtualInstruments', 'sampler', 'looper', 'guitar', 'bass'])
 /** Name of the open panel, or null. */
 export const openPanel = (u: { slot: string | null; trackView: string | null } = ui.get()) => u.slot && SLOTS.has(u.slot) ? u.slot : u.trackView ? 'track' : null
+/** The open mixer covers the lanes. Automation draws on the lanes: while it is open the mixer stands aside, and it is back when Automation closes. */
+export const mixerOpen = (u: { mixer: boolean; slot: string | null }) => u.mixer && u.slot !== 'automation'
 /** All panels change the sound of the track, so a frozen track opens none. */
 const thaw = () => {
   const u = ui.get(), p = project.get()

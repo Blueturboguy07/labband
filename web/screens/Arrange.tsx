@@ -10,7 +10,7 @@ import { LiveTake, MoveMark, Waveform, colorVar, dragRegion, fits, regionLabel, 
 import { boxed, boxing } from './Box'
 import { TAKE, TakeLane, TakeNumbers, TakesBar, showTakes, takeLanes, takeRows } from './Takes'
 import { Card, MixTools, trackPress, useLift } from './Mixer'
-import { openPanel } from './Panel'
+import { mixerOpen, openPanel } from './Panel'
 import { openEditor } from './tracks'
 import { silent } from '../rules'
 import { own } from '../lang'
@@ -112,7 +112,7 @@ const Lane = memo(function Lane({ t, off, top, rows, px, sel, also, rowAt }: { t
 export function Arrange() {
   const p = project.use(s => ({ tracks: s.tracks, selectedTrack: s.selectedTrack, selectedRegion: s.selectedRegion, sounds: s.settings.sounds }))
   const also = ui.use(u => u.also.join(' '))
-  const { mixer, tip, slot, panel, inside } = ui.use(u => ({ mixer: u.mixer, tip: u.tip, slot: u.slot, panel: u.panel, inside: !!openPanel(u) }))
+  const { mixer, tip, slot, panel, inside } = ui.use(u => ({ mixer: mixerOpen(u), tip: u.tip, slot: u.slot, panel: u.panel, inside: !!openPanel(u) }))
   const open = takeLanes.use(l => l.open)
   const box = useRef<HTMLDivElement>(null), song = useRef<HTMLDivElement>(null), layer = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
   const width = useWidth(box), px = usePps(), away = -(width - SIDE)
@@ -164,13 +164,17 @@ export function Arrange() {
     if (was.current && !inside) list.current!.scrollTop = tops[p.tracks.findIndex(t => t.id === p.selectedTrack)] ?? 0
     was.current = inside
   }, [inside])
-  // A track that becomes the selected one is on the screen.
-  useEffect(() => {
+  // A track that becomes the selected one is on the screen. Also when Automation opens: then its lane has the line and, under it, the buttons of Automation.
+  const auto = slot === 'automation'
+  const show = () => {
     const i = p.tracks.findIndex(t => t.id === p.selectedTrack), e = list.current
     if (i < 0 || !e) return
+    const end = tops[i] + (auto ? rowSize(p.tracks[i]) + 40 : laneHeight(p.tracks[i]))
     if (tops[i] < e.scrollTop) e.scrollTop = tops[i]
-    else if (tops[i] + laneHeight(p.tracks[i]) > e.scrollTop + e.clientHeight - under) e.scrollTop = tops[i] + laneHeight(p.tracks[i]) - e.clientHeight + under
-  }, [p.selectedTrack, p.tracks.length])
+    else if (end > e.scrollTop + e.clientHeight - under) e.scrollTop = Math.min(tops[i], end - e.clientHeight + under)
+  }
+  useEffect(show, [p.selectedTrack, p.tracks.length])
+  useEffect(() => { if (auto) show() }, [auto])
   // Takes that open come onto the screen, with their bar above the round button. With no room for all of them, their lane goes to the top.
   const had = useRef(open)
   useEffect(() => {
@@ -224,7 +228,7 @@ export function Arrange() {
     </div>
     <MoveMark />
     <div className="pullbox" aria-hidden="true"><i /></div>
-    {p.sounds && <button className={mixer || tools ? 'fab gone' : 'fab'} inert={mixer || tools} aria-label="Add Sample" style={{ bottom: `calc(var(--bar) + ${chips ? 68 : 16}px)` }} onClick={() => ui.set({ slot: 'addSample' })}><Icon name="addsample" /></button>}
+    {p.sounds && <button className={mixer || tools || auto ? 'fab gone' : 'fab'} inert={mixer || tools || auto} aria-label="Add Sample" style={{ bottom: `calc(var(--bar) + ${chips ? 68 : 16}px)` }} onClick={() => ui.set({ slot: 'addSample' })}><Icon name="addsample" /></button>}
   </div>
 }
 

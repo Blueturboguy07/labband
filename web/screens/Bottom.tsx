@@ -14,7 +14,7 @@ import { I as BI } from '../packs/beats/state'
 import { bx } from '../packs/beats/state'
 import { kindIcon } from './Mixer'
 import { device, toggleMonitor } from '../device'
-import { closePanel, openPanel } from './Panel'
+import { closePanel, mixerOpen, openPanel } from './Panel'
 import { editorSlot, openEditor, selected } from './tracks'
 import { SoloButton } from '../packs/voice/retune'
 import { own } from '../lang'
@@ -66,7 +66,7 @@ export function Transport() {
   scope.use()
   const wide = useWide()
   const p = project.use(s => ({ transport: s.transport, past: canUndo(s), future: canRedo(s), metronome: s.metronome, tracks: s.tracks.length > 0 }))
-  const { mixer, mini, screen, slot, trackView, full } = ui.use(u => ({ mixer: u.mixer, mini: u.mini, screen: u.screen, slot: u.slot, trackView: u.trackView, full: u.full }))
+  const { mixer, mini, screen, slot, trackView, full } = ui.use(u => ({ mixer: mixerOpen(u), mini: u.mini, screen: u.screen, slot: u.slot, trackView: u.trackView, full: u.full }))
   const { kind, frozen } = project.use(s => { const t = s.tracks.find(t => t.id === s.selectedTrack) ?? s.tracks[0]; return { kind: t?.kind, frozen: t?.frozen } })
   const still = p.transport === 'stopped', counting = p.transport === 'countin', recording = p.transport === 'recording', playing = p.transport === 'playing', drums = kind === 'drums'
   const inside = !!openPanel({ slot, trackView }), away = screen !== 'studio' || full // the chain page has no recording

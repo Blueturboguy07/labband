@@ -31,8 +31,8 @@ const lane = { ...timeline, onPointerDown(e: PointerEvent<HTMLElement>) {
 const yOf = (v: number, h: number) => 8 + (1 - v) * (h - 16)
 
 export function Automation({ close }: SlotProps) {
-  const p = project.use(s => ({ tracks: s.tracks, selectedTrack: s.selectedTrack, tempo: s.tempo, beats: s.beats, note: s.note })), { panel, mixer, screen, trackView } = ui.use(u => ({ panel: u.panel, mixer: u.mixer, screen: u.screen, trackView: u.trackView }))
-  const away = mixer || screen !== 'studio' || !!trackView || !p.tracks.length
+  const p = project.use(s => ({ tracks: s.tracks, selectedTrack: s.selectedTrack, tempo: s.tempo, beats: s.beats, note: s.note })), { panel, screen, trackView } = ui.use(u => ({ panel: u.panel, screen: u.screen, trackView: u.trackView }))
+  const away = screen !== 'studio' || !!trackView || !p.tracks.length
   useEffect(() => { if (away) close() }, [away, close])
   useBack(close)
   const [want, setParam] = useState<Lane>(panel?.startsWith('lane:') ? panel.slice(5) : panel?.startsWith('pan') ? 'pan' : 'volume'), [menu, setMenu] = useState(panel === 'param'), pill = useRef<HTMLButtonElement>(null)

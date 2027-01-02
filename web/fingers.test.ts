@@ -536,6 +536,23 @@ await check('Automation: the empty place moves the song, and a touch that stops 
   is.deepEqual([pointsOf(track(), 'volume'), project.get().past.length], [[was], steps], 'the second finger puts it back'); is.ok(ui.get().zoom > 1, 'and zooms'); ui.set({ zoom: 1 })
 })
 
+// Report 97112dad: with the Mixer open, the button opened Automation, and Automation closed itself at once. So nothing came.
+await check('the Automation button in the open Mixer', async () => {
+  const [{ Automation }, { Ruler }, { Transport }, { mixerOpen }] = await Promise.all(['/packs/edit/timeline.tsx', '/screens/Timeline.tsx', '/screens/Bottom.tsx', '/screens/Panel.tsx'].map(f => vite.ssrLoadModule(f)))
+  const press = () => all(open(() => Ruler({ automation: true })).draw()).findLast(e => e.type === 'button')!.props.onClick(), close = () => ui.set({ slot: null, panel: null })
+  const mix = () => all(open(() => Transport()).draw()).find(e => e.props['aria-label'] === 'Mixer')!.props
+  /** What a person sees: the lanes of Automation, the open Mixer. */
+  const seen = () => [ui.get().slot === 'automation' && all(open(() => Automation({ close })).draw()).some(e => e.props['aria-label']?.startsWith('Automation lane')) && ui.get().slot === 'automation', mixerOpen(ui.get())]
+  for (const [from, mixer] of [['the Mixer', true], ['the tracks', false]] as const) {
+    start(null); ui.set({ screen: 'studio', mixer, slot: null, panel: null, trackView: null })
+    press(); is.deepEqual([...seen(), mix()['aria-pressed']], [true, false, false], `from ${from}: the lanes show`)
+    press(); is.deepEqual([...seen(), mix()['aria-pressed']], [false, mixer, mixer], `the second press goes back to ${from}`)
+    press(); close(); is.deepEqual(seen(), [false, mixer], `Close too goes back to ${from}`)
+    press(); mix().onClick(); is.deepEqual(seen(), [false, true], 'the Mixer button opens the Mixer')
+  }
+  ui.set({ mixer: false })
+})
+
 await check('a sticker stays where the finger leaves it', async () => {
   const { Layer } = await vite.ssrLoadModule('/packs/video/layers.tsx'), canvas = { getContext: () => null, getBoundingClientRect: () => ({ x: 0, y: 0 }) }
   Object.assign(globalThis, { devicePixelRatio: 1 }); Object.assign(document, { fonts: { load: async () => {} }, createElement: () => canvas })
