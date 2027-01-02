@@ -590,6 +590,7 @@ internal class Studio private constructor(private val context: Context) {
     /** Tries the ways to open the stream, first the one that worked last. Returns null, or what each way said. */
     private fun openStream(): String? {
         input = if (mic) chosen() else null
+        Native.radio(Route.radio(audio))
         // A person who chose another channel of a box, or stereo: the stream takes this microphone, with more channels.
         // The phone itself counts only when nothing else is connected.
         val all = if (mic) input?.let { listOf(it) } ?: Input.all(audio) else emptyList()
@@ -671,13 +672,13 @@ internal class Studio private constructor(private val context: Context) {
         (used()?.takeIf { !it.phone && it.kind != "Wired Headset" }?.let { " ${it.key}" } ?: "")
 
     private fun sendRoute() {
-        val route = Route.now(audio, Native.outputDevice())
+        val route = Route.now(context, audio, Native.outputDevice())
         val output = JSONObject(describe()).optJSONObject("output") ?: JSONObject()
         val plain = output.optString("performance") != "LowLatency"
         send(
             // Another microphone has another delay, so a measured delay belongs to both.
             JSONObject().put("cmd", "route.set").put("name", route.name + (input?.let { ", ${it.key}" } ?: "")).put("headphones", route.headphones)
-                .put("bluetooth", route.bluetooth).put("latencyMs", Native.latency()).put("outMs", Native.playLatency()).put("input", mic)
+                .put("bluetooth", route.bluetooth).put("speaker", route.speaker).put("port", route.port).put("latencyMs", Native.latency()).put("outMs", Native.playLatency()).put("input", mic)
                 .apply { if (route.bluetooth || plain) put("ownMs", Native.ownLatency()); if (mic) put("path", path(output, plain)) }.toString()
         )
     }

@@ -48,8 +48,13 @@ static double place = 0; // the sound chip plays the next frame of the core at t
 static int64_t moved = 0; // sc_skip_input
 static int64_t heard_at = 0; // sc_input_time, ns
 static double back = 1; // after a part that nobody heard, the song comes back from 0 in 240 frames
+/// Monitoring: each frame of the voice that the headphones play, and when. The core plays the same frames that a take gets.
+struct Heard { double at; float voice; };
+static std::vector<Heard> monitor;
+static bool monitoring = false;
 extern "C" {
 static void hear(const float *in, uint32_t n, bool sounds) {
+    if (monitoring && sounds) for (uint32_t i = 0; i < n; i++) monitor.push_back({place + i, in ? in[i] : 0});
     if (take.asked) { take.asked = false; take.on = true; }
     if (take.on) {
         take.skip += moved;
@@ -251,6 +256,27 @@ static Told phone_with(const char *name, double at, double seconds, const std::f
     if (phone.heavy) printf("%46s |  %.0f ms of the voice are lost, the voice is %.1f ms beside the song, %.0f %% of the song sounds\n", "", r.lost, r.usual, r.song);
     return r;
 }
+/// What the person hears of the own voice from second `from` to `to`: holes, jumps, and how late it is (ms, without the way through the air).
+struct Ears { int holes = 0, jumps = 0; double longest = 0, first = 0, last = 0, least = 1e9, most = -1e9; };
+static Ears ears(double from, double to, const oboe::AudioStream &in) {
+    Ears e;
+    int hole = 0;
+    double before = 0, next = 0;
+    for (auto &h : monitor) {
+        if (h.at < from * 48000 || h.at >= to * 48000) continue;
+        if (next && std::abs(h.at - next) > .5) hole += static_cast<int>(h.at - next); // the output stood still
+        next = h.at + 1;
+        if (h.voice == 0) { hole++; continue; }
+        if (hole) { e.holes++; e.longest = std::max(e.longest, hole / 48.); }
+        if (before && std::abs(h.voice - before - 1) > 1) e.jumps++; // after 6 minutes a float does not know each number any more
+        before = h.voice;
+        hole = 0;
+        const double late = (h.at - in.begin - (h.voice - 1) / (1 + phone.drift * 1e-6)) / 48;
+        if (e.first == 0) e.first = late;
+        e.last = late; e.least = std::min(e.least, late); e.most = std::max(e.most, late);
+    }
+    return e;
+}
 static std::vector<oboe::Span> each(double from, double to, double every, double length) {
     std::vector<oboe::Span> all;
     for (double t = from; t < to; t += every) all.push_back({t * 48000, t * 48000 + length});
@@ -366,6 +392,9 @@ static double fixed(bool fresh, double at, const std::function<void(int, double)
 }
 
 int main() {
+#ifndef BEFORE
+    g_radio = {1}; // the number of the headphones in Oboe.h
+#endif
     printf("%-46s |  gaps | buff. | holes | longest | silence  | cuts | off by  | delay  | later  | way\n", "ms; the take: 10 s");
     const Told good = phone_with("a good phone", 3, 10, [] {});
     check(good.holes == 0 && good.cuts == 0 && good.wrong < 1.5, "a good phone has a good take");
@@ -485,8 +514,48 @@ int main() {
             }
         }
         r = phone_with(name, 3, 60, [&] { headset(chip, group, uneven); phone.bursts = 4; }, 2);
-        check(r.holes <= (group == 96 ? 15 : 0) && r.cuts == 0, "the voice is whole"); // with groups of 96 the cushion grows by 2 ms for each hole
+        check(r.holes == 0 && r.cuts == 0, "the voice is whole");
         check(r.wrong - r.usual < 11, "the voice stays in time"); // the phone does not tell the true delay here
+    }
+
+    // Report 14cc5e36: the person hears the own voice with Bluetooth headphones: 20 s with the song, a take of 20 s, and again 20 s.
+    // The voice must have no hole and no jump, and its delay must not grow. On the plain way too.
+    puts("monitoring with Bluetooth: holes, jumps, and how late the voice is, ms");
+    auto voice = [&](const char *name, int seconds, const std::function<void()> &fault) {
+        phone = {};
+        phone.jitter = 20;
+        dice.seed(1);
+        fault();
+        g_bursts = phone.bursts; g_cushion = 0; g_taking = false; take = {}; moved = 0; monitor.clear();
+        auto d = std::make_shared<Duplex>(nullptr);
+        Duplex::open(d, true, phone.way, 0);
+        monitoring = true;
+        while (!d->steady) block(*d);
+        const double from = phone.now / 48000 + 1;
+        for (int k = 0; k < 3; k++) {
+            g_taking = take.asked = k == 1;
+            take.on = false;
+            while (phone.now < (from + (k + 1) * seconds / 3.) * 48000) block(*d);
+        }
+        monitoring = false;
+        const Ears e = ears(from, from + seconds, *d->in);
+        printf("%-46s | %3d | %3d | %6.1f to %6.1f\n", name, e.holes, e.jumps, e.least, e.most);
+        return e;
+    };
+    for (int way : {kFast, kSafe}) for (int chip : {960, 1920, 3840, 4096, 5760}) for (int group : {96, 480, 960, 1920, 4096}) for (double uneven : {0., 10., 20., 40.}) {
+        char name[80];
+        std::snprintf(name, sizeof name, "way %d, Bluetooth %d, mic %d, %.0f ms uneven", way, chip, group, uneven);
+        const Ears e = voice(name, 60, [&] { headset(chip, group, uneven); phone.way = way; phone.bursts = std::max(4, chip / 960 + 1); phone.space = std::max(4800, chip * 2); if (way) phone.input = 16384; });
+        check(e.holes == 0 && e.jumps == 0, "the person hears the whole voice");
+        check(e.most - e.least < 1.5, "and the delay stays the same");
+    }
+    // The clocks of the microphone and of the headphones are not the same: the app corrects it from time to time.
+    for (double drift : {0., -30., 30.}) {
+        char name[80];
+        std::snprintf(name, sizeof name, "Bluetooth 3840, mic 960, drift %+.3f %%, 10 min", drift / 10000);
+        const Ears e = voice(name, 600, [&] { headset(3840, 960, 10); phone.drift = drift; });
+        check(e.holes < 4 && e.jumps < 4 && e.most - e.least < 45, "the delay does not grow in 10 minutes");
+        check(drift || (e.holes == 0 && e.jumps == 0 && e.most - e.least < 1.5), "the voice stays whole for 10 minutes");
     }
 
     // Report ea4c1b6f (TECNO CC7, Android 9, way 1): the takes were beside the song after Latency Fix.

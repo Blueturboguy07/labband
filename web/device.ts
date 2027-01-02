@@ -10,7 +10,9 @@ export const device = makeStore({
   mic: null as boolean | null,
   /** The user allows the microphone, but it did not start: what the phone said. */
   fault: '',
-  route: '', headphones: false, bluetooth: false, monitor: false,
+  route: '', headphones: false, bluetooth: false, speaker: false, port: '', monitor: false,
+  /** The question before the person hears the microphone with Bluetooth is open (app.tsx). */
+  asks: false,
   latency: { reportedMs: 0, measuredMs: null, offsetMs: 0, usedMs: 0, outMs: 0 } as State['latency'],
 })
 /** The microphones of the phone, and the one that the user chose ('' = the phone decides). */
@@ -35,7 +37,7 @@ const TEXT: Record<string, string> = {
   audio_failed: 'The phone did not start the sound. Close other sound apps',
   audio_not_running: 'The sound does not run. Open the app again',
   monitor_needs_headphones: 'Track monitoring has been disabled to prevent audio feedback. Plug in your headphones to enable monitoring.',
-  monitor_bluetooth: 'Monitoring needs wired headphones. Recording also works with Bluetooth',
+  monitor_bluetooth: 'Your headphones changed. Try again',
   not_heard: 'No beeps heard. Unplug headphones and turn the volume up, or use Advanced Settings',
   unsteady: 'The results were not steady. Find a quiet place',
   latency_again: 'Please do the test in Latency Fix again: this phone now plays the sound in another way',
@@ -103,10 +105,23 @@ export const faults: string[] = []
 export const lastSplit = { text: '' }
 /** Why there is no microphone. */
 export const noMic = () => new Error(device.get().fault ? 'mic_failed' : 'mic_denied')
+/** The Bluetooth devices with a yes of the person. Only for this run of the app. */
+const agreed = new Set<string>()
+/** Most phones cannot tell Bluetooth headphones from a Bluetooth speaker, and with a speaker the microphone howls. So the person answers a question for each device first. */
+export const unasked = () => { const { bluetooth, port } = device.get(); return bluetooth && !agreed.has(port) }
 /** The headphones buttons and the switch in the settings. */
 export function toggleMonitor() {
-  const { headphones, bluetooth, monitor } = device.get()
-  if (!headphones || bluetooth) return ui.set({ toast: bluetooth ? TEXT.monitor_bluetooth : TEXT.monitor_needs_headphones })
+  const { headphones, bluetooth, speaker, monitor } = device.get()
+  if (!headphones || speaker) return ui.set({ toast: TEXT.monitor_needs_headphones })
+  if (!monitor && unasked()) return device.set({ asks: true })
   // It stays off when the person left the Studio in between.
-  engine.monitor(!monitor).then(() => { if (device.get().monitor !== monitor) ui.set({ toast: monitor ? 'Monitoring disabled' : 'Monitoring enabled' }) }, e => ui.set({ toast: say(e) }))
+  engine.monitor(!monitor).then(() => { if (device.get().monitor !== monitor) ui.set({ toast: monitor ? 'Monitoring disabled' : bluetooth ? 'Monitoring enabled. You hear yourself late with Bluetooth' : 'Monitoring enabled' }) }, e => ui.set({ toast: say(e) }))
+}
+/** "Turn On" under the question. A second fast tap finds it closed. */
+export function agree() {
+  const { asks, port } = device.get()
+  if (!asks) return
+  agreed.add(port)
+  device.set({ asks: false })
+  toggleMonitor()
 }

@@ -1,7 +1,12 @@
 package com.publikhq.soundtest
 
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothClass.Device
+import android.bluetooth.BluetoothManager
+import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Build
 
 /** A microphone of the phone. The number of a device changes each time it comes back, so `key` names it. `channels`: more than 1 = a box with more sockets. */
 internal data class Input(val key: String, val name: String, val kind: String, val id: Int, val channels: Int) {
@@ -25,13 +30,15 @@ internal data class Input(val key: String, val name: String, val kind: String, v
     }
 }
 
-/** Where the sound goes. */
-internal data class Route(val name: String, val headphones: Boolean, val bluetooth: Boolean) {
+/** Where the sound goes. `speaker`: Bluetooth, and Android says that it is a loudspeaker. `port` names one device, and it stays in the memory. */
+internal data class Route(val name: String, val headphones: Boolean, val bluetooth: Boolean, val speaker: Boolean, val port: String) {
     companion object {
         private val bluetoothTypes = setOf(
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_HEARING_AID,
             AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
         )
+        /** SCO is only for calls. */
+        private val musicTypes = bluetoothTypes - AudioDeviceInfo.TYPE_BLUETOOTH_SCO
         private val usbTypes = setOf(AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE)
         private val wiredTypes = setOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
         private val headphoneTypes = bluetoothTypes + usbTypes + wiredTypes
@@ -46,12 +53,29 @@ internal data class Route(val name: String, val headphones: Boolean, val bluetoo
         fun headsets(audio: AudioManager): Set<Int> =
             audio.getDevices(AudioManager.GET_DEVICES_ALL).filter { it.type in headphoneTypes }.map { it.id }.toSet()
 
+        /** The Bluetooth devices that play music and are connected now. */
+        fun radio(audio: AudioManager): IntArray = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in musicTypes }.map { it.id }.toIntArray()
+
+        /** The classes that stand in a room or in a car. A "hands-free" can be both, so it is not here. */
+        private val loud = setOf(Device.AUDIO_VIDEO_LOUDSPEAKER, Device.AUDIO_VIDEO_PORTABLE_AUDIO, Device.AUDIO_VIDEO_CAR_AUDIO, Device.AUDIO_VIDEO_HIFI_AUDIO,
+            Device.AUDIO_VIDEO_SET_TOP_BOX, Device.AUDIO_VIDEO_VIDEO_DISPLAY_AND_LOUDSPEAKER)
+        /** `kind`: the class of the Bluetooth device, or null when Android does not tell it. */
+        fun isSpeaker(type: Int, kind: Int?) = type == AudioDeviceInfo.TYPE_BLE_SPEAKER || type in bluetoothTypes && kind in loud
+
+        /** Headphones and loudspeakers have the same type (A2DP), only the class tells more. Up to Android 11 each app can read it. From 12 on only an app with the
+         *  right for nearby devices, and LabBand has it when the person once connected a Bluetooth keyboard (Midi.kt). Nobody is asked for it here. */
+        @SuppressLint("MissingPermission")
+        private fun kind(context: Context, d: AudioDeviceInfo): Int? = runCatching {
+            val radio = context.getSystemService(BluetoothManager::class.java).adapter
+            (if (Build.VERSION.SDK_INT >= 28) radio.getRemoteDevice(d.address) else radio.bondedDevices.first { it.name == d.productName.toString() }).bluetoothClass.deviceClass
+        }.getOrNull()
+
         /** `deviceId` is the device of the open stream, or 0 when the phone does not say. */
-        fun now(audio: AudioManager, deviceId: Int): Route {
+        fun now(context: Context, audio: AudioManager, deviceId: Int): Route {
             val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             // Without an id: the order in which Android picks the media output.
             val device = outputs.firstOrNull { deviceId > 0 && it.id == deviceId }
-                ?: listOf(bluetoothTypes - AudioDeviceInfo.TYPE_BLUETOOTH_SCO, usbTypes, wiredTypes)
+                ?: listOf(musicTypes, usbTypes, wiredTypes)
                     .firstNotNullOfOrNull { types -> outputs.firstOrNull { it.type in types } }
                 ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             val type = device?.type ?: 0
@@ -62,7 +86,10 @@ internal data class Route(val name: String, val headphones: Boolean, val bluetoo
                 AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
                 else -> "output $type"
             }
-            return Route("$port ${device?.productName ?: ""}".trim(), type in headphoneTypes, type in bluetoothTypes)
+            val name = "$port ${device?.productName ?: ""}".trim()
+            // A device without a name has the name of the phone. Each Android tells the end of the address, with and without the right for nearby devices.
+            return Route(name, type in headphoneTypes, type in bluetoothTypes, device != null && isSpeaker(type, if (type in bluetoothTypes) kind(context, device) else null),
+                if (device != null && Build.VERSION.SDK_INT >= 28) "$name ${device.address.takeLast(5)}" else name)
         }
     }
 }

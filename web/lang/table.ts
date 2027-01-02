@@ -69,7 +69,6 @@ The microphone did not start. Close other apps that use it and try again | El mi
 That take is almost silent. Check the microphone. | Esa toma casi no tiene sonido. Revisa el micrófono. | Esse take está quase sem som. Confira o microfone.
 The phone did not start the sound. Close other sound apps | El teléfono no inició el sonido. Cierra otras apps de audio | O celular não ligou o som. Feche outros apps de áudio
 The sound does not run. Open the app again | El sonido no funciona. Abre la app otra vez | O som parou. Abra o app de novo
-Use wired headphones to enable monitoring | Usa auriculares con cable para activar el monitoreo | Use um fone com fio para ligar o monitoramento
 No beeps heard. Unplug headphones and turn the volume up, or use Advanced Settings | No se oyeron los pitidos. Desconecta los auriculares y sube el volumen, o usa los ajustes avanzados | Não ouvi os bipes. Tire o fone e aumente o volume, ou use os ajustes avançados
 Please do the test in Latency Fix again: this phone now plays the sound in another way | Repite la prueba de Corregir latencia: este teléfono ahora reproduce el sonido de otra forma | Repita o teste em Corrigir latência: este celular agora toca o som de outro jeito
 The results were not steady. Find a quiet place | Los resultados no fueron estables. Busca un lugar tranquilo | Os resultados não foram estáveis. Procure um lugar silencioso
@@ -108,6 +107,10 @@ This song is too long for so many tracks. Choose fewer tracks | Esta canción es
 Something went wrong (*) | Algo salió mal (*) | Algo deu errado (*)
 Monitoring disabled | Monitoreo desactivado | Monitoramento desligado
 Monitoring enabled | Monitoreo activado | Monitoramento ligado
+Monitoring enabled. You hear yourself late with Bluetooth | Monitoreo activado. Con Bluetooth te escuchas con retraso | Monitoramento ligado. Com Bluetooth, você se ouve com atraso
+Hear yourself with Bluetooth? | ¿Quieres escucharte con Bluetooth? | Quer se ouvir com Bluetooth?
+You will hear yourself late. For no delay, use wired headphones. Do not use a Bluetooth speaker: it can howl. | Te vas a escuchar con retraso. Si no quieres retraso, usa auriculares con cable. No uses un parlante Bluetooth: puede acoplarse. | Você vai se ouvir com atraso. Se não quer atraso, use um fone com fio. Não use uma caixa de som Bluetooth: pode dar microfonia.
+Turn On | Activar | Ligar
 Starting the microphone | Iniciando el micrófono | Ligando o microfone
 Your last recording is back | Recuperamos tu última grabación | Sua última gravação voltou
 This project does not open | Este proyecto no se abre | Este projeto não abre
@@ -1705,7 +1708,7 @@ looper | = | =
 genre | género | gênero
 pkey | tonalidad | tom
 The microphone gives no sound. Turn on microphone access in the phone settings, or close other apps that use it | El micrófono no da sonido. Activa el acceso al micrófono en los ajustes del teléfono o cierra otras apps que lo usen | O microfone está sem som. Ative o acesso ao microfone nos ajustes do celular ou feche outros apps que o usam
-Monitoring needs wired headphones. Recording also works with Bluetooth | El monitoreo necesita auriculares con cable. También puedes grabar con Bluetooth | O monitoramento precisa de fone com fio. Você também pode gravar com Bluetooth
+Your headphones changed. Try again | Cambiaron tus auriculares. Prueba otra vez | Seu fone mudou. Tente de novo
 A sound file of this song is missing, so its part is silent | Falta un archivo de audio de esta canción, así que su parte no suena | Falta um arquivo de áudio desta música, então essa parte fica sem som
 Your phone’s media volume is 0 | El volumen multimedia de tu teléfono está en 0 | O volume de mídia do seu celular está em 0
 The camera did not start. Close other apps that use it and try again | La cámara no arrancó. Cierra otras apps que la usen y prueba otra vez | A câmera não iniciou. Feche outros apps que a usam e tente de novo

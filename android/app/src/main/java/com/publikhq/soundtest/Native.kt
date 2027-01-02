@@ -16,6 +16,8 @@ internal object Native {
      * `channels`: 1, or more for a box when the core hears another `channel` than the first one: 2, 3 …, or 0 = 1 + 2 (input_channel.h).
      */
     @JvmStatic external fun open(core: Long, mic: Boolean, way: Int, input: Int, channels: Int, channel: Int): String?
+    /** The Bluetooth devices that are connected, for the next [open]: there the microphone gets a larger cushion. */
+    @JvmStatic external fun radio(devices: IntArray)
     @JvmStatic external fun close()
     /** Like [close], and the song goes on in the next stream: it goes down to silence and waits at that place, and comes up in the next one. `rest`: that one plays behind another app. */
     @JvmStatic external fun soft(rest: Boolean)

@@ -5,7 +5,7 @@ import { Capacitor, SystemBarType, SystemBars, SystemBarsStyle } from '@capacito
 import './theme.css'
 import './ui/ui.css'
 import './screens/screens.css'
-import { Dialog, DialogButtons, Field, Menu, TOAST_MS, Toast, TopBar, useToasts } from './ui'
+import { Ask, Dialog, DialogButtons, Field, Menu, TOAST_MS, Toast, TopBar, useToasts } from './ui'
 import { gate } from './gate'
 import { goBack, still } from './feel'
 import { Safe } from './broken'
@@ -38,7 +38,7 @@ import { step } from './step'
 import { closeReport, report, reportFromIcon } from './report'
 import { followTheme } from './look'
 import { appBox, useWide, view, watchKeys, watchTurn } from './wide'
-import { LOADING, real } from './device'
+import { LOADING, agree, device, real } from './device'
 import { bx } from './packs/beats/state'
 import { watch } from './update'
 import { waitForFilm } from './late'
@@ -136,8 +136,10 @@ function Studio() {
   </>
 }
 
+const notNow = () => device.set({ asks: false })
+
 function App() {
-  const u = ui.use(u => ({ screen: u.screen, slot: u.slot, menu: u.menu, rename: u.rename })), reporting = report.use(r => r.open), wide = useWide(), side = view.use(v => v.side), low = view.use(v => v.low)
+  const u = ui.use(u => ({ screen: u.screen, slot: u.slot, menu: u.menu, rename: u.rename })), reporting = report.use(r => r.open), asks = device.use(d => d.asks), wide = useWide(), side = view.use(v => v.side), low = view.use(v => v.low)
   useEffect(() => { window.dispatchEvent(new Event('studio-ready')) }, [])
   // On Android the Studio takes the whole screen. The clock of the phone shows on the Create page only. A phone on its side has no clock.
   const full = side || u.screen !== 'create' && Capacitor.getPlatform() === 'android'
@@ -151,6 +153,7 @@ function App() {
       {u.slot && u.slot !== 'lyrics' && <Safe key={u.slot} back={shut}><SlotHost id={u.slot} close={() => ui.set({ slot: null, panel: null })} /></Safe>}
       {u.menu && <TrackMenu key={u.menu} id={u.menu} />}
       {u.rename && <Rename id={u.rename} />}
+      {asks && <Ask title="Hear yourself with Bluetooth?" text="You will hear yourself late. For no delay, use wired headphones. Do not use a Bluetooth speaker: it can howl." onClose={notNow} buttons={[['Cancel', notNow], ['Turn On', agree]]} />}
       {u.screen === 'create' && <FeedbackStep />}
     </Safe>
     {reporting && <Report />}

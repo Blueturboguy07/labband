@@ -16,7 +16,7 @@ const Title = ({ children, top }: { children: ReactNode; top: number }) => <h2 s
 
 export function Settings() {
   const p = project.use(), { settingsScroll } = ui.use()
-  const ref = useRef<HTMLDivElement>(null), d = device.use(), can = d.headphones && !d.bluetooth, mics = inputs.use(), mine = mics.list.find(x => x.key === mics.chosen), keys = keyboards.use(k => k.list.map(x => own(x.name)).join(', '))
+  const ref = useRef<HTMLDivElement>(null), d = device.use(), can = d.headphones && !d.speaker, mics = inputs.use(), mine = mics.list.find(x => x.key === mics.chosen), keys = keyboards.use(k => k.list.map(x => own(x.name)).join(', '))
   useEffect(() => { lookInputs() }, [d.route, d.mic])
   useLayoutEffect(() => { ref.current!.scrollTop = settingsScroll }, [settingsScroll])
   const set = (k: keyof typeof p.settings) => (v: boolean) => project.set({ settings: { ...p.settings, [k]: v } })

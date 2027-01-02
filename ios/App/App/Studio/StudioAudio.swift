@@ -524,6 +524,8 @@ final class StudioAudio {
             "name": (outputs.first.map { "\($0.portType.rawValue) \($0.portName)" } ?? "none") + (mic ? Self.chosenInput.map { ", \($0.uid)" } ?? "" : ""),
             "headphones": bluetooth || wired,
             "bluetooth": bluetooth,
+            // One device. The iPhone does not say if a Bluetooth device is a pair of headphones or a loudspeaker, so the page asks the person.
+            "port": outputs.map(\.uid).joined(separator: " "),
             "latencyMs": (seconds * 10_000).rounded() / 10,
             // Only for Bluetooth: a measured delay moves with our buffers.
             "ownMs": (2 * session.ioBufferDuration * 10_000).rounded() / 10,

@@ -4,7 +4,8 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 /** Comes back with every command. */
 export type State = {
   recording: boolean; monitor: boolean
-  route: { name: string; headphones: boolean; bluetooth: boolean }
+  /** `speaker`: a Bluetooth loudspeaker, when the phone knows it. `port` names the one device that plays: only for this run of the app, never for a report. */
+  route: { name: string; headphones: boolean; bluetooth: boolean; speaker: boolean; port: string }
   latency: { reportedMs: number; measuredMs: number | null; offsetMs: number; usedMs: number; /** From the core to the loudspeaker. */ outMs: number }
   notice: string | null
 }

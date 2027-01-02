@@ -99,7 +99,7 @@ public:
     AudioApi getAudioApi() const { return AudioApi::AAudio; }
     SharingMode getSharingMode() const { return sharing; }
     PerformanceMode getPerformanceMode() const { return phone.bluetooth && direction == Direction::Output ? PerformanceMode::None : speed; }
-    int32_t getDeviceId() const { return 0; }
+    int32_t getDeviceId() const { return direction == Direction::Output && phone.bluetooth ? 1 : 2; }
     Result requestStart() {
         begin = phone.now;
         written = static_cast<int64_t>(phone.now) + phone.burst;

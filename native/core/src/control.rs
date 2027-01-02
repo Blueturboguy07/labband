@@ -113,6 +113,10 @@ struct Control {
     writer: Option<Writer>,
     monitor: bool,
     headphones: bool, bluetooth: bool, route: String,
+    /// The phone says that this Bluetooth device is a loudspeaker.
+    speaker: bool,
+    /// Names the one device that plays. It stays in the memory.
+    port: String,
     reported_ms: f64,
     /// The part of it from the core to the loudspeaker.
     out_ms: Option<f64>,
@@ -152,7 +156,7 @@ impl Engine {
         let shared = Arc::new(Shared::default());
         let mut control = Control {
             dir: dir.into(), outbox, returns, calibration: None, split: None, warm: Arc::new(Warm::default()), shared: shared.clone(), sketches: vec![], stale: false, song: Value::Null, shapes: HashMap::new(), clips: HashMap::new(), todo: None, sounds: HashMap::new(), packs: HashMap::new(), cache: dir.join("sounds"), insts: HashMap::new(), turn: 0, song_turn: 0, writer: None,
-            monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), reported_ms: 0.0, out_ms: None, measured_ms: None, measured_at: None, own_ms: None, own_at: None, delays: Default::default(), path: String::new(), fits: true, asked: vec![], round: true, measured_key: String::new(), offset_ms: 0.0, notice: None, serial: 0, prints: Prints::default(), me: Weak::new(),
+            monitor: false, headphones: false, bluetooth: false, route: "unknown".into(), speaker: false, port: String::new(), reported_ms: 0.0, out_ms: None, measured_ms: None, measured_at: None, own_ms: None, own_at: None, delays: Default::default(), path: String::new(), fits: true, asked: vec![], round: true, measured_key: String::new(), offset_ms: 0.0, notice: None, serial: 0, prints: Prints::default(), me: Weak::new(),
         };
         control.load();
         control.prints.ready = print::list(&dir.join("prints")).into_iter().collect();
@@ -829,7 +833,7 @@ impl Control {
     fn state(&mut self) -> Value {
         json!({
             "recording": self.writer.is_some(), "monitor": self.monitor,
-            "route": {"name": self.route, "headphones": self.headphones, "bluetooth": self.bluetooth},
+            "route": {"name": self.route, "headphones": self.headphones, "bluetooth": self.bluetooth, "speaker": self.speaker, "port": self.port},
             "latency": {"reportedMs": self.reported_ms, "measuredMs": if self.bluetooth { self.measured_ms } else { self.measured() }, "offsetMs": self.offset_ms, "usedMs": self.latency() as f64 * 1000.0 / SR as f64,
                 "outMs": self.out_ms.unwrap_or(if self.round { self.reported_ms / 2.0 } else { self.reported_ms })},
             "notice": self.notice.take(),
@@ -853,8 +857,9 @@ impl Control {
             "record.start" => self.start_recording(&v, shared)?,
             "monitor.set" => {
                 let on = v["on"].as_bool().ok_or("missing_on")?;
-                if on && self.bluetooth { return Err("monitor_bluetooth".into()) }
-                if on && !self.headphones { return Err("monitor_needs_headphones".into()) }
+                if on && (!self.headphones || self.speaker) { return Err("monitor_needs_headphones".into()) }
+                // Bluetooth headphones and a loudspeaker look the same here. So the page asks the person, and the answer counts for this one device.
+                if on && self.bluetooth && v["port"] != self.port.as_str() { return Err("monitor_bluetooth".into()) }
                 self.monitor = on;
                 self.send(Msg::Monitor(on));
             }
@@ -1090,9 +1095,11 @@ impl Control {
                 match v["text"].as_str() { Some(t) => { let p = self.write(&name, t.as_bytes())?; self.unmark(t); return Ok(json!({"path": p.to_string_lossy()})) } None => { let _ = fs::remove_file(self.dir.join(name)); } }
             }
             "route.set" => {
-                let had = self.headphones;
+                let (had, radio) = (self.headphones, self.bluetooth);
                 self.headphones = v["headphones"].as_bool().unwrap_or(false);
                 self.bluetooth = v["bluetooth"].as_bool().unwrap_or(false);
+                self.speaker = v["speaker"] == true;
+                let port = std::mem::replace(&mut self.port, v["port"].as_str().unwrap_or("").into());
                 let name = v["name"].as_str().unwrap_or("unknown").to_string();
                 let other = name != self.route;
                 self.route = name;
@@ -1109,7 +1116,8 @@ impl Control {
                     self.notice = Some("latency_again".into());
                     self.save()?;
                 }
-                if self.monitor && (!self.headphones || self.bluetooth) { self.monitor = false; self.send(Msg::Monitor(false)) }
+                // A new stream on the same Bluetooth device changes nothing.
+                if self.monitor && (!self.headphones || self.speaker || (radio || self.bluetooth) && port != self.port) { self.monitor = false; self.send(Msg::Monitor(false)) }
                 // The song must not go on over the speaker when the headphones come out. A take ends in the interface, which owns the song.
                 if had && !self.headphones { self.notice = Some("headphones_removed".into()); if !busy { self.send(Msg::Stop) } }
             }

@@ -59,7 +59,7 @@ export interface Sound {
   tones(clip: string, at: number, semis: number): Promise<number[]>
   /** Musical key of a track: root 0 = C. null = no notes found. `parts`: only this sound (spec.ts). */
   key(track: string, parts?: object[]): Promise<{ root: number; minor: boolean } | null>
-  /** The player hears the microphone. Fails without wired headphones. */
+  /** The player hears the microphone. Fails without headphones, and with Bluetooth before the yes of the person (device.ts). */
   monitor(on: boolean): Promise<void>
   /** Notes of a track with sound: start (s), length (s), MIDI number, 0..1. With `parts`: the notes of this sound (spec.ts), and their numbers have the cents that were sung. */
   notes(track: string, parts?: object[]): Promise<[number, number, number, number][]>

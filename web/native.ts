@@ -8,7 +8,7 @@ import { patternHits } from './midi'
 import { ended, specOf } from './spec'
 import { flush } from './keep'
 import { own, t } from './lang'
-import { LOADING, device, ear, inputs, lastSplit, lookInputs, noMic, real, say } from './device'
+import { LOADING, device, ear, inputs, lastSplit, lookInputs, noMic, real, say, unasked } from './device'
 import { back, during, isIphone, plugin, read, run, shareOut, type Incoming, type Live, type State } from './studio'
 
 const swing = (text: string) => Float32Array.from(atob(text), c => (c.charCodeAt(0) - 128) / 127)
@@ -390,13 +390,17 @@ class Phone implements Sound {
     this.hears = on
     if (on && !await askMic()) throw noMic()
     if (this.hears !== on) return
-    const { state } = await run('monitor.set', { on })
+    // Video Mix switches it on again by itself. In between, another device can be there.
+    if (on && unasked()) throw new Error('monitor_bluetooth')
+    const { state } = await run('monitor.set', { on, port: device.get().port })
     this.state({ ...state, monitor: state.monitor && this.hears })
   }
   /** On the first pages nobody hears the microphone: the reference app closes its sound engine with the Studio. Only Video Mix has its own headphones button there. In the Studio it stays off until the person switches it on again. */
   calm() {
     const u = ui.get()
-    if (u.screen !== 'create' || u.slot === 'videoMix' || !this.hears && !device.get().monitor) return
+    if (u.screen !== 'create' || u.slot === 'videoMix') return
+    if (device.get().asks) device.set({ asks: false })
+    if (!this.hears && !device.get().monitor) return
     this.hears = false
     device.set({ monitor: false })
     // An older report of the phone can say "on" before this answer.
@@ -441,7 +445,9 @@ class Phone implements Sound {
     this.look()
   }
   state(s: State) {
-    device.set({ route: s.route.name, headphones: s.route.headphones, bluetooth: s.route.bluetooth, monitor: s.monitor, latency: s.latency })
+    const { name, headphones, bluetooth, speaker, port } = s.route
+    // The question is for one device. When another one plays, it closes.
+    device.set({ route: name, headphones, bluetooth, speaker, port, monitor: s.monitor, latency: s.latency, asks: device.get().asks && bluetooth && !speaker && port === device.get().port })
     if (s.notice === 'headphones_removed') { if (source().transport !== 'stopped') engine.tell().stopped() }
     else if (s.notice) tell(s.notice)
   }

@@ -48,6 +48,7 @@ constexpr int kGiveUp = 20;        // looks with a gap and no calm between them:
 constexpr int32_t kBehind = 1920;  // so much input waits in a take (40 ms): the phone is too slow for the song
 constexpr int32_t kPiece = 256;    // after so many frames of a take, the app looks at the input again
 constexpr int32_t kStore = 65536;  // input that waits in the app, because the phone keeps only 4096 frames
+constexpr int32_t kHeadset = 960;  // Bluetooth takes its groups up to 20 ms and more beside their time, so at least so much input always waits
 constexpr int32_t kFade = 192;     // the song goes to silence in 4 ms: a hard edge cracks
 constexpr int64_t kTooEarly = 500'000'000; // ns: a frame that needs longer from the microphone to the app has a wrong time
 constexpr int64_t kTooLate = 5'000'000;    // ns: nobody hears a frame after it is here, but the clock of a phone can shake
@@ -63,6 +64,8 @@ std::atomic<int> g_way{kFast};
 std::atomic<bool> g_taking{false};
 /// The song that plays goes on in the next stream: it comes up from silence there, as it went down in the old one (`soften`).
 std::atomic<bool> g_rise{false};
+/// The Bluetooth devices that are connected now. Only the queue of Kotlin reads and writes it, like `open`.
+std::vector<int32_t> g_radio;
 /// The next stream plays behind another app. It has another way, and the way of the front keeps what it learned about its buffers.
 std::atomic<bool> g_rest{false};
 
@@ -152,6 +155,9 @@ public:
         const int32_t burst = std::max(1, self->out->getFramesPerBurst());
         // Bluetooth: Android gives the plain mixer, also on the fast ways. It takes the song in large groups, so the input needs the space of the plain way.
         const bool plain = self->plain_ = !fast || self->out->getPerformanceMode() != oboe::PerformanceMode::LowLatency;
+        // A phone that does not say where it plays: Bluetooth comes first (Route.kt).
+        const int32_t place = self->out->getDeviceId();
+        self->radio_ = plain && !g_radio.empty() && (place <= 0 || std::find(g_radio.begin(), g_radio.end(), place) != g_radio.end());
         self->out->setBufferSizeInFrames(fast ? burst * g_bursts.load() : std::max(burst * 4, kSafeBuffer));
         if (!mic) {
             if (self->out->getSampleRate() != kRate || self->out->getChannelCount() != 2 ||
@@ -608,7 +614,7 @@ private:
 
     /// So much can the level of a window be over or under normal, and nothing is lost. The plain mixer takes 4096 frames or
     /// more at once. Some phones also give the voice in large groups. Both groups meet at another time again and again.
-    int32_t slack() const { return group_ == INT32_MAX ? input_burst_ : std::max(input_burst_, group_); }
+    int32_t slack() const { return std::max(radio_ ? kHeadset : 0, group_ == INT32_MAX ? input_burst_ : std::max(input_burst_, group_)); }
     /// How much does the microphone give at once? Two or more groups can come between two blocks, so the smallest
     /// number and the smallest difference of two numbers count.
     void measure() {
@@ -641,8 +647,11 @@ private:
         if (phase_ == Phase::Settle || !taking) roof_ = most_; // the buffer grows between takes
         if (phase_ == Phase::Settle) {
             phase_ = Phase::Run;
-            normal_.store(lowest, std::memory_order_relaxed);
-            top_ = highest;
+            // Bluetooth: the first look is short, and a later group needs more. The silence comes before the first take.
+            const int32_t need = radio_ ? std::min(std::max({kHeadset, slack() / 2, base_}), end_) : 0, more = std::max(0, need - lowest);
+            if (more > 0) { gap_ = more; grown_ = base_ = need; }
+            normal_.store(lowest + more, std::memory_order_relaxed);
+            top_ = highest + more;
             late_ = 0;
             output_xruns_ = xruns;
             steady.store(true);
@@ -693,6 +702,7 @@ private:
     ScEngine *engine_;
     int way_ = kFast;
     bool plain_ = false; // the output is the plain mixer of Android
+    bool radio_ = false; // and it is Bluetooth
     int32_t input_burst_ = 1;
     std::atomic<int32_t> normal_{0};
     std::atomic<int32_t> seen_{0}; // empty buffers of the output
@@ -843,6 +853,12 @@ STUDIO(void, soft)(JNIEnv *, jclass, jboolean rest) {
     close_current();
     g_rise.store(true);
     g_rest.store(rest);
+}
+/// The Bluetooth devices that are connected, for the next `open`.
+STUDIO(void, radio)(JNIEnv *env, jclass, jintArray devices) {
+    const jsize count = env->GetArrayLength(devices);
+    g_radio.resize(static_cast<size_t>(count));
+    env->GetIntArrayRegion(devices, 0, count, g_radio.data());
 }
 STUDIO(void, taking)(JNIEnv *, jclass, jboolean on) {
     if (on) if (auto duplex = current()) duplex->look();
