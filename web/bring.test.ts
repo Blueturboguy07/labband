@@ -173,6 +173,11 @@ await check('a project file is the same song on another phone', async () => {
     load({ tracks: [track('a', 'Mine', 1, [], { kind, data })] }); await saveProject('Oro'); await exportProject(); const file = packed.text
     is.ok(JSON.parse(file).song.verbs > 7); await send(file, 'Oro.labband'); is.equal(project.get().name, 'Oro'); is.deepEqual(project.get().tracks[0].data, data); await exportProject(project.get().file!); is.equal(packed.text, file, 'and it goes on from there')
   })
+  // A piece of 5 ms (report 0f462014) can be a loop too.
+  await check('a loop of 5 ms', async () => {
+    load({ tracks: [track('a', 'Pop', 1, [{ ...cut, id: 'r', dur: .005, loop: -1 }])] }); await saveProject('Pop'); await exportProject()
+    const open = project.get().file; await send(packed.text, 'Pop.labband'); is.notEqual(project.get().file, open, String(ui.get().toast)); is.deepEqual([project.get().name, project.get().tracks[0].regions[0].dur, project.get().tracks[0].regions[0].loop], ['Pop', .005, -1])
+  })
   await check('two project files', async () => { is.equal(await two('a.labband', 'b.labband'), 2); is.equal(ui.get().slot, 'library'); await calm('two project files') }); await again()
   await check('a sound behind a project file', async () => { is.equal(await two('a.labband', 'song.wav'), 1); is.deepEqual(rows(), ['ok']) }); await again()
   await check('a sound behind a bad file', async () => { broken = 'import/a.labband'; ui.set({ slot: 'move' }); is.equal(await two('a.labband', 'song.wav'), 0); is.deepEqual([rows(), ui.get().slot], [['ok'], 'move']) }); await again()
