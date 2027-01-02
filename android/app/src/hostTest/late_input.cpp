@@ -38,6 +38,10 @@ namespace std::phone_thread { template <typename T> void sleep_for(T t) { sleep(
 #ifdef NO_SHARED
 constexpr int kShared = 3;
 #endif
+#ifdef BEFORE
+static std::vector<int32_t> g_radio;
+static std::atomic<int32_t> g_far{0};
+#endif
 
 using oboe::phone;
 
@@ -146,7 +150,7 @@ static Told record(double at, double seconds, int takes) {
     g_bursts = phone.bursts;
     g_taking = false;
 #ifndef NO_SHARED
-    g_cushion = 0;
+    g_far = g_cushion = 0;
 #endif
     take = {};
     moved = 0;
@@ -302,7 +306,7 @@ static void headset(int chip, int group, double uneven) {
 /// Ten takes, and the user typed a delay of 430 ms before the first one. How far apart are their places, in ms?
 /// `fresh`: each take gets a new stream. The report of the phone jumps, the true delay of the headset stays.
 static double apart(bool fresh) {
-    g_bursts = phone.bursts; g_cushion = 0; g_taking = false; take = {}; moved = 0;
+    g_bursts = phone.bursts; g_far = g_cushion = 0; g_taking = false; take = {}; moved = 0;
     std::shared_ptr<Duplex> d;
     double told = 0, first = 0, low = 1e9, high = -1e9;
     // The rule of the core (`measured` in control.rs) for Bluetooth, and what it was.
@@ -341,7 +345,7 @@ static int holes = 0; // of the takes in `fixed`
 /// Latency Fix, then ten takes on the plain way: the worst place of a take in ms, + = too early. `said`: what the report of the phone has too much at each time.
 /// `fresh`: each take gets a new stream. `at` = so many seconds after the stream opened the test begins.
 static double fixed(bool fresh, double at, const std::function<void(int, double)> &said) {
-    g_bursts = phone.bursts; g_cushion = 0; g_taking = false; take = {}; moved = 0;
+    g_bursts = phone.bursts; g_far = g_cushion = 0; g_taking = false; take = {}; moved = 0;
     std::shared_ptr<Duplex> d;
     double told = 0, then = 0, test = 0, opened = 0, worst = 0; holes = 0;
     int k = 0;
@@ -392,9 +396,7 @@ static double fixed(bool fresh, double at, const std::function<void(int, double)
 }
 
 int main() {
-#ifndef BEFORE
     g_radio = {1}; // the number of the headphones in Oboe.h
-#endif
     printf("%-46s |  gaps | buff. | holes | longest | silence  | cuts | off by  | delay  | later  | way\n", "ms; the take: 10 s");
     const Told good = phone_with("a good phone", 3, 10, [] {});
     check(good.holes == 0 && good.cuts == 0 && good.wrong < 1.5, "a good phone has a good take");
@@ -526,7 +528,7 @@ int main() {
         phone.jitter = 20;
         dice.seed(1);
         fault();
-        g_bursts = phone.bursts; g_cushion = 0; g_taking = false; take = {}; moved = 0; monitor.clear();
+        g_bursts = phone.bursts; g_far = g_cushion = 0; g_taking = false; take = {}; moved = 0; monitor.clear();
         auto d = std::make_shared<Duplex>(nullptr);
         Duplex::open(d, true, phone.way, 0);
         monitoring = true;
@@ -556,6 +558,7 @@ int main() {
         const Ears e = voice(name, 600, [&] { headset(3840, 960, 10); phone.drift = drift; });
         check(e.holes < 4 && e.jumps < 4 && e.most - e.least < 45, "the delay does not grow in 10 minutes");
         check(drift || (e.holes == 0 && e.jumps == 0 && e.most - e.least < 1.5), "the voice stays whole for 10 minutes");
+        check(g_cushion == 0, "a cable after it does not get the cushion of Bluetooth");
     }
 
     // Report ea4c1b6f (TECNO CC7, Android 9, way 1): the takes were beside the song after Latency Fix.

@@ -58,6 +58,8 @@ constexpr int kAfterTake = 2;      // the buffer grows by up to this many bursts
 std::atomic<int32_t> g_bursts{2};
 /// Frames that the input cushion grew, because the input came late again and again. The next stream starts with it.
 std::atomic<int32_t> g_cushion{0};
+/// The same for Bluetooth: a cable and the loudspeaker do not get its large cushion.
+std::atomic<int32_t> g_far{0};
 /// The way of the last stream. Another way starts with small buffers.
 std::atomic<int> g_way{kFast};
 /// A take runs: the output buffer keeps its size, so the take keeps its place in the song.
@@ -124,7 +126,7 @@ public:
     /// `channels`: 1 for the phone itself, 2 for a USB microphone or a box, or all of it when the user chose another `channel` than the first one (input_channel.h).
     static oboe::Result open(const std::shared_ptr<Duplex> &self, bool mic, int way, int32_t device, int32_t channels = 1, int32_t channel = 1) {
         const bool fast = way == kFast || way == kShared;
-        if (!g_rest.load() && g_way.exchange(way) != way) { g_bursts.store(2); g_cushion.store(0); }
+        if (!g_rest.load() && g_way.exchange(way) != way) { g_bursts.store(2); g_cushion.store(0); g_far.store(0); }
         const auto speed = fast ? oboe::PerformanceMode::LowLatency : oboe::PerformanceMode::None;
         // Oboe falls back to Shared by itself.
         const auto sharing = way == kFast ? oboe::SharingMode::Exclusive : oboe::SharingMode::Shared;
@@ -195,7 +197,7 @@ public:
         self->channel_ = channel;
         self->input_burst_ = std::max(1, self->in->getFramesPerBurst());
         self->end_ = std::clamp(self->in->getBufferCapacityInFrames() / 2 - self->input_burst_, 0, plain ? kSafeCushion : kCushionEnd);
-        self->grown_ = self->base_ = std::min(g_cushion.load(), self->end_);
+        self->grown_ = self->base_ = std::min((self->radio_ ? g_far : g_cushion).load(), self->end_);
         result = self->in->requestStart();
         if (result != oboe::Result::OK) return result;
         return self->out->requestStart();
@@ -603,7 +605,7 @@ private:
             grown_ += more;
             normal_.fetch_add(more, std::memory_order_relaxed);
             top_ += more;
-            if (moments_ >= kRepeated) g_cushion.store(grown_, std::memory_order_relaxed);
+            if (moments_ >= kRepeated) (radio_ ? g_far : g_cushion).store(grown_, std::memory_order_relaxed);
             if (more > 0) moved_.store(true, std::memory_order_relaxed);
         }
         gap_ = more;
