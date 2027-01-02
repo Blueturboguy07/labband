@@ -194,6 +194,17 @@ pub fn sung(x: &[f32]) -> Vec<Note> {
         let k = cuts.partition_point(|c| *c <= i);
         if way[i] != quiet && i - cuts[k - 1] >= 5 && k < cuts.len() && cuts[k] - i >= 5 { cuts.insert(k, i) }
     }
+    // An "m" has the key of its word, but it is softer and darker, and it does not fade like a string: it is no note of its own.
+    for c in (1..cuts.len().saturating_sub(1)).rev() {
+        let (a, i, z) = (cuts[c - 1], cuts[c], cuts[c + 1]);
+        if way[a] == quiet || way[a] != way[i] { continue }
+        let of = |from: usize, to: usize| { let l = list[from..to].iter().map(|m| m.loud); (l.clone().fold(f32::MAX, f32::min), l.fold(0.0, f32::max)) };
+        // The part of its power above 500 Hz.
+        let bright = |from: usize, to: usize| { let of = |b: usize| list[from..to].iter().flat_map(|m| &m.bands[b..]).sum::<f32>(); of(BANDS / 2) / of(0).max(1e-12) };
+        let (before, after) = (a.max(i.saturating_sub(10)), z.min(i + 8));
+        let first = i - a <= 15 && of(a, i - 2).1 < 0.6 * of(i, after).1 && of(a + (i - a) / 2, i - 1).0 > 0.6 * of(a, i - 2).1 && bright(a, i - 2) < 0.5 * bright(i, after);
+        if first || z - i <= 8 && way.get(z) != Some(&way[i]) && of(i, z).1 < 0.7 * of(before, i).1 && bright(i, z) < 0.5 * bright(before, i - 2) { cuts.remove(c); }
+    }
     // A short way from below or above into a note belongs to this note.
     let near = |i: usize| starts.iter().filter(|s| s.abs_diff(i) < 4).map(|s| list[*s].rise).fold(0.0, f32::max);
     for k in (1..cuts.len().saturating_sub(1)).rev() {

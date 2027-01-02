@@ -416,3 +416,22 @@ fn a_voice_without_low_tones() {
     print(&all);
     for l in &all { assert!(l.kind && l.found * 10 >= l.all * 9 && l.octave <= 1, "{l:?}") }
 }
+/// "My my my": the "m" is a soft and dark tone of 90 ms with the key of its word. It is no note of its own.
+#[test]
+fn a_word_with_an_m() {
+    let d = Desk::new("m");
+    let l: Vec<Note> = [57.0, 59.0, 59.0, 62.0, 60.0, 60.0, 57.0, 55.0].iter().enumerate().map(|(k, m)| n(0.3 + k as f64 * 0.5, 0.47, *m, 0.9)).collect();
+    let mut x: Vec<f32> = (0..end(&l)).map(|i| {
+        let t = i as f64 / FS;
+        let Some(x) = l.iter().rev().find(|x| t >= x.at) else { return 0.0 };
+        let (since, left) = (t - x.at, x.at + x.len - t);
+        // The way from the "m" to the vowel takes 15 ms.
+        let open = ((since - 0.09) / 0.015).clamp(0.0, 1.0);
+        let tone: f64 = (1..=14).map(|h| { let f = h as f64 * hz(x.m); let g = (-((f - 650.0) / 350.0).powi(2)).exp() + 0.25 * (-((f - 1_300.0) / 500.0).powi(2)).exp(); let m = if h == 1 { 0.3 } else { 0.1 / (h * h) as f64 }; (f * since * TAU).sin() * (m * (1.0 - open) + (g + 0.15) * open) }).sum();
+        (tone * (since * 60.0).min(left * 40.0).clamp(0.0, 1.0)) as f32
+    }).collect();
+    loud(&mut x, 0.4);
+    let (drums, got) = d.midi(whole(&d.file(&x), &x));
+    show("m", &l, &got);
+    assert!(!drums && got.iter().map(|g| g.m).eq(l.iter().map(|x| x.m)), "{got:?}");
+}
