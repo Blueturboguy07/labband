@@ -399,3 +399,20 @@ fn speed() {
         println!("notes {} in {:.2} s, all {c} in {:.2} s", a.0, a.1, t.elapsed().as_secs_f64());
     }
 }
+/// A voice behind a small microphone that takes no low tones: each note keeps its octave, also where the vowel makes one partial much louder than the first one.
+#[test]
+fn a_voice_without_low_tones() {
+    let d = Desk::new("small");
+    let (mut all, song) = (vec![], [0.25, 0.5, 0.5]);
+    for (name, seed, lo, hi) in [("man", 3, 41, 58), ("woman", 5, 55, 74), ("child", 9, 62, 80)] {
+        let mut l = tune(seed, lo, hi, 36, &song, 1.0);
+        let mut x = sing(&mut l, Singer { soft: 0.2, ..SINGER }, seed);
+        for _ in 0..4 { let (mut before, mut y) = (0.0, 0.0); for s in &mut x { y = 0.95 * (y + *s - before); before = *s; *s = y } }
+        loud(&mut x, 0.4);
+        let (drums, got) = d.midi(whole(&d.file(&x), &x));
+        show(name, &l, &got);
+        all.push(score(name, &l, &got, !drums));
+    }
+    print(&all);
+    for l in &all { assert!(l.kind && l.found * 10 >= l.all * 9 && l.octave <= 1, "{l:?}") }
+}

@@ -64,9 +64,12 @@ impl Ear {
             let first = part(1.0);
             // A rough voice gets softer and louder with each third, fourth or fifth wave. Then only that looks like a deep tone: its strong partial is the voice.
             let beside = |h: f32| { let (l, v, r) = (part(h - 1.0), part(h), part(h + 1.0)); l.max(r) < 0.4 * v && l.min(r) > (0.5 * l.max(r)).max(0.05 * v) };
-            let waves = |n: &f32| first.max(if *n > 3.0 { part(2.0) } else { 0.0 }) < 0.02 * part(*n) && beside(*n) && beside(2.0 * n) && like((wave / n).round() as usize) > 0.6;
+            // Beside these two tones there is nothing more. The first vowel tone of a voice gets softer on both sides, step by step.
+            let waves = |n: &f32| first.max(if *n > 3.0 { part(2.0) } else { 0.0 }) < 0.02 * part(*n) && part(n - 2.0) < 0.15 * part(n - 1.0) && beside(*n) && beside(2.0 * n) && like((wave / n).round() as usize) > 0.6;
             if let Some(n) = [3.0, 4.0, 5.0].iter().find(|n| waves(n)) { put((69.0 + 12.0 * (hz * n / 440.0).log2(), bad)); continue }
-            let own = if first.max(part(2.0)).max(part(3.0)) < top * 0.02 { 0.0 } else { part(7.0).max(part(11.0)).max(if first > top * 0.03 { first } else { first * 0.1 }) / top };
+            // Not the edge of a strong partial beside it.
+            let real = |h: f32| { let v = part(h); if v > 0.1 * part(h - 1.0).max(part(h + 1.0)) { v } else { 0.0 } };
+            let own = if first.max(part(2.0)).max(part(3.0)) < top * 0.02 { real(7.0).min(real(9.0)).min(real(11.0)) } else { part(7.0).max(part(11.0)).max(if first > top * 0.03 { first } else { (first * 0.1).max(0.4 * first.min(part(3.0))) }) } / top;
             if own > 1e-3 { put((69.0 + 12.0 * (hz / 440.0).log2(), bad + 0.02 * (0.03 / own).log2().max(0.0))); continue }
             for h in 2..=8 { let p = part(h as f32); if p > top * 0.03 { put((69.0 + 12.0 * (hz * h as f32 / 440.0).log2(), bad + 0.1 + 0.03 * (top / p).log2())) } }
         }
