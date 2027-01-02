@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Ask, Badge, Icon, Knob, Menu, Pop, Solid, Toggle, type IconName } from '../../ui'
 import type { SlotProps } from '../../routes'
 import { drag, still, useTwice } from '../../feel'
-import { clock, play, project, seek, songEnd, stop, ui, useClock } from '../../store'
+import { clock, heardEnd, play, project, seek, stop, ui, useClock } from '../../store'
 import { engine } from '../../engine'
 import { say } from '../../device'
 import { Range, T, at } from './common'
@@ -39,7 +39,7 @@ export function Mastering({ close }: SlotProps) {
   const [eq, setBands] = useState<number[]>(old.masterMix?.eq ?? [.5, .5, .5]), [level, setLevel] = useState(panel === 'light' || panel === 'menu' ? 0 : old.masterMix?.level ?? .5)
   const [gain, setGain] = useState(old.masterMix?.gain ?? GAIN0), [gaining, setGaining] = useState(false), [past, setPast] = useState(old.masterMix?.old)
   const [open, setOpen] = useState(true), [menu, setMenu] = useState(panel === 'menu'), [ask, setAsk] = useState(panel === 'discard'), [tight, setTight] = useState(false)
-  const playing = project.use(p => p.transport === 'playing'), end = project.use(songEnd), pos = useClock(t => Math.min(1, Math.round(t / Math.max(.01, end) * 400) / 400)), sec = useClock(Math.floor), [changed, setChanged] = useState(ready)
+  const playing = project.use(p => p.transport === 'playing'), end = project.use(heardEnd), pos = useClock(t => Math.min(1, Math.round(t / Math.max(.01, end) * 400) / 400)), sec = useClock(Math.floor), [changed, setChanged] = useState(ready)
   const touch = () => { setChanged(true); setOn(true) }
   /** All goes back to the start, also in the sound. A mastering that the song already has goes away with "Apply". */
   const reset = () => { setPreset(0); setBands([.5, .5, .5]); setLevel(.5); setGain(GAIN0); setPast(undefined); setOn(false); setChanged(!!old.mastering); if (!still()) project.set({ mastering: undefined }) }
@@ -48,7 +48,7 @@ export function Mastering({ close }: SlotProps) {
   useEffect(() => { if (changed && !still()) project.set(look) }, [changed, on, preset, eqOn, eq, level, gain, past])
   useEffect(() => () => { if (!kept.current && !still()) project.set(old) }, [])
   // The preview plays the song again and again. It stops when the page closes.
-  useEffect(() => clock.on(t => { if (!still() && project.get().transport === 'playing' && t >= songEnd(project.get())) seek(0) }), [])
+  useEffect(() => clock.on(t => { if (!still() && project.get().transport === 'playing' && t >= heardEnd(project.get())) seek(0) }), [])
   useEffect(() => () => { if (!still()) void stop() }, [])
   const apply = () => { kept.current = true; project.set({ ...look, savedTracks: undefined }); close() }
   /** Reads the whole mix without the mastering. */

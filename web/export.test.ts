@@ -6,10 +6,10 @@ const none = () => {}, events = { addEventListener: none, removeEventListener: n
 const state = { recording: false, monitor: false, notice: null, route: { name: '', headphones: false, bluetooth: false }, latency: {} }, reply = (result: unknown) => JSON.stringify({ ok: true, result, state })
 /** The core of the test does one command after the other, and an export takes 200 ms. It exports the song that it has. */
 let queue: Promise<unknown> = Promise.resolve(), has = '', broken = 0, renders = 0
-const files: string[] = [], songs: string[] = [], beats: Record<string, number[]> = {}, kept = new Map<string, string>()
+const heards: number[][] = [], files: string[] = [], songs: string[] = [], beats: Record<string, number[]> = {}, kept = new Map<string, string>()
 const work = async (json: string) => {
   const v = JSON.parse(json)
-  if (v.cmd === 'session.set') { has = v.song.tracks.map((t: { id: string }) => t.id).join(); songs.push(has); beats[has] = v.song.tracks.flatMap((t: { hits: number[][] }) => t.hits.map(h => h[0])) }
+  if (v.cmd === 'session.set') { has = v.song.tracks.map((t: { id: string }) => t.id).join(); songs.push(has); heards.push([v.song.heard, v.song.end]); beats[has] = v.song.tracks.flatMap((t: { hits: number[][] }) => t.hits.map(h => h[0])) }
   if (v.cmd === 'file.write') { kept.set(v.name, v.text); return reply({ path: v.name }) }
   if (v.cmd === 'file.read') return reply({ text: kept.get(v.name) ?? null })
   if (v.cmd !== 'export.render') return reply(null)
@@ -27,7 +27,7 @@ Object.assign(globalThis, events, { window: globalThis, CapacitorCustomPlatform:
   PluginHeaders: [{ name: 'Studio', methods: [...Object.keys(calls).map(name => ({ name, rtype: 'promise' })), { name: 'addListener', rtype: 'callback' }] }],
   nativePromise: (_: string, name: string, o: unknown) => calls[name](o), nativeCallback: (_: string, __: string, o: { eventName: string }, f: (d: unknown) => void) => { hear[o.eventName] = f; return '1' } }, document: { ...events, hidden: false }, requestAnimationFrame: () => 0, cancelAnimationFrame: none, matchMedia: () => ({ matches: false, ...events }), localStorage: { getItem: () => null, setItem: none, removeItem: none }, sessionStorage: { getItem: () => null, setItem: none } })
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
-const [{ project, track, ui }, native, { engine, stage, useSound }, keep, midi] = await Promise.all(['/store.ts', '/native.ts', '/engine.ts', '/keep.ts', '/midi.ts'].map(f => vite.ssrLoadModule(f)))
+const [{ heardEnd, project, songEnd, track, ui }, native, { engine, stage, useSound }, keep, midi] = await Promise.all(['/store.ts', '/native.ts', '/engine.ts', '/keep.ts', '/midi.ts'].map(f => vite.ssrLoadModule(f)))
 useSound(native.phone)
 await native.open()
 const open = (...ids: string[]) => project.set({ tracks: ids.map(id => track(id, id, 1, [])) }), made = () => files.splice(0)
@@ -93,6 +93,20 @@ const keysAt = (tempo: number, id: string) => { keep.newProject(); project.set({
 keysAt(120, 'slow'); await keep.saveProject('Slow song'); keysAt(150, 'fast')
 await keep.exportSaved(keep.library.get().find((s: { name: string }) => s.name === 'Slow song').id, undefined, 'wav')
 is.deepEqual(beats.slow, [0, .5, 1, 1.5], 'a beat at 120 has half a second')
+
+// Report 3aed7f46: a muted track that goes on after the others does not make the file of the mix longer. One track alone has the length of the song, as before.
+const long = (id: string, dur: number, more = {}) => track(id, id, 1, [{ id: `r${id}`, start: 0, dur, wave: 'silent' }], more), ends = (...tracks: unknown[]) => { const s = { ...project.get(), tempo: 120, tracks }; return [heardEnd(s), songEnd(s)] }
+is.deepEqual(ends(long('a', 90), long('b', 200)), [200, 200])
+is.deepEqual(ends(long('a', 90), long('b', 200, { muted: true })), [90, 200])
+is.deepEqual(ends(long('a', 90, { solo: true }), long('b', 200)), [90, 200], 'another track is solo')
+is.deepEqual(ends(long('a', 90, { muted: true, solo: true }), long('b', 200), long('c', 60, { solo: true })), [60, 200])
+is.deepEqual(ends(long('a', 90, { muted: true }), long('b', 200, { muted: true })), [200, 200], 'all are silent: as before')
+is.deepEqual(ends(long('a', 90), { ...long('b', 200, { muted: true }), regions: [{ id: 'x', start: 0, dur: 2, loop: 100, wave: 'beat' }] }), [90, 200])
+keep.newProject(); project.set({ tempo: 120, tracks: [long('a', 90), long('b', 200, { muted: true })] }); heards.length = 0
+await engine.share('Mix', 'wav')
+is.deepEqual(heards.at(-1), [90, 200], 'the core gets the end of the mix and the end of the song')
+await keep.saveProject('Muted end')
+is.equal(keep.library.get().find((s: { name: string }) => s.name === 'Muted end').seconds, 90, 'the Library shows the length of the file')
 
 await vite.close()
 console.log('exports ok')

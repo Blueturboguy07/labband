@@ -3,10 +3,10 @@ import { useEffect, useState, useSyncExternalStore, type CSSProperties, type Rea
 import { Ask, BugButton, Fade, Pop } from '../../ui'
 import { Cover, PickCover, shareCover, useCover } from '../../screens/Crop'
 import { useBack } from '../../feel'
-import { ui, play, seek } from '../../store'
+import { heardEnd, ui, play, seek } from '../../store'
 import { exportItems, type Format } from '../../formats'
 import { say as told } from '../../device'
-import { keepPicture, deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, exportSaved, library, newProject, openSaved, sendProject, type Saved } from '../../keep'
+import { keepPicture, deleteForever, deleteProject, duplicateProject, restoreProject, editSaved, exportSaved, library, newProject, openSaved, readProject, sendProject, type Saved } from '../../keep'
 import { Nav, ago } from '../../screens/Create'
 import { choose } from '../move/bring'
 import { UpdateCard } from '../../screens/Update'
@@ -25,6 +25,13 @@ const mixdown = (p: Saved, rev: string | undefined, format: Format) => {
   exportSaved(p.id, rev, format).catch(e => say(told(e))).finally(() => { if (tx.get().sheet === 'mixdown') tx.set({ sheet: null }) })
 }
 const when = (t: number) => { const d = new Date(t), same = d.toDateString() === new Date().toDateString(); return `${same ? 'Today' : d.toLocaleDateString(locale(), { month: 'short', day: 'numeric' })}, ${d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })}` }
+
+/** The types of the mix with the size of each file. The length comes from the song itself: the list knows only its newest version, and before 0.1.38 it also counted tracks that nobody hears. */
+function Files({ p, rev }: { p: Saved; rev?: string }) {
+  const [long, setLong] = useState(p.seconds)
+  useEffect(() => { readProject(p.id, rev).then(song => song && setLong(heardEnd(song)), () => {}) }, [p.id, rev])
+  return exportItems(format => mixdown(p, rev, format), long).map(i => <button key={i.label} onClick={i.run} style={LINE}><span className="t">{i.label}</span>{i.note && <small className="note">{i.note}</small>}</button>)
+}
 
 type Item = { label: string; icon?: P; danger?: boolean; check?: boolean; run?: () => void }
 /** A light menu that opens under or above its button. */
@@ -206,7 +213,7 @@ export function Library(_: SlotProps) {
           : projectItems(menu.id!, menu.kind === 'project')} />}
     {s.sheet === 'audio' && p && dialog(<>
       <span className="t" style={{ fontSize: 20, lineHeight: '27px', fontWeight: 600, marginBottom: 14 }}>Audio</span>
-      {exportItems(format => mixdown(p, s.rev, format), p.seconds).map(i => <button key={i.label} onClick={i.run} style={LINE}><span className="t">{i.label}</span>{i.note && <small className="note">{i.note}</small>}</button>)}
+      <Files p={p} rev={s.rev} />
     </>)}
     {s.sheet === 'mixdown' && <Ask light text="Generating your mixdown. It might take some time, just wait a bit and do not leave this page in the meantime." onClose={shut} buttons={[['Got It', shut]]} />}
     {s.sheet === 'saveas' && dialog(<>

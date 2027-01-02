@@ -1,7 +1,7 @@
 // The song (what you can undo), the view state, and the clock. Sound comes from engine.ts.
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { engine, levels, setSong } from './engine'
-import { rewindTo, withCopy } from './rules'
+import { rewindTo, silent, withCopy } from './rules'
 export { dbText, faderDb } from './rules'
 
 export type Wave = 'silent' | 'beat' | 'melody' | 'loud'
@@ -135,6 +135,8 @@ type Time = Pick<Doc, 'tempo' | 'beats' | 'note'>
 export const beatSeconds = (p: Time) => (60 / p.tempo) * (4 / p.note)
 export const barSeconds = (p: Time) => p.beats * beatSeconds(p)
 export const songEnd = (p: Pick<Doc, 'tracks' | 'tempo' | 'beats' | 'note'>) => Math.max(0, ...p.tracks.flatMap(t => t.regions.map(r => r.start + (r.loop && r.loop > 0 ? loopSeconds(p, r) : r.dur))))
+/** The end of the last track that a person can hear: as long is a file of the whole mix. A muted track, or one that is silent because another track is solo, does not make it longer. When all are silent, it is the end of the song. */
+export const heardEnd = (p: Parameters<typeof songEnd>[0]) => songEnd({ ...p, tracks: p.tracks.filter(t => !silent(t, p.tracks)) }) || songEnd(p)
 /** The longest song. A loop "until next" with nothing after it goes on to here. Such a loop does not make the export longer (songEnd). */
 const LONGEST = 900
 /** The loop whose end is under the finger. Its copies lie over the next region; when the finger goes up, they cut it. */

@@ -1323,10 +1323,14 @@ impl Control {
         self.song = song;
         if let Some(only) = v["track"].as_str() { let id = hash(only); plan.tracks.retain(|t| t.id == id); for t in &mut plan.tracks { t.silent = false } }
         plan.cycle = None;
-        let (from, end) = (samples(or(v, "from", 0.0)), samples(or(v, "to", plan.end as f64 / SR as f64)));
+        let (from, whole) = (samples(or(v, "from", 0.0)), samples(or(v, "to", plan.end as f64 / SR as f64)));
+        // The whole mix ends with the last track that a person can hear. The echoes of this track still have the time of a longer silent one, as before.
+        let end = if v["to"].is_null() && v["track"].is_null() { samples(or(&self.song, "heard", f64::MAX)).min(whole) } else { whole };
         if end <= from || plan.tracks.is_empty() { return Err("nothing_to_export".into()) }
         // Echoes ring out, at most 4 s.
         let tail = if v["to"].is_null() { SR * 4 } else { 0 };
+        // Two echoes can have a long pause between them. Under a longer silent track they all had time, so there a pause waits until a sound comes after it.
+        let (rest, mut held) = (if end < whole { SR * 4 } else { SR / 2 }, vec![]);
         let mut master = Master::new();
         let name = safe(v["name"].as_str().unwrap_or("Mix"))?.replace('/', "-");
         fs::create_dir_all(self.dir.join("files/export")).map_err(err)?;
@@ -1336,20 +1340,24 @@ impl Control {
         let (mut pos, mut peak, mut still) = (from, 0.0f32, 0i64);
         let mut curve = vec![];
         let mut top = 0.0f32;
-        while pos < end + tail && still < SR / 2 {
-            let n = CHUNK.min((end + tail - pos) as usize);
+        while pos < whole + tail && still < rest {
+            let n = CHUNK.min((whole + tail - pos) as usize);
             let (mut l, mut r) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
             plan.mix(Now::file(pos), &mut l[..n], &mut r[..n]);
             master.run(&mut l[..n], &mut r[..n]);
             let mut loud = 0.0f32;
             for i in 0..n { loud = loud.max(l[i].abs()).max(r[i].abs()) }
-            out.write(&l[..n], &r[..n]).map_err(err)?;
             peak = peak.max(loud); top = top.max(loud);
+            let late = still >= SR / 2;
             still = if pos > end && loud < 0.0005 { still + n as i64 } else { 0 };
             pos += n as i64;
+            held.push((l, r, n));
+            if !late || still == 0 { for (l, r, n) in held.drain(..) { out.write(&l[..n], &r[..n]).map_err(err)? } }
             if (pos - from) / 4800 > curve.len() as i64 { curve.push((top * 255.0) as u8); top = 0.0 }
             shared.progress.store(((pos - from) * 100 / (end - from)).min(100) as u32, Relaxed);
         }
+        pos -= held.iter().map(|h| h.2 as i64).sum::<i64>();
+        curve.truncate(((pos - from) / 4800) as usize);
         let path = out.finish().map_err(err)?;
         Ok(json!({"path": path.to_string_lossy(), "seconds": (pos - from) as f64 / SR as f64, "peak": peak, "rate": 10, "base64": base64(&curve)}))
     }

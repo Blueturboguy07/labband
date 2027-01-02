@@ -1,7 +1,7 @@
 // Projects on the phone. The open project is written after each change, so a restart opens the Studio where you left it.
 // Text files live in the app folder (Rust core); a browser uses localStorage.
 import { useEffect } from 'react'
-import { clock, countTracks, emptyProject, freshId, makeStore, project, shelf, songEnd, TRACK_COLORS, ui, unmark, type Link, type Project, type Shelf, type Track } from './store'
+import { clock, countTracks, emptyProject, freshId, makeStore, heardEnd, project, shelf, TRACK_COLORS, ui, unmark, type Link, type Project, type Shelf, type Track } from './store'
 import { engine, source } from './engine'
 import { camera } from './camera'
 import { device, say } from './device'
@@ -79,7 +79,7 @@ export async function saveProject(name: string, more: Partial<Saved> = {}) {
   project.set({ name, file: id })
   const p = project.get(), revs = [{ id: rev, date }, ...old?.revs ?? []]
   await write(`song-${rev}.json`, JSON.stringify(songOf(p)))
-  await setLibrary([{ made: date, ...old, id, name, date, revs: revs.slice(0, KEEP), tracks: p.tracks.length, seconds: songEnd(p), tempo: p.tempo, key: p.key, gone: undefined, ...more }, ...saved.filter(s => s.id !== id)])
+  await setLibrary([{ made: date, ...old, id, name, date, revs: revs.slice(0, KEEP), tracks: p.tracks.length, seconds: heardEnd(p), tempo: p.tempo, key: p.key, gone: undefined, ...more }, ...saved.filter(s => s.id !== id)])
   for (const r of revs.slice(KEEP)) write(`song-${r.id}.json`, null).catch(() => {})
   project.set(asSaved(p))
   older = false
@@ -156,7 +156,7 @@ export async function importProject(file: string, over = () => false): Promise<s
     if (over()) throw new Error('over')
     const { song, name, about, genre, cover } = got
     await write(`song-${rev}.json`, JSON.stringify(song))
-    await setLibrary([{ id, name, about, genre, date, made: date, revs: [{ id: rev, date }], tracks: song.tracks.length, seconds: songEnd({ ...emptyProject, ...song }), tempo: song.tempo, key: song.key }, ...saved])
+    await setLibrary([{ id, name, about, genre, date, made: date, revs: [{ id: rev, date }], tracks: song.tracks.length, seconds: heardEnd({ ...emptyProject, ...song }), tempo: song.tempo, key: song.key }, ...saved])
     if (cover && PICTURE.test(cover)) await keepPicture(id, cover)
     return id
   } catch (e) {

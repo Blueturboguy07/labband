@@ -1,5 +1,5 @@
 // The song as the sound core wants it: seconds, plain numbers, no loops and no patterns (native/core/src/control.rs).
-import { barSeconds, beatSeconds, loopSeconds, songEnd, type Link, type Project, type Region, type Track } from './store'
+import { barSeconds, beatSeconds, heardEnd, loopSeconds, songEnd, type Link, type Project, type Region, type Track } from './store'
 import { hitsOf, wheelsOf } from './midi'
 import { BANDS, BEATS, FX, ONE_KNOB, dropsOf, standard } from './packs/voice/data'
 import { drums, keys, loopPack, sampler, wheelTouch } from './packs/beats/song'
@@ -104,7 +104,7 @@ export function specOf(p: Project) {
   const solo = p.tracks.some(t => t.solo), end = songEnd(p), bar = barSeconds(p)
   return {
     ...(p.live ? { live: true } : {}), tracks: p.tracks.map(t => ({ ...body(p, t), silent: t.muted || solo && !t.solo })),
-    beat: beatSeconds(p), beats: p.beats, click: p.metronome, clickGain: p.metVol, cycle: p.cycle ? [p.cycleFrom * bar, p.cycleTo * bar] : null, end,
+    beat: beatSeconds(p), beats: p.beats, click: p.metronome, clickGain: p.metVol, cycle: p.cycle ? [p.cycleFrom * bar, p.cycleTo * bar] : null, end, heard: heardEnd(p),
     master: p.master, masterFx: chain(masterChain(p.mastering, p.masterMix), p.tempo), armed: p.selectedTrack ?? '',
   }
 }
