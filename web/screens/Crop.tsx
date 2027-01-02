@@ -1,5 +1,5 @@
 // The cover of a project: how it shows, and the page "Edit" that cuts a square out of a photo (measured in the reference app).
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../ui'
 import { art, drawArt } from '../ui/art'
@@ -57,7 +57,8 @@ export function Crop({ photo, round, onDone, onClose }: { photo: File; round?: b
   }
   const change = (f: (v: View) => Partial<View>) => setV(v => v && fit({ ...v, ...f(v) }))
   const reset = () => setV(fit({ x: 0, y: 0, k: 0, a: 0 }))
-  useEffect(() => { const b = stage.current!; setSide(Math.min(b.clientWidth * 328 / 402, b.clientHeight - 24)) }, [])
+  // Before the photo loads: a quick one came first on the iPhone, and its cut was black.
+  useLayoutEffect(() => { const b = stage.current!; setSide(Math.min(b.clientWidth * 328 / 402, b.clientHeight - 24)) }, [])
   const down = (e: PointerEvent<HTMLDivElement>) => { e.currentTarget.setPointerCapture(e.pointerId); fingers.current.set(e.pointerId, [e.clientX, e.clientY]) }
   const move = (e: PointerEvent) => {
     const all = fingers.current, was = all.get(e.pointerId)
