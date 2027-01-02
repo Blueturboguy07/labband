@@ -146,7 +146,7 @@ export function Retune({ close }: SlotProps) {
             const { c: [a, b], pitch } = block, x = [inSong(r, a), inSong(r, b)].sort((p, q) => p - q), on = isOn(block), at = nameOf(r, block.c), tip = block === one || held?.at === at
             if (!tip && (x[1] * px < left || x[0] * px > right)) return null
             const semis = semisOf(block), m = (pitch ?? mid) + semis
-            return <button key={a} className={`cut${on ? ' on' : ''}${pitch === null ? ' dim' : ''}`} aria-label={pitch === null ? `Segment ${i + 1}, ${text(semis)}` : `Segment ${i + 1}, ${noteName(Math.round(m))}, ${text(semis)}`} aria-pressed={on} style={{ left: (x[0] - r.start) * px, width: Math.max(4, (x[1] - x[0]) * px), top: yOf(m) }} onPointerDown={e => pull(e, block)} onClick={e => { e.stopPropagation(); alone?.(); setSel(block === one ? NONE : new Set([at])) }}>{tip && <span className="tip">{text(semis)}</span>}</button>
+            return <button key={a} className={`cut${on ? ' on' : ''}${pitch === null ? ' dim' : ''}`} aria-label={pitch === null ? `Segment ${i + 1}, ${text(semis)}` : `Segment ${i + 1}, ${noteName(Math.round(m))}, ${text(semis)}`} aria-pressed={on} style={{ left: (x[0] - r.start) * px, width: Math.max(4, (x[1] - x[0]) * px), top: yOf(m), zIndex: tip ? 4 : undefined }} onPointerDown={e => pull(e, block)} onClick={e => { e.stopPropagation(); alone?.(); setSel(block === one ? NONE : new Set([at])) }}>{tip && <span className="tip">{text(semis)}</span>}</button>
           })}</div>)}
       </div>
       <div className="rt-lanes">{Array.from({ length: top - low + 1 }, (_, i) => top - i).map(n => <span key={n} className={inKey(n, key) ? 'in' : ''}>{noteName(n)}</span>)}</div>
