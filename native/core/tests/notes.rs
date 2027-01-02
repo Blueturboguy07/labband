@@ -448,3 +448,24 @@ fn a_voice_over_mains_hum() {
         assert!(!drums && got.iter().map(|g| g.m).eq(l.iter().map(|x| x.m)), "{mains} Hz: {got:?}");
     }
 }
+/// The stroke of a kick has a click of 1 ms. It is no hat, with other hats in the beat or without them, and also when the sound is cut off in its tail.
+#[test]
+fn a_kick_with_a_click() {
+    let d = Desk::new("click");
+    for hats in [false, true] {
+        let l: Vec<Note> = (0..32).filter(|k| k % 4 == 0 || hats && k % 4 == 2).map(|k| n(0.3 + k as f64 * 0.125, 0.1, if k % 4 == 0 { 0.0 } else { 6.0 }, 1.0)).collect();
+        let (mut r, mut x) = (Rng(99), vec![0.0f32; (4.4 * FS) as usize]);
+        for h in &l {
+            let (mut phase, mut lp) = (0.0, 0.0f32);
+            for (i, o) in x.iter_mut().skip((h.at * FS) as usize).take(60_000).enumerate() {
+                let t = i as f64 / FS; let w = r.noise();
+                if h.m == 0.0 { phase += (50.0 + 180.0 * (-t * 55.0).exp()) / FS; *o += ((phase * TAU).sin() * (-t * 5.0).exp()) as f32 + w * 0.3 * (-t * 900.0).exp() as f32 }
+                else { lp += (w - lp) * 0.6; *o += (w - lp) * 0.3 * (-t * 80.0).exp() as f32 }
+            }
+        }
+        loud(&mut x, 0.6);
+        let (drums, got) = d.midi(whole(&d.file(&x), &x));
+        show("click", &l, &got);
+        assert!(drums && got.iter().map(|g| g.m.min(6.0)).eq(l.iter().map(|x| x.m)), "hats {hats}: {got:?}");
+    }
+}

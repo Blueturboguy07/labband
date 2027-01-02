@@ -460,13 +460,14 @@ pub fn hits(c: &Clip) -> Vec<(usize, f32)> {
 }
 /// A drum recording as notes of our kits: start, length (s), drum 0..11, force. And how many of the hits have noise (0..1): the notes of a bass have none.
 pub fn drums(c: &Clip) -> (Vec<(f64, f64, i32, f32)>, f32) {
-    let list = hits(c);
+    // The click where a sound is cut off is no hit.
+    let list: Vec<(usize, f32)> = hits(c).into_iter().filter(|h| h.0 + 960 < c.frames()).collect();
     // What is new in each hit: the power below 130 Hz, from 300 to 3000 Hz and above 5500 Hz. The end of an old kick is not new.
-    // And if it still sounds after 90 ms, and the place where the sound above 300 Hz starts.
-    let parts: Vec<([f32; 3], bool, usize)> = list.iter().enumerate().map(|(n, (at, _))| {
+    // And if it still sounds after 90 ms, the place where the sound above 300 Hz starts, and the power above 5500 Hz without the first 5 ms: the click of a kick is no hat.
+    let parts: Vec<([f32; 3], bool, usize, f32)> = list.iter().enumerate().map(|(n, (at, _))| {
         let len = (list.get(n + 1).map_or(c.frames(), |h| h.0) - at).min(9600) as i64;
         let mut f = [(Shape::Low, 130.0), (Shape::High, 300.0), (Shape::Low, 3000.0), (Shape::High, 5500.0)].map(|(s, hz)| [0.541, 1.307].map(|q| Bq::new(s, hz, q, 0.0)));
-        let (mut old, mut new, mut early, mut late) = ([0.0f32; 3], [0.0f32; 3], 0.0f32, 0.0f32);
+        let (mut old, mut new, mut early, mut late, mut hiss) = ([0.0f32; 3], [0.0f32; 3], 0.0f32, 0.0f32, 0.0f32);
         let (mut level, mut before, mut best, mut place) = (0.0f32, 0.0f32, 0.0f32, *at as i64);
         // 25 ms before and 75 ms after the hit.
         for i in -6000..len.max(3600) {
@@ -477,24 +478,26 @@ pub fn drums(c: &Clip) -> (Vec<(f64, f64, i32, f32)>, f32) {
             level = level.max(high.abs());
             if i.rem_euclid(48) == 47 { let jump = level - before * 1.05; if jump > best && i.abs() < 2640 { best = jump; place = *at as i64 + i - 47 } before = before * 0.7 + level * 0.3; level = 0.0 }
             for (k, e) in e.into_iter().enumerate() { if (-1200..-48).contains(&i) { old[k] += e / 1152.0 } else if i >= 0 && i < len.min(3600) { new[k] += e / len.min(3600) as f32 } }
+            if (240..len.min(3600)).contains(&i) { hiss += e[2] / (len.min(3600) - 240) as f32 }
             if (0..1440).contains(&i) { early += e[2] / 1440.0 } else if (4320..7200).contains(&i) && i < len { late += e[2] / (len.min(7200) - 4320) as f32 }
         }
-        (std::array::from_fn(|k| (new[k] - old[k]).max(0.0)), late - old[2] > 0.1 * (early - old[2]).max(0.0), place.max(0) as usize)
+        (std::array::from_fn(|k| (new[k] - old[k]).max(0.0)), late - old[2] > 0.1 * (early - old[2]).max(0.0), place.max(0) as usize, (hiss - old[2]).max(0.0))
     }).collect();
     let top: [f32; 3] = std::array::from_fn(|k| parts.iter().map(|p| p.0[k]).fold(1e-9, f32::max));
     let hat = |p: &[f32; 3]| p[2] > 2.5 * p[1] && p[2] > p[0];
-    let mut hats: Vec<f32> = parts.iter().filter(|p| hat(&p.0)).map(|p| p.0[2]).collect();
+    let old = |p: &[f32; 3]| (0..3).all(|k| p[k] < 0.004 * top[k]);
+    let mut hats: Vec<f32> = parts.iter().filter(|p| hat(&p.0) && !old(&p.0)).map(|p| p.3).collect();
     hats.sort_by(f32::total_cmp);
     let usual = hats.get(hats.len() / 2).copied().unwrap_or(f32::MAX);
     let mut out = vec![];
-    for (n, (p, rings, place)) in parts.iter().enumerate() {
+    for (n, (p, rings, place, hiss)) in parts.iter().enumerate() {
         // Only the end of an older hit.
-        if (0..3).all(|k| p[k] < 0.004 * top[k]) { continue }
+        if old(p) { continue }
         let mut put = |at: usize, drum: i32, k: usize, most: f32| out.push((at as f64 / FS as f64, 0.1, drum, most * (0.35 + 0.65 * (p[k] / top[k]).sqrt().min(1.0))));
         let cymbal = if *rings { 8 } else { 6 };
         if p[0] > 0.03 * top[0] && p[0] > 0.5 * p[1] {
             put(list[n].0, 0, 0, 1.0);
-            if p[2] > 0.05 * p[0] && p[1] > 0.05 * p[0] { put(list[n].0, 2, 1, 1.0) } else if p[2] > 0.25 * usual { put(list[n].0, cymbal, 2, 0.7) }
+            if p[2] > 0.05 * p[0] && p[1] > 0.05 * p[0] { put(list[n].0, 2, 1, 1.0) } else if *hiss > 0.25 * usual { put(list[n].0, cymbal, 2, 0.7) }
         } else if hat(p) { put(*place, cymbal, 2, 0.7) } else { put(*place, 2, 1, 1.0) }
     }
     (out, parts.iter().filter(|p| p.0[2] > 0.02 * (p.0[0] + p.0[1])).count() as f32 / parts.len().max(1) as f32)
