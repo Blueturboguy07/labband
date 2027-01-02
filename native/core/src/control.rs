@@ -749,6 +749,8 @@ impl Control {
                 let (head, tail) = (edge("head", from == 0), edge("tail", from + len >= frames));
                 let (start, sign) = head.as_ref().map_or((from, &id), |(f, _, k)| (*f, k));
                 let joined = ends.iter().rposition(|(e, f, k, _)| (e - at).abs() <= 2 && (f - start).abs() <= 4 && k == sign && !back);
+                // Each place is rounded to a sample on its own. Between two parts of one sound, a sample that plays two times or not at all is a click: the part before ends where this one begins, and the sound goes on with its next sample.
+                if let Some(j) = joined { pieces[j].len = at - pieces[j].at; if head.is_none() && !ends[j].3 { p.from = pieces[j].from + pieces[j].len } }
                 // Two parts with another gain go from one to the other. A merged region has its old gain in its sound. Where one of them has a fade of its own, the sound goes to zero, so the other one gets its short fade.
                 if let Some(j) = joined { if p.rise == 0 && pieces[j].fall <= CUT { pieces[j].fall = 0; if head.is_none() && !ends[j].3 { p.was = pieces[j].gain } } else { p.rise = p.rise.max(CUT) } } else if from > 0 || back { p.rise = p.rise.max(CUT) }
                 // A file that plays to its own end stays as it is.

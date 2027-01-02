@@ -1506,6 +1506,26 @@ fn a_piece_of_five_milliseconds_gets_quiet_without_a_click() {
     for (x, y) in [(json!({"fall": 0.2}), none.clone()), (none.clone(), json!({"rise": 0.2}))] { let x = run(json!([part(0.0, a, 0.0, x), part(a, 2.0, 0.0, y)])); println!("fade: {:.4}", step(&x)); assert!(step(&x) < step(&whole) + 0.4 / 96.0, "a click: {}", step(&x)) }
 }
 
+/// A cut alone changes nothing, wherever it is: each part begins with the sample after the last one of the part before.
+#[test]
+fn a_cut_between_two_samples_is_the_same_sound() {
+    let p = Phone::new("between", 0, 0.0, 6.0, silent());
+    let tone = p.file(sine(220.0), 96_000, 48_000);
+    for (start, offset) in [(0.0, 0.0), (0.123_45, 0.077_77)] {
+        let run = |cuts: &[f64]| {
+            let parts: Vec<Value> = cuts.windows(2).map(|w| json!({"clip": tone, "at": start + w[0], "from": offset + w[0], "dur": w[1] - w[0]})).collect();
+            p.song(song_of(vec![track("v", json!({"audio": parts}))], json!({"end": 2.0}))); p.export()
+        };
+        let whole = run(&[0.0, 1.8]);
+        // 95 beats a minute, and pieces of 5.2 ms at free places.
+        let beats: Vec<f64> = (0..3).map(|i| i as f64 * 60.0 / 95.0).chain([1.8]).collect();
+        let thin: Vec<f64> = [0.0].into_iter().chain((0..20).flat_map(|i| { let x = 0.1 + i as f64 * 0.071_37; [x, x + 0.0052] })).chain([1.8]).collect();
+        // The end of the last part can be one sample off, so its fade does not count.
+        let end = ((start + 1.79) * 48_000.0) as usize;
+        for cuts in [beats, thin] { let x = run(&cuts); assert_eq!(x[..end].iter().zip(&whole[..end]).filter(|(a, b)| a != b).count(), 0, "{} parts from {start} s", cuts.len() - 1) }
+    }
+}
+
 /// Report 3aed7f46: a muted track that goes on after the others does not make the mix longer. The echoes of the others still ring out.
 #[test]
 fn a_silent_track_does_not_make_the_mix_longer() {
