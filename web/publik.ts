@@ -5,7 +5,7 @@ import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
 import { t } from './lang'
 
 export const APP_SLUG = "labband"
-export const APP_VERSION = "0.1.38"
+export const APP_VERSION = "0.1.39"
 declare const __PUBLIK_APP_TOKEN__: string
 const APP_TOKEN = __PUBLIK_APP_TOKEN__
 const ORIGIN = 'https://publikhq.com'
