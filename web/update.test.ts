@@ -13,7 +13,7 @@ const state = { recording: false, monitor: false, notice: null, route: { name: '
 /** What the phone heard, in this order. */
 const heard: string[] = [], files = new Map<string, string>(), hears: Record<string, (s: unknown) => void> = {}
 let slow = 0, full = false, free = false, hold: Promise<void> | null = null
-let now = { offered: true, card: false, settings: false, step: 'none', version: null as string | null, detail: '', progress: 0, moving: false, line: 'You have version 0.1.18.', automatic: true, automaticDetail: '' }
+let now = { offered: true, card: false, settings: false, step: 'none', version: null as string | null, detail: '', why: false, progress: 0, moving: false, line: 'You have version 0.1.18.', automatic: true, automaticDetail: '' }
 const update = (what: string) => async () => { heard.push(what); return now }
 const calls: Record<string, Record<string, (o: any) => Promise<unknown>>> = {
   Studio: {
@@ -169,7 +169,10 @@ shown(/is ready<\/b><p class="note">A better mixer.<\/p><p class="note">The down
 // The old notice does not show beside it.
 shelf.set({ extra: { ...shelf.get().extra, version: { asked: 0, version: '9.0.0', later: '' } } })
 both().forEach(p => is.doesNotMatch(p, /is here/))
-say({ step: 'allow' }); shown(/To update, Android must allow LabBand to install apps.*Later.*Open settings/)
+// Why an update waits is never cut.
+say({ why: true, detail: 'Something in LabBand is not finished, for example a recording, a call or a report. Finish it first. Then press Update.' })
+shown(/is ready<\/b><p>Something in LabBand is not finished, for example a recording, a call or a report. Finish it first. Then press Update.<\/p><div>/)
+say({ step: 'allow', why: false }); shown(/To update, Android must allow LabBand to install apps.*Later.*Open settings/)
 say({ step: 'loading', detail: '40% (38.51 MB of 96 MB)', progress: 40 }); shown(/Downloading version 0.1.99<\/b><p>40% \(38.51 MB of 96 MB\)<\/p><i class="upd-bar"><i style="width:40%"><\/i><\/i><\/div>/)
 // A part with an unknown length has a bar that moves, so the card never looks dead.
 const moves = '.*<i class="upd-bar moving"><i></i></i></div>'

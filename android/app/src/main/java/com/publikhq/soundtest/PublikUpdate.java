@@ -319,7 +319,7 @@ public final class PublikUpdate {
     public static JSONObject state() {
         try {
             return new JSONObject().put("offered", on).put("card", visible(false)).put("settings", visible(true)).put("step", step().name().toLowerCase(Locale.ROOT))
-                    .put("title", title()).put("detail", detail()).put("progress", progress).put("moving", moving()).put("line", line())
+                    .put("title", title()).put("detail", detail()).put("why", step == Step.READY && text != null).put("progress", progress).put("moving", moving()).put("line", line())
                     .put("version", offer == null ? JSONObject.NULL : offer.version)
                     .put("automatic", automatic()).put("automaticDetail", automaticDetail());
         } catch (JSONException e) {

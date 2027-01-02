@@ -208,7 +208,7 @@
 :has(> .upd) > :first-child { flex: none; }
 .upd { position: sticky; bottom: 0; z-index: 2; flex: none; margin-top: auto; padding: 16px 16px 10px; background: var(--light-card); border-radius: 16px 16px 0 0; box-shadow: 0 -1px 0 var(--light-edge), 0 -8px 24px color-mix(in srgb, #000 12%, transparent); line-height: 20px; overflow-wrap: anywhere; }
 .upd b { display: block; font-size: 16px; line-height: 22px; font-weight: 620; }
-.upd p { margin: 4px 0 0; color: var(--muted); } .upd .note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.upd p { margin: 4px 0 0; color: var(--muted); } .upd .note { padding: 0; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .upd > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .upd button { min-height: 44px; min-width: 72px; padding: 4px 20px; border-radius: 22px; font-weight: 620; }
 .upd .yes { background: var(--light-text); color: var(--light-ink); }

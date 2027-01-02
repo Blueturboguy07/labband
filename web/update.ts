@@ -15,7 +15,7 @@ export type News = {
   /** The same for a page where the person asked. */ settings: boolean
   /** `checking`: the file is here and goes to Android. `asking`: the question of Android. */
   step: 'none' | 'ready' | 'allow' | 'loading' | 'checking' | 'asking' | 'installing' | 'failed' | 'updated'
-  version: string | null; detail: string; /** In percent. */ progress: number; /** Nobody knows how long this part takes. */ moving: boolean
+  version: string | null; detail: string; /** `detail` says why the update waits or stopped. */ why: boolean; /** In percent. */ progress: number; /** Nobody knows how long this part takes. */ moving: boolean
   /** The answer to "Check for updates", or the version. */ line: string
   automatic: boolean; automaticDetail: string
 }
@@ -29,7 +29,7 @@ const phone = registerPlugin<{
 
 export const isAndroid = Capacitor.getPlatform() === 'android'
 /** `told`: the settings said that Update is on the Create page. `done`: the notes of the version that is new since this start. `wait`: Update was pressed, and the song goes to the disk first. */
-export const news = makeStore<News & { told: boolean; done: string | null; wait: boolean }>({ offered: false, card: false, settings: false, step: 'none', version: null, detail: '', progress: 0, moving: false, line: '', automatic: true, automaticDetail: '', told: false, done: null, wait: false })
+export const news = makeStore<News & { told: boolean; done: string | null; wait: boolean }>({ offered: false, card: false, settings: false, step: 'none', version: null, detail: '', why: false, progress: 0, moving: false, line: '', automatic: true, automaticDetail: '', told: false, done: null, wait: false })
 /** Does the card show on Create and on Library? */
 export const shows = (n = news.get()) => n.offered && (n.done !== null || n.card || n.told && n.settings)
 

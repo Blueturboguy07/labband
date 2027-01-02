@@ -16,7 +16,7 @@ export function UpdateCard() {
   const text = done ? n.done ?? n.detail : step === 'allow' ? 'To update, Android must allow LabBand to install apps. Turn it on, then come back.' : n.detail
   return <div className="upd" role="status">
     <b>{title}</b>
-    {step === 'ready' || done ? brief(text).map((l, i) => <p key={i} className="note">{l}</p>) : text && <p>{text}</p>}
+    {done || step === 'ready' && !n.why ? brief(text).map((l, i) => <p key={i} className="note">{l}</p>) : text && <p>{text}</p>}
     {!done && (n.moving || n.wait ? <i className="upd-bar moving"><i /></i> : step === 'loading' && <i className="upd-bar"><i style={{ width: `${n.progress}%` }} /></i>)}
     {done || step === 'failed' ? <div><button onClick={ok}>OK</button></div>
       : (step === 'ready' || step === 'allow') && <div><button disabled={n.wait} onClick={later}>Later</button><button className="yes" disabled={n.wait} onClick={update}>{step === 'allow' ? 'Open settings' : 'Update'}</button></div>}
