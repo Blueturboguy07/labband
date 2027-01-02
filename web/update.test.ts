@@ -193,6 +193,8 @@ now = { ...now, card: false, settings: false, step: 'none', detail: '' }
 heard.length = 0
 await page.seen()
 is.ok(heard.includes('ok')); shown(/New pads/)
+// A slow phone draws the page two times, and the phone forgot the notes in between.
+await page.seen(); shown(/New pads/)
 page.ok(); silent('after OK')
 // A version that installs without a question has no card. The settings tell of it, and then the Create page has it.
 say({ settings: true, step: 'ready', version: '0.1.99' }); silent('it installs without a question')

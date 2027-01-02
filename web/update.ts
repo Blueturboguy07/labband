@@ -74,7 +74,7 @@ export async function update() {
 }
 export const later = () => { news.set({ told: false }); return act('later') }
 /** "Updated to X" is on the screen now. It stays until the person takes it away, and it does not come again after the next start. */
-export const seen = () => { news.set({ done: news.get().detail }); return act('ok') }
+export const seen = () => { const { done, detail } = news.get(); news.set({ done: done ?? detail }); return act('ok') }
 export const ok = () => news.get().done !== null ? news.set({ done: null }) : void act('ok')
 export const check = () => act('check')
 export const automatic = (on: boolean) => phone.automatic({ on }).then(hear, () => {})
